@@ -111,12 +111,17 @@ class KnownEffects(unittest.TestCase):
         self.assertEqual((ke["rules"], ke["predicted"]), ([], None))
 
     def test_prediction_never_upgrades_the_map_status(self):
+        # the status and the rule come from the map alone; the prediction rides beside them
         ke = caldef.known_effect("GNSS_DR_SRC")
-        self.assertEqual((ke["status"], ke["rules"], ke["value_effect"]), ("read, effect not traced", [], None))
+        self.assertEqual((ke["status"], ke["value_effect"]), ("effect traced", None))
+        self.assertEqual([(r["id"], r["level"]) for r in ke["rules"]], [("gnss.source_select", "observed")])
         self.assertEqual(ke["predicted"]["evidence"], "predicted, untested")
         self.assertEqual(caldef.known_effect_summary("GNSS_DR_SRC"),
-                         "read, effect not traced + predicted, untested note")
+                         "effect traced + predicted, untested note")
         self.assertIn("PREDICTED, UNTESTED", caldef.known_effect_text(ke))
+        # no bundled row is "effect traced" on the strength of a prediction
+        for name, row in caldef._load_known_effects()["entries"].items():
+            self.assertEqual(row["status"] == "effect traced", bool(row["rules"] or row["value_effect"]), name)
 
     def test_unknown_stays_unknown(self):
         # a "read, effect not traced" row, a "name only" row, and a name in neither database
@@ -141,7 +146,7 @@ class KnownEffects(unittest.TestCase):
         self.assertEqual(found["Enable_Application_Apple_Carplay"], "effect traced + predicted, untested note")
         self.assertIn(None, found.values())
         group = {r["name"]: r["known_effect_status"] for r in run_cli("group", "GNSS_DR")}
-        self.assertEqual(group.pop("GNSS_DR_SRC"), "read, effect not traced + predicted, untested note")
+        self.assertEqual(group.pop("GNSS_DR_SRC"), "effect traced + predicted, untested note")
         self.assertEqual(set(group.values()), {None})
 
     def test_views_carry_it_and_export_ignores_it(self):
@@ -154,7 +159,7 @@ class KnownEffects(unittest.TestCase):
         self.assertIn("not GM's description", e["known_effect"]["text"])
         self.assertEqual(service.export_module(m["entries"], safety_ack=True), SAMPLE)
         d = service.caldef_detail("GNSS_DR_SRC")
-        self.assertEqual(d["known_effect"]["status"], "read, effect not traced")
+        self.assertEqual(d["known_effect"]["status"], "effect traced")
         self.assertIsNone(service.caldef_detail("SXM_Enabled")["known_effect"])
 
 

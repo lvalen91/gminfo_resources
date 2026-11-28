@@ -182,3 +182,21 @@ Entries are grouped by date, oldest first within each date, newest date at the b
 - `tests/test_toolkit.py`: the pinned snapshot entry count follows (161 to 168).
   `README.md`: same count.
 - No code change; full suite green after.
+
+## 2026-11-28 — known-effect snapshot refreshed (GNSS-source follow-up)
+
+- `data/known_effects.json` regenerated from the calibration map: 168 names (unchanged),
+  93 rules (was 91). New rules: `gnss.source_select` (observed, value 0 only: the
+  navigation-sensor daemon behind both the standard Android GNSS HAL and the GM location
+  service takes its fix from the VIP microcontroller with `GNSS_DR_SRC` = 0, from a u-blox
+  receiver with 1) and `time.location_fix_source` (traced: `GPS_DATA_SOURCE` = 1 routes
+  that same fix to the clock through `GMLocationClient`; the time-of-day service never
+  uses `LocationManager`). `GNSS_DR_SRC` moves from `read, effect not traced` to
+  `effect traced`.
+- `predicted_effects.json`: the `GNSS_DR_SRC` and `GPS_DATA_SOURCE` notes rewritten. The
+  earlier text called `GMLocationClient` a source separate from the standard Android
+  location stack; the map now shows one shared source.
+- `tests/test_toolkit.py`: the three assertions that used `GNSS_DR_SRC` as the example of
+  a predicted row without a map rule follow its new status; the invariant is now checked
+  over every bundled row. `README.md`: same.
+- No code change; full suite green after.

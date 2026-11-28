@@ -358,8 +358,75 @@ RULES += [
               "upper bound on how far a trusted time may move the clock. It is unrelated to RDS_CLOCK_TIME_MAX_DIFF (minutes, "
               "RDS local time only) and to the half-hour rounding of the time-zone offset (time.rds_local_source). A trusted "
               "value is accepted after five further values each within 3 s of the one before, or at once when the first "
-              "value is within 3 s of the remote clock. BACK_OFFICE_SERVER_ENABLED is not read by this service. Whether a location provider delivers "
-              "fixes for value 1 on this hardware is unknown."),
+              "value is within 3 s of the remote clock. BACK_OFFICE_SERVER_ENABLED is not read by this service. Where the value-1 "
+              "fix comes from: time.location_fix_source and gnss.source_select."),
+    rule("time.location_fix_source", "Time-of-day service: location fix as trusted time",
+         "GPS_DATA_SOURCE == 1",
+         "TimeofDayService (trusted time source CSM_GPS) registers a 5 s location listener with GMLocationClient and takes "
+         "Location.getTime() of each fix as trusted time. GMLocationClient is binder service "
+         "com.gm.server.location.NonMaskableLocationService (GMLocationServiceImpl in DelayedWKSApp), which relays the callbacks "
+         "of the vendor.gm.gmlocation HAL. The service never calls android.location.LocationManager, with any value: no "
+         "calibration makes the standard gps, network or fused provider a time source. The fix has the same origin as the "
+         "standard gps provider's (gnss.source_select): value 1 changes the route to the clock, not the receiver",
+         "logcat 'VehicleTime: Time from location update:' / 'VehicleTime: Failed to register for location updates'; "
+         "tag GMLocation 'registerLocationListener'",
+         [(CRIT, TOD + "calibrations/TimeOfDayCalibrations.java", "timeSource = TrustedTimeSourceType.CSM_GPS;"),
+          (CRIT, TOD + "SystemTimeHandler.java", "iArr[TrustedTimeSourceType.CSM_GPS.ordinal()] = 1;"),
+          (CRIT, TOD + "SystemTimeHandler.java", "this.mLocationClient = new GMLocationClient(this.mContext);"),
+          (CRIT, TOD + "SystemTimeHandler.java", "long locationTime = location.getTime();"),
+          ("info3", "@gm/gmlocation/client/GMLocationClientImpl.java", "ServiceManager.getService(LocationStringConstants.LOCATION_SERVICE_NAME)"),
+          (DW, "server/location/GMLocationService.java", 'this(ctx, "com.gm.server.location.NonMaskableLocationService");'),
+          (DW, "server/location/GMLocationServiceImpl.java", "this.mLocation.setTime(timestamp);")],
+         note="All 41 files of com.gm.server.timeofday were searched: the only location API use is GMLocationClient in "
+              "SystemTimeHandler (android.location.Location and LocationListener are used as data types only). "
+              "GMLocationClient.registerLocationListener has no condition on GNSS_DR_SRC; only the satellite array, map-matched "
+              "write and receiver boot calls require DrType.ADR. Not traced: whether the vendor.gm.gmlocation HAL issues "
+              "gnssLocationCb to this service while navsens runs in ext_gps mode (the HAL's intake of external fixes is in a "
+              "saved logcat, see gnss.source_select; its publish step was not disassembled). Not run with value 1. Bench and "
+              "image value: 2."),
+    # Navigation-sensor daemon: the one GNSS source behind both location stacks
+    rule("gnss.source_select", "Location: GNSS source of the navigation-sensor daemon (standard and GM location stacks)",
+         "GNSS_DR_SRC == 0",
+         "vendor.harman.navsens@1.0-service runs variant ext_gps ('TCP mode'): position, UTC and satellite status arrive as "
+         "messages from the VIP microcontroller on IPC channel /dev/ipc/ipc4; the Android side reads no receiver. The same "
+         "daemon is the only GNSS HAL on the image: it serves android.hardware.gnss IGnss/default (LocationManager's gps "
+         "provider) and feeds vendor.gm.gmlocation, the HAL behind NonMaskableLocationService and GMLocationClient, so both "
+         "stacks get the same fix. false (value 1, 'GPS mode'): variant int_gps, a u-blox receiver read on /dev/ttyACM0",
+         "logcat tag NAVD 'getCalibrationData: TCP mode is requested' / 'GPS mode is requested'; tag GM_LOCATION "
+         "'.mDRSource = GNSS_DR_EXTERNAL'; adb shell dumpsys location (gps provider last location)",
+         [("info3", "@gm/calibrations/GNSS_DR_ENUM.java", "TCP(0),"),
+          ("info3", "@gm/gmlocation/shared/Utils.java", "int gnssSource = calibrationManager.getEnumeration(CalId.GNSS_DR_SRC, Integer.MIN_VALUE);"),
+          ("info3", "@gm/gmlocation/shared/Utils.java", "return LocationConstants.DrType.TCP;"),
+          ("info3", "@gm/gmlocation/client/GMLocationClient.java", "Only u-blox can boot"),
+          (DW, "server/location/GMLocationServiceImpl.java", "class GMLocationServiceImpl extends IGMLocationService.Stub implements GMLocationHIDLListener {"),
+          (DW, "server/location/adapter/GMLocationHIDLAdapterDefault.java", "IGmLocation service = IGmLocation.getService(true);"),
+          (DW, "server/diagnostics_service/util/location/NonMaskableLocationProvider.java",
+           "if (gpsDataSource == GIS651_TIMEOFDAY_ENUM.GPS_DATA_SOURCE.ExternalOnStarGPS && srcGNSS == GNSS_DR_ENUM.GNSSDR_SRC.TCP) {")],
+         level="observed",
+         note="The Java anchors cover the client side only: IGMLocationService is implemented by GMLocationServiceImpl, which "
+              "has no source logic of its own and relays IGmLocationCallback from the vendor.gm.gmlocation HAL. The selection is "
+              "native and was read by disassembly, which build_map.py does not check: libnavsens_gm.so (sha256 5ccc1b7f94d3...) "
+              "Positioning::updateActiveVariants at 0x1c370 reads GNSS_DR_SRC; 0 logs 'TCP mode is requested' and adds variant "
+              "ext_gps, 1 logs 'GPS mode is requested' and adds int_gps, any other value adds neither. "
+              "vendor/etc/navsens_config.json wires ext_gps as gm_ipc_intf (ipc_channel /dev/ipc/ipc4) -> gm_sensor_filter -> "
+              "gmtcp_to_gnss_hal -> gm_gnss_hal -> gnss_hal, and for every variant gmtcp_to_navsens_hal -> navsens_hal; int_gps "
+              "as ublox_uart (tty /dev/ttyACM0) -> ubx_to_gnss -> gm_gnss_hal. libnavsens_pf.so imports registerAsService of "
+              "IGnss@2.1, INavsens and ISensors; vendor/bin/hw holds no other android.hardware.gnss implementation; "
+              "vendor.gm.gmlocation@1.0-service links the navsens and vehicle HAL interfaces only. 'TCP' here is not TCP/IP: "
+              "the messages are 'Ext Position', 'Ext Position2' and 'Ext Gyro' on the VIP serial IPC (libipc). The daemon's "
+              "TCP/IP socket code (a u-center server of the u-blox path, a client transport class) is not in the ext_gps chain "
+              "of that configuration. Inferred, not traced: that the VIP forwards "
+              "the telematics module's position from the vehicle bus (calibration enum ExternalOnStarGPS, GM frame "
+              "TCICOnStarGPSPosition, 'TCP = Telematic Comm Processor' in platform/vehicle_network.md); VIP firmware is "
+              "outside the Android image and was not read. Observed, true branch only: evidence/enumeration/Y175/raw/logcat.txt "
+              "(2026-01-17) has NAVD 'Gnss::updateGnssSatellites, Total satellites : 10, UsedInFix : 8' and GM_LOCATION "
+              "'.mDRSource = GNSS_DR_EXTERNAL, .mFixType = _3D' with valid UTC at 10 Hz, and Y175_VIP.log of the same day has "
+              "'Cals read successfully: GNSS_DR_SRC=0'; whether the telematics module was connected then is not recorded. "
+              "Value 1 on the Y175 bench unit: every saved VIP boot log (all with GNSS_DR_SRC=0) has 'UBLOX is not supported in "
+              "the current hardware', two failed UBX_CFG_PRT polls ending 'u-blox UART BR unknown', 'Gyro Device Not present' "
+              "and 'Accel Device not present'; the owner reports the same lines from a live boot with GNSS_DR_SRC=1 "
+              "(2026-11-28; that log is not saved in this repository); the 2026-01-17 device list has no /dev/ttyACM0. The "
+              "probe fails with either value, so value 1 has no receiver to read on this unit."),
     # GMSettings: sounds, privacy, vehicle
     rule("settings.sounds.audible_touch_row", "Settings > Sounds: audible touch feedback row",
          "ENABLE_MENU_AUDIO_TOUCH_FEEDBACK",

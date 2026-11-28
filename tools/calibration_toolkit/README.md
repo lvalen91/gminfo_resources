@@ -109,8 +109,8 @@ edited by hand, by an agent, or re-uploaded to the web UI interchangeably.
   - **`status`** — the map's own label for the row, copied verbatim: `effect traced`,
     `read, effect not traced`, `mentioned in decompiled Java, read not established`,
     `name only`, `not found outside bulk lists`. Only rows with something to show are
-    bundled, so in practice `effect traced`, plus one `read, effect not traced` row
-    that carries a prediction.
+    bundled, so in practice `effect traced`; a row below that status appears only
+    when it carries a prediction (none does at present).
   - **`rules[].level`** and **`value_effect`** — the map's findings. A rule is `traced`
     (code connects the setting to the effect) or `observed` (a saved log or owner
     record shows it); `expr` is the condition, over calibration and runtime-state

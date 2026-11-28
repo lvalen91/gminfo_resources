@@ -4,12 +4,12 @@
   "map": "research/calibration-map/map.json",
   "rules": "research/calibration-map/rules.py",
   "firmware": "Y175 code and bench dump values",
-  "map_sha256": "e51dc336d999a657c9e83cfcaa48120590a2a9f7400242c81055c04fe2e76f2b",
-  "rules_sha256": "9c3dec2b8912534bcb0063a75317afc32b7777a1551b0bbc7c783e8b2359f346",
+  "map_sha256": "1c90fb239ede70ac6d82e1e8d6db16e1617a7e65b01dbf745f6fc49098c89821",
+  "rules_sha256": "2c79442972010d9032c3c37fc5f11958e493a5a34056c8129802b284e616a68e",
   "map_rows": 2574,
   "map_status_counts": {
-   "effect traced": 167,
-   "read, effect not traced": 171,
+   "effect traced": 168,
+   "read, effect not traced": 170,
    "mentioned in decompiled Java, read not established": 43,
    "name only": 853,
    "not found outside bulk lists": 1340
@@ -77,6 +77,14 @@
    "level": "traced",
    "check": "log 'Adding BT connected device' / 'Adding WP profile capable device'",
    "note": "The current projection device and USB-connected devices can be listed anyway."
+  },
+  "gnss.source_select": {
+   "feature": "Location: GNSS source of the navigation-sensor daemon (standard and GM location stacks)",
+   "expr": "GNSS_DR_SRC == 0",
+   "effect": "vendor.harman.navsens@1.0-service runs variant ext_gps ('TCP mode'): position, UTC and satellite status arrive as messages from the VIP microcontroller on IPC channel /dev/ipc/ipc4; the Android side reads no receiver. The same daemon is the only GNSS HAL on the image: it serves android.hardware.gnss IGnss/default (LocationManager's gps provider) and feeds vendor.gm.gmlocation, the HAL behind NonMaskableLocationService and GMLocationClient, so both stacks get the same fix. false (value 1, 'GPS mode'): variant int_gps, a u-blox receiver read on /dev/ttyACM0",
+   "level": "observed",
+   "check": "logcat tag NAVD 'getCalibrationData: TCP mode is requested' / 'GPS mode is requested'; tag GM_LOCATION '.mDRSource = GNSS_DR_EXTERNAL'; adb shell dumpsys location (gps provider last location)",
+   "note": "The Java anchors cover the client side only: IGMLocationService is implemented by GMLocationServiceImpl, which has no source logic of its own and relays IGmLocationCallback from the vendor.gm.gmlocation HAL. The selection is native and was read by disassembly, which build_map.py does not check: libnavsens_gm.so (sha256 5ccc1b7f94d3...) Positioning::updateActiveVariants at 0x1c370 reads GNSS_DR_SRC; 0 logs 'TCP mode is requested' and adds variant ext_gps, 1 logs 'GPS mode is requested' and adds int_gps, any other value adds neither. vendor/etc/navsens_config.json wires ext_gps as gm_ipc_intf (ipc_channel /dev/ipc/ipc4) -> gm_sensor_filter -> gmtcp_to_gnss_hal -> gm_gnss_hal -> gnss_hal, and for every variant gmtcp_to_navsens_hal -> navsens_hal; int_gps as ublox_uart (tty /dev/ttyACM0) -> ubx_to_gnss -> gm_gnss_hal. libnavsens_pf.so imports registerAsService of IGnss@2.1, INavsens and ISensors; vendor/bin/hw holds no other android.hardware.gnss implementation; vendor.gm.gmlocation@1.0-service links the navsens and vehicle HAL interfaces only. 'TCP' here is not TCP/IP: the messages are 'Ext Position', 'Ext Position2' and 'Ext Gyro' on the VIP serial IPC (libipc). The daemon's TCP/IP socket code (a u-center server of the u-blox path, a client transport class) is not in the ext_gps chain of that configuration. Inferred, not traced: that the VIP forwards the telematics module's position from the vehicle bus (calibration enum ExternalOnStarGPS, GM frame TCICOnStarGPSPosition, 'TCP = Telematic Comm Processor' in platform/vehicle_network.md); VIP firmware is outside the Android image and was not read. Observed, true branch only: evidence/enumeration/Y175/raw/logcat.txt (2026-01-17) has NAVD 'Gnss::updateGnssSatellites, Total satellites : 10, UsedInFix : 8' and GM_LOCATION '.mDRSource = GNSS_DR_EXTERNAL, .mFixType = _3D' with valid UTC at 10 Hz, and Y175_VIP.log of the same day has 'Cals read successfully: GNSS_DR_SRC=0'; whether the telematics module was connected then is not recorded. Value 1 on the Y175 bench unit: every saved VIP boot log (all with GNSS_DR_SRC=0) has 'UBLOX is not supported in the current hardware', two failed UBX_CFG_PRT polls ending 'u-blox UART BR unknown', 'Gyro Device Not present' and 'Accel Device not present'; the owner reports the same lines from a live boot with GNSS_DR_SRC=1 (2026-11-28; that log is not saved in this repository); the 2026-01-17 device list has no /dev/ttyACM0. The probe fails with either value, so value 1 has no receiver to read on this unit."
   },
   "icon.air_down_mode": {
    "feature": "Launcher icon: AIR_DOWN_MODE",
@@ -606,6 +614,14 @@
    "check": "open Settings > Vehicle",
    "note": "Traced to the list returned by SignalsManager.getAvailableVehicleSignals(); the row view was not inspected."
   },
+  "time.location_fix_source": {
+   "feature": "Time-of-day service: location fix as trusted time",
+   "expr": "GPS_DATA_SOURCE == 1",
+   "effect": "TimeofDayService (trusted time source CSM_GPS) registers a 5 s location listener with GMLocationClient and takes Location.getTime() of each fix as trusted time. GMLocationClient is binder service com.gm.server.location.NonMaskableLocationService (GMLocationServiceImpl in DelayedWKSApp), which relays the callbacks of the vendor.gm.gmlocation HAL. The service never calls android.location.LocationManager, with any value: no calibration makes the standard gps, network or fused provider a time source. The fix has the same origin as the standard gps provider's (gnss.source_select): value 1 changes the route to the clock, not the receiver",
+   "level": "traced",
+   "check": "logcat 'VehicleTime: Time from location update:' / 'VehicleTime: Failed to register for location updates'; tag GMLocation 'registerLocationListener'",
+   "note": "All 41 files of com.gm.server.timeofday were searched: the only location API use is GMLocationClient in SystemTimeHandler (android.location.Location and LocationListener are used as data types only). GMLocationClient.registerLocationListener has no condition on GNSS_DR_SRC; only the satellite array, map-matched write and receiver boot calls require DrType.ADR. Not traced: whether the vendor.gm.gmlocation HAL issues gnssLocationCb to this service while navsens runs in ext_gps mode (the HAL's intake of external fixes is in a saved logcat, see gnss.source_select; its publish step was not disassembled). Not run with value 1. Bench and image value: 2."
+  },
   "time.rds_local_source": {
    "feature": "Time-of-day service: RDS as local-time source",
    "expr": "FM_RDS_Clocktime_enabled",
@@ -620,7 +636,7 @@
    "effect": "TimeofDayService starts trusted-time updates and, once a value is verified, sets the remote real-time clock and the system clock from it in BOTH auto_time modes. Settings.Global auto_time (read at service start and on every change) selects only the offset: 1 = the clock is set to trusted time and persist.sys.clockOffset is reset to 0; 0 = the clock is set to trusted time minus persist.sys.clockOffset. false: no trusted-time updates; the clock comes from the remote real-time clock (else 2020-01-01) under the same offset rule",
    "level": "traced",
    "check": "log 'VehicleTime: Trusted time verified and locked' / 'VehicleTime: Setting time to'; adb shell getprop persist.sys.clockOffset; adb shell settings get global auto_time",
-   "note": "No branch on mTimeUpdateMode skips a clock write. updateSystemClock() subtracts the offset in manual mode and sets the clock when it is more than 1.5 s from the target; syncClocks() (first verified trusted time) and calculateDrift() call it in both modes. In manual mode the offset is recomputed at every TIME_SET / DATE_CHANGED as (trusted time, or the remote real-time clock when there is none) minus the system clock, so a manual entry survives later corrections; an offset taken against a wrong remote clock is kept when trusted time arrives. Switching auto_time to 1 sets the clock to trusted time and zeroes the offset; a time set from elsewhere in automatic mode is undone by the next drift check. Drift monitor: a repeating alarm every 30 minutes (1800000 ms; started at boot-completed and resume, stopped on suspend) runs calculateDrift(), which re-sets both clocks when the remote clock is more than 1.5 s or the system clock more than 0.5 s from the expected value. That is a re-check period, not a limit on the size of a correction: this service has no upper bound on how far a trusted time may move the clock. It is unrelated to RDS_CLOCK_TIME_MAX_DIFF (minutes, RDS local time only) and to the half-hour rounding of the time-zone offset (time.rds_local_source). A trusted value is accepted after five further values each within 3 s of the one before, or at once when the first value is within 3 s of the remote clock. BACK_OFFICE_SERVER_ENABLED is not read by this service. Whether a location provider delivers fixes for value 1 on this hardware is unknown."
+   "note": "No branch on mTimeUpdateMode skips a clock write. updateSystemClock() subtracts the offset in manual mode and sets the clock when it is more than 1.5 s from the target; syncClocks() (first verified trusted time) and calculateDrift() call it in both modes. In manual mode the offset is recomputed at every TIME_SET / DATE_CHANGED as (trusted time, or the remote real-time clock when there is none) minus the system clock, so a manual entry survives later corrections; an offset taken against a wrong remote clock is kept when trusted time arrives. Switching auto_time to 1 sets the clock to trusted time and zeroes the offset; a time set from elsewhere in automatic mode is undone by the next drift check. Drift monitor: a repeating alarm every 30 minutes (1800000 ms; started at boot-completed and resume, stopped on suspend) runs calculateDrift(), which re-sets both clocks when the remote clock is more than 1.5 s or the system clock more than 0.5 s from the expected value. That is a re-check period, not a limit on the size of a correction: this service has no upper bound on how far a trusted time may move the clock. It is unrelated to RDS_CLOCK_TIME_MAX_DIFF (minutes, RDS local time only) and to the half-hour rounding of the time-zone offset (time.rds_local_source). A trusted value is accepted after five further values each within 3 s of the one before, or at once when the first value is within 3 s of the remote clock. BACK_OFFICE_SERVER_ENABLED is not read by this service. Where the value-1 fix comes from: time.location_fix_source and gnss.source_select."
   },
   "trailer.backoffice_sync": {
    "feature": "Trailering app: back-office (network) synchronisation",
@@ -2528,28 +2544,31 @@
    "value_effect": "Value 1: account sign-in by e-mail and phone number; any other value: e-mail only (via CalItem)"
   },
   "GNSS_DR_SRC": {
-   "status": "read, effect not traced",
-   "basis": "typed getter call in decompiled Java",
+   "status": "effect traced",
+   "basis": "hand-traced rule or value effect in rules.py",
    "caldef": "GNSS_DR",
    "image": "0",
    "bench": "0",
    "bench_slot": 0,
    "bench_part": null,
-   "rules": [],
+   "rules": [
+    "gnss.source_select"
+   ],
    "value_effect": null,
    "predicted": {
     "evidence": "predicted, untested",
     "source": "chat-session code reading, 2026-11-28; cross-checked against research/calibration-map/map.json; not in that map; not bench-tested",
     "kind": "prediction",
-    "text": "Selects which hardware the GM location / dead-reckoning subsystem sources from. Value 0 (bench and image) is 'TCP'. Value 1 was read in this session's decompiled code as 'ADR', explicitly named there for a u-blox GNSS chip.",
+    "text": "The effect is now a map rule (gnss.source_select): value 0 (bench and image, 'TCP') makes the navigation-sensor daemon take position and time from the VIP microcontroller; value 1 ('CSM' in GM's enumeration, 'ADR' in the location client code) makes it read a u-blox receiver. Prediction: on the Y175 bench unit value 1 yields no fix, because the VIP boot logs report no u-blox receiver, gyro or accelerometer.",
     "uncertainties": [
-     "Open question, not a finding: whether source 1 is the same physical GPS antenna leg that Google Maps already reads correctly on this bench. Maps uses the standard Android location stack; GNSS_DR_SRC and GMLocationClient govern a separate, GM-specific service.",
-     "GM's own CalDef enumeration labels value 1 'CSM', not 'ADR'; the 'ADR' / u-blox naming comes from the session's code reading only.",
-     "The calibration map has only established that this name is read (status 'read, effect not traced'); it records no effect for it.",
-     "Not run on hardware."
+     "Value 1 has not been observed in a saved record: the saved VIP boot logs showing the failed u-blox probe all have GNSS_DR_SRC=0; a live boot with value 1 showing the same lines is an owner report (2026-11-28), not a saved log.",
+     "The standard Android gps provider and GMLocationClient share this source, so value 1 would also take the fix away from apps that use the standard provider. Not run.",
+     "Which module the VIP takes the value-0 position from is inferred (telematics), not traced."
     ],
-    "suggested_test": null,
-    "see_map_rules": []
+    "suggested_test": "With value 1 and after a reboot: logcat tag NAVD for 'getCalibrationData: GPS mode is requested' and u-blox UART errors; 'adb shell dumpsys location' for the gps provider.",
+    "see_map_rules": [
+     "gnss.source_select"
+    ]
    }
   },
   "GPS_DATA_SOURCE": {
@@ -2563,27 +2582,29 @@
    "rules": [
     "settings.time.auto_datetime_row",
     "settings.time.auto_timezone_row",
-    "time.trusted_clock_sync"
+    "time.trusted_clock_sync",
+    "time.location_fix_source"
    ],
    "value_effect": "Time-of-day service trusted (UTC) time source: 0 none (clock from the remote real-time clock, else 2020-01-01); 1 location fix time through GMLocationClient; 2 vehicle property UTC. Apart from the remote real-time clock and manual entry, nothing else sets the system clock in this service. Also a term of the two Settings date/time rows",
    "predicted": {
     "evidence": "predicted, untested",
     "source": "chat-session code reading, 2026-11-28; cross-checked against research/calibration-map/map.json; not in that map; not bench-tested",
     "kind": "prediction",
-    "text": "In com.gm.server.timeofday.TimeofDayService (package CriticalWKSApp), value 2 selects a vehicle-property time source (VendorProperty.UTC, telematics-fed) and value 1 selects the location-fix time of GMLocationClient, a separate GM system service (IGMLocationService), not the standard Android LocationManager. Prediction: with the telematics/OnStar module disconnected, setting this to 1 may let the clock auto-correct from a location fix instead of the stale vehicle property. Prediction for the two BACK_OFFICE_SERVER_ENABLED cases, built on map rules settings.time.auto_datetime_row and time.trusted_clock_sync: (a) left at its bench value 1, Settings hides the Automatic Date / Time row and writes auto_time = 0 at its start-up, and the service still applies the trusted time but as trusted time minus the stored persist.sys.clockOffset, so the clock comes out right only if that offset is 0; (b) set to 0 as well, the row stays, auto_time can remain 1 and the service resets the offset to 0, so the clock follows trusted time directly. Neither case is blocked by the service itself: it does not read BACK_OFFICE_SERVER_ENABLED and no auto_time branch skips the clock write.",
+    "text": "In com.gm.server.timeofday.TimeofDayService (package CriticalWKSApp), value 2 selects a vehicle-property time source (VendorProperty.UTC, telematics-fed) and value 1 selects the location-fix time of GMLocationClient, a GM system service (IGMLocationService), not the standard Android LocationManager (map rule time.location_fix_source). Prediction: with the telematics/OnStar module disconnected, setting this to 1 may let the clock auto-correct from a location fix instead of the stale vehicle property. Prediction for the two BACK_OFFICE_SERVER_ENABLED cases, built on map rules settings.time.auto_datetime_row and time.trusted_clock_sync: (a) left at its bench value 1, Settings hides the Automatic Date / Time row and writes auto_time = 0 at its start-up, and the service still applies the trusted time but as trusted time minus the stored persist.sys.clockOffset, so the clock comes out right only if that offset is 0; (b) set to 0 as well, the row stays, auto_time can remain 1 and the service resets the offset to 0, so the clock follows trusted time directly. Neither case is blocked by the service itself: it does not read BACK_OFFICE_SERVER_ENABLED and no auto_time branch skips the clock write.",
     "uncertainties": [
-     "Not run on hardware, in either combination. Whether any location provider delivers fixes to GMLocationClient with value 1 on this bench is unknown; the calibration map lists the same question as unknown. Without a fix neither combination corrects anything.",
-     "Architectural: GMLocationClient / IGMLocationService is a GM-specific path, separate from the standard Android location stack. A working position in another app does not show that this path has a fix. See GNSS_DR_SRC.",
+     "Not run on hardware, in either combination. The map traces where the value-1 fix comes from (rule gnss.source_select) but not whether the GM location HAL passes it on to GMLocationClient. Without a fix neither combination corrects anything.",
+     "Corrected after the map's GNSS-source follow-up: GMLocationClient and the standard Android gps provider are fed by the same navigation-sensor daemon, so value 1 changes the route to the clock, not the receiver. With GNSS_DR_SRC = 0 that daemon's fix comes from the VIP microcontroller (inferred: from the telematics module), so value 1 helps with the module disconnected only if a fix still arrives then. A position shown by another app may come from the network or fused provider and does not show that it does.",
      "Case (a) depends on runtime state the map does not hold: the stored persist.sys.clockOffset. A manual time entry made while no trusted time was available stores an offset against the remote real-time clock, and that offset stays applied when trusted time arrives. A new manual entry, or one switch of auto_time to 1, replaces it.",
      "Case (b) changes every other rule that has BACK_OFFICE_SERVER_ENABLED as a term (Wi-Fi station, Settings rows); those side effects are not part of this prediction.",
      "Whether the AOSP time detectors also write the clock is recorded in the calibration map as unknown.",
      "That the vehicle property UTC is fed by the telematics module is recorded in the calibration map as inferred, not traced."
     ],
-    "suggested_test": "Bench, telematics module disconnected: record 'getprop persist.sys.clockOffset' and 'settings get global auto_time', set to 1, reboot, watch for 'VehicleTime: Trusted time verified and locked' and 'VehicleTime: Setting time to'; record the Settings date/time rows, the clock, the offset property and auto_time again. Repeat with BACK_OFFICE_SERVER_ENABLED = 0.",
+    "suggested_test": "Bench, telematics module disconnected: first check 'adb shell dumpsys location' and logcat tags NAVD and GM_LOCATION for a gps fix. Then record 'getprop persist.sys.clockOffset' and 'settings get global auto_time', set to 1, reboot, watch for 'VehicleTime: Time from location update', 'VehicleTime: Trusted time verified and locked' and 'VehicleTime: Setting time to'; record the Settings date/time rows, the clock, the offset property and auto_time again. Repeat with BACK_OFFICE_SERVER_ENABLED = 0.",
     "see_map_rules": [
      "settings.time.auto_datetime_row",
      "settings.time.auto_timezone_row",
-     "time.trusted_clock_sync"
+     "time.trusted_clock_sync",
+     "time.location_fix_source"
     ]
    }
   },

@@ -1,7 +1,7 @@
 # Calibration effect map
 
 Links every row of the gminfo37 calibration database to what the **Y175** Android image does with it, as far as files
-on disk can show. Written 2026-11-28. Four passes share one status ladder:
+on disk can show. Written 2026-11-28. The passes share one status ladder:
 
 - **First slice** (100 settings: projection, Wi-Fi, Bluetooth, home screen): hand-traced rules, offline predictor.
 - **Wide pass** (all 2573 image rows plus one bench-only row): automated classification of every name, with hand-traced
@@ -15,6 +15,9 @@ on disk can show. Written 2026-11-28. Four passes share one status ladder:
   reader/no-reader verdict per destination, and a per-destination TLS/certificate-validation check of whether redirecting
   the address to an owner-controlled host would work. 1 rule and 6 value effects added. See
   [Network destinations](#network-destinations).
+- **GNSS-source follow-up** (two calibrations, `GNSS_DR_SRC` and `GPS_DATA_SOURCE`): the native navigation-sensor
+  daemon and its configuration read, 2 rules added, saved bench logs applied. See
+  [Position and time sources](#position-and-time-sources).
 
 | File | Content |
 |---|---|
@@ -34,14 +37,14 @@ on disk can show. Written 2026-11-28. Four passes share one status ladder:
 
 | Status | All rows | First slice | Bench rows with an override slot | Bench value differs from image |
 |---|---|---|---|---|
-| effect traced | 167 | 27 | 86 | 24 |
-| read, effect not traced | 171 | 1 | 95 | 35 |
+| effect traced | 168 | 27 | 86 | 24 |
+| read, effect not traced | 170 | 1 | 95 | 35 |
 | mentioned in decompiled Java, read not established | 43 | 0 | 14 | 6 |
 | name only | 853 | 43 | 538 | 350 |
 | not found outside bulk lists | 1340 | 29 | 249 | 90 |
 | Total | 2574 | 100 | 982 | 505 |
 
-Of the 171 "read" rows, 166 have a typed getter call in decompiled Java and 5 rest only on the native read-set check
+Of the 170 "read" rows, 165 have a typed getter call in decompiled Java and 5 rest only on the native read-set check
 (`animengine`, `vehiclepanel`).
 
 ## Value layers
@@ -81,6 +84,9 @@ Array, record and binary values are clipped in `map.json` (head plus length).
 
   - Home screen: owner recollection (2026-11-28, "might have forgotten some") of the Y175 bench with the LTZ set:
     Google apps, a GM projection app, trailering, hotspot, camera, SXM and Alexa.
+  - GNSS source (`gnss.source_select`): a saved Y175 logcat and VIP log of 2026-01-17 show `GNSS_DR_SRC=0` with the
+    navigation-sensor daemon and the GM location HAL receiving an external 3D fix. Value 1 was not observed in a
+    saved record. See [Position and time sources](#position-and-time-sources).
 
 | Listed app | Home-screen rule with bench values |
 |---|---|
@@ -341,17 +347,19 @@ but that reason is an inference.
 
 ### Navigation and location
 
-4 groups, 136 rows: 0 traced, 3 read, 0 mentioned, 24 name only, 109 bulk lists only.
+4 groups, 136 rows: 1 traced, 2 read, 0 mentioned, 24 name only, 109 bulk lists only.
 
 | CalDef group | Rows | Traced | Read | Mentioned | Name only | Bulk lists only | Named by (rows) |
 |---|---|---|---|---|---|---|---|
 | `ADASIS` | 86 | 0 | 1 | 0 | 0 | 85 | DelayedWKSApp 1, VMSPlugin 1 |
-| `GNSS_DR` | 23 | 0 | 1 | 0 | 22 | 0 | libnavsens_gm.so 23, libpal_calibrations.so 23, vendor.gm.gmlocation@1.0-service 7 |
+| `GNSS_DR` | 23 | 1 | 0 | 0 | 22 | 0 | libnavsens_gm.so 23, libpal_calibrations.so 23, vendor.gm.gmlocation@1.0-service 7 |
 | `NAVAPP` | 23 | 0 | 1 | 0 | 1 | 21 | DelayedWKSApp 1, GMSuperCruiseTTSService 1, VMSPlugin 1 |
 | `GIS504_NAVIGATIONUI` | 4 | 0 | 0 | 0 | 1 | 3 | none |
 
 `GNSS_DR` is read natively (`libnavsens_gm.so`, `vendor.gm.gmlocation@1.0-service`, pointer tables) and is in the
-PAL table: name only. `ADASIS` (85 of 86 rows) and `NAVAPP` (21 of 23) have no reader; the embedded navigation they
+PAL table: name only, except `GNSS_DR_SRC`, whose effect is traced (rule `gnss.source_select`,
+[Position and time sources](#position-and-time-sources)). The VIP boot log prints three more of the group as read by
+the microcontroller (`VEHYAW`, `CSMGYR`, `CSMACCL`); VIP firmware is outside this map. `ADASIS` (85 of 86 rows) and `NAVAPP` (21 of 23) have no reader; the embedded navigation they
 configure is disabled by calibration on the bench set (`APPLICATION_HOMESCREEN_NAV_ENABLED` = 0).
 
 ### Speech
@@ -606,7 +614,7 @@ reads that binder instead of querying an NTP server.
 
 | Quantity | Source | Selected by |
 |---|---|---|
-| Trusted (UTC) time, the only automatic input to the system clock | `GPS_DATA_SOURCE` 1: fix time of location updates (`GMLocationClient`). 2: vehicle property `VendorProperty.UTC`. 0: none | `GPS_DATA_SOURCE` (bench and image: 2) |
+| Trusted (UTC) time, the only automatic input to the system clock | `GPS_DATA_SOURCE` 1: fix time of location updates (`GMLocationClient`, rule `time.location_fix_source`). 2: vehicle property `VendorProperty.UTC`. 0: none | `GPS_DATA_SOURCE` (bench and image: 2) |
 | Fallback clock | Remote real-time clock (`RemoteClockManager`), else 2020-01-01 | No trusted time |
 | Local time, used only to derive a time zone | First choice: vehicle property `LOCAL_TIME`, available when `CELLULAR_NETWORK_DATE_AND_TIME_AVAILABLE` is true. Second: tuner RDS clock time | RDS allowed only if `FM_RDS_Clocktime_enabled` (bench and image: 0) |
 
@@ -659,11 +667,70 @@ Answers, with their basis:
   than 1.5 s, or the system clock more than 0.5 s, from the expected value. It is a re-check period: the service has
   no upper bound on how far trusted time may move the clock. `RDS_CLOCK_TIME_MAX_DIFF` (5 minutes) limits RDS local
   time only (step 3). The half-hour step is the rounding of the time-zone offset (step 5).
-- **Unknown:** whether a location provider delivers fixes with `GPS_DATA_SOURCE` = 1 on this hardware; whether the HAL
+- **Unknown:** whether the GM location HAL passes fixes on to `GMLocationClient` with `GPS_DATA_SOURCE` = 1 (see
+  [Position and time sources](#position-and-time-sources)); whether the HAL
   emits `com.gm.rds_time` when the calibration is 0; the zone id actually chosen for a given offset (a fixed-offset
   `GMT` zone has no daylight-saving rule); whether the AOSP time detectors also run (`services.jar` contains them and
   `framework-res` lists sources telephony, network, gnss with the GNSS time service enabled, but the system-server
   start-up method did not decompile).
+
+### Position and time sources
+
+Question: without the telematics module, which position or clock-time source can a calibration still reach?
+
+**One GNSS source serves both location stacks.** `vendor.harman.navsens@1.0-service` (libraries `libnavsens_pf.so`,
+`libnavsens_gm.so`, configuration `vendor/etc/navsens_config.json`) is the only GNSS HAL on the image. It registers
+the standard `android.hardware.gnss` `IGnss/default` (what `LocationManager`'s `gps` provider reads) and the vendor
+`INavsens`, which `vendor.gm.gmlocation@1.0-service` consumes. `IGMLocationService` is implemented by
+`GMLocationServiceImpl` in DelayedWKSApp (binder name `com.gm.server.location.NonMaskableLocationService`); it holds
+no source logic and relays that HAL's callbacks to `GMLocationClient`. The two stacks differ in route and permission,
+not in receiver.
+
+| `GNSS_DR_SRC` | Daemon variant | Position, time and satellites come from | Basis |
+|---|---|---|---|
+| 0 (image and bench; enum `TCP`) | `ext_gps`, log `TCP mode is requested` | Messages `Ext Position`, `Ext Position2` from the VIP microcontroller on IPC channel `/dev/ipc/ipc4` | Disassembly of `Positioning::updateActiveVariants`; configuration file; saved logcat (below) |
+| 1 (enum `CSM`; Java `DrType.ADR`) | `int_gps`, log `GPS mode is requested` | A u-blox receiver on `/dev/ttyACM0`, read by the daemon | Same function and file; not observed |
+
+- **"TCP" is not TCP/IP.** It is the name of the external source (read elsewhere in this repository as telematics
+  communication processor). Android opens no network or telematics endpoint for it: the fix arrives on the same
+  serial IPC to the VIP that carries vehicle data. The daemon's own TCP/IP code (a u-center server on the u-blox
+  path, a client transport class) is not in the `ext_gps` chain of the configuration.
+- **Which module the VIP takes that position from is inferred, not traced.** VIP firmware is outside the Android
+  image and was not read. The names point at the telematics module (`ExternalOnStarGPS`, frame
+  `TCICOnStarGPSPosition` in `diagnostics/GM_CAN_UDS_REFERENCE.md`).
+- **Observed, value 0:** `evidence/enumeration/Y175/raw/logcat.txt` (2026-01-17) has the daemon reporting
+  `Total satellites : 10, UsedInFix : 8` and the GM location HAL logging `.mDRSource = GNSS_DR_EXTERNAL`,
+  `.mFixType = _3D`, valid UTC, ten times a second; `Y175_VIP.log` of that day has `GNSS_DR_SRC=0`. Whether the
+  telematics module was connected in that session is not recorded.
+- **Value 1 has nothing to read on the Y175 bench unit.** Every saved VIP boot log has
+  `UBLOX is not supported in the current hardware`, two failed baud-rate polls ending `u-blox UART BR unknown`,
+  `Gyro Device Not present` and `Accel Device not present`, all with `GNSS_DR_SRC=0`; the owner reports the same
+  lines from a live boot with the value set to 1 (2026-11-28, log not saved here). The 2026-01-17 device list has no
+  `/dev/ttyACM0`. The probe result does not depend on the calibration.
+
+**Clock.** `TimeofDayService` has two trusted-time routes and no third:
+
+| `GPS_DATA_SOURCE` | Route | Depends on |
+|---|---|---|
+| 2 (image and bench) | Vehicle property `UTC` from the vehicle HAL | Whatever feeds that property (inferred: telematics) |
+| 1 | `GMLocationClient` fix time (rule `time.location_fix_source`) | The daemon's fix, so `GNSS_DR_SRC` and its source |
+| 0 | None | Remote real-time clock, manual entry |
+
+The service never calls `android.location.LocationManager` (41 files searched); no calibration routes the standard
+`gps`, `network` or fused provider into the clock.
+
+Consequences:
+
+- A calibration cannot add a receiver. Value 0 depends on what the VIP forwards; value 1 needs a u-blox receiver this
+  unit does not have.
+- `GPS_DATA_SOURCE` = 1 with `GNSS_DR_SRC` = 0 is the one untested combination that could matter: it takes time from
+  the external fix instead of the vehicle property. It helps only if that fix still arrives without the telematics
+  module, and only if the GM location HAL publishes it (its publish step was not disassembled).
+- **Not explained by this trace:** the owner's report that Google Maps shows a correct position with the telematics
+  module disconnected. If the `gps` provider had a fix then, the VIP has a position source other than that module and
+  the combination above would see it too. If the position came from the `network` or fused provider (Wi-Fi based),
+  no GNSS source is involved and nothing here can use it for time. `adb shell dumpsys location`, or logcat tags
+  `NAVD` and `GM_LOCATION`, taken with the module disconnected, separates the two.
 
 ### Not covered
 
@@ -966,7 +1033,9 @@ and plan a bench observation for any row that matters.
 - Rules describe the named code path only. Other components can override or duplicate them.
 - Read sites come from pattern matching on jadx 1.5.7 output, not data-flow analysis. Receiver type was resolved for
   698 of 706 direct reads; the other 8 sit in files that use calibrations.
-- Native evidence comes from `nm`, `objdump` and string scans of x86-64 binaries. Nothing native was decompiled.
+- Native evidence comes from `nm`, `objdump` and string scans of x86-64 binaries. One native function was
+  disassembled (`Positioning::updateActiveVariants` in `libnavsens_gm.so`, rule `gnss.source_select`); nothing else
+  native was decompiled, and build_map.py checks Java anchors only.
 - 174 resource-overlay packages and the Google prebuilt apps were not examined for calibration-dependent behaviour.
 - The scan covers the Y175 image. Y181 values match for shared IDs; Y181 code was not re-scanned.
 - Rule anchors check that text exists, not that the logic is unchanged. Re-read the code for another build.
