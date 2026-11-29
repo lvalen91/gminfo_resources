@@ -446,6 +446,15 @@ Sideloaded apps (`untrusted_app`) are in `base_typeattr_196` which grants:
 > but note Y175 is currently in device/adb role and `com.gm.usbmountreceiver` (`USBMountRecv.apk`) is
 > present in `pkg_system` [pkg_system.txt].*
 
+**GM's WLAN service being SELinux-blocked doesn't mean Wi-Fi/Bluetooth access is blocked for a 3P app.**
+`com.poc.gmwlan` above confirms only that GM's own custom WLAN binder service is unreachable. Separate
+live-Y175 testing (2026-11-28) found that the *standard* AOSP `WifiManager.startLocalOnlyHotspot()` API
+and the standard `android.bluetooth.*` SDK (RFCOMM/SDP/pairing) both work for an ordinary sideloaded
+app, needing only `ACCESS_FINE_LOCATION` and the usual Bluetooth runtime permissions respectively —
+neither touches GM's WLAN service or any GM-specific code path. See
+`analysis/third_party_access.md` ("Bluetooth: Accessible via Standard SDK" and "Wi-Fi: GM Service
+Blocked, Standard Hotspot API Accessible") for the full detail.
+
 **USB port role is CAN-controlled.** A dedicated `usb_roleswitch` SELinux domain (communicates over CAN socket) writes to `sysfs_usb_role_writeable` — the USB port can switch between host (CarPlay/AA adapter) and device (ADB) mode programmatically based on vehicle CAN state.
 
 **`ro.boot.selinux=permissive` vs. `getenforce` discrepancy:** On Y181, `all_properties.txt` reports `[ro.boot.selinux]: [permissive]` (the bootloader cmdline value) while `selinux_status.txt` reports `Enforcing` at runtime. This is *likely* standard Android behavior for `user` builds (inference; the 2026-11-12 Y181 cmdline also carries a later `enforcing=1`/`androidboot.selinux=enforcing` pair, so the mechanism is not isolated), not a GM-specific mechanism: a production `user` build (`ro.build.type=user`, `ro.debuggable=0` — both true here) ignores the `androidboot.selinux=permissive` cmdline and boots Enforcing regardless. No explicit `setenforce` override exists in any init.rc on the partition (`grep -i setenforce` across the vendor/system init files returns nothing). Treat Y181 as Enforcing at runtime.

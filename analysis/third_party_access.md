@@ -13,6 +13,8 @@
 |-----|-------------------|--------|
 | **Intel Media SDK (Video)** | **YES** (indirect) | Standard Android MediaCodec API; the Intel Media SDK (MFX) is abstracted behind Android's codec framework |
 | **Intel IAS SmartX (Audio)** | **NO** | Below HAL barrier, not exposed; Intel IAS SmartX, Intel SST, and audio routing are not directly accessible, and apps are limited to the standard Android AudioTrack/AudioRecord APIs |
+| **Bluetooth (pairing, SDP, RFCOMM)** | **YES** | Standard `android.bluetooth.*` SDK only; ordinary runtime permissions (`BLUETOOTH_CONNECT`/`BLUETOOTH_SCAN`/`BLUETOOTH_ADVERTISE`), no `BLUETOOTH_PRIVILEGED` |
+| **Wi-Fi Local Hotspot (`WifiManager.startLocalOnlyHotspot()`)** | **YES** | Standard AOSP framework API; only `ACCESS_FINE_LOCATION` needed. Separate from GM's own WLAN service (SELinux-blocked) and GM's branded tethering (needs `TETHER_PRIVILEGED`) — see Wi-Fi section below |
 
 ---
 
@@ -396,6 +398,149 @@ AudioAttributes callAttrs = new AudioAttributes.Builder()
 
 ---
 
+## Bluetooth: Accessible via Standard SDK
+
+### Overview
+
+Unlike GM's own WLAN binder service (blocked — see [SELinux Context](#selinux-context) below),
+ordinary Bluetooth pairing, SDP service advertisement/discovery, and RFCOMM socket connections are
+reachable by a sideloaded third-party app through nothing but the standard `android.bluetooth.*`
+public SDK — no AIDL/binder call into any GM-specific service, no SELinux-gated resource, no signature
+permission. This is an entirely new finding for this doc; there is no prior Bluetooth entry to
+reconcile against.
+
+> `[C] live-Y175 2026-11-28: a sideloaded, ordinary-signed test APK (package `com.btprobe.test`,
+> installed via plain `adb install` — no Play-Store-style install path, no `android:sharedUserId`),
+> requesting only the ordinary Android 12+ granular runtime permissions `BLUETOOTH_CONNECT`,
+> `BLUETOOTH_SCAN` (with `neverForLocation`), and `BLUETOOTH_ADVERTISE` — no `BLUETOOTH_PRIVILEGED`,
+> no signature permission — confirmed the capabilities below, all via public `android.bluetooth.*`
+> classes, no AIDL/binder call into any GM-specific service. Tested on build
+> `gm/full_gminfo37_gb/gminfo37:12/W213E-Y175.5.2-SIHM22B-383.1/213:user/release-keys` by a *separate*
+> Claude Code bench session using plain `adb install` — not this repo's own `gm_bench_agent` harness.*
+
+### Confirmed capabilities
+
+| Capability | API | Result |
+|---|---|---|
+| SDP service advertisement + RFCOMM listen | `BluetoothAdapter.listenUsingInsecureRfcommWithServiceRecord(name, uuid)` | Real SDP record registered; externally discoverable (`sdptool browse` from a separate Linux BT host) and externally connectable. OS dynamically assigned the RFCOMM channel (observed channel 4 in one run, 23 in another), with the SDP record correctly reflecting it. |
+| SDP advertisement under the CarPlay/iAP2 marker UUID | same API, UUID `00000000-deca-fade-deca-deafdecacaff` | Advertised and discovered successfully (see cross-reference note below). |
+| Live SDP query against a bonded peer | `BluetoothDevice.fetchUuidsWithSdp()` + `ACTION_UUID` broadcast | Confirmed as a real live query, not a cache read — a just-added remote UUID was returned. |
+| Outbound RFCOMM client | `BluetoothDevice.createRfcommSocketToServiceRecord(uuid)` + `.connect()` | Confirmed working bidirectionally against the listener path above. |
+| Pairing/bonding | Radio's native "Add Phone" Bluetooth Settings UI (phone-initiated discoverability model) | Completed end-to-end with an external Linux BT device via standard SSP numeric-comparison pairing (passkey confirmed both sides); reached `Paired: yes` / `Bonded: yes`. |
+
+No GM-specific permission, binder call, or privileged access was required anywhere in bonding, SDP
+advertise/discover (either direction), or RFCOMM connect (either direction).
+
+> **Cross-reference, not new information:** the iAP2 marker UUID itself
+> (`00000000-deca-fade-deca-deafdecacaff`) and CarPlay's use of iAP2 are already documented in this
+> repo under `projection/cluster_navigation.md` and `projection/cluster_maneuver_mapping.md`. What is
+> new here is only the permission-model fact — a sideloaded app can advertise/discover under that UUID
+> with no special access — not the UUID or the protocol.
+
+### Native projection stack appears passive to ordinary Bluetooth activity
+
+> `[C] live-Y175 2026-11-28: with a bonded, trusted external device advertising the real iAP2 SDP UUID,
+> GM's own native CarPlay/Android Auto service processes (`CarPlayService` and siblings, in
+> `com.gm.domain.server.delayed`) remained running and bound throughout, but showed no observable
+> reaction — no outbound connection attempt, no SDP lookup — across BT power-cycling and an extended
+> (25+ second) held-open ACL connection. Caveat: the peer was a generic Linux BlueZ device presenting
+> the correct SDP/UUID signal, not a real iPhone, and this did not attempt to replicate any
+> Apple-proprietary EIR/BLE manufacturer-specific advertisement data a genuine iPhone might also emit
+> as a separate detection signal — solid for the tested signal, not an exhaustive negative.*
+
+### Profile auto-connect is narrower than bonding alone
+
+> `[C] live-Y175 2026-11-28: a bonded external device was given a real Hands-Free Audio-Gateway SDP
+> record (UUID `0000111F`). The radio's own per-device Bluetooth profile connection-policy state
+> (`dumpsys bluetooth_manager`) showed the `HEADSET_CLIENT` policy stayed at its default "undecided"
+> value — not auto-enabled — even after the radio's SDP cache for that peer was confirmed refreshed to
+> include the new UUID. I.e. simply bonding + presenting an AG-capable service does not by itself cause
+> the native Bluetooth stack to auto-connect Hands-Free, and by extension does not activate GM's native
+> Phone/Call UI or voice-assist for that device. Two unrelated profiles, `PBAP_CLIENT`/`MAP_CLIENT`, DID
+> auto-enable at initial bonding time — flagged here as a narrower, separate behavior
+> (contacts/messages access, not call/voice-assist).*
+
+### Code Example
+
+```java
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothServerSocket;
+import java.util.UUID;
+
+// No BLUETOOTH_PRIVILEGED, no signature permission -- just the ordinary
+// Android 12+ runtime permissions BLUETOOTH_CONNECT/BLUETOOTH_SCAN/BLUETOOTH_ADVERTISE.
+UUID iap2Uuid = UUID.fromString("00000000-deca-fade-deca-deafdecacaff");
+
+BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+BluetoothServerSocket serverSocket =
+    adapter.listenUsingInsecureRfcommWithServiceRecord("MyService", iap2Uuid);
+
+// OS assigns the RFCOMM channel and publishes a real SDP record; accept() blocks
+// until an external device connects.
+```
+
+---
+
+## Wi-Fi: GM Service Blocked, Standard Hotspot API Accessible
+
+### Overview
+
+This section **extends, and does not contradict**, the GM WLAN binder-service finding already
+documented under [SELinux Context](#selinux-context) ("Both doors are shut on Y175"). That finding is
+specific to GM's own custom WLAN service and is unchanged by anything below. Live-Y175 bench testing,
+2026-11-28, adds a third, previously-unexamined path — because "can a third-party app reach GM's WLAN
+service" and "can a third-party app get Wi-Fi access-point capability at all" turn out to have
+different answers: the standard AOSP framework exposes its own, unrelated hotspot API that never calls
+into `gm.wifi.IGMWlanService` or anything else GM-specific.
+
+| # | Path | Needs | Reachable by `untrusted_app`? |
+|---|---|---|---|
+| 1 | GM's own WLAN binder service, `gm.wifi.IGMWlanService` (binder service #69) | — | **NO** -- SELinux-blocked (`gm_domain_service` denies even `find()`); no GM-owned permission contains `wifi`/`wlan`/`tether` either. *(Already documented above, unchanged.)* |
+| 2 | GM's own branded tethered-hotspot feature | `TETHER_PRIVILEGED` (`signature\|privileged`) | **NO** -- held only by `com.gm.domain.server.delayed`; no sideloaded app can hold a `signature\|privileged` permission. *(New, but consistent with #1 -- a second closed door, specific to the GM-branded path.)* |
+| 3 | Standard AOSP `WifiManager.startLocalOnlyHotspot()` | `ACCESS_FINE_LOCATION` (ordinary runtime permission) | **YES** -- pure platform code, no GM involvement. *(New -- this is the path that actually answers "can a 3P app get an AP.")* |
+
+### Confirmed details
+
+> `[C] live-Y175 2026-11-28: `WifiManager.startLocalOnlyHotspot(callback, handler)` succeeded for the
+> unprivileged `com.btprobe.test` test app, requiring only `ACCESS_FINE_LOCATION` plus the ordinary,
+> non-runtime-prompted `ACCESS_WIFI_STATE`/`CHANGE_WIFI_STATE`. Confirmed by a *separate* Claude Code
+> bench session (sideloaded APK via plain `adb install`), not this repo's own `gm_bench_agent` harness,
+> on the same physical Y175 bench radio this doc documents.*
+
+- **Works even from Wi-Fi fully off.** Succeeded starting from the main Wi-Fi radio powered off
+  (`wifi_on=0`) -- the API brought up whatever radio state it needed on its own, no other intervention
+  needed. This matches the API's documented purpose: it exists specifically so apps can get a local AP
+  without the privileged `setWifiEnabled()`/tethering path that has been closed to ordinary apps since
+  Android 10.
+- **Foreground-only, by Android's own location enforcement -- not a GM restriction.** Invoking from a
+  background `BroadcastReceiver` context failed with a `SecurityException` citing missing
+  Coarse/Fine Location, even with the permission grant confirmed present. This is Android's
+  foreground/background location-access enforcement, not a real permission gap -- worth stating
+  precisely since it could otherwise look like a false negative.
+- **Mutually exclusive with GM's own hotspot, by stock AOSP design.** Failed with
+  `ERROR_INCOMPATIBLE_MODE` ("Cannot start localOnlyHotspot when WiFi Tethering is active") while GM's
+  own tethered hotspot feature was simultaneously running. This is a stock AOSP platform restriction
+  (no two simultaneous access points via this specific API), not anything GM-specific; with GM's
+  hotspot off, `startLocalOnlyHotspot()` succeeds cleanly. The device reports
+  `isStaApConcurrencySupported=true`, a separate capability (STA+AP concurrency, not AP+AP).
+- **End-to-end confirmed, twice, in separate runs.** A real external device joined the resulting
+  independent AP (platform-generated `AndroidShare_XXXX`-style SSID and WPA2 passphrase), received a
+  DHCP lease, and was confirmed as a connected client in the radio's own `dumpsys wifi` state. GM's own
+  native SoftAP state (observed separately, in an earlier comparison run where it was the one active)
+  was confirmed completely unaffected by the LocalOnlyHotspot activity.
+- **Ordinary TCP works over the resulting link.** A plain `java.net.ServerSocket`/`Socket` connection
+  was confirmed working bidirectionally over this independent AP's network from an external device --
+  ordinary Java networking, no special API, works automatically once the interface/route exists. (Which
+  port(s) are reachable through the platform's own firewall is out of scope here -- see
+  `platform/ethernet_networking.md` and `platform/security.md` for that.)
+
+**Bottom line:** GM's own WLAN service and GM's own branded tethering remain closed to third-party apps
+exactly as already documented above. But neither is the same question as "can a third-party app create
+a Wi-Fi access point" -- the standard AOSP `startLocalOnlyHotspot()` path answers yes, with nothing
+more than an ordinary location permission.
+
+---
+
 ## Comparison: Video vs Audio Access
 
 | Aspect | Video (Intel Media SDK) | Audio (Intel IAS SmartX) |
@@ -449,6 +594,12 @@ Third-party apps are sandboxed as `untrusted_app` and can only access:
 > pm-grantable — there is no permission to request and the binder path is SELinux-blocked. Both
 > doors are shut on Y175.*
 
+> **See also:** the [Wi-Fi section](#wi-fi-gm-service-blocked-standard-hotspot-api-accessible) above
+> extends this finding -- GM's WLAN service stays blocked exactly as stated here -- with a second,
+> parallel closed door (GM's own branded tethering needs `TETHER_PRIVILEGED`) and a third, unrelated,
+> open path (the standard AOSP `WifiManager.startLocalOnlyHotspot()` API), which answers the practical
+> "can a 3P app get a Wi-Fi AP" question that this GM-specific finding does not.
+
 ---
 
 ## Recommendations for Third-Party Developers
@@ -468,6 +619,14 @@ Third-party apps are sandboxed as `untrusted_app` and can only access:
 3. **Use 48000 Hz Sample Rate** - Native rate, no resampling
 4. **Accept AudioPolicy's routing decision; do not attempt to override it.**
 5. **Test on Actual Hardware** - Audio behavior varies by OEM
+
+### Bluetooth/Wi-Fi Applications
+
+1. **Use Standard SDK Classes Only** - `android.bluetooth.*` RFCOMM/SDP and `WifiManager.startLocalOnlyHotspot()` both work for a sideloaded app; neither needs a GM-specific API or binder call
+2. **Request Only the Ordinary Runtime Permissions** - `BLUETOOTH_CONNECT`/`BLUETOOTH_SCAN`/`BLUETOOTH_ADVERTISE` for Bluetooth, `ACCESS_FINE_LOCATION` for `startLocalOnlyHotspot()` - no privileged or signature permission is needed or obtainable
+3. **Call `startLocalOnlyHotspot()` from a Foreground Activity** - a background `BroadcastReceiver` context fails with a `SecurityException` even with the permission granted; this is Android's own foreground/background location enforcement, not a platform restriction to work around
+4. **Expect `ERROR_INCOMPATIBLE_MODE` if GM's Own Hotspot is Active** - stock AOSP behavior (one AP at a time via this API), not GM-specific; retry once GM's hotspot is off
+5. **Do Not Expect GM's WLAN Service or Branded Tethering to Be Reachable** - both remain closed to third-party apps (SELinux-blocked service; `TETHER_PRIVILEGED`-gated tethering) - use the standard APIs above instead
 
 ---
 
