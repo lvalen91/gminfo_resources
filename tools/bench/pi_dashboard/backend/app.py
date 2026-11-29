@@ -26,7 +26,8 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from . import (calibration, can_uds, canbus, candecode, capture, config, controls, diagdata, elk,
-               ltz_ref, pi_host, sequences, system_status, terminals, tier2, uart, vehicle_state)
+               ltz_ref, pi_host, repeater, sequences, system_status, terminals, tier2, uart,
+               vehicle_state)
 from .uds import UDSClient, UDSError
 
 app = FastAPI(title="GM Info 3.7 Bench Dashboard", version="1.0",
@@ -54,6 +55,7 @@ async def _startup():
 @app.on_event("shutdown")
 async def _shutdown():
     await CAPTURE.shutdown()   # clean stop + unmount first; bounded, never raises
+    await repeater.REPEATER.shutdown()  # end every named co-send repeat (no bus/systemctl action)
     await sequences.shutdown()
     await CAN_DECODER.stop()
     await CAN.stop()
@@ -86,7 +88,13 @@ async def api_meta():
                              "tools/bench/bench_can/replay_can_keepalive.py)", "sequences": list(sequences.SEQUENCES),
                 "decode": "GET /api/can/decode decodes already-flowing frames through a vendored "
                           "opendbc CANParser against backend/gm_bench.dbc (BENCH-VERIFIED signals "
-                          "only); read-only, never transmits."},
+                          "only); read-only, never transmits.",
+                "repeat": "POST /api/can/repeat/<name>/start {can_id, data, interval_secs} runs a "
+                          "server-side named periodic CO-SEND of one frame (keepalive never "
+                          "paused; survives browser reloads, ends on dashboard restart); "
+                          "POST /api/can/repeat/<name>/stop ends it; GET /api/can/repeat lists "
+                          "active repeats with their last-send result. The Controls tab's "
+                          "power-mode repeat uses the name 'power-mode'."},
         "uds": {"endpoint": f"{config.DIAG_HOST}:{config.DIAG_PORT}", "transport": "custom GM 8-byte header (not DoIP)",
                 "tester": f"{config.UDS_TESTER:04X}", "ecu": f"{config.UDS_ECU:04X}", "vlan": "vlan4 via eth0.4",
                 "can5": f"raw ISO-TP on {config.CAN_IFACE} to ECU 0x80 ({can_uds.REQ_ID:08X} -> "
@@ -235,6 +243,29 @@ class CanSendBody(BaseModel):
     pause_keepalive: bool = True  # False = co-send alongside the keepalive (for periodic re-assert)
 
 
+def _parse_can_frame(can_id: str, data_hex: str, extended: bool | None) -> tuple[int, bytes, bool]:
+    """Validate a hex id + hex data (+ optional extended flag) into (id, bytes, extended),
+    raising 400 on bad input. Shared by /api/can/send and /api/can/repeat/{name}/start."""
+    try:
+        cid = int(can_id.strip().lower().removeprefix("0x"), 16)
+    except ValueError:
+        raise HTTPException(400, "can_id must be hex, e.g. '284' or '14DA80F1'")
+    if cid < 0:
+        raise HTTPException(400, "can_id must be non-negative")
+    try:
+        data = bytes.fromhex(data_hex.replace(" ", "").replace(",", ""))
+    except ValueError:
+        raise HTTPException(400, "data must be hex bytes, e.g. '00 11 22' (max 8)")
+    if len(data) > 8:
+        raise HTTPException(400, "classic CAN frame carries at most 8 data bytes")
+    ext = extended if extended is not None else cid > 0x7FF
+    if ext and cid > 0x1FFFFFFF:
+        raise HTTPException(400, "extended (29-bit) id must be <= 0x1FFFFFFF")
+    if not ext and cid > 0x7FF:
+        raise HTTPException(400, "standard (11-bit) id must be <= 0x7FF; set extended=true for 29-bit")
+    return cid, data, ext
+
+
 @app.post("/api/can/send", tags=["can"])
 async def can_send(body: CanSendBody):
     """Transmit ONE arbitrary classic-CAN frame on can0. One-shot: pauses the keepalive,
@@ -242,27 +273,57 @@ async def can_send(body: CanSendBody):
     not take over the bus). Max 8 data bytes. 11-bit id by default; 29-bit when the id
     exceeds 0x7FF or extended=true. This is a raw send with no verified-signal check -- the
     caller is responsible for what it puts on the bus."""
-    try:
-        cid = int(body.can_id.strip().lower().removeprefix("0x"), 16)
-    except ValueError:
-        raise HTTPException(400, "can_id must be hex, e.g. '284' or '14DA80F1'")
-    if cid < 0:
-        raise HTTPException(400, "can_id must be non-negative")
-    try:
-        data = bytes.fromhex(body.data.replace(" ", "").replace(",", ""))
-    except ValueError:
-        raise HTTPException(400, "data must be hex bytes, e.g. '00 11 22' (max 8)")
-    if len(data) > 8:
-        raise HTTPException(400, "classic CAN frame carries at most 8 data bytes")
-    extended = body.extended if body.extended is not None else cid > 0x7FF
-    if extended and cid > 0x1FFFFFFF:
-        raise HTTPException(400, "extended (29-bit) id must be <= 0x1FFFFFFF")
-    if not extended and cid > 0x7FF:
-        raise HTTPException(400, "standard (11-bit) id must be <= 0x7FF; set extended=true for 29-bit")
+    cid, data, extended = _parse_can_frame(body.can_id, body.data, body.extended)
     try:
         return await sequences.send_one_frame("raw", cid, data, extended, body.pause_keepalive)
     except Exception as e:
         raise HTTPException(500, f"{type(e).__name__}: {e}")
+
+
+# --- server-side named repeat (periodic co-send); see backend/repeater.py ---------
+class CanRepeatBody(BaseModel):
+    can_id: str           # hex, e.g. "284" or "14DA80F1"
+    data: str = ""        # hex bytes (<=8)
+    extended: bool | None = None  # None = auto (id > 0x7FF -> 29-bit extended)
+    interval_secs: float  # seconds between co-sends (1..3600); first co-send after one interval
+    label: str | None = None  # optional free-text tag for status displays (e.g. the power mode)
+
+
+@app.get("/api/can/repeat", tags=["can"])
+async def can_repeat_status():
+    """List the active server-side named repeats with each one's last co-send result
+    (ok/error + timestamp) and ok/failed counters. Read-only: never transmits."""
+    return {"repeats": repeater.REPEATER.status(),
+            "limits": {"min_interval_secs": repeater.MIN_INTERVAL_S,
+                       "max_interval_secs": repeater.MAX_INTERVAL_S,
+                       "max_repeats": repeater.MAX_REPEATS}}
+
+
+@app.post("/api/can/repeat/{name}/start", tags=["can"])
+async def can_repeat_start(name: str, body: CanRepeatBody):
+    """Start (or replace) the server-side named repeat `name`: CO-SEND one classic-CAN frame
+    on can0 every interval_secs, alongside the running keepalive -- exactly what POST
+    /api/can/send with pause_keepalive=false does once, on a backend-owned timer. The
+    keepalive service is never paused/stopped/restarted and a running continuous sequence
+    is never ended. The first co-send happens one interval after this call (the caller has
+    normally just sent the frame itself, e.g. the power-mode execute). Survives browser
+    reloads and WebSocket disconnects; ends on stop or dashboard restart. Starting a name
+    that is already running replaces it (never two senders for one name). Same raw-send
+    permissiveness as /api/can/send: the caller is responsible for what it puts on the bus."""
+    cid, data, extended = _parse_can_frame(body.can_id, body.data, body.extended)
+    try:
+        return await repeater.REPEATER.start(name, cid, data, extended, body.interval_secs,
+                                             label=body.label)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/can/repeat/{name}/stop", tags=["can"])
+async def can_repeat_stop(name: str):
+    """Stop the server-side named repeat `name` (waits for an in-flight co-send to finish,
+    so no frame from it goes out after this returns). Idempotent. Never transmits and never
+    touches the keepalive service."""
+    return await repeater.REPEATER.stop(name)
 
 
 # ============================ Vehicle state (engine power mode / gear) ========

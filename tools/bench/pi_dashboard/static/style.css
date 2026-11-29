@@ -354,6 +354,7 @@ td.mono, .mono { font-family: var(--mono); }
 .pkg-uninstall:hover { background: color-mix(in srgb, var(--bad) 30%, transparent); }
 .pkg-uninstall:disabled { opacity: .4; cursor: default; }
 .live-badge { font-size: 11px; align-self: center; }
+.live-badge.bad { color: var(--bad); }
 .seg-btn.live-active { box-shadow: inset 0 0 0 2px var(--ok); border-color: var(--ok); }
 .can-send { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
 .can-send label:not(.switch-label) { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }

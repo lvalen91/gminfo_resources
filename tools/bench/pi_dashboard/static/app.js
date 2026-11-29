@@ -556,14 +556,19 @@ async function loadVehiclePowerModes() {
       // still calls both -- it just never shows the user a popup to click through.
       b.onclick = () => selectPowerMode(b);
     });
+    // Reflect a server-side repeat that is still running (e.g. after a page reload).
+    refreshPmRepeat();
   } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
 }
 // Repeat-send: hold the selected power mode by CO-SENDING its frame on an interval
 // (No/5/10/15 s). The initial select goes through the verified plan->execute (pauses the
-// keepalive once); each repeat co-sends the same frame via /api/can/send with
-// pause_keepalive=false, so it never cycles the keepalive/interface (which would thrash
-// the bus and drop frames).
-let _pmRepeatSecs = 0, _pmRepeatFrame = null, _pmRepeatTimer = null;
+// keepalive once); the repeat itself is a SERVER-SIDE named repeat ("power-mode",
+// backend/repeater.py) that co-sends the same frame with the keepalive never paused, so
+// it never cycles the keepalive/interface. It used to be a browser setInterval, which
+// silently stopped on a reload / backgrounded tab; now it lives in the backend and this
+// page only starts/stops it and shows its real state (refreshPmRepeat).
+const PM_REPEAT_NAME = "power-mode";
+let _pmRepeatSecs = 0, _pmRepeatFrame = null, _pmRepeatMode = null;
 async function selectPowerMode(b) {
   const mode = b.dataset.mode;
   const buttons = $$("#vehiclePowerModes button[data-mode]");
@@ -582,20 +587,78 @@ async function selectPowerMode(b) {
   renderExecResult($("#vehicleOut"), null, result);
   // Arm the repeat only for a mode that was actually set: a failed execute must not
   // start re-asserting a frame that never took (the previous repeat, if any, carries on).
-  if (ok) { _pmRepeatFrame = frame; restartPmRepeat(); }
+  if (ok) { _pmRepeatFrame = frame; _pmRepeatMode = mode; await restartPmRepeat(); }
 }
-function restartPmRepeat() {
-  clearInterval(_pmRepeatTimer); _pmRepeatTimer = null;
-  if (_pmRepeatSecs > 0 && _pmRepeatFrame)
-    _pmRepeatTimer = setInterval(() => {
-      api("/can/send", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ..._pmRepeatFrame, pause_keepalive: false }) }).catch(() => {});
-    }, _pmRepeatSecs * 1000);
+// Bring the server-side repeat in line with the current selection: start/replace it with
+// the current frame + interval, or stop it for "No". Start replaces any running
+// "power-mode" repeat server-side, so there is never more than one sender for it.
+async function restartPmRepeat() {
+  try {
+    if (_pmRepeatSecs > 0 && _pmRepeatFrame) {
+      await api(`/can/repeat/${PM_REPEAT_NAME}/start`, { method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ..._pmRepeatFrame, interval_secs: _pmRepeatSecs, label: _pmRepeatMode }) });
+    } else if (_pmRepeatSecs === 0) {
+      await api(`/can/repeat/${PM_REPEAT_NAME}/stop`, { method: "POST" });
+    }
+    // (secs > 0 with no frame yet: just remembered; it starts on the next mode select)
+  } catch (e) {
+    // Never swallow it: show the failure where the mode-select result goes (the status
+    // badge below is then refreshed with what the server is really running).
+    renderExecResult($("#vehicleOut"), null, new Error("repeat-send request failed — " + e.message));
+    console.error("power-mode repeat:", e);
+  }
+  await refreshPmRepeat();
 }
 function setPmRepeat(secs) {
   _pmRepeatSecs = secs;
   $$("#pmRepeat button[data-repeat]").forEach(x => x.classList.toggle("sel", +x.dataset.repeat === secs));
-  restartPmRepeat();
+  return restartPmRepeat();
+}
+// Reflect the REAL server-side repeat state (it outlives this page): on load, so a reload
+// shows a still-running repeat instead of resetting to "No", and on the Controls-tab poll
+// (GET /api/can/repeat is read-only, it never transmits). The status badge shows the last
+// co-send's outcome, so a failing repeat is visible instead of silently swallowed.
+let _pmRepeatRefreshSeq = 0;  // only the newest reply is applied (a poll and a start/stop can overlap)
+async function refreshPmRepeat() {
+  const badge = $("#pmRepeatStatus");
+  const seq = ++_pmRepeatRefreshSeq;
+  try {
+    const { repeats } = await api("/can/repeat", { timeout: 4000 });
+    if (seq !== _pmRepeatRefreshSeq) return;  // a newer refresh is in flight
+    const r = (repeats || []).find(x => x.name === PM_REPEAT_NAME && x.running);
+    if (r) {
+      // Adopt the server's frame/interval/mode: a later interval change re-starts the
+      // same frame, and the UI never claims a different interval than what is running.
+      _pmRepeatSecs = r.interval_secs;
+      _pmRepeatFrame = { can_id: r.can_id, data: r.data_hex, extended: r.extended };
+      _pmRepeatMode = r.label || null;
+      $$("#pmRepeat button[data-repeat]").forEach(x => x.classList.toggle("sel", +x.dataset.repeat === r.interval_secs));
+      if (r.label) $$("#vehiclePowerModes button[data-mode]").forEach(x => x.classList.toggle("sel", x.dataset.mode === r.label));
+    }
+    if (!badge) return;
+    if (!r) {
+      badge.textContent = _pmRepeatSecs > 0 ? "repeat: not running (starts on next mode select)" : "repeat: off";
+      badge.title = "no server-side power-mode repeat is running";
+      badge.classList.add("muted"); badge.classList.remove("bad");
+      return;
+    }
+    const what = `${r.label || r.can_id + "#" + r.data_hex} every ${r.interval_secs}s`;
+    const lr = r.last_result;
+    let last = "no send yet", bad = false;
+    if (lr) {
+      const agoS = Math.max(0, Math.round(Date.now() / 1000 - lr.at));
+      last = lr.ok ? `last ok ${agoS}s ago` : `last FAILED ${agoS}s ago`;
+      bad = !lr.ok;
+    }
+    badge.textContent = `repeat: ${what} · ${last}`;
+    badge.title = `server-side repeat "${r.name}" (co-send, keepalive not paused): ${r.sends_ok} ok / ${r.sends_failed} failed`
+      + (lr && !lr.ok ? ` — last error: ${lr.error || "unknown"}` : "") + (r.error ? ` — ${r.error}` : "");
+    badge.classList.toggle("muted", !bad); badge.classList.toggle("bad", bad);
+  } catch (e) {
+    if (seq !== _pmRepeatRefreshSeq) return;
+    if (badge) { badge.textContent = "repeat: status unavailable"; badge.title = String(e); badge.classList.add("muted"); badge.classList.remove("bad"); }
+  }
 }
 // Live power-mode readback (UDS DID F085 on raw CAN5). This POLL TRANSMITS a UDS request
 // on can0 every 3 s while the Controls tab is open -- active, not passive observation.
@@ -618,8 +681,17 @@ async function pollActivePowerMode() {
     badge.textContent = "live: error"; badge.classList.add("muted"); clear();
   }
 }
-function startPowerModePoll() { pollActivePowerMode(); if (!_pmPoll) _pmPoll = setInterval(pollActivePowerMode, 3000); }
-function stopPowerModePoll() { clearInterval(_pmPoll); _pmPoll = null; }
+// The repeat-status poll rides along with the Controls tab (display only: GET
+// /api/can/repeat never transmits; the repeat itself runs server-side regardless).
+let _pmRepeatPoll = null;
+function startPowerModePoll() {
+  pollActivePowerMode(); if (!_pmPoll) _pmPoll = setInterval(pollActivePowerMode, 3000);
+  refreshPmRepeat(); if (!_pmRepeatPoll) _pmRepeatPoll = setInterval(refreshPmRepeat, 3000);
+}
+function stopPowerModePoll() {
+  clearInterval(_pmPoll); _pmPoll = null;
+  clearInterval(_pmRepeatPoll); _pmRepeatPoll = null;
+}
 async function loadVehicleGearPositions() {
   const wrap = $("#vehicleGearPositions");
   try {
