@@ -62,6 +62,12 @@ UART_PORTS = [
 
 # --- adb ------------------------------------------------------------------------
 ADB = os.environ.get("ADB", "adb")
+# Optional: bind the Pi's adb server to all interfaces (pibench-adb-lan.service, deploy/)
+# so a home-lab/VPN client can point ADB_SERVER_SOCKET at the Pi and run adb/scrcpy against
+# whichever device (USB or T1) the Pi already sees, instead of adb only listening on
+# 127.0.0.1. Off by default; toggled from the dashboard's adb panel.
+ADB_LAN_UNIT = "pibench-adb-lan.service"
+ADB_LAN_PORT = int(os.environ.get("ADB_LAN_PORT", "5037"))
 
 # --- server ---------------------------------------------------------------------
 BIND_HOST = os.environ.get("DASH_HOST", "127.0.0.1")

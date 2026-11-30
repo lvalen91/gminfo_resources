@@ -302,6 +302,21 @@
     </div>
     <div class="grid2">
       <div class="card">
+        <h2>adb server on the home-lab network</h2>
+        <p class="muted">Binds the Pi's adb server to all interfaces (default is loopback-only)
+          so a client elsewhere on the home-lab network or over VPN can run
+          <code>adb</code>/<code>scrcpy</code> against whichever device the Pi already sees
+          (USB or T1), without an adb server of its own. No additional auth beyond LAN/VPN
+          reachability -- off by default, same server the panels above already use.</p>
+        <div class="btnrow">
+          <button id="btnAdbLanEnable" class="primary">Enable</button>
+          <button id="btnAdbLanDisable">Disable</button>
+        </div>
+        <div id="adbLanStatus" class="exec-line"></div>
+        <pre id="adbLanOut" class="out"></pre>
+        <div id="scrcpySessions" class="exec-line"></div>
+      </div>
+      <div class="card">
         <h2>Install APK</h2>
         <form id="apkForm">
           <label>Target <select name="serial" id="apkSerial"></select></label>

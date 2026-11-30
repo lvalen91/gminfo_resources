@@ -603,6 +603,29 @@ async def adb_enable_t1():
     return await system_status.adb_enable_t1()
 
 
+@app.get("/api/adb/lan-server", tags=["adb"])
+async def adb_lan_server_status():
+    """Whether the Pi's adb server is bound to all interfaces (vs. loopback-only), and the
+    port -- for a home-lab/VPN client running `ADB_SERVER_SOCKET=tcp:<pi-ip>:<port> adb`
+    or scrcpy against this bench without an adb install of its own."""
+    return await pi_host.adb_lan_status()
+
+
+@app.post("/api/adb/lan-server/enable", tags=["adb"])
+async def adb_lan_server_enable():
+    return await pi_host.adb_lan_set(True)
+
+
+@app.post("/api/adb/lan-server/disable", tags=["adb"])
+async def adb_lan_server_disable():
+    return await pi_host.adb_lan_set(False)
+
+
+@app.get("/api/adb/scrcpy-sessions", tags=["adb"])
+async def adb_scrcpy_sessions():
+    return {"sessions": await system_status.scrcpy_sessions()}
+
+
 _PKG_RE = re.compile(r"[A-Za-z0-9._]+")
 
 

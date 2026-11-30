@@ -1,0 +1,18 @@
+[Unit]
+Description=adb server bound to all interfaces (home-lab/VPN access for adb/scrcpy clients)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=zeno
+# Kill any loopback-only adb server a plain `adb` invocation may have auto-spawned,
+# so this unit owns the port instead of failing to bind it.
+ExecStartPre=-/usr/bin/adb kill-server
+ExecStart=/usr/bin/adb -a -P 5037 nodaemon server
+Restart=on-failure
+RestartSec=2
+
+# Disabled (not WantedBy=multi-user.target) on purpose: this exposes adb to the whole
+# home-lab LAN with no auth, so it is started on demand from the dashboard's adb panel,
+# not on every boot.

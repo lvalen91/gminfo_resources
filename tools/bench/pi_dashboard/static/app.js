@@ -892,6 +892,8 @@ async function refreshT1() {
     $("#t1Status").innerHTML = `<h3>VLAN5 (adb/T1)</h3><table>${row(t.vlan5)}</table><h3>VLAN4 (diagnosticsd)</h3><table>${row(t.vlan4)}</table>`;
   } catch (e) { $("#t1Status").textContent = "error: " + e; }
   refreshAdb();
+  refreshAdbLan();
+  refreshScrcpySessions();
 }
 async function refreshAdb() {
   try {
@@ -913,12 +915,32 @@ async function refreshAdb() {
     }
   } catch (e) { $("#adbDevices").textContent = "error: " + e; }
 }
+async function refreshAdbLan() {
+  try {
+    const s = await api("/adb/lan-server");
+    $("#adbLanStatus").innerHTML = s.enabled
+      ? `<span class="tag ok">on</span> listening on all interfaces, port <span class="mono">${esc(s.port)}</span>`
+      : `<span class="tag mixed">off</span> loopback-only (unit ${esc(s.active)})`;
+  } catch (e) { $("#adbLanStatus").textContent = "error: " + e; }
+}
+async function refreshScrcpySessions() {
+  const el = $("#scrcpySessions");
+  if (!el) return;
+  try {
+    const { sessions } = await api("/adb/scrcpy-sessions");
+    el.innerHTML = sessions.length
+      ? `<span class="tag ok">active</span> ` + sessions.map(s =>
+          `<span class="mono">${esc(s.serial)}</span> (${esc(s.mode)})`).join(", ")
+      : `<span class="tag mixed">none</span> no scrcpy tunnel currently established`;
+  } catch (e) { el.textContent = "error: " + e; }
+}
 let _adbPoll = null;
 function startAdbPoll() {
   if (_adbPoll) return;
   // Self-heal the device list (and therefore the adb-shell dropdown) even if the
-  // user never revisits the T1/adb tab after a device appears or disappears.
-  _adbPoll = setInterval(refreshAdb, 5000);
+  // user never revisits the T1/adb tab after a device appears or disappears. Also keeps
+  // the LAN-adb-server and scrcpy-tunnel status live without needing a tab switch.
+  _adbPoll = setInterval(() => { refreshAdb(); refreshAdbLan(); refreshScrcpySessions(); }, 5000);
 }
 $("#btnConnectT1").onclick = async () => {
   try { await api("/adb/connect-t1", { method: "POST" }); }
@@ -937,6 +959,20 @@ $("#btnEnableT1").onclick = async () => {
   refreshT1();
 };
 $("#btnRefreshT1").onclick = refreshT1;
+async function setAdbLan(enable) {
+  const btn = enable ? $("#btnAdbLanEnable") : $("#btnAdbLanDisable");
+  const out = $("#adbLanOut");
+  btn.disabled = true;
+  out.textContent = (enable ? "enabling" : "disabling") + "...";
+  try {
+    const r = await api(`/adb/lan-server/${enable ? "enable" : "disable"}`, { method: "POST" });
+    out.textContent = JSON.stringify(r, null, 2);
+  } catch (e) { out.textContent = "error: " + e; }
+  btn.disabled = false;
+  refreshAdbLan();
+}
+$("#btnAdbLanEnable").onclick = () => setAdbLan(true);
+$("#btnAdbLanDisable").onclick = () => setAdbLan(false);
 $("#apkForm").onsubmit = async (e) => {
   e.preventDefault();
   $("#apkOut").textContent = "uploading + installing (may take a while)...";

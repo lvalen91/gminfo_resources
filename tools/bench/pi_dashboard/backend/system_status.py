@@ -75,6 +75,38 @@ async def adb_enable_t1() -> dict:
             "tcpip": tcpip_result, "connect": connect_result}
 
 
+async def scrcpy_sessions() -> list[dict]:
+    """Active scrcpy tunnels, detected from adb's own forward/reverse tables rather than a
+    device-side process-name guess: scrcpy names its abstract socket `scrcpy_<id>` on both
+    the forward and reverse paths (across versions), and these tunnels live on whichever
+    adb server the client used -- the same one this dashboard and a LAN/VPN client share
+    once `/api/adb/lan-server` is enabled. `adb reverse --list` is per-device (scrcpy
+    prefers `adb reverse`, falling back to `adb forward` e.g. with --force-adb-forward or
+    when reverse tunneling fails), so every connected device is checked.
+
+    This shows an established tunnel, not proof that scrcpy is actively streaming right
+    now -- a client that crashed without cleanup can leave one behind until adb notices
+    the connection drop."""
+    sessions = []
+    rc, out, _ = await _run(config.ADB, "forward", "--list", timeout=5)
+    for line in out.splitlines():
+        line = line.strip()
+        if line and "scrcpy" in line:
+            parts = line.split(None, 1)
+            sessions.append({"serial": parts[0], "mode": "forward",
+                             "spec": parts[1] if len(parts) > 1 else ""})
+    devices = await adb_devices()
+    for d in devices:
+        if d["state"] != "device":
+            continue
+        rc, out, _ = await _run(config.ADB, "-s", d["serial"], "reverse", "--list", timeout=5)
+        for line in out.splitlines():
+            line = line.strip()
+            if line and "scrcpy" in line:
+                sessions.append({"serial": d["serial"], "mode": "reverse", "spec": line})
+    return sessions
+
+
 _PKG_LINE = re.compile(r"^package:(\S+?)(?:\s+installer=(\S+))?$")
 
 

@@ -304,6 +304,26 @@ async def nginx_config_ok() -> tuple[bool, str]:
     return rc == 0, _last_line(err) or _last_line(out)
 
 
+# ============================ LAN-exposed adb server =============================
+# config.ADB_LAN_UNIT (deploy/pibench-adb-lan.service) binds the Pi's adb server to all
+# interfaces instead of 127.0.0.1, so a home-lab or VPN client can run
+# `ADB_SERVER_SOCKET=tcp:<pi-ip>:<port> adb/scrcpy` against whatever device (USB or T1)
+# the Pi already sees. No auth beyond LAN/VPN reachability -- off by default, toggled here.
+async def adb_lan_status() -> dict:
+    st = (await unit_states([config.ADB_LAN_UNIT])).get(config.ADB_LAN_UNIT, {"active": "unknown"})
+    return {"unit": config.ADB_LAN_UNIT, "port": config.ADB_LAN_PORT,
+            "active": st.get("active"), "enabled": st.get("active") == "active"}
+
+
+async def adb_lan_set(enable: bool) -> dict:
+    r = await _sudo([SYSTEMCTL, "start" if enable else "stop", config.ADB_LAN_UNIT])
+    status = await adb_lan_status()
+    want = "active" if enable else "inactive"
+    ok = r["ok"] and status["active"] == want
+    return {"ok": ok, "action": "start" if enable else "stop", "result": r, "status": status,
+            "error": r["error"] or (None if ok else f"unit is {status['active']} after {'start' if enable else 'stop'}")}
+
+
 # ============================ restart / reboot ==================================
 async def restart(target: str) -> dict:
     spec = TARGETS[target]
