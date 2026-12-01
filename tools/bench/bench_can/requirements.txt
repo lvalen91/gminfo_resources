@@ -1,0 +1,5 @@
+# Bench CAN tools venv (/opt/pibench/venv). Install: pip install -r requirements.txt
+python-can>=4.5
+can-isotp>=2.0
+pyusb>=1.2
+libusb-package>=1.0
