@@ -29,6 +29,10 @@ CAN_IFACE = os.environ.get("CAN_IFACE", "can0")
 KEEPALIVE_UNIT = "pibench-can-keepalive.service"
 CAN0_UNIT = "pibench-can0.service"
 CAN0_SETUP = os.environ.get("CAN0_SETUP", "/opt/pibench/bin/can0-setup")  # deploy/can0-setup
+# Cross-process can0 TX ownership lock written by can0_radio.py / calibration_write_can0.py /
+# can0_elk.py (can0_radio.DEFAULT_LOCK). The dashboard reads it at startup to detect an orphaned
+# schedule left by an ungracefully-killed previous process; it never writes it.
+SCHEDULE_LOCK = Path("/run/lock/pibench-can0-schedule.lock")
 
 # --- Pi host (System tab): units the dashboard may restart, all via `sudo -n` ----
 DASHBOARD_UNIT = "pibench-dashboard.service"

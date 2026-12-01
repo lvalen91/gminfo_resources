@@ -66,9 +66,13 @@ def build_plan(bench, source):
         events.append((40.0 + index * source.period, frames[0x529]))
     duration = 40.0 + 16 * source.period + 0.05
     startup = one_shot(bench, events, duration)
-    keepalive = bench.Profile((frames[0x529],), (0.0,), source.period,
-                              source.cycles)
-    return startup, duration, keepalive
+    # Legacy 3rd return: a continuous 0x529 (PowerModeSelector) replay at the capture period.
+    # This is NOT the bench keepalive -- that is 0x53B at 2 s (replay_can_keepalive). Every live
+    # caller ignores this value and substitutes keepalive_profile(); it is kept only so the tuple
+    # shape and this module's own offline dry-run are unchanged. Named to avoid the conflation.
+    legacy_power_mode = bench.Profile((frames[0x529],), (0.0,), source.period,
+                                      source.cycles)
+    return startup, duration, legacy_power_mode
 
 
 def main(argv=None):
@@ -91,9 +95,10 @@ def main(argv=None):
         return hold_live()
     try:
         bench = load_bench(args.tools)
-        startup, startup_duration, keepalive = build_plan(bench, verified_profile(bench, args.profile))
+        startup, startup_duration, legacy_power_mode = build_plan(bench, verified_profile(bench, args.profile))
         print(f'{len(startup.frames)} startup events over {startup_duration:.6f}s, '
-              f'keepalive period {keepalive.period:.6f}s. Profile {PROFILE_EVIDENCE}. '
+              f'legacy 0x529 replay period {legacy_power_mode.period:.6f}s (NOT the 0x53B keepalive). '
+              f'Profile {PROFILE_EVIDENCE}. '
               'Dry run completed. Zero frames sent. Hardware readiness HOLD.')
     except KeyboardInterrupt:
         return 130

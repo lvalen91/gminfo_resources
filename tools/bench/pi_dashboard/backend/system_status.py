@@ -163,14 +163,22 @@ async def tcp_open(host: str, port: int, timeout: float = 2.0) -> bool:
         return False
 
 
-async def t1_status() -> dict:
+async def t1_status(adb_devs=None) -> dict:
     v5_up, v5_addr = await iface_up(config.VLAN5_IFACE)
     v4_up, v4_addr = await iface_up(config.VLAN4_IFACE)
-    radio_ping, diag_tcp, adb_devs = await asyncio.gather(
-        ping(config.T1_RADIO_IP),
-        tcp_open(config.DIAG_HOST, config.DIAG_PORT),
-        adb_devices(),
-    )
+    # adb_devs may be supplied by the caller (/api/status already queries it) so we don't spawn
+    # a second adb process per status poll; fall back to querying it when called standalone.
+    if adb_devs is None:
+        radio_ping, diag_tcp, adb_devs = await asyncio.gather(
+            ping(config.T1_RADIO_IP),
+            tcp_open(config.DIAG_HOST, config.DIAG_PORT),
+            adb_devices(),
+        )
+    else:
+        radio_ping, diag_tcp = await asyncio.gather(
+            ping(config.T1_RADIO_IP),
+            tcp_open(config.DIAG_HOST, config.DIAG_PORT),
+        )
     adb_t1 = any(d["serial"] == config.T1_ADB_ENDPOINT and d["state"] == "device" for d in adb_devs)
     # three-way state: ok = iface up and peer answering; zero = up but peer silent; error = iface down
     v5_state = "error" if not v5_up else ("ok" if radio_ping else "zero")

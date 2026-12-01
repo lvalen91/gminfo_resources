@@ -10,6 +10,7 @@ never fire without an explicit confirm phrase; everything defaults to dry-run.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import io
 import json
@@ -50,6 +51,12 @@ config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 async def _startup():
     await CAN.start()
     await CAN_DECODER.start()
+    # Reconcile the keepalive after a possibly-ungraceful previous exit: if this fresh process
+    # tracks no continuous sequence and the keepalive unit is not running (e.g. a prior uvicorn
+    # was killed mid-sequence, leaving it stopped and an orphaned can0_radio.py on the bus),
+    # reap the orphan and start the keepalive so can0 does not stay silent. Never blocks startup.
+    with contextlib.suppress(Exception):
+        app.state.keepalive_reconcile = await sequences.reconcile_keepalive()
 
 
 @app.on_event("shutdown")
@@ -64,12 +71,20 @@ async def _shutdown():
 # ============================ status / meta =====================================
 @app.get("/api/status", tags=["status"])
 async def api_status():
-    can_s, t1, uart_probe, adb = await asyncio.gather(
-        system_status.can_link_status(), system_status.t1_status(),
-        UART.probe(), system_status.adb_devices())
+    # adb_devices() is a subprocess; query it ONCE and share it with t1_status() (which also
+    # needs it) instead of spawning adb twice per poll.
+    adb = await system_status.adb_devices()
+    can_s, t1, uart_probe = await asyncio.gather(
+        system_status.can_link_status(), system_status.t1_status(adb_devs=adb),
+        UART.probe())
+    # Surface keepalive health: in the resting state (no continuous sequence running) the
+    # keepalive is EXPECTED active; keepalive_expected && !keepalive_active is a real fault the
+    # UI/LLM should flag rather than infer.
+    cont = sequences.continuous_status()
     return {
         "time": time.time(),
-        "can": {**can_s, "observer": CAN.stats()},
+        "can": {**can_s, "observer": CAN.stats(), "continuous": cont,
+                "keepalive_expected": not cont["running"]},
         "t1": t1,
         "uart": uart_probe,
         "adb": {"devices": adb, "count": len(adb)},
@@ -1212,8 +1227,13 @@ async def elk_status():
 
 @app.post("/api/elk/check-transport", tags=["elk"])
 async def elk_check():
-    """Live, NON-destructive readiness: ISO-TP UDS + XCP read over can0. No write/reboot."""
-    return await elk.check_transport()
+    """Live, NON-destructive readiness: ISO-TP UDS + XCP read over can0. No write/reboot.
+    Held under the dashboard bus lock (exclusive_bus) so it never interleaves with a sequence,
+    and so any dashboard-started continuous schedule is stopped first -- this frees the cross-
+    process schedule lock that can0_elk.py then acquires (it stops/restarts the keepalive unit
+    itself). The two layers agree on 'keepalive stopped + schedule lock held' and never deadlock."""
+    async with sequences.exclusive_bus():
+        return await elk.check_transport()
 
 
 @app.post("/api/elk/enter/plan", tags=["elk"])
@@ -1231,7 +1251,10 @@ async def elk_enter_execute(body: ExecuteBody):
         tier2.REGISTRY.take("elk-enter", body.token, body.literal)
     except (KeyError, ValueError) as e:
         raise HTTPException(400, str(e))
-    return await elk.enter_elk()
+    # Exclusive bus: stop any dashboard continuous schedule and hold the bus lock while can0_elk.py
+    # owns can0 (it stops/restarts the keepalive unit and holds the cross-process schedule lock).
+    async with sequences.exclusive_bus():
+        return await elk.enter_elk()
 
 
 @app.post("/api/elk/image/upload", tags=["elk"])

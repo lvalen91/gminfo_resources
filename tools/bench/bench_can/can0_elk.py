@@ -24,17 +24,62 @@ Modes:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import struct
+import subprocess
 import sys
 import time
 
-KEEPALIVE_ID = 0x529
+# The bench keepalive is CAN 0x53B (replay_can_keepalive.KEEPALIVE_CAN_ID). The former
+# module-level KEEPALIVE_ID = 0x529 here was dead code (never referenced) and conflated the
+# legacy PowerModeSelector frame with the keepalive; removed so "keepalive" means one thing.
 REQ_ID = 0x14DA80F1
 RESP_ID = 0x14DAF180
 VIP_GATE_ADDR = 0xFEBD0CF8
 ELK_USB = (0x8087, 0x09EF)
 ELK_IFACE = (0xFF, 0x42, 0x03)
+KEEPALIVE_UNIT = "pibench-can-keepalive.service"
+
+
+def _systemctl(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["sudo", "-n", "systemctl", *args],
+                          capture_output=True, text=True, timeout=15)
+
+
+def _keepalive_active() -> bool:
+    r = subprocess.run(["systemctl", "is-active", KEEPALIVE_UNIT],
+                       capture_output=True, text=True, timeout=5)
+    # "activating" counts: the auto-restart unit is (about to be) on the bus and owns the lock.
+    return r.stdout.strip() in ("active", "activating", "reloading")
+
+
+@contextlib.contextmanager
+def exclusive_can0(lock_path=None, manage_keepalive: bool = True):
+    """Own can0 the one way the whole backend agrees on (see calibration_write_can0.py): stop the
+    supervised keepalive unit so it releases the shared schedule lock, THEN hold that same lock,
+    so no other sender shares the bus for the duration. The keepalive is restored on exit (the VIP
+    needs it to stay awake). If a DIFFERENT one-shot schedule already holds the lock, schedule_lock
+    raises can0_radio.ScheduleBusy naming the holder PID -- we surface that rather than barge in.
+
+    Ordering matters: the keepalive process itself holds schedule_lock, so it must be stopped
+    before we can acquire it. We never both-stop-and-wait with the dashboard: the dashboard stops
+    the unit for its exclusive ops and uses an in-process bus_lock; this CLI path stops the unit
+    and uses the cross-process schedule_lock. Both converge on 'keepalive unit stopped + lock held'
+    as the single-owner condition, so they serialize through systemd + the lockfile, never deadlock.
+    """
+    import can0_radio
+    if lock_path is None:
+        lock_path = can0_radio.DEFAULT_LOCK
+    was_active = manage_keepalive and _keepalive_active()
+    if was_active:
+        _systemctl("stop", KEEPALIVE_UNIT)
+    try:
+        with can0_radio.schedule_lock(lock_path, "can0_elk"):
+            yield
+    finally:
+        if was_active:
+            _systemctl("start", KEEPALIVE_UNIT)
 
 
 def _isotp_stack(iface="can0"):
@@ -44,8 +89,7 @@ def _isotp_stack(iface="can0"):
     addr = isotp.Address(isotp.AddressingMode.Normal_29bits, txid=REQ_ID, rxid=RESP_ID)
     stack = isotp.CanStack(bus, address=addr, params={"rx_flowcontrol_timeout": 2000,
                                                       "rx_consecutive_frame_timeout": 2000,
-                                                      "blocking_send": False,
-                                                      "tx_padding": 0x00})
+                                                      "blocking_send": False, "tx_padding": 0x00})
     return bus, stack
 
 
@@ -125,7 +169,20 @@ def probe_elk() -> dict:
 
 def check_transport(iface="can0") -> dict:
     """Live, NON-destructive readiness check - proves the ported can0 ELK transport works
-    without writing the VIP gate or rebooting."""
+    without writing the VIP gate or rebooting. Runs under exclusive can0 ownership (the keepalive
+    unit is stopped and the shared schedule lock held) so the probes do not contend with the
+    supervised keepalive; the keepalive is restored afterward."""
+    try:
+        with exclusive_can0():
+            return _check_transport_locked(iface)
+    except Exception as e:  # noqa: BLE001 -- includes can0_radio.ScheduleBusy (another owner)
+        return {"uds": {}, "vip_gate": None, "ready": False,
+                "error": f"{type(e).__name__}: {e}",
+                "note": "can0 not acquired (another schedule owns the lock, or stop/lock failed); "
+                        "check deferred. No frames sent."}
+
+
+def _check_transport_locked(iface="can0") -> dict:
     out = {"uds": {}, "vip_gate": None}
     # Single-frame UDS probes over a bounded raw socket (no isotp blocking).
     for name, req in (("3E00", b"\x3e\x00"), ("1003", b"\x10\x03")):
@@ -147,8 +204,20 @@ def check_transport(iface="can0") -> dict:
 
 
 def enter_elk(iface="can0") -> dict:
-    """DESTRUCTIVE candidate ELK entry. Writes VIP gate=1, issues the reboot routine, then
-    restores the gate word in a finally. Reboots the unit into fastboot if it succeeds."""
+    """DESTRUCTIVE candidate ELK entry. Runs under exclusive can0 ownership (keepalive unit
+    stopped + shared schedule lock held); the keepalive is restored on exit so the VIP stays
+    awake after the reboot. Defers (no frames sent) if another schedule already owns the lock."""
+    try:
+        with exclusive_can0():
+            return _enter_elk_locked(iface)
+    except Exception as e:  # noqa: BLE001 -- includes can0_radio.ScheduleBusy (another owner)
+        return {"ok": False, "log": [],
+                "error": f"{type(e).__name__}: {e}",
+                "note": "can0 not acquired (another schedule owns the lock, or stop/lock failed); "
+                        "entry deferred. No frames sent."}
+
+
+def _enter_elk_locked(iface="can0") -> dict:
     import can0_dev
     log, saved = [], None
     bus = stack = None

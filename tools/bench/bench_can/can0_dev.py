@@ -15,6 +15,14 @@ boot_radio_elk.py:179-192:
 
 This module never decides WHAT to write - callers pass addresses/values. The calibration
 and ELK flows supply the documented markers. The restore step is always run in a finally.
+
+BUS OWNERSHIP: this interface has no transmit-echo confirmation of its own; its only "it
+went out" signal is the reply frame on 0x614 (request/reply, with a 3 s timeout). That is
+reliable ONLY when nothing else is transmitting on can0, so every caller MUST hold exclusive
+can0 ownership for the whole session: stop the supervised keepalive unit AND hold the shared
+schedule lock. The provided entry points already do this -- can0_elk.exclusive_can0() (used by
+can0_elk check/enter) and calibration_write_can0.py (schedule_lock + stop keepalive). Do not
+drive a VipDevInterface while the keepalive service or a can0_radio schedule is on the bus.
 """
 from __future__ import annotations
 

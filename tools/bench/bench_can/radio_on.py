@@ -22,7 +22,9 @@ from replay_can_power_on_keepalive import build_plan
 MODES = ('full', 'startup', 'startup-keepalive', 'keepalive')
 RX_MARKER = 0xFFFFFFFF
 PACKET = struct.Struct('<IIBBBB8s')
-KEEPALIVE_ID = 0x529
+# NB: the bench keepalive is CAN 0x53B (replay_can_keepalive.KEEPALIVE_CAN_ID), NOT 0x529.
+# The old module-level KEEPALIVE_ID = 0x529 here was dead and conflated the legacy
+# PowerModeSelector frame with the keepalive; it has been removed to keep one meaning.
 ECHO_TIMEOUT = 2.0
 
 
@@ -111,6 +113,9 @@ class Totals:
     can_errors: int = 0
     timing_delays: int = 0
     uncertain_write: bool = False
+    skipped: int = 0          # frames whose transmit echo never arrived; skipped, not fatal
+    enobufs_drops: int = 0    # frames dropped because the adapter TX queue stayed full (no drain)
+    stale_confirms: int = 0   # late own-echoes / stray MSG_CONFIRM frames, ignored
 
 
 class Stop:
@@ -130,8 +135,12 @@ def stop_signals():
         yield stop
 
 
-def scheduled_events(mode, profile, startup, keepalive):
-    """Yield relative deadlines and fixed captured frames for one selected mode."""
+def scheduled_events(mode, profile, startup, keepalive, on_startup_done=None):
+    """Yield relative deadlines and fixed captured frames for one selected mode.
+
+    on_startup_done(), if given, is called once the 40 s startup window has been fully
+    yielded (startup and startup-keepalive modes), i.e. the wake sequence completed. Callers
+    use it to clear a one-shot startup flag only after the window actually ran."""
     if mode == 'full':
         cycle = 0
         while True:
@@ -148,6 +157,8 @@ def scheduled_events(mode, profile, startup, keepalive):
         for offset, frame in zip(startup.offsets, startup.frames):
             if offset < 40.0:
                 yield offset, frame
+        if on_startup_done is not None:
+            on_startup_done()
         if mode == 'startup-keepalive':
             (frame,) = keepalive.frames
             cycle = 0

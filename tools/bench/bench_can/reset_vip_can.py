@@ -36,7 +36,10 @@ def build_plan(bench, source):
                         rel_tol=0, abs_tol=0.005):
         raise ValueError('profile cycle differs from documented 320.270ms')
     wake = captured_frame(source, 0x145)
-    keepalive = captured_frame(source, 0x529)
+    # 0x529 (PowerModeSelector) is NOT the bench keepalive (that is 0x53B). It is replayed
+    # here only because the documented VIP-reset capture keeps the original 145/529 traffic
+    # running during the hold; name it for what it is to avoid the old keepalive conflation.
+    power_mode_529 = captured_frame(source, 0x529)
     held = bench.Frame(0, 0, 0x526, bytes.fromhex('0000000000800000'))
     released = bench.Frame(0, 0, 0x526, bytes(8))
     events = []
@@ -49,7 +52,7 @@ def build_plan(bench, source):
         if base < HOLD_SECONDS:
             events.append((base, wake))
         if base + 0.040001 < HOLD_SECONDS:
-            events.append((base + 0.040001, keepalive))
+            events.append((base + 0.040001, power_mode_529))
     reset_at = 0.080
     while reset_at < HOLD_SECONDS:
         events.append((reset_at, held))

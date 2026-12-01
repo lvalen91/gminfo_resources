@@ -19,7 +19,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import signal
+from pathlib import Path
 
 from . import config
 
@@ -144,6 +146,58 @@ def continuous_status() -> dict:
 
 async def _resume_keepalive() -> dict:
     return await _systemctl("start", config.KEEPALIVE_UNIT)
+
+
+def _schedule_lock_holder() -> dict | None:
+    """Read the cross-process can0 schedule lockfile and return {pid, mode, cmdline} of a LIVE
+    holder, or None. Never raises. Does not import can0_radio (the dashboard talks to it only as
+    a subprocess); the lock path is a stable constant in config."""
+    try:
+        raw = config.SCHEDULE_LOCK.read_text()
+    except OSError:
+        return None
+    try:
+        rec = json.loads(raw) if raw.strip() else None
+    except ValueError:
+        return None
+    if not isinstance(rec, dict) or not isinstance(rec.get("pid"), int) or rec["pid"] <= 0:
+        return None
+    try:
+        cmd = (Path("/proc") / str(rec["pid"]) / "cmdline").read_bytes()
+    except OSError:
+        return None  # holder pid is dead -> stale lock, treat as no holder
+    rec["cmdline"] = cmd.replace(b"\0", b" ").decode(errors="replace").strip()
+    return rec
+
+
+async def reconcile_keepalive() -> dict:
+    """Run ONCE at dashboard startup to restore the bus to its resting state after an ungraceful
+    exit. If a previous uvicorn was SIGKILLed/OOM-killed mid continuous-sequence, it left the
+    keepalive unit stopped and an orphaned can0_radio.py still transmitting while holding the
+    schedule lock; nothing then restarts the keepalive, so can0 goes silent and the radio sleeps
+    (~608 s). This reconciles: if THIS fresh process tracks no continuous sequence and the
+    keepalive is not running, reap an orphaned can0_radio.py (SIGTERM -- it is only a frame
+    replayer, never a calibration/flash writer) and start the keepalive. Idempotent and quiet when
+    the keepalive is already healthy."""
+    async with _lock:
+        if _continuous is not None:
+            return {"reconciled": False, "reason": "this process is running a continuous sequence"}
+        if await keepalive_active():
+            return {"reconciled": False, "reason": "keepalive already active"}
+        reaped = None
+        holder = _schedule_lock_holder()
+        # Only ever reap a can0_radio.py schedule (safe to stop). Never a calibration/ELK writer.
+        if holder and "can0_radio.py" in holder.get("cmdline", ""):
+            with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+                os.kill(holder["pid"], signal.SIGTERM)
+            reaped = {"pid": holder["pid"], "mode": holder.get("mode")}
+            for _ in range(20):  # up to ~2 s for it to release the lock and leave the bus
+                await asyncio.sleep(0.1)
+                if _schedule_lock_holder() is None:
+                    break
+        started = await _systemctl("start", config.KEEPALIVE_UNIT)
+        return {"reconciled": True, "reaped_orphan": reaped, "keepalive_start": started,
+                "keepalive_state": await keepalive_state()}
 
 
 async def _watch_continuous(entry: dict) -> None:

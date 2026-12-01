@@ -46,8 +46,29 @@ EXIT_ECHO_TIMEOUT = 3
 EXIT_BUSY = 4
 EXIT_BUSOFF = 5
 DEFAULT_LOCK = Path('/run/lock/pibench-can0-schedule.lock')
+# A prior run that exited with frames still unconfirmed in the adapter leaves this sentinel;
+# the NEXT run drains once at entry to clear them, instead of draining on every start (flap).
+PENDING_SENTINEL = DEFAULT_LOCK.with_suffix('.pending')
+# Startup window (seconds) after which the one-shot --startup-if flag may be cleared.
+STARTUP_WINDOW = 40.0
+# How often a continuous run beats the systemd watchdog (WatchdogSec) via sd_notify.
+WATCHDOG_INTERVAL = 8.0
 # Validated bench timing: 500 kbit/s from a 48 MHz adapter clock, sample point 0.875.
 PINNED_TIMING = dict(bitrate=500000, tq=125, prop_seg=1, phase_seg1=12, phase_seg2=2, sjw=1, brp=6)
+
+
+def sd_notify(state):
+    """Best-effort sd_notify(3) with no python-systemd dependency. No-op outside systemd."""
+    addr = os.environ.get('NOTIFY_SOCKET')
+    if not addr:
+        return
+    if addr.startswith('@'):  # abstract namespace
+        addr = '\0' + addr[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.sendto(state.encode(), addr)
+    except OSError:
+        pass
 
 
 class EchoTimeout(RuntimeError):
@@ -123,18 +144,31 @@ def drain_adapter(iface):
 
 
 @contextlib.contextmanager
-def drained_adapter(iface, totals, enabled=True):
-    """Start from an empty adapter queue; leave none of our unconfirmed frames retrying."""
-    if enabled:
-        drain_adapter(iface)
+def drained_adapter(iface, totals, enabled=True, sentinel=PENDING_SENTINEL):
+    """Clear a stale adapter TX queue only when it is actually needed, never on every run.
+
+    A down/up drain is disruptive (it briefly takes can0 off the bus for every observer and
+    other sender), so it must NOT happen on each start/exit. We drain at entry ONLY if a prior
+    run recorded that it left frames unconfirmed (the sentinel). On exit we do not drain inline
+    (that was the per-echo-timeout flap); we only record the sentinel so the NEXT start drains
+    once. In steady state (a radio that ACKs) nothing is ever left pending and can0 is never
+    bounced. Genuine ENOBUFS/bus-off during the run is handled in transmit(), which reserves the
+    only in-run drain for exactly that case."""
+    if enabled and sentinel.exists():
+        try:
+            drain_adapter(iface)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            print(f'entry drain failed: {error}', file=sys.stderr)
+        finally:
+            with contextlib.suppress(OSError):
+                sentinel.unlink()
     try:
         yield
     finally:
         if enabled and (totals.queued > totals.admitted or totals.uncertain_write):
-            try:
-                drain_adapter(iface)
-            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
-                print(f'exit drain failed: {error}', file=sys.stderr)
+            # Do not bounce can0 here. Mark that a drain is owed; the next start performs it.
+            with contextlib.suppress(OSError):
+                sentinel.touch()
 
 
 def open_can(iface):
@@ -170,14 +204,15 @@ def schedule_lock(path, mode):
         os.close(fd)
 
 
-def events_for(mode, bench, profile):
+def events_for(mode, bench, profile, on_startup_done=None):
     """Select the fixed (offset, frame) schedule for one mode from the existing builders."""
     if mode == 'vip-reset':
         plan, _, _ = reset_vip_can.build_plan(bench, profile)
         return zip(plan.offsets, plan.frames)
     startup, _, _ = build_plan(bench, profile)
     keepalive = keepalive_profile(bench, profile)
-    return radio_on.scheduled_events(mode, profile, startup, keepalive)
+    return radio_on.scheduled_events(mode, profile, startup, keepalive,
+                                     on_startup_done=on_startup_done)
 
 
 def summary(mode, bench, profile):
@@ -207,8 +242,24 @@ def describe(bench, profile):
                 timing=PINNED_TIMING, modes=modes)
 
 
-def transmit(sock, events, stop, totals, echo_timeout=ECHO_TIMEOUT, clock=time.monotonic):
-    """Transmit a fixed schedule, one unconfirmed frame at a time, on absolute deadlines."""
+def transmit(sock, events, stop, totals, echo_timeout=ECHO_TIMEOUT, clock=time.monotonic,
+             heartbeat=None):
+    """Transmit a fixed schedule, one unconfirmed frame at a time, on absolute deadlines.
+
+    A missing transmit echo is NOT fatal. A radio that is absent, asleep or in USB fastboot
+    does not ACK, so the frame never confirms; we count it (totals.skipped), skip to the next
+    scheduled frame and keep running. Exiting instead (the old behaviour) made systemd restart
+    the unit, and the restart path bounced can0 -- so a single un-ACKed frame used to flap the
+    bus every few seconds. Only a wedged controller (bus-off) still aborts.
+
+    A full adapter TX queue (ENOBUFS) means earlier un-ACKed frames still occupy it. We do NOT
+    bounce the interface to clear it: a down/up re-enumerates the gs_usb CANable and leaves the
+    bound socket throwing ENETDOWN (observed) -- that bounce IS the flap we are removing. Instead
+    we drop this frame (totals.enobufs_drops) and move to the next scheduled one; the stale frames
+    flush by themselves as soon as the radio ACKs. heartbeat(), if given, beats the systemd
+    watchdog. In steady state (a radio that ACKs) nothing is skipped or dropped and can0 is never
+    touched; clearing a genuinely stale queue is left to the gated entry drain / bus-off path.
+    """
     origin = clock()
     events = iter(events)
     try:
@@ -217,10 +268,27 @@ def transmit(sock, events, stop, totals, echo_timeout=ECHO_TIMEOUT, clock=time.m
         return
     next_send = origin + offset
     expires = None
+    last_beat = clock()
+
+    def advance():
+        nonlocal offset, frame, next_send, expires
+        expires = None
+        offset, frame = next(events)        # StopIteration bubbles to the caller's handler
+        next_send = origin + offset
+
     while True:
         now = clock()
+        if heartbeat is not None and now - last_beat >= WATCHDOG_INTERVAL:
+            heartbeat()
+            last_beat = now
         if expires is not None and now >= expires:
-            raise EchoTimeout('can0 transmit confirmation timed out (no ACK on the bus?)')
+            # No confirmation for this frame within the echo window: skip it, keep the schedule.
+            totals.skipped += 1
+            try:
+                advance()
+            except StopIteration:
+                return
+            continue
         if expires is None:
             if stop.signum:
                 return
@@ -231,6 +299,7 @@ def transmit(sock, events, stop, totals, echo_timeout=ECHO_TIMEOUT, clock=time.m
                     raise ValueError('fixed schedule contains an unsupported CAN frame')
                 packet = CAN_FRAME.pack(frame.can_id, len(frame.data), frame.data)
                 expires = clock() + echo_timeout
+                dropped = False
                 while True:
                     try:
                         totals.uncertain_write = True
@@ -242,8 +311,19 @@ def transmit(sock, events, stop, totals, echo_timeout=ECHO_TIMEOUT, clock=time.m
                             raise
                         totals.uncertain_write = False
                         if clock() >= expires:
-                            raise EchoTimeout('can0 transmit queue stayed full') from error
+                            # Queue stayed full past the echo window. Do NOT bounce can0 (that
+                            # re-enumerates the adapter). Drop this frame and move on; the stale
+                            # frames flush when the radio next ACKs.
+                            totals.enobufs_drops += 1
+                            dropped = True
+                            break
                         time.sleep(.001)
+                if dropped:
+                    try:
+                        advance()
+                    except StopIteration:
+                        return
+                    continue
                 if sent != CAN_FRAME.size:
                     raise OSError('short CAN socket write; admission unknown')
                 totals.uncertain_write = False
@@ -268,14 +348,15 @@ def transmit(sock, events, stop, totals, echo_timeout=ECHO_TIMEOUT, clock=time.m
             continue
         if (expires is None or ident != frame.can_id or dlc != len(frame.data)
                 or data[:dlc] != frame.data):
-            raise RuntimeError('unexpected can0 transmit confirmation')
+            # A late own-echo from a frame we already skipped (or stray MSG_CONFIRM traffic):
+            # no longer fatal -- count it and keep waiting for this frame's own confirmation.
+            totals.stale_confirms += 1
+            continue
         totals.admitted += 1
-        expires = None
         try:
-            offset, frame = next(events)
+            advance()
         except StopIteration:
             return
-        next_send = origin + offset
 
 
 def main(argv=None):
@@ -315,9 +396,21 @@ def main(argv=None):
             else:
                 print(text, 'Schedule head: ' + ', '.join(head), sep='\n')
             return 0
-        if args.startup_if and args.startup_if.exists():
-            args.startup_if.unlink()
+        # One-shot startup flag: run the startup window ONCE, but only clear the flag when the
+        # window has actually been driven to completion (on_startup_done), not before transmit.
+        # The old code unlinked it up front, so a radio that did not ACK frame 1 burned the flag
+        # without ever waking -- and the wake sequence never ran. transmit() now fires-and-skips,
+        # so a cold, non-ACKing radio IS driven through the full window; the flag is cleared only
+        # after that window completes.
+        startup_flag = args.startup_if if (args.startup_if and args.startup_if.exists()) else None
+        if startup_flag is not None:
             mode = 'startup-keepalive'
+
+        def clear_startup_flag():
+            if startup_flag is not None:
+                with contextlib.suppress(FileNotFoundError):
+                    startup_flag.unlink()
+
         if not args.virtual:
             check_interface(args.iface)
         with schedule_lock(args.lock, mode), radio_on.stop_signals() as stop, \
@@ -325,7 +418,9 @@ def main(argv=None):
                 contextlib.closing(open_can(args.iface)) as sock:
             print(f'{mode} active on {args.iface}: {summary(mode, bench, profile)}. SIGTERM stops.',
                   file=sys.stderr, flush=True)
-            transmit(sock, events_for(mode, bench, profile), stop, totals)
+            sd_notify('READY=1')
+            transmit(sock, events_for(mode, bench, profile, on_startup_done=clear_startup_flag),
+                     stop, totals, heartbeat=lambda: sd_notify('WATCHDOG=1'))
             status = 'stopped' if stop.signum else 'completed'
         code = 0
     except KeyboardInterrupt:
@@ -345,7 +440,8 @@ def main(argv=None):
                 print(detail, file=sys.stderr)
             result = dict(mode=mode, iface=args.iface, status=status, exit_code=code, detail=detail,
                           queued=totals.queued, confirmed=totals.admitted,
-                          pending=totals.queued - totals.admitted,
+                          pending=totals.queued - totals.admitted, skipped=totals.skipped,
+                          enobufs_drops=totals.enobufs_drops, stale_confirms=totals.stale_confirms,
                           uncertain_write=totals.uncertain_write, bus_rx=totals.bus_rx,
                           can_errors=totals.can_errors, timing_delays=totals.timing_delays)
             if args.json:

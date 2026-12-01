@@ -2,10 +2,19 @@
 Description=Bench CAN: radio keepalive sender on can0 (fixed captured schedule)
 Wants=pibench-can0.service
 After=pibench-can0.service
+# Order after (and pull in) the CANable's netdev so a (re)start always waits for the adapter
+# to be present instead of blindly retrying against a half-enumerated bus. See NOTE below on
+# why this is Wants=/After= rather than BindsTo=.
+Wants=sys-subsystem-net-devices-can0.device
+After=sys-subsystem-net-devices-can0.device
 StartLimitIntervalSec=0
 
 [Service]
-Type=exec
+# Type=notify: the sender calls sd_notify(READY=1) once it has the lock, a drained adapter and
+# an open socket, so "active" means it is really on the bus. It then beats WATCHDOG every ~8 s.
+Type=notify
+NotifyAccess=main
+WatchdogSec=60
 User=zeno
 Environment=PYTHONUNBUFFERED=1
 ExecStartPre=+/opt/pibench/bin/can0-setup ensure
@@ -13,10 +22,19 @@ ExecStart=/opt/pibench/venv/bin/python /opt/pibench/tools/bench/bench_can/can0_r
 ExecStopPost=+/opt/pibench/bin/can0-setup post-stop
 Restart=always
 # The radio may be absent/asleep (no CAN ACK) or power-cycling; retry calmly instead of
-# hammering. can0 stays up for observers between attempts (post-stop only bounces on bus-off).
+# hammering. The sender no longer exits on a no-ACK timeout (it skips the frame and stays up),
+# so Restart now fires only on real faults (bus-off, crash, device loss). can0 stays up for
+# observers between attempts (post-stop repairs a down/wedged interface, never flaps a healthy one).
 RestartSec=6
 KillSignal=SIGTERM
 TimeoutStopSec=10
+
+# NOTE (USB re-enumeration): BindsTo=sys-subsystem-net-devices-can0.device was considered and
+# rejected. BindsTo stops this unit when the .device drops, but systemd does NOT auto-start it
+# again when the device returns (that needs a udev SYSTEMD_WANTS rule), so a transient CANable
+# re-enumeration could leave the keepalive stopped indefinitely. Wants=/After= gives ordered
+# startup, and Restart=always + ExecStartPre=can0-setup ensure (which modprobes, rebinds gs_usb
+# and waits for the netdev) makes recovery self-healing after a re-enumeration.
 
 [Install]
 WantedBy=multi-user.target

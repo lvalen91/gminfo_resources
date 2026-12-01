@@ -116,6 +116,9 @@ let statusEverOk = false;
 let statusRetry = null;
 async function refreshStatus() {
   if (statusBusy) return;  // /api/status can take longer than the poll interval
+  // /api/status spawns ~6 subprocesses per poll; don't run it while the tab is hidden. The
+  // visibilitychange handler forces an immediate refresh when the tab is shown again.
+  if (document.visibilityState !== "visible") return;
   statusBusy = true;
   clearTimeout(statusRetry);
   try {
@@ -161,6 +164,15 @@ async function refreshStatus() {
   finally { statusBusy = false; }
 }
 refreshStatus(); setInterval(refreshStatus, 4000);
+// When the tab becomes visible again, immediately refresh the pollers that were paused while
+// hidden (status always; the CAN-decode and power-mode polls only if their panel/tab is open),
+// so the operator sees fresh data at once instead of waiting for the next interval tick.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  refreshStatus();
+  if (typeof canDecodePoll !== "undefined" && canDecodePoll) refreshCanDecode();
+  if (typeof _pmPoll !== "undefined" && _pmPoll) pollActivePowerMode();
+});
 
 /* ================= CAN ================= */
 // Pull the live theme colors (light/dark follows prefers-color-scheme in style.css) so
@@ -304,7 +316,9 @@ function renderCanDecode(d) {
 }
 function startCanDecodePoll() {
   refreshCanDecode();
-  if (!canDecodePoll) canDecodePoll = setInterval(refreshCanDecode, 1000);
+  // 2s (was 1s): decode is a read-only HTTP read of the passive observer (no bus traffic); 2s
+  // is plenty for a signal panel and halves the poll load. Resumes immediately on tab-show.
+  if (!canDecodePoll) canDecodePoll = setInterval(refreshCanDecode, 2000);
 }
 function stopCanDecodePoll() { clearInterval(canDecodePoll); canDecodePoll = null; }
 
@@ -682,6 +696,10 @@ async function refreshPmRepeat() {
 let _pmPoll = null;
 async function pollActivePowerMode() {
   const badge = $("#activePowerMode"); if (!badge) return;
+  // This poll TRANSMITS a UDS F085 request on can0. Do not put traffic on the bus while nobody
+  // is looking: skip when the browser tab/window is hidden. It resumes (with an immediate read)
+  // on visibilitychange below. This is the only UI-originated bus transmit in the dashboard.
+  if (document.visibilityState !== "visible") return;
   const clear = () => $$("#vehiclePowerModes button[data-mode]").forEach(x => x.classList.remove("live-active"));
   try {
     const r = await api("/vehicle/power-mode/active", { timeout: 4000 });
@@ -702,8 +720,9 @@ async function pollActivePowerMode() {
 // /api/can/repeat never transmits; the repeat itself runs server-side regardless).
 let _pmRepeatPoll = null;
 function startPowerModePoll() {
-  pollActivePowerMode(); if (!_pmPoll) _pmPoll = setInterval(pollActivePowerMode, 3000);
-  refreshPmRepeat(); if (!_pmRepeatPoll) _pmRepeatPoll = setInterval(refreshPmRepeat, 3000);
+  // Widened 3s -> 8s: a live power-mode badge does not need a transmitted UDS read every 3s.
+  pollActivePowerMode(); if (!_pmPoll) _pmPoll = setInterval(pollActivePowerMode, 8000);
+  refreshPmRepeat(); if (!_pmRepeatPoll) _pmRepeatPoll = setInterval(refreshPmRepeat, 5000);
 }
 function stopPowerModePoll() {
   clearInterval(_pmPoll); _pmPoll = null;

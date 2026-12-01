@@ -55,10 +55,17 @@ case "${1:-ensure}" in
     bounce)
         wait_iface; raise ;;
     post-stop)
-        # systemd sets EXIT_STATUS. Only bus-off (5) wedges the controller and needs a
-        # re-raise (gs_usb has no restart-ms). A plain no-ACK timeout (3, radio absent/
-        # asleep) leaves can0 healthy for observers - do NOT flap it in that case.
-        if [ "${EXIT_STATUS:-0}" = 5 ] && [ -e "/sys/class/net/$IFACE" ]; then raise; fi ;;
+        # systemd sets EXIT_STATUS. Handle the realistic exits, not only a clean bus-off:
+        #   5 (bus-off)   : the controller is wedged (gs_usb has no restart-ms) -> re-raise.
+        #   anything else : a clean SIGTERM stop, or a crash. Leave can0 UP for observers, but
+        #                   never leave it stuck DOWN if a failed run brought it down without
+        #                   restoring it. The keepalive sender no longer exits/flaps on a no-ACK
+        #                   timeout (it skips frames and stays up), so post-stop now only repairs
+        #                   a wedged or down interface - it never bounces a healthy one.
+        [ -e "/sys/class/net/$IFACE" ] || exit 0
+        if [ "${EXIT_STATUS:-0}" = 5 ]; then raise
+        elif ! is_up; then raise
+        fi ;;
     down)
         ip link set "$IFACE" down ;;
     *)
