@@ -49,17 +49,25 @@ async function loadUntilOk(fn, onRetry) {
 }
 
 /* ---------------- tabs ---------------- */
-$$("#tabs button").forEach(b => b.onclick = () => {
-  $$("#tabs button").forEach(x => x.classList.toggle("active", x === b));
-  $$(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
-  if (b.dataset.tab === "uart") initUart();
-  if (b.dataset.tab === "t1") refreshAdb();
-  if (b.dataset.tab === "pi") { startPiPoll(); refreshT1(); } else stopPiPoll();
-  if (b.dataset.tab === "can") startCanDecodePoll(); else stopCanDecodePoll();
-  if (b.dataset.tab === "capture") startCapPoll(); else stopCapPoll();
-  if (b.dataset.tab === "controls") startPowerModePoll(); else stopPowerModePoll();
+const tabButtons = $$("#tabs button[data-tab]");
+function showTabFromURL() {
+  const requested = location.hash.slice(1);
+  const tab = tabButtons.find(button => button.dataset.tab === requested)?.dataset.tab || "can";
+  tabButtons.forEach(button => {
+    const selected = button.dataset.tab === tab;
+    button.classList.toggle("active", selected);
+    if (selected) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  $$(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + tab));
+  if (tab === "uart") initUart();
+  if (tab === "t1") refreshAdb();
+  if (tab === "pi") { startPiPoll(); refreshT1(); } else stopPiPoll();
+  if (tab === "can") startCanDecodePoll(); else stopCanDecodePoll();
+  if (tab === "capture") startCapPoll(); else stopCapPoll();
+  if (tab === "controls") startPowerModePoll(); else stopPowerModePoll();
   // a terminal opened (or the window resized) while its tab was hidden has a stale size
-  if (b.dataset.tab === "term") {
+  if (tab === "term") {
     piFit && piFit.fit(); adbFit && adbFit.fit();
     // The adb-shell device dropdown only ever got filled by visiting T1/adb or
     // clicking its Refresh button -- a device that appears (radio powers on,
@@ -67,7 +75,15 @@ $$("#tabs button").forEach(b => b.onclick = () => {
     // Refresh it every time this tab is opened, in addition to the periodic poll.
     refreshAdb();
   }
+}
+
+tabButtons.forEach(button => {
+  button.onclick = () => {
+    if (location.hash === "#" + button.dataset.tab) showTabFromURL();
+    else location.hash = button.dataset.tab;
+  };
 });
+window.addEventListener("hashchange", showTabFromURL);
 const tickClock = () => $("#clock").textContent = new Date().toLocaleTimeString();
 tickClock(); setInterval(tickClock, 1000);  // set now, not 1 s after load
 
@@ -158,13 +174,13 @@ function initCanCharts() {
     $("#canIdChartEmpty").classList.add("failed");
     return;
   }
-  const muted = cssVar("--muted") || "#8b98a5", border = cssVar("--border") || "#1c232d",
-    ok = cssVar("--ok") || "#3fb950";
+  const muted = cssVar("--muted") || "#b5b5b5", border = cssVar("--border") || "#454545",
+    bar = cssVar("--accent") || "#cecece";
   const base = { responsive: true, animation: false, plugins: { legend: { display: false } },
     scales: { x: { ticks: { color: muted }, grid: { color: border } },
               y: { ticks: { color: muted }, grid: { color: border }, beginAtZero: true } } };
   idChart = new Chart($("#canIdChart"), { type: "bar",
-    data: { labels: [], datasets: [{ data: [], backgroundColor: ok }] },
+    data: { labels: [], datasets: [{ data: [], backgroundColor: bar }] },
     options: { ...base, indexAxis: "y" } });
 }
 const canCapture = LogCapture.register("can0", "CAN0 monitor");
@@ -855,6 +871,10 @@ const uartCapture = LogCapture.register("uart", "UART console");
 let uartTerm, uartFit, uartWS, uartInited = false;
 function initUart() {
   if (uartInited) { uartFit && uartFit.fit(); return; }
+  if (typeof Terminal === "undefined" || typeof FitAddon === "undefined") {
+    $("#uartButtons").textContent = "Terminal library unavailable.";
+    return;
+  }
   uartInited = true;
   uartTerm = new Terminal({ convertEol: true, fontSize: 12, scrollback: 5000, disableStdin: true,
     theme: { background: "#000000" } });
@@ -1869,12 +1889,10 @@ function boot(name, fn) {
   try { const p = fn(); if (p && p.catch) p.catch(e => console.error(`boot ${name}:`, e)); }
   catch (e) { console.error(`boot ${name}:`, e); }
 }
-// /api/status already went out first (above). Then the CAN tab, which is what is on
-// screen; reads for the hidden tabs follow a beat later so they don't compete with it for
-// the browser's 6 per-host connections.
+// CAN capture runs across tabs. The selected tab starts its own polling.
 boot("can chart", initCanCharts);
 boot("can ws", startCanWS);
-boot("can decode", startCanDecodePoll);  // CAN is the default tab, so start its poll now
+boot("selected tab", showTabFromURL);
 boot("power modes", loadVehiclePowerModes);
 boot("pm repeat", () => $$("#pmRepeat button[data-repeat]").forEach(b => b.onclick = () => setPmRepeat(+b.dataset.repeat)));
 boot("gear positions", loadVehicleGearPositions);
