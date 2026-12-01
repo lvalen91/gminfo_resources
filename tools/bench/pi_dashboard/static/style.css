@@ -11,9 +11,10 @@
   --muted: #b5b5b5;
   --accent: #cecece;
   --accent-fg: #161616;
-  --ok: #8acba3;
-  --warn: #e2bc73;
-  --bad: #f0a1a4;
+  --info: #54c7ff;
+  --ok: #45e78a;
+  --warn: #ffbe32;
+  --bad: #ff6868;
   --bad-fg: #291517;
   --danger-bg: #322426;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -54,16 +55,13 @@ code { font-family: var(--mono); background: var(--panel2); border-radius: var(-
 .brand span { color: var(--muted); font-weight: 400; font-size: 12px; }
 .indicators { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
 .ind { display: flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: var(--radius-sm);
-  background: var(--panel2); border: 1px solid var(--border); font-size: 11.5px; color: var(--fg); }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
-.dot.ok { background: var(--ok); }
-.dot.bad { background: var(--bad); }
-.dot.warn { background: var(--warn); }
-.dot.stale { background: transparent; border: 1px solid var(--muted); }
-/* The state classes (ok/warn/bad/stale) collide by name with utility classes -- notably
-   `.warn` (a warning message-box style with padding + border). Scope the dot so a utility
-   can't inflate the 8x8 circle into a padded, square-cornered blob. */
-.ind .dot { padding: 0; border-radius: 50%; }
+  background: var(--panel2); border: 1px solid currentColor; font-size: 11.5px; color: var(--info); }
+.ind:has(.dot.ok) { color: var(--ok); }
+.ind:has(.dot.warn) { color: var(--warn); }
+.ind:has(.dot.bad) { color: var(--bad); }
+.ind .loading { color: inherit; }
+.ind .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.ind .dot.stale { border: 1px solid currentColor; background: transparent; }
 .clock { color: var(--muted); font-family: var(--mono); font-size: 12px; white-space: nowrap; }
 #btnExportLogs { flex: none; font-size: 11.5px; padding: 4px 10px; }
 
@@ -191,7 +189,7 @@ select { min-width: 200px; }
    message. This is pure CSS so it applies to every `.out` box site-wide and disappears by
    itself the instant JS sets real text (or clears back to "" -- :empty matches that too). */
 .out:empty::before { content: "no output yet"; color: var(--muted); font-style: italic; }
-.loading { color: var(--muted); font-style: italic; font-size: 12.5px; }
+.loading { color: var(--info); font-style: italic; font-size: 12.5px; }
 .loading.failed { color: var(--warn); }
 .segmented .seg-loading { padding: 6px 13px; }
 .chart-wrap { position: relative; }
@@ -200,7 +198,7 @@ select { min-width: 200px; }
 .chart-empty[hidden] { display: none; }
 .statrow { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--muted); }
 .statrow b { color: var(--fg); font-family: var(--mono); }
-.warn { color: var(--warn); font-size: 12px; background: color-mix(in srgb, var(--warn) 14%, var(--panel));
+p.warn { color: var(--warn); font-size: 12px; background: color-mix(in srgb, var(--warn) 14%, var(--panel));
   border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); padding: 8px 10px; border-radius: var(--radius-sm); }
 
 table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
@@ -280,7 +278,7 @@ td.mono, .mono { font-family: var(--mono); }
 .state-ok { background: color-mix(in srgb, var(--ok) 16%, var(--panel)); color: var(--ok); }
 .state-zero { background: color-mix(in srgb, var(--warn) 18%, var(--panel)); color: var(--warn); }
 .state-error { background: color-mix(in srgb, var(--bad) 16%, var(--panel)); color: var(--bad); }
-.state-stale { background: var(--panel2); color: var(--muted); }
+.state-stale { background: color-mix(in srgb, var(--info) 12%, var(--panel)); color: var(--info); }
 
 /* Tier-2 execute result: compact status pill by the Execute control; the full response
    is collapsed under "details" (never the default view). */
@@ -289,7 +287,7 @@ td.mono, .mono { font-family: var(--mono); }
   font-size: 12.5px; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
 .exec-pill.ok { background: color-mix(in srgb, var(--ok) 16%, var(--panel)); color: var(--ok); }
 .exec-pill.bad { background: color-mix(in srgb, var(--bad) 14%, var(--panel)); color: var(--bad); }
-.exec-pill.pending { color: var(--muted); font-style: italic; font-weight: 400; padding-left: 0; }
+.exec-pill.pending { color: var(--info); font-style: italic; font-weight: 400; padding-left: 0; }
 .exec-details { margin-top: 6px; font-size: 12px; }
 .exec-details summary { cursor: pointer; color: var(--muted); user-select: none; width: max-content; }
 .exec-details pre.out { margin-top: 6px; max-height: 200px; }
@@ -317,7 +315,11 @@ td.mono, .mono { font-family: var(--mono); }
 .pkg-uninstall:hover { background: color-mix(in srgb, var(--bad) 30%, var(--panel)); }
 .pkg-uninstall:disabled { opacity: .4; cursor: default; }
 .live-badge { font-size: 11px; align-self: center; }
-.live-badge.bad { color: var(--bad); }
+.live-badge.muted, .live-badge[data-state="info"], .cooldown { color: var(--info); }
+.live-badge[data-state="ok"] { color: var(--ok); }
+.live-badge[data-state="warn"] { color: var(--warn); }
+.live-badge[data-state="bad"], .status-error { color: var(--bad); }
+.cooldown { font-size: 12px; }
 .seg-btn.live-active { outline: 2px solid var(--ok); outline-offset: -2px; }
 .seg-btn.live-active:focus-visible { outline-color: var(--accent); outline-offset: 2px; }
 .can-send { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
@@ -327,7 +329,8 @@ td.mono, .mono { font-family: var(--mono); }
 .seq-locked .seq-row:has(.seq-progress:not(:empty)) { opacity: 1; }
 button.seq-run { min-width: 92px; }
 button.seq-run.running { opacity: .85; }
-.seq-progress { display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+.seq-progress { display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--info); font-family: var(--mono); }
+.seq-progress .seq-bar-fill { background: var(--info); }
 .seq-progress:empty { display: none; }
 .seq-bar { display: inline-block; width: 92px; height: 6px; background: var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
 .seq-bar-fill { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-sm); transition: width .15s linear; }
@@ -369,6 +372,7 @@ button.seq-run.running { opacity: .85; }
 .pi-stat .pi-val { grid-area: val; font-family: var(--mono); font-size: 12.5px; text-align: right; white-space: nowrap; }
 .pi-stat .pi-val b { font-weight: 600; }
 .pi-stat .row-sub { grid-area: sub; margin-top: 0; }
+.meter > .seq-bar-fill { background: var(--ok); }
 .seq-bar.meter { width: 64px; vertical-align: middle; }
 .pi-stat .pi-meter .seq-bar.meter { width: 100%; max-width: 260px; }
 .state-pill { white-space: nowrap; }

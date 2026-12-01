@@ -31,6 +31,7 @@ async function api(path, opts = {}) {
   return j;
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const errorHTML = (message) => `<span class="status-error">${esc(message)}</span>`;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const INIT_TIMEOUT = 8000;  // page-load reads all answer in <0.2 s when the Pi is reachable
 const loadingHTML = (text, failed = false) => `<span class="loading${failed ? " failed" : ""}">${esc(text)}</span>`;
@@ -107,7 +108,7 @@ function ind(id, label, state, text) {
   return `<div class="ind" title="${esc(text || "")}"><span class="dot ${state}"></span>${esc(label)}</div>`;
 }
 // Backend tri-state -> dot class. "zero" (link up, peer silent) is amber, never red;
-// "error" (link down / socket failed) is red; "stale" (not observing) is grey.
+// "error" (link down / socket failed) is red; "stale" (not observing) is informational.
 const STATE_DOT = { ok: "ok", zero: "warn", error: "bad", stale: "stale" };
 const dotFor = (state) => STATE_DOT[state] || "stale";
 let statusBusy = false;
@@ -342,7 +343,7 @@ async function loadSequences() {
   try {
     ({ sequences, continuous } = await loadUntilOk(() => api("/can/sequences", { timeout: INIT_TIMEOUT }),
       (e, d) => $("#seqList").innerHTML = loadingHTML(`couldn't load sequences (${e.message}) -- retrying in ${d / 1000}s…`, true)));
-  } catch (e) { $("#seqList").innerHTML = "error: " + esc(String(e)); return; }
+  } catch (e) { $("#seqList").innerHTML = errorHTML("error: " + e); return; }
   _seqSpecs = sequences;
   renderSequences(sequences);
   applyContinuous(continuous);
@@ -574,7 +575,7 @@ async function loadVehiclePowerModes() {
     });
     // Reflect a server-side repeat that is still running (e.g. after a page reload).
     refreshPmRepeat();
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 // Repeat-send: hold the selected power mode by CO-SENDING its frame on an interval
 // (No/5/10/15 s). The initial select goes through the verified plan->execute (pauses the
@@ -656,7 +657,7 @@ async function refreshPmRepeat() {
     if (!r) {
       badge.textContent = _pmRepeatSecs > 0 ? "repeat: not running (starts on next mode select)" : "repeat: off";
       badge.title = "no server-side power-mode repeat is running";
-      badge.classList.add("muted"); badge.classList.remove("bad");
+      badge.dataset.state = "info";
       return;
     }
     const what = `${r.label || r.can_id + "#" + r.data_hex} every ${r.interval_secs}s`;
@@ -670,10 +671,10 @@ async function refreshPmRepeat() {
     badge.textContent = `repeat: ${what} · ${last}`;
     badge.title = `server-side repeat "${r.name}" (co-send, keepalive not paused): ${r.sends_ok} ok / ${r.sends_failed} failed`
       + (lr && !lr.ok ? ` — last error: ${lr.error || "unknown"}` : "") + (r.error ? ` — ${r.error}` : "");
-    badge.classList.toggle("muted", !bad); badge.classList.toggle("bad", bad);
+    badge.dataset.state = bad || r.error ? "bad" : lr ? "ok" : "info";
   } catch (e) {
     if (seq !== _pmRepeatRefreshSeq) return;
-    if (badge) { badge.textContent = "repeat: status unavailable"; badge.title = String(e); badge.classList.add("muted"); badge.classList.remove("bad"); }
+    if (badge) { badge.textContent = "repeat: status unavailable"; badge.title = String(e); badge.dataset.state = "warn"; }
   }
 }
 // Live power-mode readback (UDS DID F085 on raw CAN5). This POLL TRANSMITS a UDS request
@@ -685,16 +686,16 @@ async function pollActivePowerMode() {
   try {
     const r = await api("/vehicle/power-mode/active", { timeout: 4000 });
     if (r.busy) {  // bus lock held (sequence / write running): nothing was sent; keep the last highlight
-      badge.textContent = "live: bus busy"; badge.classList.add("muted");
+      badge.textContent = "live: bus busy"; badge.dataset.state = "warn";
       return;
     }
     const mode = r.ok ? r.mode : null;
     badge.textContent = r.ok ? `live: ${mode || "0x" + r.value_hex}` : "live: no response";
-    badge.classList.toggle("muted", !r.ok || !mode);
+    badge.dataset.state = r.ok ? "ok" : "warn";
     $$("#vehiclePowerModes button[data-mode]").forEach(x =>
       x.classList.toggle("live-active", !!mode && x.dataset.mode === mode));
   } catch (e) {
-    badge.textContent = "live: error"; badge.classList.add("muted"); clear();
+    badge.textContent = "live: error"; badge.dataset.state = "bad"; clear();
   }
 }
 // The repeat-status poll rides along with the Controls tab (display only: GET
@@ -715,7 +716,7 @@ async function loadVehicleGearPositions() {
       (e, d) => wrap.innerHTML = `<span class="seg-loading">${loadingHTML(`couldn't load (${e.message}) -- retrying in ${d / 1000}s…`, true)}</span>`);
     wrap.innerHTML = positions.map(p =>
       `<button class="seg-btn" disabled title="${esc('No verified CAN signal -- scaffold only: ' + p.reason)}">${esc(p.label)} — unverified</button>`).join("");
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 
 /* ================= Driver door (verified CAN 0x4DA, send-only) ================= */
@@ -727,7 +728,7 @@ async function loadVehicleDoors() {
     wrap.innerHTML = doors.map(m =>
       `<button class="seg-btn" data-door="${esc(m.name)}" title="${esc(m.evidence)}">${esc(m.label)}</button>`).join("");
     $$("#vehicleDoors button[data-door]").forEach(b => b.onclick = () => selectDoor(b));
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 async function selectDoor(b) {
   const buttons = $$("#vehicleDoors button[data-door]");
@@ -759,7 +760,7 @@ async function loadSteeringControls() {
       return `<div class="field-row"><span class="field-label">${esc(g)}</span><div class="segmented">${rows}</div></div>`;
     }).join("");
     $$("#steeringControls button[data-control]").forEach(b => b.onclick = () => pressControl(b));
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 async function pressControl(b) {
   const buttons = $$("#steeringControls button[data-control]");
@@ -792,7 +793,7 @@ async function readSafe() {
       return `<tr><td class="mono">${d.did}</td><td>${esc(d.name)}</td><td>${d.security ? '<span class="tag avoid">'+d.security+'</span>' : '<span class="tag ok">none</span>'}</td><td class="mono">${val}</td></tr>`;
     }).join("");
     wrap.innerHTML = `<table><tr><th>DID</th><th>Name</th><th>Security</th><th>Response</th></tr>${rows}</table>`;
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 async function readCal() {
   const wrap = $("#didTableWrap"); wrap.innerHTML = "reading F182...";
@@ -806,14 +807,14 @@ async function readCal() {
     }).join("");
     wrap.innerHTML = `<p class="mono">F182: ${r.uds.response_hex.slice(0, 8)}... (${r.records.length} records, ${r.uds.elapsed_ms}ms)</p>` +
       `<table><tr><th>Tag</th><th>Slot</th><th>Part#</th><th>Ver</th><th>Content</th><th></th></tr>${rows}</table>`;
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 async function readDtc() {
   const wrap = $("#didTableWrap"); wrap.innerHTML = "reading DTCs...";
   try {
     const r = await api("/uds/dtc?sub=02&mask=FF");
     wrap.innerHTML = `<pre class="out">19 02 FF -> ${esc(JSON.stringify(r, null, 2))}\n\nNote: the native DTC handler builds responses from zero-filled buffers; a positive 59 / zero count is not proof of a live fault store.</pre>`;
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 async function unlock() {
   const wrap = $("#didTableWrap"); wrap.innerHTML = "requesting seed...";
@@ -821,7 +822,7 @@ async function unlock() {
     const r = await api("/uds/security/unlock", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ level: 1 }) });
     wrap.innerHTML = `<pre class="out">${esc(JSON.stringify(r, null, 2))}</pre>`;
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 async function loadRoutines() {
   let routines;
@@ -847,7 +848,7 @@ async function runRoutine(rid, spec) {
     const r = await api("/uds/routine/" + rid, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ dry_run: dry }) });
     $("#routineOut").textContent = JSON.stringify(r, null, 2);
-  } catch (e) { $("#routineOut").textContent = "error: " + e; }
+  } catch (e) { $("#routineOut").innerHTML = errorHTML("error: " + e); }
 }
 
 /* ================= Calibration ================= */
@@ -863,7 +864,7 @@ async function loadSlotMap() {
       return `<tr><td class="mono">${s.slot}</td><td class="mono">${s.part}</td><td class="mono">${s.alpha}</td><td>${s.overrides}</td><td><span class="tag ${s.triage === 'n/a' ? 'na' : s.triage}">${s.triage}</span></td><td>${esc(s.content)}</td><td>${liveCell}</td></tr>`;
     }).join("");
     wrap.innerHTML = `<table><tr><th>Slot</th><th>Part#</th><th>Alpha</th><th>#Ovr</th><th>Triage</th><th>Content</th><th>Live</th></tr>${rows}</table>`;
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 
 /* ================= UART ================= */
@@ -872,7 +873,7 @@ let uartTerm, uartFit, uartWS, uartInited = false;
 function initUart() {
   if (uartInited) { uartFit && uartFit.fit(); return; }
   if (typeof Terminal === "undefined" || typeof FitAddon === "undefined") {
-    $("#uartButtons").textContent = "Terminal library unavailable.";
+    $("#uartButtons").innerHTML = errorHTML("Terminal library unavailable.");
     return;
   }
   uartInited = true;
@@ -888,7 +889,7 @@ function initUart() {
     if (first) openUart(first.id, $(`#uartButtons button[data-uid="${first.id}"]`));
   }).catch(e => {
     uartInited = false;  // allow a retry on the next tab visit
-    $("#uartButtons").textContent = "error loading ports: " + e;
+    $("#uartButtons").innerHTML = errorHTML("error loading ports: " + e);
   });
 }
 function openUart(uid, btn) {
@@ -910,7 +911,7 @@ async function refreshT1() {
     const t = await api("/t1");
     const row = (o) => Object.entries(o).map(([k, v]) => `<tr><td class="mono">${k}</td><td class="mono">${esc(JSON.stringify(v))}</td></tr>`).join("");
     $("#t1Status").innerHTML = `<h3>VLAN5 (adb/T1)</h3><table>${row(t.vlan5)}</table><h3>VLAN4 (diagnosticsd)</h3><table>${row(t.vlan4)}</table>`;
-  } catch (e) { $("#t1Status").textContent = "error: " + e; }
+  } catch (e) { $("#t1Status").innerHTML = errorHTML("error: " + e); }
   refreshAdb();
   refreshAdbLan();
   refreshScrcpySessions();
@@ -933,7 +934,7 @@ async function refreshAdb() {
       const prev = el.value; el.innerHTML = opts;
       if (devices.some(d => d.serial === prev)) el.value = prev;
     }
-  } catch (e) { $("#adbDevices").textContent = "error: " + e; }
+  } catch (e) { $("#adbDevices").innerHTML = errorHTML("error: " + e); }
 }
 async function refreshAdbLan() {
   try {
@@ -941,7 +942,7 @@ async function refreshAdbLan() {
     $("#adbLanStatus").innerHTML = s.enabled
       ? `<span class="tag ok">on</span> listening on all interfaces, port <span class="mono">${esc(s.port)}</span>`
       : `<span class="tag mixed">off</span> loopback-only (unit ${esc(s.active)})`;
-  } catch (e) { $("#adbLanStatus").textContent = "error: " + e; }
+  } catch (e) { $("#adbLanStatus").innerHTML = errorHTML("error: " + e); }
 }
 async function refreshScrcpySessions() {
   const el = $("#scrcpySessions");
@@ -952,7 +953,7 @@ async function refreshScrcpySessions() {
       ? `<span class="tag ok">active</span> ` + sessions.map(s =>
           `<span class="mono">${esc(s.serial)}</span> (${esc(s.mode)})`).join(", ")
       : `<span class="tag mixed">none</span> no scrcpy tunnel currently established`;
-  } catch (e) { el.textContent = "error: " + e; }
+  } catch (e) { el.innerHTML = errorHTML("error: " + e); }
 }
 let _adbPoll = null;
 function startAdbPoll() {
@@ -964,7 +965,7 @@ function startAdbPoll() {
 }
 $("#btnConnectT1").onclick = async () => {
   try { await api("/adb/connect-t1", { method: "POST" }); }
-  catch (e) { $("#adbDevices").textContent = "connect-t1 error: " + e; }
+  catch (e) { $("#adbDevices").innerHTML = errorHTML("connect-t1 error: " + e); }
   refreshT1();
 };
 $("#btnEnableT1").onclick = async () => {
@@ -974,7 +975,7 @@ $("#btnEnableT1").onclick = async () => {
   try {
     const r = await api("/adb/enable-t1", { method: "POST" });
     out.textContent = JSON.stringify(r, null, 2);
-  } catch (e) { out.textContent = "error: " + e; }
+  } catch (e) { out.innerHTML = errorHTML("error: " + e); }
   btn.disabled = false;
   refreshT1();
 };
@@ -987,7 +988,7 @@ async function setAdbLan(enable) {
   try {
     const r = await api(`/adb/lan-server/${enable ? "enable" : "disable"}`, { method: "POST" });
     out.textContent = JSON.stringify(r, null, 2);
-  } catch (e) { out.textContent = "error: " + e; }
+  } catch (e) { out.innerHTML = errorHTML("error: " + e); }
   btn.disabled = false;
   refreshAdbLan();
 }
@@ -1004,7 +1005,7 @@ $("#apkForm").onsubmit = async (e) => {
     const r = await api("/adb/install", { method: "POST", body: fd });
     $("#apkOut").textContent = JSON.stringify(r, null, 2);
     if (r.success && $("#pkgSerial").value === r.serial) loadPkgs();
-  } catch (err) { $("#apkOut").textContent = "error: " + err; }
+  } catch (err) { $("#apkOut").innerHTML = errorHTML("error: " + err); }
 };
 async function loadPkgs() {
   const serial = $("#pkgSerial").value, wrap = $("#pkgList");
@@ -1018,7 +1019,7 @@ async function loadPkgs() {
       + `<span class="mono">${esc(p.package)}</span>`
       + (p.installer ? ` <span class="muted">via ${esc(p.installer)}</span>` : "") + `</li>`).join("") + `</ul>`;
     $$("#pkgList .pkg-uninstall").forEach(b => b.onclick = () => uninstallPkg(serial, b.dataset.pkg, b));
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 async function uninstallPkg(serial, pkg, btn) {
   if (!confirm(`Uninstall ${pkg} from ${serial}?`)) return;
@@ -1028,7 +1029,7 @@ async function uninstallPkg(serial, pkg, btn) {
     const r = await api("/adb/uninstall", { method: "POST",
       headers: { "content-type": "application/json" }, body: JSON.stringify({ serial, package: pkg }) });
     $("#pkgOut").textContent = r.success ? `uninstalled ${pkg}` : `failed: ${r.output || ("exit " + r.exit_code)}`;
-  } catch (e) { $("#pkgOut").textContent = "error: " + e; }
+  } catch (e) { $("#pkgOut").innerHTML = errorHTML("error: " + e); }
   loadPkgs();
 }
 $("#btnLoadPkgs").onclick = loadPkgs;
@@ -1103,14 +1104,14 @@ async function ltzRef({ retry = false } = {}) {
       `<tr><td class="mono">${c.slot}</td><td class="mono">${c.part}</td><td>${c.present ? "yes" : '<span class="tag avoid">missing</span>'}</td><td>${c.match == null ? "-" : (c.match ? '<span class="tag ok">match</span>' : '<span class="tag avoid">MISMATCH</span>')}</td><td class="mono" style="font-size:10px">${(c.sha256 || "").slice(0, 16)}…</td></tr>`).join("");
     wrap.innerHTML = `<p>all_match: <b class="${r.all_match ? "" : ""}">${r.all_match}</b> · dir <span class="mono">${esc(r.dir)}</span> · SPS util ${r.sps_utility.present ? "present" : "missing"}</p>` +
       `<table><tr><th>Slot</th><th>Part#</th><th>Present</th><th>Hash</th><th>SHA-256</th></tr>${rows}</table>`;
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 async function dev613Test() {
   $("#dev613Out").textContent = "connecting 613/614...";
   try {
     const r = await api("/cal/write/test", { method: "POST" });
     $("#dev613Out").textContent = JSON.stringify(r, null, 2);
-  } catch (e) { $("#dev613Out").textContent = "error: " + e; }
+  } catch (e) { $("#dev613Out").innerHTML = errorHTML("error: " + e); }
 }
 
 // Tier-2 plan rendering (shared by the inline flow below and the anchored popover):
@@ -1211,7 +1212,7 @@ const execBodyOf = (plan, opts) => JSON.stringify({ token: plan.token, literal: 
 async function tier2Flow(outEl, planFn, execPath, { cooldown = 0, ...opts } = {}) {
   outEl.textContent = "planning...";
   let plan;
-  try { plan = await planFn(); } catch (e) { outEl.textContent = "plan error: " + e; return; }
+  try { plan = await planFn(); } catch (e) { outEl.innerHTML = errorHTML("plan error: " + e); return; }
   outEl.innerHTML = renderPlanSummary(plan);
   // build step-2 UI
   let step = outEl.nextElementSibling;
@@ -1225,7 +1226,7 @@ async function tier2Flow(outEl, planFn, execPath, { cooldown = 0, ...opts } = {}
   // on top of it. The client still sends plan.literal with the execute call, since the
   // server's token check is keyed against it; only the "retype it" UI is gone.
   step.innerHTML = `<div class="exec-row"><button class="danger armed">Execute</button>
-    <span class="cooldown" style="color:var(--muted);font-size:12px"></span>
+    <span class="cooldown"></span>
     <span class="exec-status"></span></div>
     <div class="exec-more"></div>`;
   outEl.after(step);
@@ -1417,7 +1418,7 @@ async function calDetect(useStock) {
     const r = await api("/cal/write/stage", { method: "POST", body: fd });
     _calStage = r;
     renderCalDetect(r);
-  } catch (e) { wrap.innerHTML = "error: " + esc(String(e)); }
+  } catch (e) { wrap.innerHTML = errorHTML("error: " + e); }
 }
 function clearCalStep() {
   const step = $("#calWritePlanOut").nextElementSibling;
@@ -1465,12 +1466,12 @@ $("#btnCalUseStock").onclick = () => calDetect(true);
 async function elkStatus() {
   $("#elkStatusOut").textContent = "probing...";
   try { $("#elkStatusOut").textContent = JSON.stringify(await api("/elk/status"), null, 2); }
-  catch (e) { $("#elkStatusOut").textContent = "error: " + e; }
+  catch (e) { $("#elkStatusOut").innerHTML = errorHTML("error: " + e); }
 }
 async function elkCheck() {
   $("#elkStatusOut").textContent = "checking can0 transport...";
   try { $("#elkStatusOut").textContent = JSON.stringify(await api("/elk/check-transport", { method: "POST" }), null, 2); }
-  catch (e) { $("#elkStatusOut").textContent = "error: " + e; }
+  catch (e) { $("#elkStatusOut").innerHTML = errorHTML("error: " + e); }
 }
 async function elkImages({ retry = false } = {}) {
   try {
@@ -1487,7 +1488,7 @@ $("#elkUploadForm").onsubmit = async (e) => {
     const r = await api("/elk/image/upload", { method: "POST", body: new FormData(e.target) });
     $("#elkUploadOut").textContent = JSON.stringify(r, null, 2);
     elkImages();
-  } catch (err) { $("#elkUploadOut").textContent = "error: " + err; }
+  } catch (err) { $("#elkUploadOut").innerHTML = errorHTML("error: " + err); }
 };
 $("#btnElkEnterPlan").onclick = () => tier2Flow($("#elkEnterOut"),
   () => api("/elk/enter/plan", { method: "POST" }), "/elk/enter/execute");
