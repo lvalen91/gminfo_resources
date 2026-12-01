@@ -44,7 +44,8 @@ def _isotp_stack(iface="can0"):
     addr = isotp.Address(isotp.AddressingMode.Normal_29bits, txid=REQ_ID, rxid=RESP_ID)
     stack = isotp.CanStack(bus, address=addr, params={"rx_flowcontrol_timeout": 2000,
                                                       "rx_consecutive_frame_timeout": 2000,
-                                                      "blocking_send": False})
+                                                      "blocking_send": False,
+                                                      "tx_padding": 0x00})
     return bus, stack
 
 
