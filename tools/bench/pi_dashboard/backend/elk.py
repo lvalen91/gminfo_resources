@@ -4,7 +4,8 @@
 Safety facts baked into the UI/notes here:
 - A volatile ELK RAM boot (download+boot) is NON-persistent and cannot burn a fuse.
 - The irreversible brick risk is flash/erase/SPI-capsule writes - NOT exposed here at all.
-- The CAN F000/8180 entry trigger is a CANDIDATE (bench-confirmed entry is MEI/HECI).
+- The CAN F000/8180 gated-SecurityAccess entry is bench-confirmed (2026-12-02; 8087:09EF
+  FF/42/03 enumerated). MEI/HECI is a second confirmed route, not the only one.
 - An unsigned/wrong custom image may still be rejected by ELK/AVB at boot.
 """
 from __future__ import annotations

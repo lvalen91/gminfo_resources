@@ -8,18 +8,22 @@ libusb). Frame IDs, UDS/XCP byte sequences and the VIP-RAM gate are unchanged:
     VIP gate via can0_dev XCP 0x613/0x614 at 0xFEBD0CF8 (write 1, restore)
     ELK routine: 31 01 F0 00 81 80 03 -> 71 01 F0 00 81 80 03
 
-IMPORTANT (per platform/elk_recovery.md + boot-chain analysis): this exact CAN
-F000/8180 frame is a CANDIDATE trigger - routine 8180 is absent from the VIP DCM
-identifier table and direct-CAN attempts returned 7F..31; the bench-CONFIRMED ELK
-entry used the native MEI/HECI route, not this CAN frame. A volatile ELK RAM image
-boot (elk_raw_boot.py) is non-persistent and cannot burn a fuse; flashing can.
+IMPORTANT (per platform/elk_recovery.md + boot-chain analysis): the GATED sequence
+this module runs (SecurityAccess 27 0D / 27 0E -> VIP gate write at 0xFEBD0CF8 ->
+routine 31 01 F0 00 81 80 03) IS a bench-CONFIRMED ELK-entry route [C 2026-12-02,
+pibench]: --enter drove the SoC into ELK and USB 8087:09EF enumerated interface class
+FF/42/03 (ELK fastboot; --probe elk_present:true). Caveats: routine 8180 is absent
+from the VIP DCM identifier table (undocumented/engineering path); the EARLIER bare
+direct-CAN attempts WITHOUT this gate (2F818003 -> 7F2F31, AE818003 -> 7FAE11) did
+NOT enter ELK; MEI/HECI is a SECOND confirmed route, not the only one. A volatile ELK
+RAM image boot (elk_raw_boot.py) is non-persistent and cannot burn a fuse; flashing can.
 
 Modes:
     --probe       : is the ELK USB fastboot interface present? (non-destructive)
     --check       : live, NON-destructive readiness - ISO-TP 3E00/1003/read DID over
                     can0 + XCP connect + read the VIP gate word. No write, no reboot.
-    --enter       : full candidate ELK entry (DESTRUCTIVE: writes the VIP gate word and
-                    issues the reboot routine, then restores the word). Reboots the unit.
+    --enter       : full ELK entry (DESTRUCTIVE: writes the VIP gate word and issues the
+                    reboot routine, then restores the word). Reboots the unit into ELK.
 """
 from __future__ import annotations
 
