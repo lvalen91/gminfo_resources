@@ -1,0 +1,22 @@
+[Unit]
+Description=pibench web (FastAPI client of the core daemon; owns no hardware)
+After=pibench-core.service network-online.target
+Wants=pibench-core.service
+# The web is a client. It can start before/without the core and simply reports 503 until the
+# core's socket is up; it is NOT a hard dependency so a web restart never affects can0 ownership.
+
+[Service]
+Type=exec
+# __PIBENCH_USER__ is substituted at install time (deploy/install-units.sh --user NAME).
+User=__PIBENCH_USER__
+Environment=PYTHONUNBUFFERED=1
+Environment=PIBENCH_SOCKET=/run/pibench/core.sock
+Environment=PIBENCH_WEB_HOST=127.0.0.1
+Environment=PIBENCH_WEB_PORT=8088
+Environment=PYTHONPATH=/opt/pibench/src
+ExecStart=/opt/pibench/venv/bin/python -m pibench.web
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

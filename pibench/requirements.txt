@@ -1,0 +1,15 @@
+# pibench.core  -> standard library ONLY (no third-party deps). It brings up can0 with `ip`,
+#                  opens a raw SocketCAN socket, and serves a unix socket. This is deliberate:
+#                  the hardware owner must have the smallest possible dependency surface.
+#
+# pibench.web   -> the FastAPI client. Install these in the WEB venv only:
+fastapi>=0.110
+uvicorn[standard]>=0.27
+websockets>=12
+pydantic>=2
+#
+# Future coordinator seams (installed only when that coordinator is wired on the Pi):
+#   pyusb>=1.2 + libusb-package>=1.0   (ELK libusb subprocess -- see tools/bench/bench_can)
+#   pyserial>=3.5                      (UART RX-only reader, if not using a ser2net TCP client)
+#   python-can / can-isotp             (only if a sequence is moved in-process; phase-1 uses
+#                                        raw SocketCAN directly, like canbus.py / can0_radio.py)

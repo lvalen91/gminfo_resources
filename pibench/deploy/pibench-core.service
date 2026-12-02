@@ -1,0 +1,34 @@
+[Unit]
+Description=pibench core daemon (owns can0: bring-up, 0x53B keepalive, RX fan-out, TX lease)
+Wants=sys-subsystem-net-devices-can0.device
+After=sys-subsystem-net-devices-can0.device network-online.target
+# Wants=/After= (not BindsTo=) the CANable netdev: ordered startup + self-healing restart on
+# USB re-enumeration, without the "stopped-and-never-restarted" hole BindsTo has. The daemon
+# itself does the pinned bring-up (ip link), so no separate can0-setup unit is needed.
+
+[Service]
+Type=notify
+NotifyAccess=main
+WatchdogSec=60
+# __PIBENCH_USER__ is substituted at install time (deploy/install-units.sh --user NAME);
+# it is never committed, so the bench account name stays out of the repo.
+User=__PIBENCH_USER__
+# The daemon brings can0 up (CAP_NET_ADMIN) and opens a CAN_RAW socket (CAP_NET_RAW) with no
+# sudo. RuntimeDirectory creates /run/pibench (0750, owned by the service user) for the socket.
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+RuntimeDirectory=pibench
+RuntimeDirectoryMode=0750
+Environment=PYTHONUNBUFFERED=1
+Environment=PIBENCH_SOCKET=/run/pibench/core.sock
+Environment=PIBENCH_HARNESS_PROFILE=/var/lib/pibench/harness-profile.json
+# WorkingDirectory must NOT be the repo root if a `platform/` package shadows stdlib; pibench is
+# installed/importable on PYTHONPATH instead. Adjust the ExecStart path to your deploy layout.
+Environment=PYTHONPATH=/opt/pibench/src
+ExecStart=/opt/pibench/venv/bin/python -m pibench.core
+Restart=always
+RestartSec=4
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target
