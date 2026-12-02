@@ -1,4 +1,8 @@
-"""The pibench core daemon: owns can0, runs the keepalive, serves the unix-socket IPC.
+"""The pibench core daemon: owns can0, observes it, and serves the unix-socket IPC.
+
+It starts IDLE: link up, observer/decoder running, TRANSMITTING NOTHING. Energizing the bench
+(wake + keepalive), setting a power mode or a door state are explicit ops (see lifecycle.py);
+the only automation is the opt-in, default-off auto-restore.
 
 Run it:
   python -m pibench.core                      # real can0, bring it up, serve /run/pibench/core.sock
@@ -19,6 +23,7 @@ import signal
 import socket as _socket
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from . import profile as prof
@@ -26,12 +31,16 @@ from .bus_backends import NullCanBackend, SocketCanBackend, SOCKETCAN_AVAILABLE
 from .canbus import CanBusManager, LeaseBusy
 from .decoder import SignalDecoder
 from .wake import WakeActivity, WakeBusy
+from . import doors as doors_mod
 from . import powermode
+from .lifecycle import Lifecycle, NotEnergized
+from .runstate import DesiredStore, RunState, systemd_restarts
 from .ipc import IpcServer
 from .state import StateStore
 from .coordinators import build_coordinators
 
 DEFAULT_SOCKET = "/run/pibench/core.sock"
+DEFAULT_STATE_DIR = "/var/lib/pibench"
 WATCHDOG_INTERVAL = 8.0
 
 
@@ -58,6 +67,28 @@ def resolve_socket(args: argparse.Namespace) -> str:
     return str(path)
 
 
+def resolve_state_dir(args: argparse.Namespace) -> str:
+    """Where run.json / desired.json live. --state-dir, then $PIBENCH_STATE_DIR, then
+    /var/lib/pibench for the real daemon (systemd StateDirectory=pibench). The dev modes never
+    touch /var: --null uses a per-user temp dir, --self-test a throwaway one."""
+    if args.state_dir:
+        return args.state_dir
+    env = os.environ.get("PIBENCH_STATE_DIR")
+    if env:
+        return env
+    if args.self_test:
+        return tempfile.mkdtemp(prefix="pibench-selftest-")
+    if args.null:
+        return str(Path(tempfile.gettempdir()) / f"pibench-{os.getuid()}" / "state")
+    return DEFAULT_STATE_DIR
+
+
+def _truthy(v, default: bool = False) -> bool:
+    if v is None:
+        return default
+    return str(v).strip().lower() in ("1", "true", "yes", "on")
+
+
 def sd_notify(state: str) -> None:
     """Best-effort sd_notify(3), no python-systemd dependency (promoted from can0_radio)."""
     addr = os.environ.get("NOTIFY_SOCKET")
@@ -82,6 +113,11 @@ class Daemon:
         self.decoder: SignalDecoder | None = None
         self.wake: WakeActivity | None = None
         self.power: powermode.PowerModeRepeater | None = None
+        self.doors: doors_mod.DoorControl | None = None
+        self.runstate: RunState | None = None
+        self.desired: DesiredStore | None = None
+        self.lifecycle: Lifecycle | None = None
+        self._restore_task: asyncio.Task | None = None
         self.ipc: IpcServer | None = None
         self.coordinators: dict = {}
         self._stop = asyncio.Event()
@@ -90,9 +126,10 @@ class Daemon:
     # ----- resource table for the IPC 'status' op --------------------------------------
     def _resource_table(self) -> dict:
         return {
-            "can0": "owned (in-loop): bring-up, 0x53B keepalive, RX fan-out (stream + signal "
-                    "decoder), exclusive TX lease, explicit radio.wake startup window, explicit "
-                    "0x284 power-mode repeat on the co-send lane",
+            "can0": "owned (in-loop): bring-up, RX fan-out (stream + signal decoder), exclusive "
+                    "TX lease. IDLE by default (transmits nothing); explicit energize = "
+                    "radio.wake startup window if needed + 0x53B keepalive; explicit 0x284 "
+                    "power-mode send/repeat and 0x4DA door send on the co-send lane",
             "adb": "coordinated (subprocess): " + self.coordinators["adb"].describe(),
             "t1": "coordinated (dumpcap subprocess): " + self.coordinators["t1"].describe(),
             "elk": "coordinated (libusb subprocess); daemon YIELDS the can0 lease: "
@@ -107,11 +144,52 @@ class Daemon:
         if op == "ping":
             return {"pong": True, "version": _version()}
         if op == "status":
-            return {"state": self.state.snapshot(), "can": mgr.stats(),
+            return {"summary": self._summary(),
+                    "lifecycle": self.lifecycle.status(), "daemon": self.runstate.status(),
+                    "state": self.state.snapshot(), "can": mgr.stats(),
                     "decode": self.decoder.summary() if self.decoder else {"enabled": False,
                                                                            "reason": "--no-decode"},
-                    "power_mode": self.power.status(),
+                    "power_mode": self.power.status(), "door": self.doors.status(),
                     "profile": self._profile_info(), "resources": self._resource_table()}
+        # ----- lifecycle: idle <-> energized, all EXPLICIT ------------------------------
+        if op == "lifecycle.status":
+            return {"summary": self._summary(), **self.lifecycle.status(),
+                    "daemon": self.runstate.status()}
+        if op in ("energize", "keepalive.start"):
+            kw: dict = {"wake": op == "energize" and _truthy(req.get("wake"), True)}
+            if req.get("duration") is not None:
+                kw["duration"] = float(req["duration"])
+            if req.get("hold_after") is not None:
+                kw["hold_after"] = float(req["hold_after"])
+            if kw["wake"] and not _truthy(req.get("wait")):
+                return self.lifecycle.energize_start(**kw)      # a wake can take up to the cap
+            return await self.lifecycle.energize(**kw)
+        if op in ("deenergize", "keepalive.stop"):
+            # stopping the keepalive IS leaving the energized state (see lifecycle.py)
+            return await self.lifecycle.deenergize()
+        if op == "lifecycle.ack":
+            r = self.runstate.ack()
+            self._notify_status()
+            return r
+        if op == "autorestore.status":
+            return self.desired.status()
+        if op == "autorestore.enable":
+            return self.lifecycle.set_auto_restore(True)
+        if op == "autorestore.disable":
+            return self.lifecycle.set_auto_restore(False)
+        if op == "autorestore.clear":
+            return self.lifecycle.clear_saved()
+        # ----- driver door (0x4DA): VERIFIED frames only, one-shot, energized only ----------
+        if op == "door.states":
+            return doors_mod.catalog()
+        if op == "door.send":
+            want = req.get("state")
+            try:
+                return await self.lifecycle.door_send(want)
+            except doors_mod.DoorRefused as e:
+                return {"ok": False, "refused": True, "door": want, "error": str(e)}
+            except NotEnergized as e:
+                return {"ok": False, "requires": "energized", "door": want, "error": str(e)}
         if op == "decode.snapshot":
             if self.decoder is None:
                 return {"enabled": False, "reason": "--no-decode", "messages": []}
@@ -148,15 +226,17 @@ class Daemon:
             mode = req.get("mode")
             try:
                 if op == "power.send":
-                    return await self.power.send_once(mode)
-                return await self.power.start(
+                    return await self.lifecycle.power_send(mode)
+                return await self.lifecycle.power_repeat(
                     mode, period=float(req.get("period", powermode.DEFAULT_PERIOD_S)))
             except powermode.PowerModeRefused as e:
                 return {"ok": False, "refused": True, "mode": mode, "error": str(e)}
+            except NotEnergized as e:
+                return {"ok": False, "requires": "energized", "mode": mode, "error": str(e)}
             except ValueError as e:
                 return {"ok": False, "mode": mode, "error": str(e)}
         if op == "power.repeat.stop":
-            return await self.power.stop()
+            return await self.lifecycle.power_stop()
         if op == "resources":
             return self._resource_table()
         if op == "can.cosend":
@@ -178,8 +258,8 @@ class Daemon:
 
     def _profile_info(self) -> dict:
         if self.profile is None:
-            return {"loaded": False, "note": "keepalive runs without it (0x53B is fixed); "
-                                             "startup/full sequences need the profile"}
+            return {"loaded": False, "note": "the keepalive needs no profile (0x53B is fixed), "
+                                             "but waking a sleeping radio does"}
         p = self.profile
         return {"loaded": True, "path": p.path, "digest": p.digest, "frames": len(p.frames),
                 "period": p.period, "bitrate": p.bitrate, "evidence": prof.PROFILE_EVIDENCE}
@@ -188,13 +268,15 @@ class Daemon:
     async def run(self) -> int:
         a = self.args
         a.socket = resolve_socket(a)
-        # the keepalive needs no profile (0x53B is fixed); load + verify it if present
+        a.state_dir = resolve_state_dir(a)
+        # the keepalive needs no profile (0x53B is fixed); waking a sleeping radio does
         if a.profile:
             try:
                 self.profile = prof.load_profile(a.profile, require_digest=a.require_digest)
                 self.state.update("radio", profile_digest=self.profile.digest)
-            except Exception as e:  # noqa: BLE001 -- a bad/absent profile must not stop keepalive
-                print(f"profile not loaded ({type(e).__name__}: {e}); keepalive-only", file=sys.stderr)
+            except Exception as e:  # noqa: BLE001 -- a bad/absent profile must not stop the owner
+                print(f"profile not loaded ({type(e).__name__}: {e}); the radio cannot be woken "
+                      "from sleep without it", file=sys.stderr)
 
         use_null = a.null or a.self_test or not SOCKETCAN_AVAILABLE
         if a.null or a.self_test:
@@ -207,16 +289,20 @@ class Daemon:
             self.backend = SocketCanBackend(a.iface, bring_up=not a.no_bring_up)
 
         self.manager = CanBusManager(self.backend, self.state, iface=a.iface)
-        self.wake = WakeActivity(self.manager, self.state)
-        self.power = powermode.PowerModeRepeater(self.manager, self.state)   # idle until asked
         self.coordinators = build_coordinators(self.state)
+        start = self._init_lifecycle()           # reads how the previous run ended
+        print(f"start: {start['kind']} ({start['detail']}); state dir {a.state_dir}"
+              + ("" if self.runstate.persistent else " [NOT WRITABLE: restart visibility and "
+                                                     "auto-restore are in-memory only]"),
+              file=sys.stderr)
 
         try:
             info = await self.manager.start()
         except Exception as e:  # noqa: BLE001
             print(f"can0 bring-up failed: {type(e).__name__}: {e}", file=sys.stderr)
             return 1
-        print(f"can0 owned ({self.backend.name}): {info}", file=sys.stderr)
+        print(f"can0 owned ({self.backend.name}), IDLE -- transmitting nothing: {info}",
+              file=sys.stderr)
 
         # Optional read-only RX subscriber: raw frames -> named signals in the state store.
         # A missing DBC / parser leaves it disabled (raw-only); it can never stop the owner.
@@ -241,8 +327,14 @@ class Daemon:
         print(f"IPC serving at {a.socket}", file=sys.stderr)
 
         self._install_signals()
+        self.runstate.systemd = await asyncio.to_thread(systemd_restarts)
         sd_notify("READY=1")
+        self._notify_status()
         self._watchdog_task = asyncio.create_task(self._watchdog())
+        if not a.self_test:
+            # Auto-restore: OFF by default -> this only records "landed at idle". When the user
+            # has turned it on, the saved setup is re-applied in the background.
+            self._restore_task = asyncio.create_task(self._restore(), name="auto-restore")
 
         if a.self_test:
             rc = await self._self_test()
@@ -261,11 +353,62 @@ class Daemon:
             # bring-up, instead of staying "alive" (and petting the watchdog) with a dead bus.
             print(f"can0 lost: {self.manager.fail_reason}; exiting for a supervised restart",
                   file=sys.stderr)
+            self.runstate.mark_stopped(clean=False, reason=f"can0 lost: {self.manager.fail_reason}")
             await self._shutdown()
             return 1
         print("stop requested (signal): shutting down", file=sys.stderr)
+        # The clean-stop marker: its ABSENCE at the next start is how a crash / kill / power
+        # loss is told apart from an orderly stop.
+        self.runstate.mark_stopped(clean=True, reason="signal (SIGTERM/SIGINT)")
         await self._shutdown()
         return 0
+
+    # ----- lifecycle wiring ------------------------------------------------------------
+    def _init_lifecycle(self) -> dict:
+        """Build everything that exists per daemon lifetime on top of the can0 owner. (The
+        self-test calls it again to simulate a restart over the same state dir.)"""
+        a = self.args
+        self.runstate = RunState(a.state_dir)
+        start = self.runstate.begin()
+        self.desired = DesiredStore(
+            a.state_dir, forced_off=os.environ.get("PIBENCH_AUTO_RESTORE", "").lower()
+            in ("off", "0", "false", "no"))
+        self.wake = WakeActivity(self.manager, self.state)
+        self.power = powermode.PowerModeRepeater(self.manager, self.state)   # idle until asked
+        self.doors = doors_mod.DoorControl(self.manager, self.state)
+        self.lifecycle = Lifecycle(self.manager, self.state, self.wake, self.power, self.doors,
+                                   self.desired, lambda: self.profile,
+                                   on_change=self._notify_status)
+        self.state.set("daemon", self.runstate.status())
+        return start
+
+    async def _restore(self, **energize_kw) -> dict:
+        r = await self.lifecycle.restore(**energize_kw)
+        if r.get("applied"):
+            print(f"auto-restore applied: {r.get('steps')}", file=sys.stderr)
+        elif self.desired.active:
+            print(f"auto-restore NOT applied: {r.get('reason')} {r.get('steps', '')}",
+                  file=sys.stderr)
+        return r
+
+    def _summary(self) -> str:
+        """The one-line answer to 'what is the bench doing, and did anything happen?'"""
+        lc = self.lifecycle
+        parts = [lc.state + (f" ({lc.via})" if lc.state == "energized" and lc.via else "")]
+        ps = self.power.status()
+        if ps.get("running"):
+            parts.append(f"holding {ps['mode']} every {ps['period_s']:g}s")
+        if self.desired.active:
+            parts.append("auto-restore ON")
+        note = self.runstate.summary()
+        if note:
+            parts.append(note)
+        return "; ".join(parts)
+
+    def _notify_status(self) -> None:
+        if self.lifecycle is not None and self.runstate is not None:
+            sd_notify("STATUS=" + self._summary())
+            self.state.set("daemon", self.runstate.status())
 
     async def _watchdog(self) -> None:
         try:
@@ -291,8 +434,15 @@ class Daemon:
                 await self._watchdog_task
         # Each step is bounded and isolated: whatever happens to the IPC or the decoder, can0
         # MUST still be released (a stuck shutdown gets SIGABRTed with the link left up).
-        for label, step in (("power-mode repeat", self.power.stop if self.power else None),
+        if self._restore_task is not None:
+            self._restore_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._restore_task
+        # NOT lifecycle.deenergize(): that would record "idle" as the desired setup. Stopping
+        # the daemon is not the user changing their mind -- just stop the transmitters.
+        for label, step in (("power-mode repeat", self.power._halt if self.power else None),
                             ("wake", self.wake.cancel if self.wake else None),
+                            ("keepalive", self.manager.stop_keepalive if self.manager else None),
                             ("ipc", self.ipc.close if self.ipc else None),
                             ("decoder", self.decoder.stop if self.decoder else None)):
             if step is None:
@@ -310,15 +460,19 @@ class Daemon:
     async def _self_test(self) -> int:
         """Exercise the owner end-to-end on the null bus; print JSON; exit 0 on success.
 
-        Two modes with DIFFERENT pass criteria (both exit 0 when their own criteria hold):
-          * ack (default)  -- a healthy bus: the keepalive must CONFIRM its 0x53B echo and the
-                              observer must see it. This is the functional pass/fail gate.
-          * --no-ack       -- a silent bus (radio absent/asleep/in fastboot): nothing can be
-                              confirmed, so the gate is the RESILIENCE invariants instead --
-                              frames are skipped (not confirmed), nothing raised, the keepalive
-                              and reader tasks are still alive, and the socket still serves.
+        Both modes start from the IDLE BASELINE (nothing transmitted, set-state ops refused,
+        restart flagged until acknowledged) and then energize explicitly:
+          * ack (default)  -- a healthy bus with a simulated radio that wakes on 0x145: energize
+                              wakes it and starts the keepalive, which must CONFIRM; then the
+                              functional checks, de-energize, and simulated restarts with
+                              auto-restore off (lands idle) and on (setup re-applied).
+          * --no-ack       -- a silent bus (radio absent/asleep/in fastboot): energize must fail
+                              back to idle; the keepalive is then started explicitly and the
+                              gate is the RESILIENCE invariants -- frames skipped/held (not
+                              confirmed), nothing raised, tasks alive, the socket still serves.
         """
         import json as _json
+        import shutil
         mgr = self.manager
         assert mgr is not None
         no_ack = bool(self.args.no_ack)
@@ -328,8 +482,101 @@ class Daemon:
             results["checks"].append({"name": name, "ok": bool(ok), "detail": detail})
 
         def tasks_alive() -> dict:
-            return {"keepalive": mgr._keepalive_task is not None and not mgr._keepalive_task.done(),
+            return {"keepalive": mgr.keepalive_running,
                     "reader": mgr._reader_task is not None and not mgr._reader_task.done()}
+
+        def on_disk(name: str):
+            try:
+                return _json.loads((Path(self.args.state_dir) / name).read_text())
+            except (OSError, ValueError):
+                return None
+
+        # a tiny synthetic harness cycle (first frame 0x145, like the real one) for the wake
+        cyc = prof.Profile(period=0.05, cycles_checked=0, bitrate=500000, digest="self-test",
+                           frames=(prof.Frame(0x145, bytes(8)), prof.Frame(0x529, bytes(6)),
+                                   prof.Frame(0x1F5, bytes(8))),
+                           offsets=(0.0, 0.01, 0.02))
+        self.profile = cyc
+        lc = self.lifecycle
+        door_open = prof.Frame(0x4DA, bytes.fromhex("0000000000000001"))
+
+        # ===== LIFECYCLE 1: the IDLE BASELINE -- link up, observing, TRANSMITTING NOTHING ====
+        await asyncio.sleep(1.2)                     # longer than nothing: no keepalive may appear
+        self.backend.inject(door_open)               # the observer/decoder still work at idle
+        for _ in range(20):
+            if "GM_DoorAndTop" in (self.state.get("signals", {}) or {}):
+                break
+            await asyncio.sleep(0.1)
+        idle_door = (self.state.get("signals", {}) or {}).get("GM_DoorAndTop", {})
+        gated = {op: await self.dispatch(op, arg) for op, arg in (
+            ("power.repeat.start", {"mode": "run"}), ("power.send", {"mode": "run"}),
+            ("door.send", {"state": "open"}))}
+        unverified_idle = await self.dispatch("power.repeat.start", {"mode": "service"})
+        tx = mgr.stats()["tx"]
+        decoding = self.decoder is not None and self.decoder.enabled
+        check("idle_baseline_transmits_nothing",
+              lc.state == "idle" and not mgr.keepalive_running and mgr.up
+              and self.backend.sent == 0
+              and all(tx[k] == 0 for k in ("confirmed", "skipped", "dropped", "held", "cosends"))
+              and mgr.wire_health()["wire"] == "idle"
+              and (not decoding or idle_door.get("dir") == "R")
+              and all(g.get("ok") is False and g.get("requires") == "energized"
+                      for g in gated.values())
+              and unverified_idle.get("refused") is True,
+              {"lifecycle": lc.state, "keepalive": mgr.stats()["keepalive"],
+               "frames_sent": self.backend.sent, "tx": tx, "wire": mgr.wire_health()["wire"],
+               "observed_at_idle": idle_door.get("signals"),
+               "gated": {k: v.get("requires") for k, v in gated.items()},
+               "service_at_idle": "refused" if unverified_idle.get("refused") else unverified_idle})
+
+        # ===== LIFECYCLE 2: this start is flagged until the user acknowledges it ==============
+        rs, summ, disk = self.runstate.status(), self._summary(), on_disk("run.json") or {}
+        acked = await self.dispatch("lifecycle.ack", {})
+        disk2 = on_disk("run.json") or {}
+        check("restart_flag_set_then_acknowledged",
+              rs["this_start"]["kind"] == "first-start" and rs["restart_unacknowledged"]
+              and rs["persistent"] and "UNACKNOWLEDGED restart" in summ
+              and (disk.get("run") or {}).get("stopped", "x") is None
+              and len(disk.get("unacked", [])) == 1
+              and acked.get("acknowledged") == 1 and acked.get("restart_unacknowledged") is False
+              and "UNACKNOWLEDGED" not in self._summary() and disk2.get("unacked") == []
+              and rs["uptime_s"] > 0 and rs["started_wt"] > 0,
+              {"kind": rs["this_start"]["kind"], "summary_before": summ,
+               "summary_after": self._summary(), "uptime_s": rs["uptime_s"],
+               "n_restarts": rs["n_restarts"], "on_disk_unacked_after_ack": disk2.get("unacked")})
+
+        # ===== LIFECYCLE 3: ENERGIZE (explicit) ===============================================
+        if no_ack:
+            # nothing answers the wake: energize must FAIL and leave the bench idle and silent
+            s0 = self.backend.sent
+            e = await lc.energize(duration=1.0, probe=0.3)
+            check("energize_fails_back_to_idle_when_radio_absent",
+                  e.get("ok") is False and "did not answer" in e.get("error", "")
+                  and (e.get("wake") or {}).get("result") == "no-response"
+                  and lc.state == "idle" and not mgr.keepalive_running
+                  and self.backend.sent - s0 == 1,
+                  {"error": e.get("error"), "wake": e.get("wake"), "lifecycle": lc.state,
+                   "frames_sent_by_wake": self.backend.sent - s0})
+            # "just start the keepalive": energized without the wake step
+            k = await self.dispatch("keepalive.start", {})
+            check("keepalive_start_energizes_without_wake",
+                  k.get("ok") is True and k.get("via") == "keepalive-only"
+                  and lc.state == "energized" and mgr.keepalive_running,
+                  {"via": k.get("via"), "lifecycle": lc.state})
+        else:
+            # the (simulated) radio is asleep and wakes on 0x145: energize must wake it, end the
+            # window on detection, and only then start the keepalive
+            self.backend.wake_on_id = 0x145
+            e = await lc.energize(duration=5.0, hold_after=0.3, probe=0.3)
+            self.backend.radio_off()             # keep the checks below free of radio traffic
+            self.backend.wake_on_id = None
+            check("energize_wakes_then_starts_keepalive",
+                  e.get("ok") is True and e.get("via") == "woke"
+                  and (e.get("wake") or {}).get("ended") == "detected"
+                  and lc.state == "energized" and mgr.keepalive_running
+                  and self.state.get("lifecycle", {}).get("state") == "energized",
+                  {"via": e.get("via"), "wake": e.get("wake"), "lifecycle": lc.state,
+                   "keepalive": mgr.stats()["keepalive"]})
 
         if no_ack:
             # 1) silent bus: the first frame must time out its echo and be SKIPPED, not confirmed
@@ -362,10 +609,11 @@ class Daemon:
             # 2) observer fan-out sees the keepalive frame as a TX ('T') frame
             q = mgr.subscribe()
             saw_tx = False
+            deadline = time.monotonic() + 5.0     # the replay buffer also holds wake/radio frames
             with contextlib.suppress(asyncio.TimeoutError):
-                for _ in range(5):
+                while time.monotonic() < deadline:
                     msg = await asyncio.wait_for(q.get(), timeout=2.5)
-                    if msg.get("id") == "53B":
+                    if msg.get("id") == "53B" and msg.get("dir") == "T":
                         saw_tx = True
                         break
             mgr.unsubscribe(q)
@@ -375,7 +623,7 @@ class Daemon:
         # NAMED, LABELLED signal; in ack mode the keepalive's own echo must decode too. A decoder
         # pointed at a missing DBC must degrade to disabled without raising (raw-only).
         if self.decoder is not None and self.decoder.enabled:
-            self.backend.inject(prof.Frame(0x4DA, bytes.fromhex("0000000000000001")))
+            self.backend.inject(door_open)
             sig = {}
             for _ in range(30):
                 sig = self.state.get("signals", {}) or {}
@@ -423,7 +671,7 @@ class Daemon:
         refusals = {}
         for bad in ("service", "bogus"):
             try:
-                await pm.start(bad, period=1.0)
+                await lc.power_repeat(bad, period=1.0)
                 refusals[bad] = "STARTED (must not happen)"
             except powermode.PowerModeRefused as e:
                 refusals[bad] = str(e)
@@ -448,10 +696,10 @@ class Daemon:
         if no_ack:
             # nothing is ACKing (one keepalive frame outstanding): every tick must be HELD, so
             # the repeat cannot rebuild a stale backlog in the adapter
-            await pm.start("run", period=1.0)
+            await lc.power_repeat("run", period=1.0)
             await asyncio.sleep(1.3)
             st = pm.status()
-            await pm.stop()
+            await lc.power_stop()
             check("power_mode_repeat_holds_when_unacked",
                   st["sends_ok"] == 0 and st["held"] >= 2 and mgr.cosends == c0
                   and mgr.keepalive_outstanding == 1, {"status": st, "cosends_delta": mgr.cosends - c0})
@@ -461,8 +709,8 @@ class Daemon:
             tx0 = dict(mgr.stats()["tx"])
             q = mgr.subscribe()
             drain(q)                                  # discard the replay buffer
-            await pm.start("off", period=1.0)
-            started = await pm.start("run", period=1.0)
+            await lc.power_repeat("off", period=1.0)
+            started = await lc.power_repeat("run", period=1.0)
             await asyncio.sleep(2.4)                  # RUN at t=0, 1, 2
             st = pm.status()
             published = self.state.get("power_mode")
@@ -470,8 +718,9 @@ class Daemon:
             leased_tick = await pm._tick()            # exclusive lease held -> tick is held
             mgr.release_lease(token)
             seen = drain(q)
-            stopped = await pm.stop()
-            await asyncio.sleep(1.3)                  # more than one period after stop
+            stopped = await lc.power_stop()
+            await asyncio.sleep(2.2)                  # > one repeat period; and the whole
+            #                                           window now spans >= 2 keepalive periods
             rest = drain(q)
             late = [m for m in rest if m["id"] == "284"]
             mgr.unsubscribe(q)
@@ -522,10 +771,6 @@ class Daemon:
         # the cycle replayed for the window, lease released, keepalive running again. On the
         # silent bus the window must wait on its first frame (not pile up) and report
         # no-response.
-        cyc = prof.Profile(period=0.05, cycles_checked=0, bitrate=500000, digest="self-test",
-                           frames=(prof.Frame(0x145, bytes(8)), prof.Frame(0x529, bytes(6)),
-                                   prof.Frame(0x1F5, bytes(8))),
-                           offsets=(0.0, 0.01, 0.02))
         held_before = mgr.tx_held
         self.wake.start(cyc, duration=1.0)
         await asyncio.sleep(0.3)
@@ -548,12 +793,12 @@ class Daemon:
             # end the window hold_after (0.3 s) later -- not at the cap -- and count as woke.
             self.wake.start(cyc, duration=5.0, hold_after=0.3)
             await asyncio.sleep(0.2)
-            self.backend.inject(prof.Frame(0x267, bytes.fromhex("428f428f428f0000")))
+            self.backend.inject(prof.Frame(0x180, bytes.fromhex("8040400000000000")))
             w2 = await self.wake.wait()
             check("wake_ends_on_detection",
                   w2.get("result") == "woke" and w2.get("ended") == "detected"
                   and w2.get("elapsed", 9) < 1.5 and w2.get("wire_frames") == 1
-                  and w2.get("wire_new_ids") == ["267"] and not mgr.lease_status()["held"], w2)
+                  and w2.get("wire_new_ids") == ["180"] and not mgr.lease_status()["held"], w2)
 
         if no_ack:
             # the bus comes back: the echo of the one outstanding keepalive frame arrives late
@@ -574,6 +819,130 @@ class Daemon:
                   before["outstanding"] == 1 and tx["late"] == 1 and tx["outstanding"] == 0
                   and tx["confirmed"] >= 1 and tx["dropped"] == 0, {"before": before, "after": tx})
 
+        # ===== LIFECYCLE 4: set-state door send (verified 0x4DA, one-shot, energized only) ===
+        if not no_ack:
+            c0 = mgr.cosends
+            d_ok = await self.dispatch("door.send", {"state": "open"})
+            d_bad = await self.dispatch("door.send", {"state": "ajar"})
+            await asyncio.sleep(0.3)
+            dsig = self.decoder.signals().get("GM_DoorAndTop", {}) if decoding else {}
+            check("door_send_verified_only",
+                  d_ok.get("ok") is True and mgr.cosends == c0 + 1
+                  and d_bad.get("refused") is True
+                  and self.state.get("door", {}).get("state") == "open"
+                  and (not decoding or (dsig.get("dir") == "T" and dsig.get("signals", {})
+                                        .get("DriverDoorOpen", {}).get("value") == "OPEN")),
+                  {"sent": {k: d_ok.get(k) for k in ("ok", "id", "data", "door")},
+                   "unknown_state": d_bad.get("error", "")[:60], "state.door": self.state.get("door"),
+                   "decoded": dsig.get("signals"), "cosends_delta": mgr.cosends - c0})
+            await lc.power_repeat("run", period=1.0)     # something for de-energize to clear
+
+        # ===== LIFECYCLE 5: DE-ENERGIZE -> idle: no keepalive, no repeat, no mode ============
+        s0 = self.backend.sent
+        de = await self.dispatch("keepalive.stop" if no_ack else "deenergize", {})
+        await asyncio.sleep(2.3)                     # longer than a keepalive period
+        check("deenergize_stops_keepalive_and_mode",
+              de.get("ok") is True and lc.state == "idle" and not mgr.keepalive_running
+              and not self.power.running and self.backend.sent == s0
+              and self.state.get("power_mode") == {"mode": None, "running": False}
+              and self.state.get("door") == {"state": None}
+              and mgr.wire_health()["wire"] == "idle"
+              and de.get("stopped", {}).get("keepalive") is True
+              and (no_ack or de["stopped"].get("power_mode") == "run"),
+              {"stopped": de.get("stopped"), "lifecycle": lc.state,
+               "frames_sent_in_2.3s_after": self.backend.sent - s0,
+               "state.power_mode": self.state.get("power_mode")})
+
+        if not no_ack:
+            # ===== LIFECYCLE 6: energize does NOT wake a radio that is already responding ====
+            self.backend.radio_on()
+            await asyncio.sleep(0.2)
+            wake_before = dict(self.wake.last)
+            e2 = await self.dispatch("energize", {"wait": "true"})
+            self.backend.radio_off()
+            check("energize_skips_wake_when_radio_responding",
+                  e2.get("ok") is True and e2.get("via") == "already-responding"
+                  and self.wake.last == wake_before and mgr.keepalive_running
+                  and lc.state == "energized",
+                  {"via": e2.get("via"), "wake_ran": self.wake.last != wake_before})
+
+            # ===== LIFECYCLE 7: RESTART with auto-restore OFF (the default) -> always idle ====
+            await lc.power_repeat("run", period=1.0)
+            start1 = await self._simulate_restart(clean=False)          # crash / power loss
+            lc = self.lifecycle
+            s0 = self.backend.sent
+            await asyncio.sleep(0.6)
+            summ1 = self._summary()
+            off = {"state": lc.state, "keepalive": mgr.keepalive_running,
+                   "repeat": self.power.running, "sent": self.backend.sent - s0,
+                   "restore": lc.restore_result, "desired_json": on_disk("desired.json")}
+            check("restart_lands_idle_when_auto_restore_off",
+                  off["state"] == "idle" and not off["keepalive"] and not off["repeat"]
+                  and off["sent"] == 0 and off["restore"]["applied"] is False
+                  and "off" in off["restore"]["reason"] and off["desired_json"] is None,
+                  {**off, "restore": off["restore"].get("reason")})
+            start2 = await self._simulate_restart(clean=True)           # orderly stop
+            rs2 = self.runstate.status()
+            ack2 = await self.dispatch("lifecycle.ack", {})
+            check("restart_unclean_vs_clean_is_distinguished",
+                  start1["kind"] == "unclean" and "unclean" in summ1
+                  and start2["kind"] == "clean" and len(rs2["unacked"]) == 2
+                  and rs2["restart_unacknowledged"] is True
+                  and ack2.get("acknowledged") == 2 and "UNACKNOWLEDGED" not in self._summary(),
+                  {"after_no_stop_marker": start1["kind"], "summary": summ1,
+                   "after_clean_stop": start2["kind"], "unacked_before_ack": len(rs2["unacked"]),
+                   "summary_after_ack": self._summary()})
+
+            # ===== LIFECYCLE 8: auto-restore ON (opt-in) -> the saved setup is re-applied =====
+            lc = self.lifecycle
+            en = await self.dispatch("autorestore.enable", {})
+            self.backend.radio_on()
+            await asyncio.sleep(0.2)
+            await self.dispatch("energize", {"wait": "true"})
+            await self.dispatch("power.repeat.start", {"mode": "run", "period": 1.0})
+            await self.dispatch("door.send", {"state": "open"})
+            saved = on_disk("desired.json") or {}
+            self.backend.radio_off()                 # the radio falls asleep again ...
+            self.backend.wake_on_id = 0x145          # ... so the restore has to WAKE it
+            await asyncio.sleep(1.1)
+            await self._simulate_restart(clean=False, probe=0.3, duration=5.0, hold_after=0.3)
+            lc = self.lifecycle
+            await asyncio.sleep(0.3)
+            rr = lc.restore_result or {}
+            ps = self.power.status()
+            check("auto_restore_on_reapplies_setup",
+                  en.get("ok") is True and saved.get("auto_restore") is True
+                  and saved.get("desired") == {"energized": True, "door": "open",
+                                               "power": {"mode": "run", "repeat": True,
+                                                         "period": 1.0}}
+                  and rr.get("applied") is True
+                  and [s_["step"] for s_ in rr.get("steps", [])] == ["energize", "power", "door"]
+                  and rr["steps"][0].get("via") == "woke"
+                  and lc.state == "energized" and mgr.keepalive_running
+                  and ps.get("running") and ps.get("mode") == "run" and ps.get("period_s") == 1.0
+                  and self.doors.last.get("state") == "open"
+                  and (on_disk("desired.json") or {}).get("desired", {}).get("energized") is True,
+                  {"saved": saved.get("desired"), "restore_steps": rr.get("steps"),
+                   "lifecycle": lc.state, "repeat": {k: ps.get(k) for k in ("mode", "running",
+                                                                           "period_s")},
+                   "door": self.doors.last.get("state")})
+            self.backend.radio_off()
+            self.backend.wake_on_id = None
+            dis = await self.dispatch("autorestore.disable", {})
+            saved2 = on_disk("desired.json") or {}
+            await self._simulate_restart(clean=True)
+            lc = self.lifecycle
+            check("auto_restore_disable_lands_idle_again",
+                  dis.get("ok") is True and saved2.get("auto_restore") is False
+                  and saved2.get("desired", {}).get("energized") is False
+                  and lc.state == "idle" and not mgr.keepalive_running and not self.power.running
+                  and lc.restore_result["applied"] is False,
+                  {"saved_after_disable": saved2, "lifecycle": lc.state,
+                   "restore": lc.restore_result.get("reason")})
+
+        if str(self.args.state_dir).startswith(str(Path(tempfile.gettempdir()) / "pibench-selftest-")):
+            shutil.rmtree(self.args.state_dir, ignore_errors=True)
+
         # LAST (it kills the reader): a dead socket must be fatal, not a silent task death --
         # the real daemon exits non-zero on manager.failed so systemd restarts the bring-up.
         self.backend.inject_failure(OSError(100, "Network is down (injected)"))
@@ -587,6 +956,20 @@ class Daemon:
         print(_json.dumps(results, indent=2))
         return 0 if results["all_ok"] else 1
 
+    async def _simulate_restart(self, *, clean: bool, **restore_kw) -> dict:
+        """Self-test only: what a daemon restart does to everything above the can0 owner. The
+        transmitters die (NOT via the lifecycle ops -- a restart is not the user changing the
+        setup), optionally leaving the clean-stop marker; then the same start path runs again
+        over the same state dir: classify the previous run, build fresh objects, restore."""
+        await self.power._halt()
+        await self.wake.cancel()
+        await self.manager.stop_keepalive()
+        if clean:
+            self.runstate.mark_stopped(clean=True, reason="self-test simulated orderly stop")
+        start = self._init_lifecycle()
+        await self._restore(**restore_kw)
+        return start
+
     async def _ipc_roundtrip(self) -> dict:
         import json as _json
         try:
@@ -598,7 +981,10 @@ class Daemon:
             await writer.drain()
             line = await asyncio.wait_for(reader.readline(), timeout=3.0)
             resp = _json.loads(line)
-            return {"ok": bool(resp.get("ok")) and "can" in resp.get("result", {}),
+            res = resp.get("result", {})
+            return {"ok": bool(resp.get("ok")) and "can" in res and "lifecycle" in res
+                    and "daemon" in res and isinstance(res.get("summary"), str),
+                    "summary": res.get("summary"),
                     "can_state": resp.get("result", {}).get("can", {}).get("state")}
         except (OSError, ValueError, asyncio.TimeoutError) as e:
             return {"ok": False, "error": str(e)}
@@ -630,6 +1016,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "temp dir, so dev modes never need /run)")
     p.add_argument("--profile", default=os.environ.get("PIBENCH_HARNESS_PROFILE",
                                                         "/var/lib/pibench/harness-profile.json"))
+    p.add_argument("--state-dir", default=None,
+                   help=f"where run.json / desired.json live (default: $PIBENCH_STATE_DIR, else "
+                        f"{DEFAULT_STATE_DIR}; a temp dir in --self-test/--null)")
     p.add_argument("--null", action="store_true", help="use the virtual (null) CAN bus")
     p.add_argument("--no-ack", action="store_true",
                    help="null bus: never confirm sends (simulate a silent/no-ACK radio)")

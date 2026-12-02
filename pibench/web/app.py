@@ -6,6 +6,11 @@ Endpoints (phase 1):
   GET  /api/resources      -> the owned-vs-coordinated resource table
   GET  /api/decode         -> decoded named signals + per-signal provenance (DBC subscriber)
   POST /api/radio/wake     -> {duration?, flush?} start the explicit wake window (GET = its status)
+  GET  /api/lifecycle                      -> idle/energized, summary, restart flag, auto-restore
+  POST /api/lifecycle/energize|deenergize  -> explicit: wake-if-needed + keepalive / back to idle
+  POST /api/lifecycle/ack                  -> acknowledge the flagged restart(s)
+  GET/POST /api/lifecycle/auto-restore     -> opt-in restore-after-restart (default OFF)
+  GET  /api/vehicle/doors, POST /api/vehicle/door -> verified 0x4DA door send (energized only)
   GET  /api/vehicle/power-modes            -> engine power-mode catalog (verified flag + evidence)
   POST /api/vehicle/power-mode/repeat      -> {mode, period?} repeat a VERIFIED mode's 0x284 frame
   POST /api/vehicle/power-mode/repeat/stop -> stop it (GET .../repeat = current state)
@@ -94,6 +99,84 @@ async def api_radio_wake_status():
         return await client.request("radio.wake.status")
     except CoreUnavailable as e:
         return JSONResponse(status_code=503, content={"ok": False, "error": str(e)})
+
+
+# ----- lifecycle: idle <-> energized, restart visibility, opt-in auto-restore ---------------
+async def _core(op: str, **args):
+    try:
+        return await client.request(op, **args)
+    except CoreUnavailable as e:
+        return JSONResponse(status_code=503, content={"ok": False, "error": str(e)})
+
+
+@app.get("/api/lifecycle")
+async def api_lifecycle():
+    """State (idle / energizing / energized), the one-line summary, daemon uptime / restarts and
+    the unacknowledged-restart flag, auto-restore setting. Read-only."""
+    return await _core("lifecycle.status")
+
+
+class Energize(BaseModel):
+    wake: bool = True               # false = just start the keepalive
+    duration: float | None = None   # wake-window cap in seconds (core default 40)
+
+
+@app.post("/api/lifecycle/energize")
+async def api_energize(body: Energize):
+    """EXPLICIT: wake the radio if it is not responding, then start the keepalive. Returns at
+    once when a wake may be needed; poll GET /api/lifecycle."""
+    args: dict = {"wake": body.wake}
+    if body.duration is not None:
+        args["duration"] = body.duration
+    return await _core("energize", **args)
+
+
+@app.post("/api/lifecycle/deenergize")
+async def api_deenergize():
+    """EXPLICIT: stop the power-mode repeat and the keepalive -> idle; the radio may sleep."""
+    return await _core("deenergize")
+
+
+@app.post("/api/lifecycle/ack")
+async def api_lifecycle_ack():
+    """Acknowledge the restart(s) flagged in the status summary."""
+    return await _core("lifecycle.ack")
+
+
+class AutoRestore(BaseModel):
+    enabled: bool
+
+
+@app.get("/api/lifecycle/auto-restore")
+async def api_autorestore_status():
+    return await _core("autorestore.status")
+
+
+@app.post("/api/lifecycle/auto-restore")
+async def api_autorestore_set(body: AutoRestore):
+    """Opt in/out of re-applying the saved setup after a restart (default OFF). Turning it off
+    also drops the saved setup."""
+    return await _core("autorestore.enable" if body.enabled else "autorestore.disable")
+
+
+@app.delete("/api/lifecycle/auto-restore/saved")
+async def api_autorestore_clear():
+    return await _core("autorestore.clear")
+
+
+# ----- driver door (CAN 0x4DA): verified, one-shot, energized only -------------------------
+@app.get("/api/vehicle/doors")
+async def api_doors():
+    return await _core("door.states")
+
+
+class DoorSend(BaseModel):
+    state: str                      # "open" | "closed"
+
+
+@app.post("/api/vehicle/door")
+async def api_door_send(body: DoorSend):
+    return await _core("door.send", state=body.state)
 
 
 # ----- engine power mode (CAN 0x284): verified frames only; the core refuses the rest -----

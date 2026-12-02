@@ -135,11 +135,39 @@ class NullCanBackend:
     ack=False to simulate a silent/no-ACK bus (frames are sent but never confirmed -> the
     manager's skip-on-missed-echo path runs). Optional synthetic RX frames can be injected."""
 
+    # A minimal simulated radio for the lifecycle tests: while "awake" it emits one frame of its
+    # own every RADIO_PERIOD_S (as the real one does, tens per second); it can be made to wake
+    # when a given id is sent (the real wake frame is 0x145). Independent of `ack`.
+    RADIO_FRAME = Frame(0x267, bytes.fromhex("428f428f428f0000"))
+    RADIO_PERIOD_S = 0.05
+
     def __init__(self, *, ack: bool = True, latency_s: float = 0.0) -> None:
         self.ack = ack
         self.latency_s = latency_s
         self._q: asyncio.Queue[RxItem] = asyncio.Queue()
         self._closed = False
+        self.wake_on_id: int | None = None
+        self._radio_task: asyncio.Task | None = None
+        self.sent = 0                    # every frame handed to send(), for "transmits nothing"
+
+    @property
+    def radio_awake(self) -> bool:
+        return self._radio_task is not None and not self._radio_task.done()
+
+    def radio_on(self) -> None:
+        if not self.radio_awake:
+            self._radio_task = asyncio.ensure_future(self._radio())
+
+    def radio_off(self) -> None:
+        if self._radio_task is not None:
+            self._radio_task.cancel()
+            self._radio_task = None
+
+    async def _radio(self) -> None:
+        while True:
+            if not self._closed:
+                self._q.put_nowait(RxItem(frame=self.RADIO_FRAME, tx=False, t=time.monotonic()))
+            await asyncio.sleep(self.RADIO_PERIOD_S)
 
     @property
     def name(self) -> str:
@@ -154,6 +182,9 @@ class NullCanBackend:
     async def send(self, frame: Frame) -> None:
         if self._closed:
             raise OSError(errno.ENETDOWN, "null bus closed")
+        self.sent += 1
+        if self.wake_on_id is not None and frame.can_id == self.wake_on_id:
+            self.radio_on()
         if self.ack:
             item = RxItem(frame=frame, is_own_echo=True, tx=True, t=time.monotonic())
             if self.latency_s:

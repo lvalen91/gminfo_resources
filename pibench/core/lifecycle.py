@@ -1,0 +1,312 @@
+"""The bench lifecycle: IDLE by default, ENERGIZED only by an explicit op.
+
+  idle        the daemon owns can0 (link up) and observes/decodes, and TRANSMITS NOTHING. No
+              keepalive. The radio is free to sleep. This is the state after every start --
+              boot, restart, crash recovery -- unless the user opted in to auto-restore.
+
+  energize    explicit. If the radio is not already responding (its own frames arriving), wake
+              it with the radio.wake startup window (ends on detection, capped); then START the
+              0x53B keepalive, which holds the SoC awake. -> energized. If the radio does not
+              answer, nothing is left transmitting: back to idle, with the reason.
+
+  energized   the keepalive is running. Only now are the set-state ops accepted: engine power
+              mode (one-shot or repeat, 0x284) and driver door (one-shot, 0x4DA) -- verified
+              frames only, built from vehicle_state by powermode.frame_from_catalog.
+
+  de-energize explicit. Stop the power-mode repeat and forget the mode, stop the keepalive,
+              cancel a wake in flight -> idle. The radio is allowed to sleep.
+
+"Energized" IS "the keepalive is running": keepalive.start is energize without the wake step
+and keepalive.stop is de-energize. There is deliberately no state in which a set-state repeat
+transmits while the keepalive is off.
+
+AUTO-RESTORE (opt-in, default OFF) is the ONE piece of automation that transmits without a
+per-action human step. When the user has turned it on, every explicit change of the setup is
+saved (runstate.DesiredStore), and after a restart restore() re-applies it: energize (wake if
+needed) -> power mode / repeat -> door. When it is off -- the default -- nothing is saved and a
+restart always lands at idle. A failed restore leaves the bench idle and keeps the saved setup.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+
+from . import doors as doors_mod
+from . import powermode
+from . import profile as prof
+
+IDLE, ENERGIZING, ENERGIZED = "idle", "energizing", "energized"
+PROBE_S = 1.5        # how long energize listens for the radio's own frames before waking it
+
+
+class NotEnergized(RuntimeError):
+    """A set-state op was asked for while the bench is idle; nothing was transmitted."""
+
+
+class Lifecycle:
+    def __init__(self, manager, state, wake, power, doors, desired, get_profile,
+                 on_change=None) -> None:
+        self.manager = manager
+        self.state_store = state
+        self.wake = wake
+        self.power = power
+        self.doors = doors
+        self.desired = desired
+        self.get_profile = get_profile
+        self.on_change = on_change
+
+        self.state = IDLE
+        self.since_wt = round(time.time(), 3)
+        self.via: str | None = None           # how the bench got energized
+        self.last_energize: dict | None = None
+        self.restore_result: dict | None = None
+        self._oneshot_mode: str | None = None  # last power.send since energize (not a repeat)
+        self._lock = asyncio.Lock()
+        self._task: asyncio.Task | None = None
+        self._restoring = False
+        self._publish()
+
+    # ----- views ------------------------------------------------------------------------
+    @property
+    def energized(self) -> bool:
+        return self.state == ENERGIZED and self.manager.keepalive_running
+
+    def snapshot(self) -> dict:
+        """The current explicit setup, in the shape auto-restore saves and re-applies."""
+        power = None
+        ps = self.power.status()
+        if ps.get("running"):
+            power = {"mode": ps["mode"], "repeat": True, "period": ps["period_s"]}
+        elif self._oneshot_mode:
+            power = {"mode": self._oneshot_mode, "repeat": False, "period": None}
+        return {"energized": self.energized, "power": power if self.energized else None,
+                "door": self.doors.last.get("state") if self.energized else None}
+
+    def status(self) -> dict:
+        return {"state": self.state, "since_wt": self.since_wt, "via": self.via,
+                "keepalive": self.manager._keepalive_label(),
+                "radio_responding": self.manager.radio_responding(),
+                "last_energize": self.last_energize,
+                "auto_restore": self.desired.status(), "restore": self.restore_result}
+
+    def _publish(self) -> None:
+        self.state_store.set("lifecycle", self.status())
+        if self.on_change:
+            with contextlib.suppress(Exception):
+                self.on_change()
+
+    def _set(self, state: str, via: str | None = None) -> None:
+        if state != self.state:
+            self.since_wt = round(time.time(), 3)
+        self.state, self.via = state, via
+        self._publish()
+
+    def _changed(self) -> None:
+        """An explicit change of the setup happened: save it (only if auto-restore is ON)."""
+        if not self._restoring:
+            self.desired.record(self.snapshot())
+        self._publish()
+
+    # ----- energize ---------------------------------------------------------------------
+    async def _probe(self, listen: float) -> bool:
+        """Is the radio already awake? Listens only -- transmits nothing."""
+        mgr = self.manager
+        end = time.monotonic() + listen
+        while True:
+            if mgr.radio_responding(1.0):       # several of its frames within the last second
+                return True
+            if time.monotonic() >= end:
+                return False
+            await asyncio.sleep(0.05)
+
+    async def energize(self, *, wake: bool = True, duration: float = prof.STARTUP_WINDOW_S,
+                       hold_after: float | None = None, probe: float = PROBE_S) -> dict:
+        """Wake the radio if it is not responding, then start the keepalive. Runs to the end."""
+        mgr = self.manager
+        async with self._lock:
+            if self.energized:
+                return {"ok": True, "already": True, **self.status()}
+            self._set(ENERGIZING)
+            t0 = time.monotonic()
+            how, wake_result = "keepalive-only", None
+            try:
+                if wake:
+                    if await self._probe(probe):
+                        how = "already-responding"
+                    else:
+                        profile = self.get_profile()
+                        if profile is None:
+                            return self._energize_failed(
+                                "the radio is not responding and no harness profile is loaded "
+                                "(--profile), so it cannot be woken", t0)
+                        kw = {} if hold_after is None else {"hold_after": hold_after}
+                        try:
+                            self.wake.start(profile, duration=duration, **kw)
+                        except (ValueError, RuntimeError) as e:
+                            return self._energize_failed(f"wake not started: {e}", t0)
+                        wake_result = await self.wake.wait()
+                        if not wake_result.get("woke"):
+                            return self._energize_failed(
+                                "the radio did not answer the wake window "
+                                f"({wake_result.get('result')})", t0, wake_result)
+                        how = "woke"
+                mgr.start_keepalive()
+            except asyncio.CancelledError:
+                await mgr.stop_keepalive()
+                self._set(IDLE)
+                raise
+            self.last_energize = {"ok": True, "via": how, "at_wt": round(time.time(), 3),
+                                  "took_s": round(time.monotonic() - t0, 2),
+                                  "wake": _brief(wake_result)}
+            self._set(ENERGIZED, via=how)
+            self._changed()
+            return {"ok": True, "via": how, "wake": _brief(wake_result), **self.status()}
+
+    def _energize_failed(self, why: str, t0: float, wake_result: dict | None = None) -> dict:
+        self.last_energize = {"ok": False, "error": why, "at_wt": round(time.time(), 3),
+                              "took_s": round(time.monotonic() - t0, 2),
+                              "wake": _brief(wake_result)}
+        self._set(IDLE)                 # nothing is left transmitting
+        self._changed()
+        return {"ok": False, "error": why, "wake": _brief(wake_result), **self.status()}
+
+    def energize_start(self, **kw) -> dict:
+        """Background variant for the IPC op: returns at once; poll lifecycle.status."""
+        if self._task is not None and not self._task.done():
+            return {"ok": False, "error": "an energize is already in progress", **self.status()}
+        if self.energized:
+            return {"ok": True, "already": True, **self.status()}
+        self._task = asyncio.create_task(self.energize(**kw), name="energize")
+        return {"ok": True, "started": True, "note": "running; poll lifecycle.status"}
+
+    async def wait(self) -> dict | None:
+        if self._task is None:
+            return None
+        with contextlib.suppress(asyncio.CancelledError):
+            return await self._task
+        return None
+
+    # ----- de-energize ------------------------------------------------------------------
+    async def deenergize(self) -> dict:
+        """Back to idle: no repeat, no mode, no keepalive, no wake in flight. Idempotent."""
+        was = self.state
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._task
+        await self.wake.cancel()
+        async with self._lock:
+            cleared = await self.power.clear()
+            self.doors.clear()
+            self._oneshot_mode = None
+            keepalive_was_on = await self.manager.stop_keepalive()
+            self._set(IDLE)
+            self._changed()
+            return {"ok": True, "was": was,
+                    "stopped": {"keepalive": keepalive_was_on,
+                                "power_mode": cleared.get("cleared")}, **self.status()}
+
+    # ----- set-state ops (energized only) -----------------------------------------------
+    def _require_energized(self, what: str) -> None:
+        if not self.energized:
+            raise NotEnergized(f"the bench is {self.state}: {what} needs it energized "
+                               "(run `energize` first); nothing was transmitted")
+
+    async def power_repeat(self, mode: str, period: float = powermode.DEFAULT_PERIOD_S) -> dict:
+        powermode.verified_frame(mode)           # refuse unverified/unknown before anything else
+        self._require_energized("a power-mode repeat")
+        r = await self.power.start(mode, period=period)
+        self._oneshot_mode = None
+        self._changed()
+        return r
+
+    async def power_send(self, mode: str) -> dict:
+        powermode.verified_frame(mode)
+        self._require_energized("a power-mode send")
+        r = await self.power.send_once(mode)
+        if r.get("ok") and not self.power.running:
+            self._oneshot_mode = mode
+        self._changed()
+        return r
+
+    async def power_stop(self) -> dict:
+        r = await self.power.stop()              # never transmits; allowed in any state
+        self._oneshot_mode = None
+        self._changed()
+        return r
+
+    async def door_send(self, door_state: str) -> dict:
+        doors_mod.verified_frame(door_state)
+        self._require_energized("a door send")
+        r = await self.doors.send(door_state)
+        self._changed()
+        return r
+
+    # ----- auto-restore -----------------------------------------------------------------
+    def set_auto_restore(self, on: bool) -> dict:
+        r = self.desired.set_enabled(on, self.snapshot() if on else None)
+        self._publish()
+        return r
+
+    def clear_saved(self) -> dict:
+        r = self.desired.clear()
+        self._publish()
+        return r
+
+    async def restore(self, **energize_kw) -> dict:
+        """After a (re)start: re-apply the saved setup -- ONLY if auto-restore is ON."""
+        at = round(time.time(), 3)
+        if not self.desired.active:
+            self.restore_result = {"applied": False, "at_wt": at,
+                                   "reason": "auto-restore is off: a restart lands at idle"}
+            self._publish()
+            return self.restore_result
+        want = dict(self.desired.desired)
+        if not want.get("energized"):
+            self.restore_result = {"applied": False, "at_wt": at, "wanted": want,
+                                   "reason": "the saved setup is idle"}
+            self._publish()
+            return self.restore_result
+        steps: list[dict] = []
+        self._restoring = True          # do not overwrite the saved setup while re-applying it
+        try:
+            e = await self.energize(**energize_kw)
+            steps.append({"step": "energize", "ok": bool(e.get("ok")),
+                          "via": e.get("via"), "error": e.get("error")})
+            if e.get("ok"):
+                pw = want.get("power")
+                if pw:
+                    try:
+                        if pw.get("repeat"):
+                            r = await self.power_repeat(
+                                pw["mode"], period=float(pw.get("period")
+                                                         or powermode.DEFAULT_PERIOD_S))
+                        else:
+                            r = await self.power_send(pw["mode"])
+                        steps.append({"step": "power", "ok": bool(r.get("ok")), **pw})
+                    except (ValueError, NotEnergized) as ex:   # incl. an unverified mode
+                        steps.append({"step": "power", "ok": False, "error": str(ex), **pw})
+                if want.get("door"):
+                    try:
+                        r = await self.door_send(want["door"])
+                        steps.append({"step": "door", "ok": bool(r.get("ok")),
+                                      "state": want["door"]})
+                    except (ValueError, NotEnergized) as ex:
+                        steps.append({"step": "door", "ok": False, "error": str(ex),
+                                      "state": want["door"]})
+        finally:
+            self._restoring = False
+        ok = all(s["ok"] for s in steps)
+        self.restore_result = {"applied": ok, "at_wt": at, "wanted": want, "steps": steps,
+                               "reason": None if ok else "a restore step failed; the saved "
+                                                         "setup is kept"}
+        self._publish()
+        return self.restore_result
+
+
+def _brief(w: dict | None) -> dict | None:
+    if not w:
+        return None
+    return {k: w.get(k) for k in ("result", "ended", "elapsed", "sent", "confirmed",
+                                  "wire_frames", "first_wire_s") if k in w}

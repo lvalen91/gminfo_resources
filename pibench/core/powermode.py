@@ -79,27 +79,34 @@ def catalog() -> dict:
     }
 
 
-def verified_frame(mode: str) -> tuple[Frame, dict]:
-    """The one and only way a power-mode frame is built: straight from a verified catalog entry.
-    Raises PowerModeRefused for anything else."""
-    spec = vehicle_state.POWER_MODES.get(mode) if isinstance(mode, str) else None
+def frame_from_catalog(table: dict, name, *, kind: str, can_id: int, dlc: int,
+                       refused: type[ValueError]) -> tuple[Frame, dict]:
+    """THE one way a vehicle-state frame is built (power mode, door): straight from a
+    `verified: True` entry of a vehicle_state table. Unknown name, unverified entry, or an entry
+    that disagrees with its table's id/DLC -> `refused`, and nothing can be transmitted."""
+    spec = table.get(name) if isinstance(name, str) else None
     if spec is None:
-        raise PowerModeRefused(f"unknown power mode {mode!r}; known: "
-                               f"{', '.join(vehicle_state.POWER_MODES)}")
+        raise refused(f"unknown {kind} {name!r}; known: {', '.join(table)}")
     if not spec.get("verified"):
-        raise PowerModeRefused(f"power mode {mode!r} has no verified CAN frame on this platform "
-                               f"({spec.get('reason', 'unverified')}) -- refusing to transmit")
+        raise refused(f"{kind} {name!r} has no verified CAN frame on this platform "
+                      f"({spec.get('reason', 'unverified')}) -- refusing to transmit")
     try:
         data = bytes.fromhex(spec["data_hex"])
-        can_id, dlc = int(spec["can_id"]), int(spec["dlc"])
+        got_id, got_dlc = int(spec["can_id"]), int(spec["dlc"])
     except (KeyError, TypeError, ValueError) as e:
-        raise PowerModeRefused(f"power mode {mode!r} catalog entry is incomplete ({e})") from e
+        raise refused(f"{kind} {name!r} catalog entry is incomplete ({e})") from e
     # the catalog must agree with itself; a mismatch means the data module was edited wrongly
-    if can_id != vehicle_state.POWER_MODE_CAN_ID or dlc != vehicle_state.POWER_MODE_DLC \
-            or len(data) != dlc:
-        raise PowerModeRefused(f"power mode {mode!r} catalog entry is inconsistent "
-                               f"(id {can_id:03X}, dlc {dlc}, {len(data)} data bytes)")
-    return Frame(can_id, data), spec
+    if got_id != can_id or got_dlc != dlc or len(data) != dlc:
+        raise refused(f"{kind} {name!r} catalog entry is inconsistent "
+                      f"(id {got_id:03X}, dlc {got_dlc}, {len(data)} data bytes)")
+    return Frame(got_id, data), spec
+
+
+def verified_frame(mode: str) -> tuple[Frame, dict]:
+    """A power-mode frame, from a verified catalog entry only. Raises PowerModeRefused."""
+    return frame_from_catalog(vehicle_state.POWER_MODES, mode, kind="power mode",
+                              can_id=vehicle_state.POWER_MODE_CAN_ID,
+                              dlc=vehicle_state.POWER_MODE_DLC, refused=PowerModeRefused)
 
 
 class PowerModeRepeater:
@@ -135,6 +142,13 @@ class PowerModeRepeater:
         if lease["held"]:
             cur["held"] += 1
             cur["last"] = {"ok": False, "held": f"bus lease held by {lease['holder']!r}",
+                           "at": round(time.time(), 3)}
+            return "held"
+        if not mgr.keepalive_running:
+            # belt and braces: the lifecycle stops the repeat on de-energize, but a repeat
+            # must never be the only thing transmitting on an idle bench
+            cur["held"] += 1
+            cur["last"] = {"ok": False, "held": "bench is not energized (keepalive off)",
                            "at": round(time.time(), 3)}
             return "held"
         if mgr.keepalive_outstanding:
@@ -211,6 +225,16 @@ class PowerModeRepeater:
             self._publish()
             return {"ok": True, "stopped": was, **self.status()}
 
+    async def clear(self) -> dict:
+        """Stop the repeat AND forget the selected mode (de-energize: no active mode)."""
+        async with self._mgmt:
+            was = self._cur["mode"] if self._cur else None
+            await self._halt()
+            self._cur = None
+            self._frame = None
+            self._publish()
+            return {"ok": True, "cleared": was, **self.status()}
+
     async def _halt(self) -> None:
         self._stop.set()
         task = self._task
@@ -231,5 +255,8 @@ class PowerModeRepeater:
         lease = self.manager.lease_status()
         if lease["held"]:
             return {"ok": False, "mode": mode, "error": f"bus lease held by {lease['holder']!r}"}
+        if self.manager.keepalive_outstanding:
+            return {"ok": False, "mode": mode, "label": spec["label"],
+                    "error": "nothing is ACKing (keepalive frame outstanding); not queued"}
         r = await self.manager.cosend(frame)
-        return {**r, "mode": mode, "label": spec["label"]}
+        return {**r, "mode": mode, "label": spec["label"], "evidence": spec["evidence"]}

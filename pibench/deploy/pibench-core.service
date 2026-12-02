@@ -1,5 +1,5 @@
 [Unit]
-Description=pibench core daemon (owns can0: bring-up, 0x53B keepalive, RX fan-out, TX lease)
+Description=pibench core daemon (owns can0; idle until energized: wake, keepalive, set-state)
 Wants=sys-subsystem-net-devices-can0.device
 After=sys-subsystem-net-devices-can0.device network-online.target
 # Wants=/After= (not BindsTo=) the CANable netdev: ordered startup + self-healing restart on
@@ -18,6 +18,11 @@ User=__PIBENCH_USER__
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
 RuntimeDirectory=pibench
 RuntimeDirectoryMode=0750
+# /var/lib/pibench, owned by the service user: run.json (restart visibility: clean vs unclean,
+# unacknowledged-restart flag) and desired.json (the opt-in auto-restore record). The harness
+# profile lives there too. Set PIBENCH_AUTO_RESTORE=off to force auto-restore off regardless.
+StateDirectory=pibench
+Environment=PIBENCH_STATE_DIR=/var/lib/pibench
 Environment=PYTHONUNBUFFERED=1
 Environment=PIBENCH_SOCKET=/run/pibench/core.sock
 Environment=PIBENCH_HARNESS_PROFILE=/var/lib/pibench/harness-profile.json

@@ -1,6 +1,11 @@
 """Tiny stdlib client for the core's unix socket -- for smoke tests and spot checks.
 
-  python -m pibench.core.ctl status
+  python -m pibench.core.ctl status                     # .summary is the one-line answer
+  python -m pibench.core.ctl energize wait=true         # wake if needed + start the keepalive
+  python -m pibench.core.ctl power.repeat.start mode=run
+  python -m pibench.core.ctl door.send state=open
+  python -m pibench.core.ctl deenergize                 # back to idle
+  python -m pibench.core.ctl lifecycle.ack              # acknowledge a flagged restart
   python -m pibench.core.ctl decode.snapshot
   python -m pibench.core.ctl can.cosend id=284 data=000000001000
   python -m pibench.core.ctl watch can state        # stream events until Ctrl-C (or --count N)

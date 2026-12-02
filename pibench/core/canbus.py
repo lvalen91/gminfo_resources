@@ -1,11 +1,15 @@
 """CanBusManager: the ONE in-loop owner of can0.
 
+IDLE BY DEFAULT: start() brings the link up and runs the reader -- observer fan-out, decoder --
+and TRANSMITS NOTHING. The 0x53B keepalive is an explicit activity (start_keepalive /
+stop_keepalive, driven by the lifecycle's energize / de-energize); it is never started here.
+
 It owns a single backend (one CAN_RAW socket on the real adapter), and in one asyncio task it:
   * runs the RX reader -- fans every frame out to observer subscribers (the /ws/can stream and
     the decoder) with TX/RX direction, and keeps rolling per-id counts / error stats;
   * feeds a transmitter's own-echo (MSG_CONFIRM) back to it as the transmit confirmation.
 
-A SEPARATE task runs the default can0 activity -- the 0x53B keepalive -- on the transmit
+A SEPARATE task runs the keepalive (when started) -- 0x53B -- on the transmit
 discipline promoted from tools/bench/bench_can/can0_radio.py (a missed echo is NOT fatal; a full
 TX queue drops the frame rather than bouncing the interface), with one deliberate change: at
 most ONE keepalive frame may be outstanding (sent, un-echoed). While one is, slots are held and
@@ -83,6 +87,8 @@ class CanBusManager:
         self.rx_wire = 0
         self.rx_wire_ids: dict[int, int] = defaultdict(int)
         self.first_wire_t: float | None = None
+        self.last_wire_t: float | None = None
+        self._wire_recent: deque[float] = deque(maxlen=64)
 
         # exclusive TX lease
         self._lease = asyncio.Lock()
@@ -112,15 +118,60 @@ class CanBusManager:
     async def start(self) -> dict:
         info = await self.backend.bring_up()
         self.up = True
-        self.state.update("can", up=True, owner="pibench-core", keepalive="running",
+        self.state.update("can", up=True, owner="pibench-core", keepalive="off",
                           backend=self.backend.name)
         if isinstance(info.get("link"), dict):
             self._set_link(info["link"])
         else:
             await self.refresh_link()
         self._reader_task = asyncio.create_task(self._reader(), name="can-reader")
+        return info       # idle: link up, observing, transmitting nothing
+
+    # ----- keepalive on/off (explicit; the lifecycle's energize / de-energize) ----------
+    @property
+    def keepalive_running(self) -> bool:
+        return self._keepalive_task is not None and not self._keepalive_task.done()
+
+    def _keepalive_label(self) -> str:
+        if not self.keepalive_running:
+            return "off"
+        return "paused" if self._lease.locked() else "running"
+
+    def start_keepalive(self) -> bool:
+        """Start the 0x53B keepalive (idempotent). Returns True if it was started now."""
+        if self.keepalive_running or self._stopping or not self.up:
+            return False
+        self._last_outcome = None
+        self._unconfirmed_run = 0
+        self._link_checks = 2
         self._keepalive_task = asyncio.create_task(self._keepalive(), name="can-keepalive")
-        return info
+        self.state.update("can", keepalive=self._keepalive_label())
+        self._publish_wire()
+        return True
+
+    async def stop_keepalive(self) -> bool:
+        """Stop the keepalive (idempotent): after this returns nothing is transmitted by it.
+        A frame already handed to the adapter is not recalled. Returns True if it was running."""
+        task = self._keepalive_task
+        self._keepalive_task = None
+        was = task is not None and not task.done()
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        self._last_outcome = None
+        self._unconfirmed_run = 0
+        if not self._stopping:
+            self.state.update("can", keepalive="off")
+            self._publish_wire()
+        return was
+
+    def radio_responding(self, within: float = 2.0, min_frames: int = 3) -> bool:
+        """Is ANOTHER node talking -- at least `min_frames` of its frames in the last `within`
+        seconds? An awake radio sends tens of frames a second; a sleeping one sends none. One
+        stray frame is not "responding". Needs no transmission."""
+        cutoff = time.monotonic() - within
+        return sum(1 for t in self._wire_recent if t >= cutoff) >= min_frames
 
     async def stop(self) -> dict:
         self._stopping = True
@@ -162,6 +213,13 @@ class CanBusManager:
             return {"wire": "bus-off", "detail": "controller is bus-off; needs a link restart"}
         if self._lease.locked():
             return {"wire": "paused", "detail": f"lease held by {self._lease_holder!r}"}
+        if not self.keepalive_running:
+            # idle: we send nothing, so there is no ACK evidence either way. What CAN be said
+            # without transmitting is whether the radio's own frames are arriving.
+            return {"wire": "idle",
+                    "detail": "not transmitting (keepalive off); radio frames "
+                              + ("arriving" if self.radio_responding() else "not seen")
+                              + f", link {state}"}
         if state == "ERROR-PASSIVE" or self._unconfirmed_run > 0:
             return {"wire": "no-ack",
                     "detail": f"no peer is ACKing (link {state}, tx berr {berr_tx}, "
@@ -211,7 +269,11 @@ class CanBusManager:
             "tx": {"confirmed": self.tx_confirmed, "skipped": self.tx_skipped,
                    "dropped": self.tx_dropped, "held": self.tx_held, "late": self.tx_late,
                    "outstanding": sum(self._unechoed.values()), "cosends": self.cosends},
+            "keepalive": self._keepalive_label(),
             "rx": {"wire_frames": self.rx_wire, "wire_unique_ids": len(self.rx_wire_ids),
+                   "radio_responding": self.radio_responding(),
+                   "last_wire_age_s": (round(time.monotonic() - self.last_wire_t, 2)
+                                       if self.last_wire_t is not None else None),
                    "wire_ids": [f"{cid:03X}" for cid in sorted(self.rx_wire_ids)][:96]},
             "lease": self.lease_status(),
             "wire": self.wire_health(),
@@ -242,8 +304,10 @@ class CanBusManager:
                 elif not item.tx and item.frame is not None:
                     self.rx_wire += 1
                     self.rx_wire_ids[item.frame.can_id] += 1
+                    self.last_wire_t = item.t or time.monotonic()
+                    self._wire_recent.append(self.last_wire_t)
                     if self.first_wire_t is None:
-                        self.first_wire_t = item.t or time.monotonic()
+                        self.first_wire_t = self.last_wire_t
                 self._fanout(item)
         except asyncio.CancelledError:
             raise
@@ -485,7 +549,7 @@ class CanBusManager:
             if self._await_echo is None:
                 break
             await asyncio.sleep(0.05)
-        self.state.update("can", lease=holder, keepalive="paused")
+        self.state.update("can", lease=holder, keepalive=self._keepalive_label())
         return self._lease_token
 
     def release_lease(self, token: str) -> dict:
@@ -497,7 +561,7 @@ class CanBusManager:
         self._keepalive_gate.set()     # resume keepalive
         if self._lease.locked():
             self._lease.release()
-        self.state.update("can", lease=None, keepalive="running")
+        self.state.update("can", lease=None, keepalive=self._keepalive_label())
         return {"ok": True, "released": holder}
 
     @contextlib.asynccontextmanager

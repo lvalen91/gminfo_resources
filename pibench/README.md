@@ -4,9 +4,10 @@ A clean, consolidated replacement for the scattered `tools/bench/*` scripts and 
 subprocess-spawning dashboard. **Two processes, two systemd units:**
 
 - **`pibench.core`** — a long-lived daemon, one asyncio event loop, the **sole in-process owner
-  of `can0`**: it brings the CANable up at the pinned 500 kbit/s timing, runs the `0x53B`
-  keepalive as the default bus activity, fans received frames out to subscribers, and arbitrates
-  transmit through **one exclusive lease + an accounted co-send lane**. An optional read-only
+  of `can0`**: it brings the CANable up at the pinned 500 kbit/s timing, fans received frames
+  out to subscribers, and arbitrates transmit through **one exclusive lease + an accounted
+  co-send lane**. It starts **idle — transmitting nothing**; waking the radio, the `0x53B`
+  keepalive and every vehicle-state frame are explicit ops (see *Lifecycle*). An optional read-only
   **signal decoder** rides the same fan-out and publishes named signals into the observable
   state store. Everything is served over a unix-domain socket. **stdlib only** — the hardware
   owner has the smallest possible dependency surface (the decoder's DBC parser is vendored
@@ -20,11 +21,66 @@ subprocess-spawning dashboard. **Two processes, two systemd units:**
 > `python -m` smoke command. `pibench` matches the rest of the stack (`pibench` host alias,
 > `pibench-*` units, `/run/pibench/`, `/var/lib/pibench/`). Renaming is a one-liner if desired.
 
+## Lifecycle: idle by default, energized only on request
+
+```
+            energize (explicit)                       de-energize (explicit)
+   IDLE ───────────────────────────▶ ENERGIZED ───────────────────────────▶ IDLE
+   link up, observing/decoding      0x53B keepalive running                 nothing transmitted
+   TRANSMITS NOTHING                set-state ops accepted                  radio may sleep
+   radio may sleep                  (power mode, door)
+   ▲
+   └── every daemon start lands here (boot, restart, crash) unless auto-restore is ON
+```
+
+| state / op | what happens |
+|---|---|
+| **idle** (default, and after every start) | The daemon owns `can0` (link UP) and runs the observer + decoder. **No keepalive, no frame of any kind.** `can.wire` reads `idle`; `can.rx.radio_responding` still tells you — without transmitting — whether the radio's own frames are arriving. |
+| **`energize`** | If the radio is not already responding (≥ 3 of its frames in the last second, listened for up to 1.5 s), wake it with the `radio.wake` startup window (ends on detection, `duration` = cap). Then **start the keepalive**. If the radio does not answer, nothing is left transmitting: back to idle with the reason. `wake=false` (or `keepalive.start`) skips the wake step. |
+| **energized** | The keepalive holds the SoC. Only now are the **set-state** ops accepted: `power.send` / `power.repeat.start` (`0x284`) and `door.send` (`0x4DA`) — verified frames only. At idle they come back `{ok:false, requires:"energized"}`, nothing sent. |
+| **`deenergize`** | Stop the power-mode repeat and forget the mode, cancel a wake in flight, stop the keepalive → idle. `keepalive.stop` is the same op: *energized* **is** *the keepalive is running*, so there is no state in which a repeat transmits with the keepalive off. |
+
+### Restart / power-loss visibility
+A restart drops the bench back to idle, so it must be impossible to miss. `status.summary` is the
+one-line answer, also published to systemd (`systemctl status` shows it):
+
+```
+idle; UNACKNOWLEDGED restart at 2026-12-02 03:11:22 (unclean: crash / kill / power loss, host rebooted)
+energized (woke); holding run every 5s; auto-restore ON
+```
+- `status.daemon` = `{started_wt, uptime_s, pid, systemd_unit, n_restarts, this_start, restart_unacknowledged, unacked[], last_ack_wt}`.
+- **Clean vs. unclean:** on SIGTERM/SIGINT the daemon writes a clean-stop marker into
+  `run.json`; a self-inflicted exit (can0 lost / bus-off) writes a fault marker. At the next start
+  the previous record is classified **`clean`**, **`fault`**, or — no marker at all —
+  **`unclean`** (crash, `kill -9`, watchdog abort, or the power went away). `host_rebooted`
+  (kernel boot id changed) separates a power loss / hard reset from a daemon-only crash.
+- **Every start is flagged** (`restart_unacknowledged`) and stays flagged, accumulating in
+  `unacked[]`, until **`lifecycle.ack`**. The flag survives further restarts.
+- `n_restarts` is systemd's own counter for the unit (null outside systemd).
+- Files live in the state dir (`/var/lib/pibench`, `StateDirectory=pibench`; `--state-dir` /
+  `$PIBENCH_STATE_DIR`). If it is not writable the records are in-memory only and
+  `daemon.persistent` is `false`; the can0 owner runs regardless.
+
+### Auto-restore (opt-in, default OFF)
+The **only** automation that transmits without a per-action human step, and only once the user
+has turned it on:
+
+- `autorestore.enable` — saves the current setup to `desired.json` and keeps it up to date on
+  every explicit change (energize / de-energize, power mode + repeat + period, door state).
+- After a restart with it ON: `energize` (wake if needed) → restore the power mode / repeat →
+  re-send the door state. A failed restore leaves the bench idle and **keeps** the saved setup
+  (it is retried at the next start, not periodically).
+- `autorestore.disable` — off again **and the saved setup is dropped**, so OFF always means: a
+  restart lands at idle. `autorestore.clear` forgets the saved setup but keeps the choice.
+- `PIBENCH_AUTO_RESTORE=off` in the unit forces it off regardless of what is saved.
+- Stopping the daemon is not "the user changing the setup": a `systemctl restart` with
+  auto-restore ON comes back energized; an explicit `deenergize` is what saves "idle".
+
 ## Owned vs. coordinated resources
 
 | Resource | Role | How | Why |
 |---|---|---|---|
-| **can0** | **OWNED (in-loop)** | one `CAN_RAW` socket in the event loop: bring-up, keepalive, RX fan-out, exclusive TX lease | SocketCAN RX/TX is non-blocking (`loop.add_reader`); a single owner removes the cross-process lock races the old stack had |
+| **can0** | **OWNED (in-loop)** | one `CAN_RAW` socket in the event loop: bring-up, RX fan-out, exclusive TX lease; keepalive / wake / set-state frames only on explicit ops | SocketCAN RX/TX is non-blocking (`loop.add_reader`); a single owner removes the cross-process lock races the old stack had |
 | adb (radio USB) | coordinated | `adb` **subprocess** (`asyncio.to_thread`/`create_subprocess_exec`) | libadb/USB is blocking; off the loop so it can't stall keepalive |
 | T1 / `end0` (BroadR-Reach) | coordinated | `dumpcap` **subprocess** (CAP_NET_RAW via `wireshark` group) | pcap capture is its own process, out of the daemon's cgroup |
 | ELK / radio-USB fastboot | coordinated; **daemon yields the can0 lease** | libusb **subprocess** (`can0_elk.py` / `elk_raw_boot.py`) | multi-MB blocking libusb transfers would freeze one loop; ELK takes the exclusive lease so the keepalive pauses while it owns the bus |
@@ -39,9 +95,10 @@ kill a write mid-package.
 
 ## CAN TX arbitration
 
-- **Default:** the keepalive task transmits `0x53B` (InfotainmentActivationRequest, data
-  `00 00 00 00 00 00 00 08`) every **2.0 s** — the bench-verified keepalive, which is *not* in
-  the harness profile. A **missed transmit echo is not fatal**. *(Promoted from the hardened
+- **Keepalive (only while energized):** the keepalive task transmits `0x53B`
+  (InfotainmentActivationRequest, data `00 00 00 00 00 00 00 08`) every **2.0 s** — the
+  bench-verified keepalive, which is *not* in the harness profile. It is started by `energize` /
+  `keepalive.start` and never by itself. A **missed transmit echo is not fatal**. *(Promoted from the hardened
   `tools/bench/bench_can/can0_radio.py`, with one deliberate change:)*
 - **Backlog rule — at most ONE outstanding un-echoed keepalive frame.** If a frame's echo does
   not arrive inside the 2 s window it stays *outstanding* (the adapter still holds it); the next
@@ -55,8 +112,9 @@ kill a write mid-package.
   (an in-loop sequence, or an out-of-process ELK/cal subprocess) owns `can0` alone; releasing it
   resumes the keepalive. A second acquire while held is refused (`LeaseBusy`). **No priority
   queue, no frame-level preemption** (that would corrupt an in-flight ISO-TP exchange).
-- **Co-send lane:** `can.cosend` puts one extra frame on the bus alongside the running keepalive
-  (CAN arbitration shares it), counted, no lease — for periodic re-asserts.
+- **Co-send lane:** one extra frame on the bus alongside the running keepalive (CAN arbitration
+  shares it), counted, no lease — what the power-mode repeat and the door send use. It is closed
+  while the exclusive lease is held. (`can.cosend` is the raw, low-level form of it.)
 
 ## Waking the radio: `radio.wake` (explicit, lease-holding)
 
@@ -92,8 +150,16 @@ than the adapter's mailboxes can fake.
 
 After a wake the bare `0x53B` keepalive holds the SoC awake, but the system does not stay in a
 power mode by itself (the display sleeps). Re-asserting an engine power-mode frame alongside the
-keepalive holds it (e.g. **Run → display stays on**). Ported from the old dashboard's
-power-mode control + "Repeat send".
+keepalive holds it (e.g. **Run → display stays on** — live-verified: display on 4 s after the
+first Run frame and held for 10+ minutes at the 5 s default). Ported from the old dashboard's
+power-mode control + "Repeat send". **Requires the bench to be energized.**
+
+**Driver door** (`door.states`, `door.send state=open|closed`): the verified `0x4DA` frames from
+the same data module (`open` = `0000000000000001`, `closed` = `0000000000000000`), sent as a
+**one-shot** co-send — an edge, not a repeat. Energized only; an unknown state is refused. A
+one-shot (door or `power.send`) is **not queued** while nothing is ACKing, so it can never go
+out late. Risk carried from the bench notes and returned with every send: a door-open edge while
+the power mode is Off drives display-off → Sleep → SoC off; in Run/Propulsion it does not.
 
 - **Data:** `pibench/core/vehicle_state.py` is a **byte-identical copy** of
   `tools/bench/pi_dashboard/backend/vehicle_state.py` — the verified control-surface module with
@@ -199,16 +265,24 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | op | args | result |
 |---|---|---|
 | `ping` | — | `{pong, version}` |
-| `status` | — | `{state, can, decode, profile, resources}` (`can.wire`, `can.link`, `state.signals`) |
+| `status` | — | `{summary, lifecycle, daemon, state, can, decode, power_mode, door, profile, resources}` |
+| `lifecycle.status` | — | `{summary, state, via, keepalive, radio_responding, last_energize, auto_restore, restore, daemon}` |
+| `energize` | `wake?` (default true), `duration?` (wake cap, s), `hold_after?`, `wait?` | wake-if-needed + start the keepalive; returns at once unless `wait=true` |
+| `deenergize` | — | stop repeat + mode + keepalive → idle |
+| `keepalive.start` / `keepalive.stop` | — | energize without the wake step / same as `deenergize` |
+| `lifecycle.ack` | — | clear the unacknowledged-restart flag |
+| `autorestore.status` / `.enable` / `.disable` / `.clear` | — | the opt-in restore-after-restart setting and its saved setup |
+| `door.states` | — | catalog of the verified `0x4DA` door states, with the risk note |
+| `door.send` | `state` (`open`/`closed`) | one-shot co-send; energized only; refused if unknown |
 | `decode.snapshot` | — | every DBC message: seen/dir/count/age/raw + signals with their provenance notes |
 | `can.link` | — | re-read the controller state / error counters / bit timing now |
 | `radio.wake` | `duration?` (cap in s, default 40), `hold_after?` (s after detection, default 3), `flush?`, `wait?` | start the explicit wake window; ends early once the radio answers; needs `--profile` |
 | `radio.wake.status` | — | `{running, phase, result, sent, confirmed, wire_frames, …}` |
 | `power.modes` | — | catalog: every mode with `verified`, frame, evidence (or `reason`), plus the repeat limits |
-| `power.repeat.start` | `mode`, `period?` (s, default 5, 1…3600) | start/replace the repeat; `{ok:false, refused:true}` for an unverified/unknown mode |
+| `power.repeat.start` | `mode`, `period?` (s, default 5, 1…3600) | start/replace the repeat (energized only); `{ok:false, refused:true}` for an unverified/unknown mode, `{requires:"energized"}` at idle |
 | `power.repeat.stop` | — | stop it (idempotent; never transmits) |
 | `power.repeat.status` | — | the current `power_mode` state |
-| `power.send` | `mode` | one co-send of a verified mode's frame; same refusal rule |
+| `power.send` | `mode` | one co-send of a verified mode's frame; same refusal + energized rule |
 | `resources` | — | the owned-vs-coordinated table |
 | `can.cosend` | `id` (hex), `data` (hex), `ext?` | co-send result |
 | `can.lease.acquire` | `holder`, `timeout?` | `{ok, token}` or `{ok:false, busy:true}` |
@@ -242,8 +316,18 @@ criteria hold (the JSON carries `"mode"`):
 
 | mode | simulates | must hold |
 |---|---|---|
-| `ack` (default) | a healthy bus | keepalive **confirms** its `0x53B` echo; the observer sees it as a `T` frame |
-| `no-ack-resilience` | radio absent / asleep / in fastboot | the first frame is **skipped, never confirmed**; after it the keepalive **holds at one outstanding frame** (`held>0`, `skipped==1`, `dropped==0`); a late echo settles it and the cadence resumes |
+| `ack` (default) | a healthy bus with a radio that wakes on `0x145` | `energize` wakes it (window ends on detection) and only then starts the keepalive, which **confirms**; the observer sees it as a `T` frame |
+| `no-ack-resilience` | radio absent / asleep / in fastboot | `energize` **fails back to idle**; after an explicit `keepalive.start` the first frame is **skipped, never confirmed**, then the keepalive **holds at one outstanding frame** (`held>0`, `skipped==1`, `dropped==0`); a late echo settles it and the cadence resumes |
+
+**Both start from the idle baseline** (`idle_baseline_transmits_nothing`: 1.2 s with zero frames
+handed to the bus, every TX counter 0, `can.wire = idle`, the observer still decoding an injected
+frame, and `power.*` / `door.send` refused with `requires: energized`), check that this start is
+flagged and that `lifecycle.ack` clears it, and end with `deenergize` (2.3 s of silence
+afterwards, mode cleared). Ack mode adds: the door send (verified-only), `energize` skipping the
+wake when the radio is already responding, a simulated **unclean** and a **clean** restart with
+auto-restore off (both land idle, classified correctly, flagged until acked), and auto-restore
+on (setup saved, restart, radio asleep → woken, keepalive + Run repeat + door re-applied), then
+off again (lands idle).
 
 Both also require: an injected wire frame (`0x4DA`) lands in the state store as a named,
 labelled signal (and, in ack mode, so does the keepalive's own echo); a decoder pointed at a
@@ -258,7 +342,7 @@ repeat refuses `service` and an unknown mode without transmitting, co-sends `0x2
 own 2 s gap is intact, is replaced by a second selection, holds its ticks under a lease, and
 stops cleanly (no-ack: every tick is held instead); the keepalive + reader tasks are still
 running with can0 up; and finally an injected socket failure is reported as fatal
-(`dead_bus_is_fatal`). 15 checks in ack mode, 14 in no-ack mode.
+(`dead_bus_is_fatal`). 25 checks in ack mode, 19 in no-ack mode.
 
 > **Import note:** run from a location where `import pibench` resolves but the repo's `platform/`
 > docs dir is not promoted to a package. Running from the repo root is fine today (the stdlib
@@ -296,7 +380,8 @@ together; `pibench.core` is the single owner.
 ## systemd units (`pibench/deploy/`)
 - `pibench-core.service` — `Type=notify`, `WatchdogSec=60`, `AmbientCapabilities=CAP_NET_ADMIN
   CAP_NET_RAW` (brings up + binds can0 with no sudo), `RuntimeDirectory=pibench` (creates
-  `/run/pibench`). `Wants=/After=` the can0 `.device` for ordered, self-healing restart on USB
+  `/run/pibench`), `StateDirectory=pibench` (`/var/lib/pibench`, owned by the service user, for
+  `run.json` / `desired.json`). `Wants=/After=` the can0 `.device` for ordered, self-healing restart on USB
   re-enumeration (not `BindsTo=`, which can leave it stopped).
 - `pibench-web.service` — the FastAPI client; a soft `Wants=` of the core so a web restart never
   touches hardware.
@@ -338,7 +423,9 @@ Adjust `PYTHONPATH`/`ExecStart` paths to your deploy layout before enabling.
   one-outstanding keepalive backlog rule. *(The verified re-bounce flush and the
   end-on-detection default were added after the live wake and are so far exercised on the
   virtual bus only.)*
-- **Done, virtual bus only (not yet run live):** the `0x284` power-mode catalog + repeat.
-- **Carried as data, not wired:** door states (`0x4DA`, verified) and gear positions (unverified).
+- **Done & verified (live):** the `0x284` power-mode repeat (Run held the display on).
+- **Done, virtual bus only (not yet run live):** the idle-by-default lifecycle (energize /
+  de-energize), restart visibility, opt-in auto-restore, the `0x4DA` door send.
+- **Carried as data, not wired:** gear positions (unverified — nothing can transmit them).
 - **Not yet promoted:** the continuous `full` and the `vip-reset` sequences as lease-holding
   activities, and the calibration-write bus-yield wiring.
