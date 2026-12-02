@@ -152,6 +152,38 @@ Indexed groups sent VIP -> SoC at every boot (source text says 15 groups; only 4
 | 2 | 17 B | Mic |
 | 3 | 21 B | DTC mask |
 
+### 2.5 Calibration-write pipeline is VIP-orchestrated but SoC-collaborative [C 2026-12-02, bench]
+
+A full 14-slot custom calibration write (`cal.write`, `0x613/0x614` header-verifier override
+path for modified containers) was captured on the RX-only VIP debug UART (pin 10 / `/dev/ttyS1`,
+115200) over the whole operation. Evidence: [`../research/eeprom-calibration/vip_uart_cal_write_20261202.log`](../research/eeprom-calibration/vip_uart_cal_write_20261202.log)
+(filtered from the 2723-line raw capture). The write is **not** a VIP-local store operation — the
+VIP is the CAN diagnostic front-end and orchestrator, but it streams the calibration to the SoC
+over the VIP-SoC IPC and the SoC is an active participant:
+
+- **Diagnostic engine:** the VIP `EXT_DIAG` state machine services the UDS programming sequence
+  (`$34` RequestDownload -> `$36` TransferData -> `$37`). Per slot: `WAIT_FOR_SERVICE_$34` ->
+  `WAIT_FOR_FIRST_SERVICE_$36`, then per block `evt=evMode36` -> `CAL_UPDATE_INIT_QUEUED` (slot's
+  first block) / `CAL_UPDATE_DATA_QUEUED` -> **`evSpiIpcTx`** -> `WAIT_FOR_NEXT_SERVICE_$36`.
+- **VIP -> SoC forwarding:** every queued cal block is transmitted to the SoC over the IPC
+  (`evSpiIpcTx`). For the 14-slot write the capture shows 28 programming sub-sessions (~2/slot),
+  51 `evMode36` events, 340 `CAL_UPDATE_DATA_QUEUED` blocks and **198 `evSpiIpcTx`** forwards.
+- **Finalize handshake:** the write does not complete VIP-locally. `CAL_UPDATE_WAIT_FOR_FINALIZE_RESPONSE`
+  -> `evSpiIpcTx` -> the SoC answers with `evCalUpdateStatus`, then `EXT_DIAG` returns to `WAIT_FOR_SERVICE_$34`.
+- **Coordinated apply/reset:** after the last slot the VIP sends `IPC_ID_RequestEmergencyUnmount`
+  to the SoC and waits for the SoC's `Received Emergency Unmount Ack SOC` before issuing
+  `ShutdownType: 2` and a VIP software reset (`BRR_RESET_REASON_VIP_SOFTWARE`, boot counter
+  increments). On reboot the VIP re-reads the indexed groups (observed `GetCal Index 0..14` =
+  15 groups, corroborating §2.4) and syncs them to the SoC (`Calibrations download response
+  successfully sent to SOC` / `Calibrations synced message successfully sent to SOC`).
+
+**Implication (corrects an earlier VIP-only reading):** a calibration write requires the SoC to be
+booted and responsive on the IPC — it participates in every block, the finalize response, and the
+unmount ack. The `0x284` precondition holds system power-mode *off* during programming, but the SoC
+is awake (held by the keepalive) and actively in the loop, not idle. The ProtoKey seed exchange is
+also transmitted VIP->SoC during this window (`PROTOKEY` / `J6_prv_ProtoKey:Protokey transmitted to
+SoC`), consistent with §2.1.
+
 ---
 
 ## 3. VIP-SoC IPC
