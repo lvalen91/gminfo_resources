@@ -269,6 +269,40 @@ def load_container(path):
     return data
 
 
+def discover_containers(package_dir):
+    """Discover calibration containers by their HEADER identity, NOT their filename.
+
+    The decompressed CSM payload carries the routing slot at byte offset 3 (data[3]); the
+    filename is only a human label. The VIP->SoC->GHS/AAOS pipeline routes a write by that
+    header slot (and the module id/verifier words inside the container), never by the filename --
+    so a package whose members are named anything (not the GM part number) must still route by
+    data[3]. This scans every regular file in package_dir, keeps the ones that load as valid CSM
+    containers (load_container), and keys them by their header slot. SLOT_PARTS stays only a
+    reference table of the stock part number expected for each slot (a label), not a lookup key.
+
+    Returns (by_slot, skipped):
+      by_slot: {'XX': {'path': Path, 'name': str, 'data': bytes}}  (XX = upper-hex header slot)
+      skipped: [{'name': str, 'reason': str}]  (files that did not load as CSM containers)
+    Raises ValueError if two containers carry the same header slot (ambiguous routing)."""
+    package_dir = Path(package_dir)
+    by_slot = {}
+    skipped = []
+    for path in sorted(package_dir.iterdir()):
+        if not path.is_file():
+            continue
+        try:
+            data = load_container(path)
+        except Exception as error:  # noqa: BLE001 -- a non-container (manifest/label/stray) is skipped
+            skipped.append({'name': path.name, 'reason': f'{type(error).__name__}: {error}'})
+            continue
+        slot_hex = f'{data[3]:02X}'
+        if slot_hex in by_slot:
+            raise ValueError(f'two containers claim header slot {slot_hex}: '
+                             f'{by_slot[slot_hex]["name"]} and {path.name}')
+        by_slot[slot_hex] = {'path': path, 'name': path.name, 'data': data}
+    return by_slot, skipped
+
+
 # slot(hex) -> part number, from pi_dashboard/backend/ltz_ref.py LTZ_REFERENCE
 # (already-verified against tools/mdi2_client/mdi2/ltz_reference_manifest.py).
 SLOT_PARTS = {
@@ -298,18 +332,30 @@ def write_package(transport, package_dir, *, genuine=True, only=None):
     the next slot's re-entry -- that is the documented cause of the alternating
     success/fail/timeout pattern, not a per-slot vehicle condition. A per-slot retry
     here only redoes that slot's own 34/36/37 transfer -- it never re-enters the
-    session, since re-entry mid-package is the bug being fixed."""
-    items = SLOT_PARTS.items() if only is None else [(s, SLOT_PARTS[s]) for s in only]
-    items = list(items)
+    session, since re-entry mid-package is the bug being fixed.
+
+    Containers are located by their HEADER slot (discover_containers), not their filename, so a
+    package whose members are not named by GM part number still routes correctly; `only` filters
+    by that same header slot. The transfer itself already routes by header (transfer_one uses
+    slot_hex only for logging; the UDS 34/36/37 stream carries the container bytes, whose header
+    the VIP reads), so this only fixes which files get picked up."""
+    by_slot, skipped = discover_containers(package_dir)
+    want = [s.upper() for s in only] if only else sorted(by_slot)
 
     loaded = []
     results = []
-    for slot_hex, part in items:
-        path = package_dir / part
-        if not path.is_file():
-            results.append({'ok': False, 'slot': slot_hex, 'part': part, 'error': 'file not found'})
+    for slot_hex in want:
+        entry = by_slot.get(slot_hex)
+        if entry is None:
+            results.append({'ok': False, 'slot': slot_hex,
+                            'error': 'no container with this header slot in package'})
             continue
-        loaded.append((slot_hex, part, load_container(path)))
+        loaded.append((slot_hex, entry['name'], entry['data']))
+
+    if not loaded:
+        return {'ok': False, 'results': results,
+                'error': 'no writable containers (none matched by header slot)',
+                'skipped': skipped}
 
     session_log = []
     saved = {}
@@ -354,7 +400,8 @@ def write_package(transport, package_dir, *, genuine=True, only=None):
         print('\n=== closing programming session (once, after all slots) ===', flush=True)
         transport.exit_programming_session(saved, session_log)
 
-    return {'ok': all(r.get('ok') for r in results), 'results': results, 'session_log': session_log}
+    return {'ok': all(r.get('ok') for r in results), 'results': results,
+            'session_log': session_log, 'skipped': skipped}
 
 
 def verify_package(transport, package_dir, only=None):
@@ -363,14 +410,20 @@ def verify_package(transport, package_dir, only=None):
     parse_f182()/calibration_record() (tools/mdi2_client/mdi2/calibration_readback.py) --
     not a reimplementation. F182 is an identity-only read (pi_dashboard/backend/app.py's
     uds_calibration(): `c.session(0x03); c.read_did(0xF182)`, no SecurityAccess/RoutineControl
-    needed), so this only needs 10 03 then 22 F1 82 -- no programming session."""
-    items = list(SLOT_PARTS.items()) if only is None else [(s, SLOT_PARTS[s]) for s in only]
+    needed), so this only needs 10 03 then 22 F1 82 -- no programming session.
+
+    Containers are located by their HEADER slot (discover_containers), not their filename, and
+    `only` filters by that header slot. calibration_record() already re-checks data[3] == slot,
+    so the header is authoritative here too."""
+    by_slot, _skipped = discover_containers(package_dir)
+    want = [s.upper() for s in only] if only else sorted(by_slot)
     calibrations = []
-    for slot_hex, part in items:
-        path = package_dir / part
-        if not path.is_file():
-            raise FileNotFoundError(f'{path}')
-        calibrations.append(Calibration(int(slot_hex, 16), part, load_container(path)))
+    for slot_hex in want:
+        entry = by_slot.get(slot_hex)
+        if entry is None:
+            raise FileNotFoundError(
+                f'no container with header slot {slot_hex} in {package_dir}')
+        calibrations.append(Calibration(int(slot_hex, 16), entry['name'], entry['data']))
 
     log = []
 

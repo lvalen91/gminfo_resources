@@ -38,6 +38,20 @@ Environment=PIBENCH_HARNESS_PROFILE=/var/lib/pibench/harness-profile.json
 # is the daemon's own (sys.executable = the venv in ExecStart, which carries python-can/can-isotp/
 # pyusb); override with PIBENCH_ELK_PYTHON or PIBENCH_CAL_PYTHON only if those deps live elsewhere.
 Environment=PIBENCH_BENCH_CAN_DIR=__PIBENCH_BENCH_CAN_DIR__
+# T1 (end0) ops: the 802.1Q subinterfaces use the ambient CAP_NET_ADMIN above; pcaps default to
+# /var/lib/pibench/captures (PIBENCH_STATE_DIR; override with PIBENCH_T1_CAPTURE_DIR). If dumpcap
+# is installed root:wireshark 0750 with file capabilities, add the service user to the
+# `wireshark` group and restart this unit. A bench host address for a VLAN is NOT set here in the
+# repo; add it in a drop-in if wanted, e.g. Environment=PIBENCH_T1_VLAN5_ADDR=<free .1.x>/24
+# Bench 12V Matter plug (plug.* ops): PIBENCH_CHIP_TOOL must point at the chip-tool of the account
+# that commissioned the plug (its own install, e.g. <that account's home>/.local/bin/chip-tool).
+# Like the paths above, the real value contains an account home and is NOT committed: set it in a
+# local drop-in (systemctl edit pibench-core), e.g.
+#     Environment=PIBENCH_CHIP_TOOL=__PIBENCH_CHIP_TOOL__
+#     Environment=PIBENCH_PLUG_NODE=315
+#     Environment=PIBENCH_PLUG_ENDPOINT=1
+# plus PIBENCH_CHIP_STORAGE=<dir> if the service user is not that account (chip-tool's pairing
+# store). Unset, the daemon runs plain `chip-tool` from PATH against node 315 endpoint 1.
 # WorkingDirectory must NOT be the repo root if a `platform/` package shadows stdlib; pibench is
 # installed/importable on PYTHONPATH instead. Adjust the ExecStart path to your deploy layout.
 Environment=PYTHONPATH=/opt/pibench/src

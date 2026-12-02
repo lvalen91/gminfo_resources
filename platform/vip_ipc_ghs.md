@@ -159,13 +159,18 @@ path for modified containers) was captured on the RX-only VIP debug UART (pin 10
 115200) over the whole operation. Evidence: [`../research/eeprom-calibration/vip_uart_cal_write_20261202.log`](../research/eeprom-calibration/vip_uart_cal_write_20261202.log)
 (filtered from the 2723-line raw capture). The write is **not** a VIP-local store operation — the
 VIP is the CAN diagnostic front-end and orchestrator, but it streams the calibration to the SoC
-over the VIP-SoC IPC and the SoC is an active participant:
+over **SPI-IPC** and the SoC is an active participant.
+
+**Terminology (VIP_APP):** **J6** is VIP_APP's name for the SoC-side peer, so the `J6_CDD` log tags
+are the VIP's complex-device driver for that SoC peer (the `Protokey transmitted to SoC` and
+`Calibrations … sent to SOC` lines come from J6_CDD). **SPI-IPC** = the SPI bus carrying
+interprocessor communication (IPC) to the SoC, so `evSpiIpcTx` is a VIP→SoC transmit over SPI-IPC.
 
 - **Diagnostic engine:** the VIP `EXT_DIAG` state machine services the UDS programming sequence
   (`$34` RequestDownload -> `$36` TransferData -> `$37`). Per slot: `WAIT_FOR_SERVICE_$34` ->
   `WAIT_FOR_FIRST_SERVICE_$36`, then per block `evt=evMode36` -> `CAL_UPDATE_INIT_QUEUED` (slot's
   first block) / `CAL_UPDATE_DATA_QUEUED` -> **`evSpiIpcTx`** -> `WAIT_FOR_NEXT_SERVICE_$36`.
-- **VIP -> SoC forwarding:** every queued cal block is transmitted to the SoC over the IPC
+- **VIP -> SoC forwarding:** every queued cal block is transmitted to the SoC (J6) over SPI-IPC
   (`evSpiIpcTx`). For the 14-slot write the capture shows 28 programming sub-sessions (~2/slot),
   51 `evMode36` events, 340 `CAL_UPDATE_DATA_QUEUED` blocks and **198 `evSpiIpcTx`** forwards.
 - **Finalize handshake:** the write does not complete VIP-locally. `CAL_UPDATE_WAIT_FOR_FINALIZE_RESPONSE`
@@ -183,6 +188,12 @@ unmount ack. The `0x284` precondition holds system power-mode *off* during progr
 is awake (held by the keepalive) and actively in the loop, not idle. The ProtoKey seed exchange is
 also transmitted VIP->SoC during this window (`PROTOKEY` / `J6_prv_ProtoKey:Protokey transmitted to
 SoC`), consistent with §2.1.
+
+**Transport note / open item:** the VIP log names the VIP→SoC transport for this path **SPI-IPC**
+(SPI bus), whereas §3.1 documents the VIP-SoC IPC link as HDLC-over-UART on `/dev/ttyS1`. Either
+the VIP↔SoC carries a distinct SPI IPC link alongside the HDLC-over-UART one, or §3.1's transport
+needs revisiting — not reconciled here (the RX-only debug UART shows the VIP's own `evSpiIpcTx`
+events, not the wire).
 
 ---
 

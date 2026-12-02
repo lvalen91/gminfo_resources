@@ -1,4 +1,4 @@
-"""Coordinated (non-can0) resources: adb, T1/dumpcap, ELK/libusb, UART.
+"""Coordinated (non-can0) resources: adb, T1/dumpcap, ELK/libusb, UART, 12V plug.
 
 These are NOT owned in the event loop -- each is a thin supervisor over a subprocess or a
 thread, so a blocking USB push / serial read / pcap never stalls the can0 keepalive + RX loop
@@ -13,6 +13,7 @@ from .t1 import T1Coordinator
 from .elk import ElkCoordinator
 from .calibration import CalCoordinator
 from .uart import UartCoordinator
+from .plug import PlugCoordinator
 
 
 def build_coordinators(state, manager=None) -> dict:
@@ -24,4 +25,5 @@ def build_coordinators(state, manager=None) -> dict:
         "elk": ElkCoordinator(state, manager=manager),
         "cal": CalCoordinator(state, manager=manager),
         "uart": UartCoordinator(state),
+        "plug": PlugCoordinator(state),
     }

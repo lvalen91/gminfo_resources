@@ -82,7 +82,7 @@ has turned it on:
 |---|---|---|---|
 | **can0** | **OWNED (in-loop)** | one `CAN_RAW` socket in the event loop: bring-up, RX fan-out, exclusive TX lease; keepalive / wake / set-state frames only on explicit ops | SocketCAN RX/TX is non-blocking (`loop.add_reader`); a single owner removes the cross-process lock races the old stack had |
 | adb (radio USB) | coordinated | `adb` **subprocess** (`asyncio.to_thread`/`create_subprocess_exec`) | libadb/USB is blocking; off the loop so it can't stall keepalive |
-| T1 / `end0` (BroadR-Reach) | coordinated | `dumpcap` **subprocess** (CAP_NET_RAW via `wireshark` group) | pcap capture is its own process, out of the daemon's cgroup |
+| T1 / `end0` (BroadR-Reach) | coordinated | `ip` for the 802.1Q subinterfaces (CAP_NET_ADMIN); a supervised `dumpcap` **subprocess** per capture (CAP_NET_RAW, see [T1](#t1-vlans-and-capture)) | pcap capture is its own process (own session), never in the loop; only `end0` and its own `end0.<vlan>` subifs are ever touched |
 | ELK / radio-USB fastboot | coordinated; **daemon yields the can0 lease** | libusb **subprocess** (`can0_elk.py` / `elk_raw_boot.py`) | multi-MB blocking libusb transfers would freeze one loop; ELK takes the exclusive lease so the keepalive pauses while it owns the bus |
 | UART (VIP console) | coordinated, **RX-only** | thread read / ser2net TCP client (**stubbed**: device unconfirmed) | blocking serial read off the loop; never transmits (pin 10 RXD only) |
 
@@ -287,7 +287,18 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `can.cosend` | `id` (hex), `data` (hex), `ext?` | co-send result |
 | `can.lease.acquire` | `holder`, `timeout?` | `{ok, token}` or `{ok:false, busy:true}` |
 | `can.lease.release` | `token` | `{ok, released}` |
-| `adb.devices` / `t1.status` / `elk.probe` / `uart.status` | — | coordinator result |
+| `adb.devices` / `elk.probe` / `uart.status` | — | coordinator result |
+| `t1.status` | — | `end0` carrier / operstate / MAC plus every 802.1Q subinterface on it (`name`, `vlan`, `link`, `addresses`) |
+| `t1.vlan.up` | `id` or `vlan` (1…4094), `addr?` (`<ip>/<prefix>`; default `$PIBENCH_T1_VLAN<id>_ADDR`), `ipv6?` | idempotent create + up of `end0.<id>` (+ address); `{iface, created, steps, state}` |
+| `t1.vlan.down` | `id` or `vlan`, `remove?` | bring `end0.<id>` down; with `remove=true` delete it |
+| `t1.capture.start` | `iface?` (default `end0`) **or** `vlan?`, `filter?` (BPF), `seconds?`, `maxpkts?`, `out?`, `unbounded?` | starts a supervised `dumpcap`; `{id, out, pid, argv, …}` |
+| `t1.capture.stop` | `id` (or `capture`) or `all=true` | SIGINT the capture(s); final state with packet count / size / duration |
+| `t1.capture.status` | `id?` (or `capture?`) | no id: every known capture, running + finished: `out`, `packets`, `dropped`, `size_bytes`, `duration_s` |
+| `plug.read` | — | `{ok, on}` from `chip-tool onoff read on-off <node> <ep>`; sets `state.bench.powered_12v` |
+| `plug.on` | — | `chip-tool onoff on <node> <ep>`; restorative, no confirm |
+| `plug.off` | `confirm=true` (or `token`) | **DESTRUCTIVE**: hard-cuts the radio's 12V; `{requires:"confirm"}` without it |
+| `plug.toggle` | `confirm=true` (or `token`) | **DESTRUCTIVE candidate**: toggle, then a read for the resulting `on` |
+| `plug.cycle` | `confirm=true` (or `token`), `delay?` (s, default 5, 1…60) | **DESTRUCTIVE** recovery: off → wait → on; `{steps:[off,on]}` |
 | `uart.tail` | `n` (default 40), `since` (seq) | last captured VIP console lines (RX-only reader on `PIBENCH_UART_DEV`) |
 
 Event subscription — client writes `{"op":"subscribe","topics":["state","can"]}`; after an ack
@@ -297,6 +308,76 @@ lines (the web `/ws/can` and status views ride this).
 A stdlib client is included for spot checks: `python -m pibench.core.ctl status`,
 `… ctl decode.snapshot`, `… ctl watch can state [--count N]`, `… ctl can.cosend id=4DA data=…`
 (`--socket` / `$PIBENCH_SOCKET`, default `/run/pibench/core.sock`).
+
+## T1: VLANs and capture
+
+`end0` (the Pi's built-in Ethernet, `PIBENCH_T1_IFACE`) is the BroadR-Reach link to the radio: UP
+with carrier and **no IP by design**. The radio runs 802.1Q VLANs over it (address maps:
+`platform/ethernet_networking.md` section 3): VLAN 5 = vehicle LAN `192.168.1.0/24`, VLAN 4 =
+VCS/EOCM `172.16.4.0/24`, VLAN 2 = AVB audio + gPTP. The `t1.*` ops are host-side / observe-only:
+
+- **`id` vs the IPC envelope.** Every request carries a numeric envelope `id`, so a JSON-number
+  `id` is never taken as an argument; `id=5` typed at `ctl.py` (a string) is. Clients that build
+  JSON themselves should send `vlan` / `capture` instead. Without this a bare `t1.capture.status`
+  looked up capture "1" and a bare `t1.vlan.up` would have meant VLAN 1.
+- **Interface guard.** Every op accepts only `end0` itself or `end0.<1…4094>`; anything else
+  (`can0`, WiFi, the USB LAN, …) is refused before a command is built. `end0` is only ever read
+  and captured on: it is never created, brought up/down, addressed or deleted. `vlan.up` /
+  `vlan.down` also check an existing `end0.<id>` really is an 802.1Q subinterface of `end0` with
+  that id before changing it.
+- **`t1.vlan.up id=N [addr=…]`** runs, in order, `ip link add link end0 name end0.N type vlan id N`
+  (skipped if present; "File exists" tolerated), `ip link set dev end0.N addrgenmode none`,
+  `ip link set dev end0.N up`, and with an address `ip addr add <addr> dev end0.N` (already-assigned
+  tolerated). `addrgenmode none` stops the kernel autoconfiguring an IPv6 link-local address, so
+  the host sends nothing unsolicited (router solicitations / DAD / MLD) onto the vehicle network;
+  with an address it does only the normal IP/ARP for that address. If it cannot be set the link is
+  not brought up (`ipv6=true` skips the step).
+- **Addresses are never in the repo.** The host address comes from `addr=` or, as a default, from
+  `PIBENCH_T1_VLAN<id>_ADDR` in the unit's environment (e.g. `PIBENCH_T1_VLAN5_ADDR`). On VLAN 5
+  pick a `192.168.1.x` that is not in the device map (`.100`–`.103`, `.106`, `.107`, `.112` are
+  taken); the code does not check this for you.
+- **`t1.capture.start`** launches
+  `dumpcap -i <iface> -F pcap -B 16 -q -w <out> [-a duration:N] [-c N] [-f <filter>]` as its own
+  process (own session, exec'd with an argv list, never a shell). Capturing `end0` sees every VLAN
+  tag; `vlan=5` captures `end0.5` (untagged view of that VLAN). The filter is one argv element and
+  must match a BPF character whitelist (no quotes, `;`, `$`, backticks, …). With neither `seconds`
+  (1…86400) nor `maxpkts` a 600 s limit is applied; `unbounded=true` lifts it. At most 4 captures
+  run at once. `t1.capture.stop` sends SIGINT so the pcap is finalized; the daemon does the same
+  for every running capture when it stops. Packet counts come from dumpcap's exit summary, so
+  `packets` is `null` while a capture is still running (`size_bytes` is live).
+- **Where pcaps go.** `out=` (absolute, existing directory, `.pcap`, never overwrites), else
+  `$PIBENCH_T1_CAPTURE_DIR`, else `$PIBENCH_STATE_DIR/captures` (`/var/lib/pibench/captures` under
+  the unit), else `pibench-captures` under the system temp dir.
+- **dumpcap permission (no sudo at run time).** A dumpcap without file capabilities inherits the
+  daemon's ambient `CAP_NET_RAW` and just works. Where the distro installs it `root:wireshark 0750`
+  with file capabilities, the service user must be in the `wireshark` group
+  (`sudo usermod -aG wireshark <user>`, then restart `pibench-core` so it picks the group up);
+  alternatively `sudo setcap cap_net_raw,cap_net_admin+eip "$(command -v dumpcap)"`. A permission
+  failure comes back as `{ok:false, permission:true}` with that fix in `error`.
+  `PIBENCH_DUMPCAP` overrides the binary path.
+
+## Bench 12V plug (`plug.*`)
+
+The radio's 12V supply is on a Matter smart plug driven by `chip-tool`. It powers the **radio**,
+not the Pi, so the daemon stays up across a cut. It is the last-resort recovery when a wake or a
+reset will not bring the radio back, so the `plug.*` ops do **not** depend on the energized /
+radio-responding state: `plug.off`, `plug.toggle` and `plug.cycle` need only `confirm=true` (or a
+token); `plug.read` and `plug.on` need nothing.
+
+- chip-tool is slow (a Matter session takes roughly 5–25 s) and verbose: each call runs off the
+  loop with a 40 s timeout (`PIBENCH_PLUG_TIMEOUT`), one at a time. It is started **only** by a
+  `plug.*` op, never by `status`. `plug.cycle` therefore takes about a minute end to end.
+- `plug.read` parses the `OnOff: TRUE|FALSE` (or `Data = true|false`) result line. `on` / `off`
+  succeed on chip-tool's exit status; `toggle` is followed by a read to learn the result.
+- `plug.cycle`: if the `off` fails nothing else is done; if the `on` fails the reply says that
+  12V is OFF and to run `plug.on`.
+- The last known state is `state.bench.powered_12v` (shown in `status`; the summary line says so
+  while it is known-off). It is only as fresh as the last `plug.*` op and never blocks `energize`.
+- Config is environment-only: `PIBENCH_CHIP_TOOL` (default `chip-tool` on `PATH`; it must be the
+  chip-tool of the account that commissioned the plug), `PIBENCH_PLUG_NODE` (default 315),
+  `PIBENCH_PLUG_ENDPOINT` (default 1), and optionally `PIBENCH_CHIP_STORAGE` (passed as
+  `--storage-directory` when the daemon user is not the commissioning account). Set them in a
+  local drop-in, not in the repo.
 
 ## Run it
 
@@ -413,8 +494,8 @@ Adjust `PYTHONPATH`/`ExecStart` paths to your deploy layout before enabling.
   discipline, observer fan-out, stats), exclusive lease + co-send, state store, unix-socket IPC
   (request/response + event stream), thin web client, two units, profile load + digest verify +
   schedule builders (keepalive/full/startup).
-- **Clean seams (stubs this pass):** adb (`adb devices` live; scrcpy/install later), T1 (link
-  status live; dumpcap lifecycle later), ELK (lsusb presence live; libusb entry/boot subprocess +
+- **Clean seams (stubs this pass):** adb (`adb devices` live; scrcpy/install later), T1 (link + VLAN
+  subinterface ops and the dumpcap capture lifecycle implemented, offline-tested only), ELK (lsusb presence live; libusb entry/boot subprocess +
   lease-yield later — preserve `tx_padding=0x00` on the ISO-TP stack), UART (RX-only, **device
   mapping unconfirmed** — set `PIBENCH_UART_DEV` once the GPIO-header ttyS is identified).
 - **Done & verified (phase 2, live):** signal decoder as an RX subscriber, pinned-timing

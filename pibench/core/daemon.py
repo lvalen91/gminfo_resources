@@ -137,6 +137,7 @@ class Daemon:
             "cal": "coordinated (calibration write subprocess); daemon YIELDS the can0 lease: "
                    + self.coordinators["cal"].describe(),
             "uart": "coordinated (RX-only reader): " + self.coordinators["uart"].describe(),
+            "plug": "coordinated (chip-tool subprocess): " + self.coordinators["plug"].describe(),
         }
 
     # ----- IPC dispatch ----------------------------------------------------------------
@@ -253,9 +254,19 @@ class Daemon:
             return {"ok": True, "token": token, "holder": holder}
         if op == "can.lease.release":
             return mgr.release_lease(str(req.get("token") or ""))
-        if op in ("adb.devices", "t1.status", "elk.probe", "uart.status"):
+        if op in ("adb.devices", "elk.probe", "uart.status"):
             name = op.split(".")[0]
             return await self.coordinators[name].handle(op)
+        if op.startswith("t1."):
+            # T1 link / 802.1Q subinterfaces / dumpcap captures. Host-side only; the coordinator
+            # refuses any interface other than the T1 parent and its own .<vlan> subifs.
+            return await self.coordinators["t1"].handle(op, req)
+        # ----- bench 12V plug (Matter / chip-tool). Independent of energized / radio state: it is
+        # the recovery for an unresponsive radio, so the destructive ops need ONLY a confirm. ---
+        if op in ("plug.read", "plug.on"):
+            return await self.coordinators["plug"].handle(op, req)
+        if op in ("plug.off", "plug.toggle", "plug.cycle"):
+            return await self._plug_destructive(op, req)
         if op == "uart.tail":
             # Last N lines of the RX-only VIP console ring (n=40 default; since=<seq> for deltas).
             return self.coordinators["uart"].tail(req)
@@ -283,6 +294,21 @@ class Daemon:
         if op == "ecu.reset":
             return await self._ecu_reset(req)
         raise ValueError(f"unknown op {op!r}")
+
+    async def _plug_destructive(self, op: str, req: dict) -> dict:
+        """plug.off / plug.toggle / plug.cycle can hard-cut the radio's 12V. Gate: an explicit
+        confirm token and nothing else (NOT energized / radio-responding: these are used exactly
+        when the radio is unresponsive). The daemon itself keeps running; the Pi is not on the plug."""
+        if not (_truthy(req.get("confirm")) or str(req.get("token") or "").strip()):
+            return {"ok": False, "requires": "confirm", "destructive": True,
+                    "error": f"{op} can hard-cut 12V to the radio/bench; pass confirm=true (or a "
+                             "token) to proceed. Nothing was sent."}
+        plug = self.coordinators["plug"]
+        if op == "plug.off":
+            return await plug._guarded(plug.off())
+        if op == "plug.toggle":
+            return await plug._guarded(plug.toggle())
+        return await plug._guarded(plug.cycle(req.get("delay")))
 
     async def _ecu_reset(self, req: dict) -> dict:
         """DESTRUCTIVE UDS ECUReset (the documented post-cal+verify finalization): reboots the VIP
@@ -541,6 +567,9 @@ class Daemon:
         note = self.runstate.summary()
         if note:
             parts.append(note)
+        if (self.state.get("bench") or {}).get("powered_12v") is False:
+            # last KNOWN plug state (set only by a plug.* op, never polled): a hint, not a gate.
+            parts.append("12V plug last known OFF (energize/wake cannot work until plug.on)")
         return "; ".join(parts)
 
     def _notify_status(self) -> None:
@@ -582,6 +611,8 @@ class Daemon:
                             ("wake", self.wake.cancel if self.wake else None),
                             ("keepalive", self.manager.stop_keepalive if self.manager else None),
                             ("ipc", self.ipc.close if self.ipc else None),
+                            ("t1 captures", self.coordinators["t1"].shutdown
+                             if self.coordinators.get("t1") else None),
                             ("decoder", self.decoder.stop if self.decoder else None)):
             if step is None:
                 continue

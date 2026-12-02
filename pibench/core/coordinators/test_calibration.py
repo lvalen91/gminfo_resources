@@ -81,14 +81,16 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def _csm(payload: bytes) -> bytes:
-    """A minimal valid CSM container (cw5.load_container checks b'CSM\\x00' at [6:10])."""
-    return b"\x00\x00\x00\x02\x00\x00CSM\x00" + payload
+def _csm(payload: bytes, slot: int = 0x02) -> bytes:
+    """A minimal valid CSM container (cw5.load_container checks b'CSM\\x00' at [6:10]); the routing
+    slot lives in the header at offset 3 (data[3]), the same byte discover_containers reads."""
+    return bytes([0x00, 0x00, 0x00, slot, 0x00, 0x00]) + b"CSM\x00" + payload
 
 
-def _write_container(pdir: Path, part: str, inner: bytes) -> str:
-    """Write a gzip-wrapped CSM container named by its part number; return the inner SHA-256."""
-    (pdir / part).write_bytes(gzip.compress(inner))
+def _write_container(pdir: Path, name: str, inner: bytes) -> str:
+    """Write a gzip-wrapped CSM container under `name` (the filename is only a label; routing is by
+    the header slot inside `inner`); return the inner SHA-256."""
+    (pdir / name).write_bytes(gzip.compress(inner))
     return hashlib.sha256(inner).hexdigest()
 
 
@@ -268,6 +270,44 @@ class CoordinatorSeamTests(unittest.TestCase):
         out = run(self.cal.preview("/no/such/package/dir"))
         self.assertFalse(out["ok"])
         self.assertIs(out["exists"], False)
+        self.assertEqual(self.mgr.events, [])
+
+    # ----- header routing: the slot comes from data[3], NOT the filename ----------------
+    def test_preview_routes_by_header_not_filename(self):
+        os.environ["PIBENCH_BENCH_CAN_DIR"] = REAL_BENCH_CAN
+        with tempfile.TemporaryDirectory() as d:
+            pdir = Path(d)
+            inner = _csm(b"stock-payload-05", slot=0x05)   # header says slot 05
+            real_sha = _write_container(pdir, "ARBITRARY_NAME.bin", inner)  # filename is NOT the part#
+            self._patch_stock("05", "87846416", real_sha)
+            out = run(self.cal.preview(str(pdir), slots=["05"]))
+        self.assertTrue(out["ok"])                       # found despite the non-part-number filename
+        self.assertEqual(out["slots"], ["05"])
+        self.assertTrue(out["genuine"])
+        member = next(m for m in out["members"] if m["slot"] == "05")
+        self.assertEqual(member["file"], "ARBITRARY_NAME.bin")
+
+    def test_preview_skips_non_container_file(self):
+        os.environ["PIBENCH_BENCH_CAN_DIR"] = REAL_BENCH_CAN
+        with tempfile.TemporaryDirectory() as d:
+            pdir = Path(d)
+            real_sha = _write_container(pdir, "cal_02", _csm(b"p02", slot=0x02))
+            (pdir / "README.txt").write_bytes(b"not a container")   # must be skipped, not routed
+            self._patch_stock("02", "87863250", real_sha)
+            out = run(self.cal.preview(str(pdir), slots=["02"]))
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["slots"], ["02"])
+        self.assertIn("README.txt", [s["name"] for s in out["skipped"]])
+
+    def test_preview_duplicate_header_slot_refused(self):
+        os.environ["PIBENCH_BENCH_CAN_DIR"] = REAL_BENCH_CAN
+        with tempfile.TemporaryDirectory() as d:
+            pdir = Path(d)
+            _write_container(pdir, "a.bin", _csm(b"one", slot=0x02))
+            _write_container(pdir, "b.bin", _csm(b"two", slot=0x02))   # same header slot -> ambiguous
+            out = run(self.cal.preview(str(pdir)))
+        self.assertFalse(out["ok"])
+        self.assertIn("header slot 02", out["error"])
         self.assertEqual(self.mgr.events, [])
 
     def _patch_stock(self, slot, part, sha):

@@ -16,8 +16,20 @@
   python -m pibench.core.ctl cal.verify package_dir=/path/to/pkg    # NON-destructive F182 readback
   python -m pibench.core.ctl cal.write package_dir=/path/to/pkg confirm=true  # DESTRUCTIVE cal flash
   python -m pibench.core.ctl ecu.reset confirm=true     # DESTRUCTIVE: UDS ECUReset -> VIP reboot, SoC drops to idle
+  python -m pibench.core.ctl t1.status                  # T1 parent link + its 802.1Q subinterfaces
+  python -m pibench.core.ctl t1.vlan.up id=5 addr=<ip>/24   # create+up end0.5 (addr optional)
+  python -m pibench.core.ctl t1.vlan.down id=5 remove=true  # down (and delete) end0.5
+  python -m pibench.core.ctl t1.capture.start seconds=30    # dumpcap on end0 (all VLAN tags)
+  python -m pibench.core.ctl t1.capture.start vlan=5 maxpkts=1000 "filter=arp or icmp"
+  python -m pibench.core.ctl t1.capture.status          # running/finished captures, pcap paths
+  python -m pibench.core.ctl t1.capture.stop all=true   # or id=<capture id>
   python -m pibench.core.ctl uart.status                # RX-only VIP console reader: device, counters
   python -m pibench.core.ctl uart.tail n=40             # last N captured VIP console lines
+  python -m pibench.core.ctl plug.read                  # bench 12V Matter plug: on/off (chip-tool, slow)
+  python -m pibench.core.ctl plug.on                    # restore 12V (no confirm)
+  python -m pibench.core.ctl plug.off confirm=true      # DESTRUCTIVE: hard-cut 12V to the radio
+  python -m pibench.core.ctl plug.toggle confirm=true   # DESTRUCTIVE candidate: may cut 12V
+  python -m pibench.core.ctl plug.cycle confirm=true delay=5   # DESTRUCTIVE recovery: off -> wait -> on
   python -m pibench.core.ctl watch can state        # stream events until Ctrl-C (or --count N)
 
 Socket: --socket, else $PIBENCH_SOCKET, else /run/pibench/core.sock. Read-only unless you call

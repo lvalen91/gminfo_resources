@@ -220,16 +220,31 @@ class CalCoordinator(Coordinator):
         cw5 = importlib.import_module("calibration_write_can5")
         return cw5.load_container(path)
 
+    def _discover(self, package_dir: Path) -> tuple[dict, list]:
+        """HEADER-based container discovery (the shared cw5.discover_containers): scan the dir,
+        key each loadable CSM container by its header slot (data[3]), NOT its filename. Returns
+        (by_slot, skipped); raises ValueError on a duplicate header slot. Overridable in tests."""
+        import importlib
+
+        bc = self._bench_can_dir()
+        if bc not in sys.path:
+            sys.path.insert(0, bc)
+        cw5 = importlib.import_module("calibration_write_can5")
+        return cw5.discover_containers(Path(package_dir))
+
     def _classify(self, package_dir: str, only: list[str] | None = None) -> dict:
-        """NON-destructive, NO bus: for every stock slot whose part-number container is present in
-        package_dir (optionally restricted to `only`), load it with the proven loader and hash-match
-        the unwrapped bytes against the pinned stock SHA. A member that matches is genuine/stock; a
-        member that does not (edited/custom) is modified and forces the 0x613/0x614 override path.
+        """NON-destructive, NO bus: discover every calibration container in package_dir by its
+        HEADER slot (data[3], via the shared cw5.discover_containers) -- NOT its filename -- then
+        hash-match each one's unwrapped bytes against the pinned stock SHA for that slot. A member
+        that matches is genuine/stock; one that does not (edited/custom) is modified and forces the
+        0x613/0x614 override path. `only` filters by that same header slot. The filename is only a
+        label here; the VIP->SoC pipeline routes on the header, so discovery does too.
 
         package_genuine == all SELECTED present members are genuine (mirrors the dashboard: if any
         selected module is modified, the whole write uses the override). `ok` is False (and nothing
-        is writeable) when the dir is absent, no member is present, or a selected member fails to
-        load -- the daemon write-gate refuses on `ok` False."""
+        is writeable) when the dir is absent, two containers claim the same header slot, or no
+        selected member is present -- the daemon write-gate refuses on `ok` False. Files that do
+        not load as CSM containers are reported under `skipped` (never silently routed)."""
         import hashlib
 
         pdir = Path(package_dir)
@@ -239,45 +254,52 @@ class CalCoordinator(Coordinator):
             if unknown:
                 return {"ok": False, "package_dir": str(pdir), "exists": pdir.is_dir(),
                         "slots": [], "genuine": False, "members": [], "modified_slots": [],
-                        "write_path": None,
+                        "skipped": [], "write_path": None,
                         "error": f"unknown slot(s) {', '.join(unknown)} (not a stock cal slot)"}
         if not pdir.is_dir():
             return {"ok": False, "package_dir": str(pdir), "exists": False, "slots": [],
-                    "genuine": False, "members": [], "modified_slots": [], "write_path": None,
+                    "genuine": False, "members": [], "modified_slots": [], "skipped": [],
+                    "write_path": None,
                     "error": f"package_dir does not exist or is not a directory: {pdir}"}
 
-        slots = want if want is not None else sorted(STOCK_SLOT_SHA)
+        try:
+            by_slot, skipped = self._discover(pdir)
+        except ValueError as e:  # duplicate header slot -> ambiguous routing, refuse
+            return {"ok": False, "package_dir": str(pdir), "exists": True, "slots": [],
+                    "genuine": False, "members": [], "modified_slots": [], "skipped": [],
+                    "write_path": None, "error": str(e)}
+
+        slots = want if want is not None else sorted(by_slot)
         members: list[dict] = []
-        load_error = None
         for slot in slots:
-            part, stock_sha = STOCK_SLOT_SHA[slot]
-            path = pdir / part
-            if not path.is_file():
-                members.append({"slot": slot, "part": part, "present": False,
-                                "genuine": None, "error": "file not found"})
+            entry = by_slot.get(slot)
+            if entry is None:
+                members.append({"slot": slot, "file": None, "present": False,
+                                "genuine": None, "error": "no container with this header slot"})
                 continue
-            try:
-                data = self._load_container(path)
-            except Exception as e:  # noqa: BLE001 -- a bad/corrupt container must not write
-                load_error = load_error or f"{part}: {type(e).__name__}: {e}"
-                members.append({"slot": slot, "part": part, "present": True, "genuine": None,
-                                "error": f"load failed: {type(e).__name__}: {e}"})
+            ref = STOCK_SLOT_SHA.get(slot)
+            if ref is None:  # header slot outside the 14 stock cal slots (02-0F): custom, no ref
+                members.append({"slot": slot, "file": entry["name"], "part": None,
+                                "present": True, "genuine": False,
+                                "note": "header slot is not one of the 14 stock cal slots (02-0F)"})
                 continue
-            genuine = hashlib.sha256(data).hexdigest() == stock_sha
-            members.append({"slot": slot, "part": part, "present": True, "genuine": genuine})
+            part, stock_sha = ref
+            genuine = hashlib.sha256(entry["data"]).hexdigest() == stock_sha
+            members.append({"slot": slot, "file": entry["name"], "part": part,
+                            "present": True, "genuine": genuine})
 
         present = [m for m in members if m["present"]]
         present_slots = [m["slot"] for m in present]
-        loadable = [m for m in present if m["genuine"] is not None]
-        modified_slots = [m["slot"] for m in loadable if m["genuine"] is False]
-        package_genuine = bool(loadable) and all(m["genuine"] for m in loadable)
-        ok = bool(present) and load_error is None
-        err = load_error
+        modified_slots = [m["slot"] for m in present if m["genuine"] is False]
+        package_genuine = bool(present) and all(m["genuine"] for m in present)
+        ok = bool(present)
+        err = None
         if not present:
-            err = (f"no stock calibration containers found in {pdir} (expected part-number-named "
-                   "files, e.g. 87863250)")
+            err = (f"no calibration containers found in {pdir} for the selected slot(s) "
+                   "(discovery routes by header slot data[3], not filename)")
         return {"ok": ok, "package_dir": str(pdir), "exists": True, "slots": present_slots,
                 "genuine": package_genuine, "modified_slots": modified_slots, "members": members,
+                "skipped": skipped,
                 "write_path": None if not present else (GENUINE_PATH if package_genuine
                                                         else MODIFIED_PATH),
                 "error": err}
@@ -373,7 +395,8 @@ class CalCoordinator(Coordinator):
         out = {"ok": c["ok"], "destructive": False, "package_dir": c["package_dir"],
                "exists": c["exists"], "slots": c["slots"], "genuine": c["genuine"],
                "modified_slots": c["modified_slots"], "members": c["members"],
-               "write_path": c["write_path"], "error": c["error"], "leased": False}
+               "skipped": c.get("skipped", []), "write_path": c["write_path"],
+               "error": c["error"], "leased": False}
         if c["ok"] and not c["genuine"]:
             out["note"] = ("MODIFIED/custom package: a write sets the header-verifier words over "
                            "the 0x613/0x614 VIP dev interface so a custom container is accepted (the "
