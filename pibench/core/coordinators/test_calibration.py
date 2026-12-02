@@ -194,6 +194,26 @@ class CoordinatorSeamTests(unittest.TestCase):
         self.assertEqual(out["write_path"], cal_mod.MODIFIED_PATH)
         self.assertIs(out["vip_override"], True)
         self.assertIn("override path", out["note"])
+
+    # ----- cal.erase (RID 0249): destructive, lease-wrapped, no package ------------------
+    def test_erase_argv_and_lease_destructive(self):
+        seen = {}
+
+        async def fake_exec(argv, cwd, env, timeout, out_path):
+            seen["argv"] = argv
+            return {"ok": True, "rc": 0, "argv": argv,
+                    "result": {"ok": True, "routine": "clearAllOverrides (RID 0249)",
+                               "note": "boots to NoCalibration(0xE)"}, "stdout": "", "stderr": ""}
+
+        self.cal._exec_tool = fake_exec
+        out = run(self.cal.erase("can0"))
+        self.assertTrue(out["ok"])
+        self.assertIs(out["destructive"], True)
+        self.assertIn("erase", seen["argv"])
+        self.assertIn("--no-lock", seen["argv"])
+        self.assertNotIn("--modified", seen["argv"])
+        self.assertIn("clearAllOverrides", out["routine"])
+        self.assertTrue(self.mgr.acquired_then_released())
         self.assertTrue(self.mgr.acquired_then_released())
 
     def test_lease_released_even_when_subprocess_errors(self):
@@ -612,6 +632,124 @@ class DaemonEcuResetGateTests(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertNotIn("deenergized", calls)                # no lifecycle change on failure
         self.assertNotIn(("radio", {"mode": None, "responding": False}), d.state.updates)
+
+
+class DaemonCalEraseGateTests(unittest.TestCase):
+    """The confirm + energized + radio-responding gate for the destructive calibration clear lives
+    in Daemon._cal_erase; drive it with the bound method."""
+
+    def _daemon(self, *, energized, responding=True, erase_result=None):
+        calls = {}
+
+        class FakeCal:
+            async def erase(self, iface):
+                calls["erase_iface"] = iface
+                return erase_result or {"ok": True, "destructive": True,
+                                        "routine": "clearAllOverrides (RID 0249)"}
+
+        return SimpleNamespace(
+            args=SimpleNamespace(iface="can0"),
+            state=FakeState(),
+            coordinators={"cal": FakeCal()},
+            manager=SimpleNamespace(radio_responding=lambda *a, **k: responding),
+            lifecycle=SimpleNamespace(energized=energized),
+        ), calls
+
+    def test_refused_without_confirm(self):
+        d, calls = self._daemon(energized=True)
+        out = run(daemon_mod.Daemon._cal_erase(d, {}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "confirm")
+        self.assertIn("IRREVERSIBLY", out["error"])
+        self.assertNotIn("erase_iface", calls)            # nothing sent
+
+    def test_refused_when_not_energized(self):
+        d, calls = self._daemon(energized=False)
+        out = run(daemon_mod.Daemon._cal_erase(d, {"confirm": True}))
+        self.assertEqual(out["requires"], "energized")
+        self.assertNotIn("erase_iface", calls)
+
+    def test_refused_when_radio_not_responding(self):
+        d, calls = self._daemon(energized=True, responding=False)
+        out = run(daemon_mod.Daemon._cal_erase(d, {"confirm": True}))
+        self.assertEqual(out["requires"], "radio-responding")
+        self.assertNotIn("erase_iface", calls)
+
+    def test_confirmed_energized_responding_runs(self):
+        d, calls = self._daemon(energized=True,
+                                erase_result={"ok": True, "destructive": True})
+        out = run(daemon_mod.Daemon._cal_erase(d, {"token": "abc"}))
+        self.assertTrue(out["ok"])
+        self.assertEqual(calls["erase_iface"], "can0")
+
+
+class CalEraseSequenceTests(unittest.TestCase):
+    """do_erase (tools/bench/bench_can/calibration_write_can0.py) issues the proven
+    10 03 / 27 01 / 27 02+DEGENERATE_KEY / 31 01 02 49 and NEVER the 31 03 results-poll (which
+    also clears); a refused session or security grant aborts BEFORE the clear is sent."""
+
+    def setUp(self):
+        import importlib
+        import sys as _sys
+        if REAL_BENCH_CAN not in _sys.path:
+            _sys.path.insert(0, REAL_BENCH_CAN)
+        self.c0 = importlib.import_module("calibration_write_can0")
+        self._delay = self.c0.STEP_DELAY
+        self.c0.STEP_DELAY = 0            # no real pacing sleeps in tests
+        self.addCleanup(lambda: setattr(self.c0, "STEP_DELAY", self._delay))
+
+    class _FakeTransport:
+        def __init__(self, responder):
+            self.sent = []
+            self._responder = responder
+            self.closed = False
+
+        def uds(self, payload):
+            self.sent.append(bytes(payload))
+            return self._responder(bytes(payload))
+
+        def close(self):
+            self.closed = True
+
+    def test_full_sequence_and_no_results_poll(self):
+        def responder(p):
+            return {b"\x10\x03": bytes.fromhex("5003"),
+                    b"\x27\x01": bytes.fromhex("6701a5a5a5a5"),
+                    b"\x27\x02" + bytes(12): bytes.fromhex("6702"),
+                    bytes.fromhex("31010249"): bytes.fromhex("71010249")}[p]
+
+        t = self._FakeTransport(responder)
+        out = self.c0.do_erase(SimpleNamespace(iface="can0"), transport=t)
+        self.assertTrue(out["ok"])
+        self.assertEqual([p.hex() for p in t.sent],
+                         ["1003", "2701", "2702" + "00" * 12, "31010249"])
+        self.assertNotIn("31030249", [p.hex() for p in t.sent])   # results-poll NEVER sent
+        self.assertIn("clearAllOverrides", out["routine"])
+        self.assertIn("NoCalibration", out["note"])
+        self.assertFalse(t.closed)        # an INJECTED transport is the caller's to close
+
+    def test_refused_session_aborts_before_clear(self):
+        def responder(p):
+            self.assertEqual(p, b"\x10\x03")          # nothing after the refused session
+            return bytes.fromhex("7f1022")            # 7F 10 22 conditionsNotCorrect
+
+        t = self._FakeTransport(responder)
+        out = self.c0.do_erase(SimpleNamespace(iface="can0"), transport=t)
+        self.assertFalse(out["ok"])
+        self.assertEqual([p.hex() for p in t.sent], ["1003"])
+        self.assertIn("NOT sent", out["error"])
+
+    def test_refused_security_aborts_before_clear(self):
+        def responder(p):
+            return {b"\x10\x03": bytes.fromhex("5003"),
+                    b"\x27\x01": bytes.fromhex("6701a5a5a5a5"),
+                    b"\x27\x02" + bytes(12): bytes.fromhex("7f2735")}[p]   # securityAccessDenied
+
+        t = self._FakeTransport(responder)
+        out = self.c0.do_erase(SimpleNamespace(iface="can0"), transport=t)
+        self.assertFalse(out["ok"])
+        self.assertNotIn("31010249", [p.hex() for p in t.sent])   # clear NEVER sent
+        self.assertIn("NOT sent", out["error"])
 
 
 if __name__ == "__main__":

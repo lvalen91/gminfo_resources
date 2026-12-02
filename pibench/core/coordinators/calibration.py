@@ -81,6 +81,7 @@ STOCK_SLOT_SHA: dict[str, tuple[str, str]] = {
 TEST_TIMEOUT_S = 60.0
 WRITE_TIMEOUT_S = 300.0    # the proven package write is ~15-20 s of UDS + bus setup; headroom.
 VERIFY_TIMEOUT_S = 120.0
+ERASE_TIMEOUT_S = 60.0     # a 4-step UDS routine (10 03 / 27 01 / 27 02 / 31 01 02 49); headroom.
 
 GENUINE_PATH = "genuine"
 MODIFIED_PATH = "modified (0x613/0x614 override)"
@@ -191,7 +192,10 @@ class CalCoordinator(Coordinator):
                 "verify. All take the core's exclusive lease (keepalive pauses) and run "
                 "calibration_write_can0.py --no-lock off-loop; the SoC is NOT rebooted (stays "
                 "energized). cal.preview classifies a package (genuine vs 0x613/0x614-override "
-                "modified) in-process with no bus. ecu.reset is a DESTRUCTIVE in-core UDS ECUReset "
+                "modified) in-process with no bus. cal.erase is a DESTRUCTIVE calibration clear "
+                "(RID 0249 clearAllOverrides: 10 03 / 27 01 / 27 02 / 31 01 02 49) that reverts ALL "
+                "14 slots to base part 70008 -- the radio then boots to NoCalibration(0xE); it is "
+                "lease-wrapped, no reboot here. ecu.reset is a DESTRUCTIVE in-core UDS ECUReset "
                 "(10 03 -> 11 01 to ECU 0x80) that reboots the VIP; with the keepalive then withheld "
                 "the SoC drops and the bench lands at idle")
 
@@ -476,6 +480,24 @@ class CalCoordinator(Coordinator):
                            f"override path) for slot(s) {', '.join(c['modified_slots'])}. A bad "
                            "container can brick the module.")
         return out
+
+    async def erase(self, iface: str = "can0") -> dict:
+        """DESTRUCTIVE calibration clear -- RID 0249 `clearAllOverrides`, the inverse of a write
+        (the daemon has already enforced confirm + energized + radio-responding). Runs the proven
+        10 03 / 27 01 / 27 02+DEGENERATE_KEY / 31 01 02 49 sequence off-loop; it IRREVERSIBLY
+        reverts ALL 14 module overrides to base part 70008, so the radio then boots to
+        NoCalibration(0xE) (recovery needs a full 14-container reprogram). The 31 03 results-poll
+        variant also clears and is never sent (the op is parameterless). Lease-wrapped; the SoC is
+        NOT rebooted here (stays energized) -- follow with ecu.reset or a power cycle to realize
+        NoCalibration."""
+        r = await self._run_tool("erase", iface=iface, package_dir=self._bench_can_dir(),
+                                 timeout=ERASE_TIMEOUT_S)
+        res = r.get("result") or {}
+        return {"ok": r["ok"], "destructive": True, "erase": res, "leased": r.get("leased"),
+                "routine": res.get("routine"), "transport": res.get("transport"),
+                "note": res.get("note"),
+                "error": r.get("error") or (None if r["ok"] else res.get("error")),
+                "stderr": _tail(r.get("stderr")), "argv": r.get("argv")}
 
     async def verify(self, package_dir: str | None = None, slots: list[str] | None = None,
                      iface: str = "can0", container: str | None = None) -> dict:

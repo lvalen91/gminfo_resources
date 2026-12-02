@@ -16,6 +16,7 @@
   python -m pibench.core.ctl cal.verify package_dir=/path/to/pkg    # NON-destructive F182 readback
   python -m pibench.core.ctl cal.write package_dir=/path/to/pkg confirm=true  # DESTRUCTIVE cal flash
   python -m pibench.core.ctl cal.write file=/path/to/87846384 confirm=true     # single-file write (by header slot)
+  python -m pibench.core.ctl cal.erase confirm=true     # DESTRUCTIVE: clear ALL 14 cal overrides (RID 0249)
   python -m pibench.core.ctl ecu.reset confirm=true     # DESTRUCTIVE: UDS ECUReset -> VIP reboot, SoC drops to idle
   python -m pibench.core.ctl t1.status                  # T1 parent link + its 802.1Q subinterfaces
   python -m pibench.core.ctl t1.vlan.up id=5 addr=<ip>/24   # create+up end0.5 (addr optional)

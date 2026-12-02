@@ -45,11 +45,17 @@ CATALOG: dict[int, dict] = {
                 "SPMP_SysPwrModeAuth. Appears on the bus when a power-mode frame is sent "
                 "(e.g. a power-mode control / an OTA sequence).",
         "signals": {
-            "SysPwrModeAuth": "b4 bits3-5. BENCH-VERIFIED: raw 2 (00 00 00 00 10 00) drove "
-                              "AAOS IGNITION_STATE->4/RUN and SystemPowerMode OFF->RUN; raw 0 "
-                              "(all-zero) = Off, UART-confirmed PowerModeOff. "
-                              "(can_network.md:65,498; ota_update_stack.md 2026-11-17). Only "
-                              "raw 0 and 2 are confirmed; 1 and 4 are shown as their number.",
+            "SysPwrModeAuth": "b4 bits3-5, extracted by VIP_APP as (data[4] >> 3) & 0x07 -- the "
+                              "field steps in 0x08 with the other bits of b4 clear: b4 0x00->0 "
+                              "(Off), 0x08->1 (Accessory), 0x10->2 (Run), 0x18->3, 0x20->4 "
+                              "(Propulsion), 0x28->5, 0x30->6, 0x38->7. VIP_APP's decoder ACCEPTS "
+                              "all eight raw values 0-7 (firmware-traced); that is decode "
+                              "acceptance, NOT an effect claim. BENCH-VERIFIED EFFECTS only for "
+                              "0 (all-zero, UART-confirmed PowerModeOff), 1 (Accessory, "
+                              "evt=evPowerModeOn), 2 (00 00 00 00 10 00 -> AAOS IGNITION_STATE "
+                              "4/RUN, SystemPowerMode OFF->RUN) and 4 (Propulsion); raw 3/5/6/7 "
+                              "decode but have no confirmed effect and are shown as their number. "
+                              "(can_network.md:65,498; ota_update_stack.md 2026-11-17).",
             "SysPwrModeValidity": "b4 bit2, documented validity bit (clear in both verified "
                                   "frames). Shown raw; its polarity semantics are not asserted.",
         },

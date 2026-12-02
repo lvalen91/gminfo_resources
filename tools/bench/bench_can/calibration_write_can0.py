@@ -63,6 +63,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # Pure logic + the fixed constants, imported unchanged from the Mac source of truth.
 import calibration_write_can5 as cw5  # noqa: E402
 from calibration_write_can5 import (  # noqa: E402
+    DEGENERATE_KEY,
     CalDiagnostics,
     PRECONDITION_20D,
     PRECONDITION_284,
@@ -299,6 +300,59 @@ def _ready_events(events, totals, replay_ready):
         yield item
 
 
+def do_erase(args, transport=None):
+    """DESTRUCTIVE calibration clear -- RoutineControl RID 0249 `clearAllOverrides`, the inverse of
+    a package write. It IRREVERSIBLY reverts all 14 module overrides to base part 70008; the radio
+    then boots to NoCalibration(0xE) and recovery needs a full 14-container reprogram.
+
+    PROVEN byte sequence (pi_dashboard/backend/app.py _routine_work for RID 0249 with level-01,
+    using the exact session+security prefix verified live in enter_programming_session):
+        10 03                        extended session
+        27 01                        SecurityAccess request seed (level 01)
+        27 02 + DEGENERATE_KEY        send key (12 zero bytes -- the bench-confirmed degenerate key)
+        31 01 02 49                   RoutineControl startRoutine clearAllOverrides
+    The results-poll `31 03 02 49` ALSO clears, so it is NEVER sent: this routine is parameterless.
+    If the extended session or the security grant is refused, the clear (31 01 02 49) is NOT sent.
+
+    No replay/precondition injector (unlike a package write): like ecu.reset, the VIP ACKs and
+    answers UDS on 0x80 while pibench-core holds the bus with the keepalive paused. `transport` is
+    injectable for tests; when None a real Can0CalDiagnostics is opened (and closed) here."""
+    own = transport is None
+    if own:
+        transport = Can0CalDiagnostics(args.iface)
+    steps = []
+
+    def step(name, payload):
+        time.sleep(STEP_DELAY)
+        resp = transport.uds(payload)
+        steps.append({name: resp.hex()})
+        return resp
+
+    base = {"routine": "clearAllOverrides (RID 0249)", "steps": steps,
+            "transport": f"raw ISO-TP on {args.iface}, 14DA80F1 -> 14DAF180 (ECU 0x80)"}
+    try:
+        s = step("10 03 extended session", bytes.fromhex("1003"))
+        if s[:1] != b"\x50":
+            return {"ok": False, **base, "error": "extended session (10 03) refused; "
+                    "clearAllOverrides (31 01 02 49) NOT sent"}
+        step("27 01 request seed", bytes.fromhex("2701"))
+        k = step("27 02 send key", bytes.fromhex("2702") + DEGENERATE_KEY)
+        if k[:1] != b"\x67":
+            return {"ok": False, **base, "error": "SecurityAccess level-01 grant (27 02) refused; "
+                    "clearAllOverrides (31 01 02 49) NOT sent"}
+        r = step("31 01 0249 clearAllOverrides", bytes.fromhex("31010249"))
+        ok = r[:4] == bytes.fromhex("71010249")
+        return {"ok": ok, **base,
+                "error": None if ok else f"RoutineControl (31 01 02 49) not accepted: {r.hex()}",
+                "note": ("reverts all 14 module records to base part 70008; the radio boots to "
+                         "NoCalibration(0xE) -- recovery requires a full 14-container reprogram")}
+    except Exception as error:  # noqa: BLE001 -- surface, never crash the subprocess
+        return {"ok": False, **base, "error": f"{type(error).__name__}: {error}"}
+    finally:
+        if own:
+            transport.close()
+
+
 def dispatch_mode(args, transport):
     if args.mode == "test613":
         transport.test_613_614()
@@ -323,7 +377,7 @@ def dispatch_mode(args, transport):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("test613", "write", "package", "verify", "pec"))
+    parser.add_argument("mode", choices=("test613", "write", "package", "verify", "pec", "erase"))
     parser.add_argument("--package-dir", type=Path, help="directory of part-number-named containers")
     parser.add_argument("--only", help="comma-separated hex slots to (re)attempt, e.g. 03,04,05")
     parser.add_argument("--slot", help="hex slot id, e.g. 02 (write mode)")
@@ -367,7 +421,9 @@ def main():
         if manage:
             stop_service()
             stopped = True
-        result = run(args)
+        # erase (RID 0249 clearAllOverrides) is a short UDS routine, not a TransferData stream:
+        # it needs no replay/precondition environment (like ecu.reset), so it bypasses run().
+        result = do_erase(args) if args.mode == "erase" else run(args)
     except Exception as error:  # noqa: BLE001
         result = {"ok": False, "error": f"{type(error).__name__}: {error}"}
     finally:

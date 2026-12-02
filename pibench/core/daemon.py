@@ -293,6 +293,8 @@ class Daemon:
                 iface=req.get("iface") or self.args.iface, container=_cal_container(req))
         if op == "cal.write":
             return await self._cal_write(req)
+        if op == "cal.erase":
+            return await self._cal_erase(req)
         if op == "ecu.reset":
             return await self._ecu_reset(req)
         raise ValueError(f"unknown op {op!r}")
@@ -390,6 +392,34 @@ class Daemon:
         r["preview"] = {k: preview.get(k) for k in ("genuine", "write_path", "slots",
                                                     "modified_slots", "note")}
         return r
+
+    async def _cal_erase(self, req: dict) -> dict:
+        """DESTRUCTIVE calibration clear (RID 0249 clearAllOverrides). Gated here exactly like
+        cal.write / ecu.reset -- confirm + energized + radio-responding, in that order. It
+        IRREVERSIBLY reverts ALL 14 calibration slots to base part 70008, so the radio then boots
+        to NoCalibration(0xE) and recovery needs a full 14-container reprogram. No package is
+        involved (it is the inverse of a write). No reboot here: the lease-wrapped routine runs and
+        the bench stays energized -- follow with ecu.reset or a power cycle to realize it."""
+        # 1) explicit confirm token: an irreversible clear of every slot, so never implicit.
+        if not (_truthy(req.get("confirm")) or str(req.get("token") or "").strip()):
+            return {"ok": False, "requires": "confirm", "destructive": True,
+                    "error": "cal.erase runs RID 0249 clearAllOverrides -- it IRREVERSIBLY reverts "
+                             "ALL 14 calibration slots to base part 70008 (the radio boots to "
+                             "NoCalibration; recovery needs a full 14-container reprogram). Pass "
+                             "confirm=true (or a token) to proceed. Nothing was sent."}
+        # 2) energized: the keepalive must be holding the radio awake for the session + routine.
+        if not (self.lifecycle and self.lifecycle.energized):
+            return {"ok": False, "requires": "energized", "destructive": True,
+                    "error": "cal.erase needs the bench energized (keepalive holding the radio "
+                             "awake for the extended session); run `energize` first. Nothing was "
+                             "sent."}
+        # 3) radio actually answering: energized does NOT guarantee the radio is up.
+        if not self.manager.radio_responding():
+            return {"ok": False, "requires": "radio-responding", "destructive": True,
+                    "error": "the bench is energized but the radio is not answering on can0 (no "
+                             "recent frames); the session would time out. Nothing was sent. Check "
+                             "the radio is powered/awake, then retry."}
+        return await self.coordinators["cal"].erase(req.get("iface") or self.args.iface)
 
     async def _elk_enter(self, req: dict) -> dict:
         """DESTRUCTIVE ELK entry: reboots the SoC into ELK. Token-gated + energized-gated here;
