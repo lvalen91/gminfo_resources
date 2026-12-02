@@ -28,6 +28,7 @@ class IpcServer:
         self.state = state
         self.mode = mode
         self._server: asyncio.AbstractServer | None = None
+        self._clients: set[asyncio.Task] = set()   # live connection handlers
 
     async def start(self) -> None:
         sock_dir = Path(self.path).parent
@@ -41,15 +42,28 @@ class IpcServer:
         with contextlib.suppress(OSError):
             os.chmod(self.path, self.mode)
 
-    async def close(self) -> None:
+    async def close(self, timeout: float = 2.0) -> None:
+        """Stop serving WITHOUT waiting on clients. Server.wait_closed() blocks until every
+        connection is gone (3.12+), so an attached subscriber -- the web relay, a `ctl watch`,
+        even an idle connection -- would otherwise hold the daemon in shutdown until systemd
+        SIGABRTs it and can0 is never released (bench-observed). Clients are dropped: cancel
+        their handlers, then wait a bounded time."""
         if self._server is not None:
-            self._server.close()
+            self._server.close()                     # stop accepting
+            for t in list(self._clients):
+                t.cancel()
+            if self._clients:
+                await asyncio.wait(list(self._clients), timeout=timeout)
             with contextlib.suppress(Exception):
-                await self._server.wait_closed()
+                await asyncio.wait_for(self._server.wait_closed(), timeout=timeout)
+            self._server = None
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self.path)
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            self._clients.add(task)
         try:
             while True:
                 line = await reader.readline()
@@ -64,7 +78,8 @@ class IpcServer:
                     continue
                 op = req.get("op")
                 if op == "subscribe":
-                    await self._stream(writer, set(req.get("topics") or ["state", "can"]), req.get("id"))
+                    await self._stream(reader, writer, set(req.get("topics") or ["state", "can"]),
+                                       req.get("id"))
                     return
                 try:
                     result = await self.dispatch(op, req)
@@ -74,34 +89,40 @@ class IpcServer:
                 await self._write(writer, resp)
         except (ConnectionResetError, BrokenPipeError, asyncio.IncompleteReadError):
             return
+        except asyncio.CancelledError:
+            return                      # daemon shutting down: drop the client quietly
         finally:
+            if task is not None:
+                self._clients.discard(task)
             with contextlib.suppress(Exception):
                 writer.close()
 
-    async def _stream(self, writer: asyncio.StreamWriter, topics: set[str], rid) -> None:
+    async def _stream(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
+                      topics: set[str], rid) -> None:
         await self._write(writer, {"id": rid, "ok": True, "result": {"subscribed": sorted(topics)}})
         can_q = self.manager.subscribe() if ("can" in topics and self.manager) else None
         state_q = self.state.subscribe() if ("state" in topics and self.state) else None
+        queues = [(t, q) for t, q in (("can", can_q), ("state", state_q)) if q is not None]
+        # One long-lived getter per topic (re-armed only after it yields, so no item is ever
+        # dropped by cancelling a get() that already took it) + an EOF watcher: a subscriber that
+        # goes away ends the stream at once instead of leaking its queues until the next write.
+        pending: dict[asyncio.Future, str] = {asyncio.ensure_future(q.get()): t for t, q in queues}
+        gone = asyncio.ensure_future(reader.read())    # resolves on client EOF / reset
         try:
-            while True:
-                getters = []
-                if can_q is not None:
-                    getters.append(("can", can_q))
-                if state_q is not None:
-                    getters.append(("state", state_q))
-                if not getters:
+            while pending:
+                done, _ = await asyncio.wait([*pending, gone], return_when=asyncio.FIRST_COMPLETED)
+                if gone in done or writer.is_closing():
                     return
-                tasks = {asyncio.ensure_future(q.get()): topic for topic, q in getters}
-                done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-                for t in pending:
-                    t.cancel()
-                for t in done:
-                    topic = tasks[t]
-                    payload = t.result()
-                    await self._write(writer, {"event": topic, topic: payload})
+                for fut in done:
+                    topic = pending.pop(fut)
+                    await self._write(writer, {"event": topic, topic: fut.result()})
+                    q = can_q if topic == "can" else state_q
+                    pending[asyncio.ensure_future(q.get())] = topic
         except (ConnectionResetError, BrokenPipeError):
             return
         finally:
+            for fut in (*pending, gone):
+                fut.cancel()
             if can_q is not None:
                 self.manager.unsubscribe(can_q)
             if state_q is not None:

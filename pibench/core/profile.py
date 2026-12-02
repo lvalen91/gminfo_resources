@@ -139,20 +139,20 @@ def full_schedule(profile: Profile):
         cycle += 1
 
 
-def startup_schedule(profile: Profile, *, then_keepalive: bool = True):
-    """The 40 s power-on window, then (optionally) fall back to the 0x53B keepalive."""
-    for offset, frame in zip(profile.offsets, profile.frames):
-        if offset < STARTUP_WINDOW_S:
-            yield offset, frame
-    if then_keepalive:
-        cycle = 0
-        while True:
-            yield STARTUP_WINDOW_S + cycle * KEEPALIVE_PERIOD, KEEPALIVE_FRAME
-            cycle += 1
+def startup_window(profile: Profile, duration: float = STARTUP_WINDOW_S):
+    """The WAKE payload: the whole captured harness cycle (all frames, at their captured
+    in-cycle offsets, first frame 0x145) repeated for `duration` seconds, then it ends. This is
+    exactly what the stock harness MCU puts on the bus at power-on; the radio.wake activity
+    plays it under the exclusive lease and the 0x53B keepalive takes over afterwards."""
+    for offset, frame in full_schedule(profile):
+        if offset >= duration:
+            return
+        yield offset, frame
 
 
 SCHEDULES = {
     "keepalive": "single 0x53B InfotainmentActivationRequest every 2.0 s (default can0 activity)",
     "full": "the captured 32-frame cycle (period 0.320270 s) repeated continuously",
-    "startup": "the 40 s power-on window, then the keepalive",
+    "startup": "the full captured cycle repeated for the 40 s wake window (radio.wake), "
+               "then the keepalive resumes",
 }

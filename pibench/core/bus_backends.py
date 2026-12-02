@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import json
 import socket
 import struct
 import subprocess
@@ -53,17 +54,22 @@ class BusOff(RuntimeError):
 
 class _IpLink:
     """Mirror of tools/bench/bin/can0-setup: configure can0 at the pinned timing, then raise it.
-    Uses `ip link` via sudo -n when not root. Kept tiny and explicit (no bit-rate solver)."""
+    Runs plain `ip link` first -- root, or the systemd unit's ambient CAP_NET_ADMIN (inherited by
+    the child), needs nothing else -- and only falls back to `sudo -n` when that is refused for
+    lack of privilege (an interactive non-root run). Kept tiny and explicit (no bit-rate solver)."""
 
     def __init__(self, iface: str) -> None:
         self.iface = iface
+        self.privilege = "direct"   # or "sudo": which path the last command needed
 
     def _ip(self, *args: str) -> None:
         import os
         cmd = ["ip", "link", "set", "dev", self.iface, *args]
-        if os.geteuid() != 0:
-            cmd = ["sudo", "-n", *cmd]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        if r.returncode and os.geteuid() != 0 and "not permitted" in r.stderr.lower():
+            cmd = ["sudo", "-n", *cmd]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            self.privilege = "sudo"
         if r.returncode:
             raise RuntimeError(f"{' '.join(cmd)} failed: {r.stderr.strip()}")
 
@@ -75,7 +81,52 @@ class _IpLink:
         self._ip("down")
         self._ip("type", "can", *timing, "listen-only", "off", "loopback", "off")
         self._ip("up")
-        return {"iface": self.iface, "timing": dict(t), "raised": True}
+        return {"iface": self.iface, "timing": dict(t), "raised": True,
+                "privilege": self.privilege}
+
+    def lower(self) -> None:
+        self._ip("down")
+
+
+def read_link_info(iface: str) -> dict:
+    """Controller state + bit timing + error counters from `ip -details -statistics -json link`.
+    Read-only, needs no privilege. Never raises: returns {"available": False, ...} on failure."""
+    try:
+        r = subprocess.run(["ip", "-details", "-statistics", "-json", "link", "show", "dev", iface],
+                           capture_output=True, text=True, timeout=5)
+        if r.returncode:
+            return {"available": False, "error": r.stderr.strip() or f"ip rc={r.returncode}"}
+        link = json.loads(r.stdout)[0]
+        li = link.get("linkinfo", {})
+        data = li.get("info_data", {})
+        bt = data.get("bittiming") or {}
+        return {
+            "available": True,
+            "operstate": link.get("operstate"),
+            "flags": link.get("flags", []),
+            "state": data.get("state"),                 # ERROR-ACTIVE / ERROR-PASSIVE / BUS-OFF / STOPPED
+            "berr": data.get("berr_counter"),
+            "restart_ms": data.get("restart_ms"),
+            "ctrlmode": data.get("ctrlmode", []),
+            "bittiming": {k: bt.get(k) for k in
+                          ("bitrate", "sample_point", "tq", "prop_seg", "phase_seg1",
+                           "phase_seg2", "sjw", "brp")} if bt else None,
+            "xstats": li.get("info_xstats"),
+            "rx_packets": link.get("stats64", {}).get("rx", {}).get("packets"),
+            "tx_packets": link.get("stats64", {}).get("tx", {}).get("packets"),
+            "tx_dropped": link.get("stats64", {}).get("tx", {}).get("dropped"),
+        }
+    except Exception as e:  # noqa: BLE001 -- observability only; never fatal
+        return {"available": False, "error": f"{type(e).__name__}: {e}"}
+
+
+def timing_mismatch(link: dict) -> list[str]:
+    """Which pinned-timing fields the live interface disagrees on ([] = matches / unknown)."""
+    bt = link.get("bittiming") if link.get("available") else None
+    if not bt:
+        return []
+    return [f"{k}={bt.get(k)} (want {v})" for k, v in PINNED_TIMING.items()
+            if bt.get(k) is not None and bt.get(k) != v]
 
 
 class NullCanBackend:
@@ -95,6 +146,9 @@ class NullCanBackend:
         return "null"
 
     async def bring_up(self) -> dict:
+        self._closed = False
+        while not self._q.empty():       # a (re)raised link starts with nothing queued
+            self._q.get_nowait()
         return {"iface": "null", "raised": True, "virtual": True, "ack": self.ack}
 
     async def send(self, frame: Frame) -> None:
@@ -106,15 +160,31 @@ class NullCanBackend:
                 await asyncio.sleep(self.latency_s)
             self._q.put_nowait(item)
 
+    async def link_info(self) -> dict:
+        return {"available": True, "state": "VIRTUAL", "operstate": "UP", "bittiming": None}
+
     def inject(self, frame: Frame) -> None:
         """Test hook: push a synthetic wire-side RX frame."""
         self._q.put_nowait(RxItem(frame=frame, tx=False, t=time.monotonic()))
 
-    async def recv(self) -> RxItem:
-        return await self._q.get()
+    def echo_late(self, frame: Frame) -> None:
+        """Test hook: deliver the own-echo of a frame sent earlier on a silent bus, as the
+        adapter does when a peer finally ACKs."""
+        self._q.put_nowait(RxItem(frame=frame, is_own_echo=True, tx=True, t=time.monotonic()))
 
-    async def close(self) -> None:
+    def inject_failure(self, exc: OSError) -> None:
+        """Test hook: make the next recv() raise, as a lowered/unplugged interface does."""
+        self._q.put_nowait(exc)   # type: ignore[arg-type]
+
+    async def recv(self) -> RxItem:
+        item = await self._q.get()
+        if isinstance(item, OSError):
+            raise item
+        return item
+
+    async def close(self) -> dict:
         self._closed = True
+        return {"socket_closed": True, "link_lowered": False, "virtual": True}
 
 
 class SocketCanBackend:
@@ -126,6 +196,7 @@ class SocketCanBackend:
             raise RuntimeError("SocketCAN is unavailable on this platform (not Linux)")
         self.iface = iface
         self._bring_up = bring_up
+        self._raised = False
         self._sock: socket.socket | None = None
 
     @property
@@ -136,6 +207,7 @@ class SocketCanBackend:
         info: dict = {"iface": self.iface}
         if self._bring_up:
             info.update(await asyncio.to_thread(_IpLink(self.iface).raise_pinned))
+            self._raised = True
         sock = socket.socket(socket.PF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
         try:
             sock.setsockopt(socket.SOL_CAN_RAW, socket.CAN_RAW_RECV_OWN_MSGS, 1)
@@ -147,7 +219,18 @@ class SocketCanBackend:
             raise
         self._sock = sock
         info["bound"] = True
+        # Never transmit at the wrong bit rate: a mistimed node corrupts every frame on the bus.
+        # This also catches --no-bring-up against an interface someone else configured.
+        link = await self.link_info()
+        info["link"] = link
+        bad = timing_mismatch(link)
+        if bad:
+            await self.close()
+            raise RuntimeError(f"{self.iface} is not at the pinned timing: {', '.join(bad)}")
         return info
+
+    async def link_info(self) -> dict:
+        return await asyncio.to_thread(read_link_info, self.iface)
 
     async def send(self, frame: Frame) -> None:
         assert self._sock is not None, "bring_up() first"
@@ -185,7 +268,21 @@ class SocketCanBackend:
                 tx=bool(flags & socket.MSG_DONTROUTE),
                 t=now)
 
-    async def close(self) -> None:
+    async def close(self) -> dict:
+        """Release can0. If WE raised the interface, lower it again: a bare socket close leaves
+        the adapter UP and still auto-retransmitting whatever is stuck in its TX mailboxes (on a
+        no-ACK bus that is forever -- bench-observed), so 'released' must mean the bus is quiet.
+        With --no-bring-up the link belongs to someone else and is left exactly as found."""
+        out = {"socket_closed": False, "link_lowered": False}
         if self._sock is not None:
             self._sock.close()
             self._sock = None
+            out["socket_closed"] = True
+        if self._raised:
+            self._raised = False
+            try:
+                await asyncio.to_thread(_IpLink(self.iface).lower)
+                out["link_lowered"] = True
+            except Exception as e:  # noqa: BLE001 -- best effort on the way out
+                out["link_error"] = f"{type(e).__name__}: {e}"
+        return out

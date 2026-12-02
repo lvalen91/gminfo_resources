@@ -1,0 +1,64 @@
+"""Tiny stdlib client for the core's unix socket -- for smoke tests and spot checks.
+
+  python -m pibench.core.ctl status
+  python -m pibench.core.ctl decode.snapshot
+  python -m pibench.core.ctl can.cosend id=284 data=000000001000
+  python -m pibench.core.ctl watch can state        # stream events until Ctrl-C (or --count N)
+
+Socket: --socket, else $PIBENCH_SOCKET, else /run/pibench/core.sock. Read-only unless you call
+a transmitting op (can.cosend / can.lease.*) yourself.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import socket
+import sys
+
+from .daemon import DEFAULT_SOCKET
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="pibench.core.ctl", description=__doc__.splitlines()[0])
+    p.add_argument("--socket", default=os.environ.get("PIBENCH_SOCKET") or DEFAULT_SOCKET)
+    p.add_argument("--count", type=int, default=0, help="watch: stop after N events (0 = forever)")
+    p.add_argument("--compact", action="store_true", help="one JSON object per line")
+    p.add_argument("op", help="an IPC op (status, ping, decode.snapshot, ...) or 'watch'")
+    p.add_argument("args", nargs="*", help="key=value op arguments, or topics for 'watch'")
+    a = p.parse_args(argv)
+
+    def show(obj) -> None:
+        print(json.dumps(obj) if a.compact else json.dumps(obj, indent=2), flush=True)
+
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(a.socket)
+    except OSError as e:
+        print(f"cannot reach the core at {a.socket}: {e}", file=sys.stderr)
+        return 2
+    with s, s.makefile("rwb") as f:
+        if a.op == "watch":
+            req = {"id": 1, "op": "subscribe", "topics": a.args or ["state", "can"]}
+        else:
+            req = {"id": 1, "op": a.op, **dict(kv.split("=", 1) for kv in a.args)}
+        f.write((json.dumps(req) + "\n").encode())
+        f.flush()
+        resp = json.loads(f.readline() or b"{}")
+        if a.op != "watch":
+            show(resp.get("result") if resp.get("ok") else resp)
+            return 0 if resp.get("ok") else 1
+        n = 0
+        try:
+            for line in f:
+                show(json.loads(line))
+                n += 1
+                if a.count and n >= a.count:
+                    break
+        except KeyboardInterrupt:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

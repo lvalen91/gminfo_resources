@@ -1,6 +1,9 @@
 # pibench.core  -> standard library ONLY (no third-party deps). It brings up can0 with `ip`,
 #                  opens a raw SocketCAN socket, and serves a unix socket. This is deliberate:
 #                  the hardware owner must have the smallest possible dependency surface.
+#                  The signal decoder needs NO package either: its DBC parser is the vendored,
+#                  pure-stdlib pibench/core/vendor/opendbc_can (MIT) -- not cantools, not numpy.
+#                  It is optional at runtime: no vendor dir / no DBC => decoder off, raw-only.
 #
 # pibench.web   -> the FastAPI client. Install these in the WEB venv only:
 fastapi>=0.110
