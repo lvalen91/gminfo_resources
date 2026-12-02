@@ -310,6 +310,47 @@ class CoordinatorSeamTests(unittest.TestCase):
         self.assertIn("header slot 02", out["error"])
         self.assertEqual(self.mgr.events, [])
 
+    # ----- individual file writes: a single container, no full package needed ----------
+    def test_preview_single_file_no_package(self):
+        os.environ["PIBENCH_BENCH_CAN_DIR"] = REAL_BENCH_CAN
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "just_one_cal"       # a lone file, not in a package dir of 14
+            inner = _csm(b"only-slot-0d", slot=0x0D)
+            f.write_bytes(gzip.compress(inner))
+            self._patch_stock("0D", "87846384", hashlib.sha256(inner).hexdigest())
+            out = run(self.cal.preview(container=str(f)))
+        self.assertTrue(out["ok"])                 # one file is enough
+        self.assertEqual(out["slots"], ["0D"])
+        self.assertTrue(out["genuine"])
+        self.assertEqual(out["container"], str(f))
+        self.assertEqual(self.mgr.events, [])      # still no bus/lease
+
+    def test_single_file_write_argv_stages_and_leases(self):
+        os.environ["PIBENCH_BENCH_CAN_DIR"] = REAL_BENCH_CAN
+        seen = {}
+
+        async def fake_exec(argv, cwd, env, timeout, out_path):
+            seen["argv"] = argv
+            seen["pkg"] = argv[argv.index("--package-dir") + 1]
+            seen["staged"] = sorted(p.name for p in Path(seen["pkg"]).iterdir())  # temp dir alive
+            return {"ok": True, "rc": 0, "argv": argv,
+                    "result": {"ok": True, "results": []}, "stdout": "", "stderr": ""}
+
+        self.cal._exec_tool = fake_exec
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "custom_one.bin"
+            f.write_bytes(gzip.compress(_csm(b"edited-0d", slot=0x0D)))
+            self._patch_stock("0D", "87846384", "00" * 32)   # mismatch -> modified -> --modified
+            out = run(self.cal.write(container=str(f)))
+        self.assertTrue(out["ok"])
+        self.assertIn("package", seen["argv"])
+        self.assertIn("--modified", seen["argv"])            # single custom file routes override
+        self.assertEqual(seen["staged"], ["custom_one.bin"]) # exactly the one file was staged
+        self.assertNotEqual(seen["pkg"], str(f.parent))      # a private temp dir, not the source dir
+        self.assertIs(out["vip_override"], True)
+        self.assertEqual(out["container"], str(f))
+        self.assertTrue(self.mgr.acquired_then_released())
+
     def _patch_stock(self, slot, part, sha):
         orig = dict(cal_mod.STOCK_SLOT_SHA)
         cal_mod.STOCK_SLOT_SHA[slot] = (part, sha)
@@ -425,14 +466,16 @@ class DaemonGateTests(unittest.TestCase):
         calls = {}
 
         class FakeCal:
-            async def preview(self, package_dir, slots=None):
+            async def preview(self, package_dir, slots=None, container=None):
                 calls["preview_dir"] = package_dir
+                calls["preview_container"] = container
                 return preview or {"ok": True, "genuine": True, "write_path": "genuine",
                                    "slots": ["02"], "modified_slots": [], "note": "ok"}
 
-            async def write(self, package_dir, slots=None):
+            async def write(self, package_dir, slots=None, container=None):
                 calls["write_dir"] = package_dir
                 calls["write_slots"] = slots
+                calls["write_container"] = container
                 return write_result or {"ok": True, "destructive": True, "write_path": "genuine"}
 
         async def fake_deenergize():
@@ -494,6 +537,15 @@ class DaemonGateTests(unittest.TestCase):
         d, _ = self._daemon(energized=True, write_result={"ok": False})
         out = run(daemon_mod.Daemon._cal_write(d, {"token": "abc", "package_dir": "/pkg"}))
         self.assertNotEqual(out.get("requires"), "confirm")   # token accepted past the confirm gate
+
+    def test_single_file_threads_container_through_gate(self):
+        d, calls = self._daemon(energized=True,
+                                write_result={"ok": True, "destructive": True, "slots": ["0D"]})
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": "true", "file": "/cals/87846384"}))
+        self.assertTrue(out["ok"])
+        self.assertEqual(calls["write_container"], "/cals/87846384")   # file= -> container
+        self.assertEqual(calls["preview_container"], "/cals/87846384")
+        self.assertIsNone(calls["write_dir"])                          # no package_dir needed
 
 
 class DaemonEcuResetGateTests(unittest.TestCase):

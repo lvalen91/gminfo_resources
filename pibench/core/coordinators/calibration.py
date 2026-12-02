@@ -41,8 +41,10 @@ Ops:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import shutil
 import socket
 import struct
 import sys
@@ -232,6 +234,29 @@ class CalCoordinator(Coordinator):
         cw5 = importlib.import_module("calibration_write_can5")
         return cw5.discover_containers(Path(package_dir))
 
+    @contextlib.contextmanager
+    def _as_package_dir(self, package_dir: str | None, container: str | None):
+        """Yield a directory to run the proven dir-based package path against. Individual file
+        writes are first-class: when `container` (a single container file path) is given instead of
+        a package_dir, stage just that one file into a private temp dir so exactly it is written --
+        a full stock package is NOT required. The file is routed by its own header slot (data[3]),
+        so its name is irrelevant. When no container is given, yield package_dir unchanged. A
+        non-existent container path is yielded as-is so _classify reports the normal not-a-dir
+        refusal (nothing is written)."""
+        if container:
+            src = Path(container)
+            if not src.is_file():
+                yield str(src)   # _classify -> "does not exist or is not a directory": refused
+                return
+            tmp = tempfile.mkdtemp(prefix="pibench_cal_one_")
+            try:
+                shutil.copy2(src, Path(tmp) / src.name)
+                yield tmp
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            yield package_dir or ""
+
     def _classify(self, package_dir: str, only: list[str] | None = None) -> dict:
         """NON-destructive, NO bus: discover every calibration container in package_dir by its
         HEADER slot (data[3], via the shared cw5.discover_containers) -- NOT its filename -- then
@@ -387,12 +412,18 @@ class CalCoordinator(Coordinator):
                 "stderr": r.get("stderr"), "rc": r.get("rc"), "leased": True}
 
     # ----- ops --------------------------------------------------------------------------
-    async def preview(self, package_dir: str, slots: list[str] | None = None) -> dict:
+    async def preview(self, package_dir: str | None = None, slots: list[str] | None = None,
+                      container: str | None = None) -> dict:
         """NON-destructive, NO bus, NO lease: classify the package from its own bytes. The safety
         preview before any write -- shows genuine vs modified/custom, which slots, and that a
-        modified write routes through the 0x613/0x614 VIP override path for custom containers."""
-        c = self._classify(package_dir, only=slots)
-        out = {"ok": c["ok"], "destructive": False, "package_dir": c["package_dir"],
+        modified write routes through the 0x613/0x614 VIP override path for custom containers.
+        Accepts either a package_dir or a single `container` file (individual writes are supported;
+        a full package is not required)."""
+        with self._as_package_dir(package_dir, container) as pdir:
+            c = self._classify(pdir, only=slots)
+        out = {"ok": c["ok"], "destructive": False,
+               "package_dir": (container or c["package_dir"]) if container else c["package_dir"],
+               "container": container or None,
                "exists": c["exists"], "slots": c["slots"], "genuine": c["genuine"],
                "modified_slots": c["modified_slots"], "members": c["members"],
                "skipped": c.get("skipped", []), "write_path": c["write_path"],
@@ -416,19 +447,24 @@ class CalCoordinator(Coordinator):
         return {"ok": r["ok"], "destructive": False, "test": res, "leased": r.get("leased"),
                 "error": r.get("error"), "stderr": _tail(r.get("stderr")), "argv": r.get("argv")}
 
-    async def write(self, package_dir: str, slots: list[str] | None = None) -> dict:
+    async def write(self, package_dir: str | None = None, slots: list[str] | None = None,
+                    container: str | None = None) -> dict:
         """DESTRUCTIVE persistent calibration write + F182 verify (the daemon has already enforced
         confirm + energized + radio-responding + a loadable package). genuine vs modified is decided
         HERE from the package bytes (not an arg): --modified is passed to the subprocess only when a
-        selected member does not hash-match stock. Lease-wrapped for the whole write; the SoC is NOT
+        selected member does not hash-match stock. Accepts either a package_dir or a single
+        `container` file -- an individual slot write does NOT need a full package. Lease-wrapped for
+        the whole write (the staged single-file temp dir lives for the whole lease); the SoC is NOT
         rebooted, so no keepalive stop and no deenergize -- releasing the lease resumes the keepalive
         and the bench stays energized."""
-        c = self._classify(package_dir, only=slots)
-        modified = c["ok"] and not c["genuine"]
-        r = await self._run_tool("package", iface="can0", package_dir=package_dir,
-                                 timeout=WRITE_TIMEOUT_S, modified=modified, slots=slots)
+        with self._as_package_dir(package_dir, container) as pdir:
+            c = self._classify(pdir, only=slots)
+            modified = c["ok"] and not c["genuine"]
+            r = await self._run_tool("package", iface="can0", package_dir=pdir,
+                                     timeout=WRITE_TIMEOUT_S, modified=modified, slots=slots)
         res = r.get("result") or {}
         out = {"ok": r["ok"], "destructive": True, "write_path": c["write_path"],
+               "container": container or None,
                "genuine": c["genuine"], "slots": c["slots"], "modified_slots": c["modified_slots"],
                "write": res, "leased": r.get("leased"),
                "error": r.get("error") or (None if r["ok"] else res.get("error")),
@@ -441,14 +477,17 @@ class CalCoordinator(Coordinator):
                            "container can brick the module.")
         return out
 
-    async def verify(self, package_dir: str, slots: list[str] | None = None,
-                     iface: str = "can0") -> dict:
+    async def verify(self, package_dir: str | None = None, slots: list[str] | None = None,
+                     iface: str = "can0", container: str | None = None) -> dict:
         """Non-destructive F182 readback (mode="verify"): compare each slot's live calibration
-        identity against its on-disk container. Lease-wrapped; no write."""
-        r = await self._run_tool("verify", iface=iface, package_dir=package_dir,
-                                 timeout=VERIFY_TIMEOUT_S, slots=slots)
+        identity against its on-disk container. Accepts either a package_dir or a single `container`
+        file. Lease-wrapped; no write."""
+        with self._as_package_dir(package_dir, container) as pdir:
+            r = await self._run_tool("verify", iface=iface, package_dir=pdir,
+                                     timeout=VERIFY_TIMEOUT_S, slots=slots)
         res = r.get("result") or {}
-        return {"ok": r["ok"], "destructive": False, "verify": res, "leased": r.get("leased"),
+        return {"ok": r["ok"], "destructive": False, "verify": res, "container": container or None,
+                "leased": r.get("leased"),
                 "error": r.get("error") or (None if r["ok"] else res.get("error")),
                 "stderr": _tail(r.get("stderr")), "argv": r.get("argv")}
 

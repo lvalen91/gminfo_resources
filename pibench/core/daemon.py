@@ -279,16 +279,18 @@ class Daemon:
         # ----- calibration seam (daemon YIELDS the can0 lease to the subprocess) --------------
         if op == "cal.preview":
             # NON-destructive, no bus: classify the package (genuine vs 0x613/0x614-override).
+            # A single `file`/`container` is accepted instead of a package_dir (individual writes).
             return await self.coordinators["cal"].preview(
-                str(req.get("package_dir") or ""), slots=_slots(req))
+                str(req.get("package_dir") or "") or None, slots=_slots(req),
+                container=_cal_container(req))
         if op == "cal.test":
             # Non-destructive 613/614 dev-link health check; lease-wrapped, no confirm needed.
             return await self.coordinators["cal"].test(req.get("iface") or self.args.iface)
         if op == "cal.verify":
             # Non-destructive F182 readback; lease-wrapped.
             return await self.coordinators["cal"].verify(
-                str(req.get("package_dir") or ""), slots=_slots(req),
-                iface=req.get("iface") or self.args.iface)
+                str(req.get("package_dir") or "") or None, slots=_slots(req),
+                iface=req.get("iface") or self.args.iface, container=_cal_container(req))
         if op == "cal.write":
             return await self._cal_write(req)
         if op == "ecu.reset":
@@ -349,7 +351,8 @@ class Daemon:
         (it is at least as dangerous -- a persistent flash write). The lease-wrapped subprocess
         lives in the cal coordinator. Unlike ELK there is NO reboot: the radio stays up, so no
         deenergize -- releasing the lease resumes the keepalive and the bench stays energized."""
-        package_dir = str(req.get("package_dir") or "")
+        package_dir = str(req.get("package_dir") or "") or None
+        container = _cal_container(req)
         slots = _slots(req)
         # 1) explicit confirm token: it is a persistent flash write, so never on an implicit request.
         if not (_truthy(req.get("confirm")) or str(req.get("token") or "").strip()):
@@ -369,15 +372,18 @@ class Daemon:
                     "error": "the bench is energized but the radio is not answering on can0 (no "
                              "recent frames); the programming session would time out. Nothing was "
                              "sent. Check the radio is powered/awake, then retry."}
-        # 4) a package_dir that exists and loads (its bytes also decide genuine vs modified).
-        preview = await self.coordinators["cal"].preview(package_dir, slots=slots)
+        # 4) a package_dir (or single `file`) that exists and loads (its bytes also decide genuine
+        #    vs modified). Containers are routed by their header slot, so filenames are irrelevant.
+        preview = await self.coordinators["cal"].preview(package_dir, slots=slots,
+                                                         container=container)
         if not preview.get("ok"):
             return {"ok": False, "requires": "package", "destructive": True,
-                    "error": "cal.write needs a package_dir of part-number-named stock containers "
-                             "that load cleanly: " + (preview.get("error") or "no loadable package")
+                    "error": "cal.write needs a package_dir (or a single file=) of CSM calibration "
+                             "container(s) that load cleanly: "
+                             + (preview.get("error") or "no loadable container")
                              + ". Nothing was sent.",
                     "preview": preview}
-        r = await self.coordinators["cal"].write(package_dir, slots=slots)
+        r = await self.coordinators["cal"].write(package_dir, slots=slots, container=container)
         # Surface the resolved write path + slots prominently, and make a MODIFIED (0x613/0x614
         # override) write explicit in the reply (the preview/path must be visible; one confirm token suffices).
         r["requested_slots"] = slots
@@ -1180,6 +1186,15 @@ def _slots(req: dict) -> list[str] | None:
     if isinstance(v, (list, tuple)):
         return [str(s).strip().upper() for s in v if str(s).strip()] or None
     return None
+
+
+def _cal_container(req: dict) -> str | None:
+    """A single calibration container FILE to write/preview/verify, instead of a package_dir --
+    individual file writes do not need a full package. Accepts `file` or `container` (ctl passes
+    key=value strings). Routed by its header slot, so the filename is irrelevant."""
+    v = req.get("file") or req.get("container")
+    v = str(v).strip() if v is not None else ""
+    return v or None
 
 
 def _frame_from_req(req: dict) -> prof.Frame:
