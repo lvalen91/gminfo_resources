@@ -1,0 +1,353 @@
+"""Offline unit coverage for the calibration write seam (no CAN / hardware; subprocess mocked).
+
+Proves:
+  * cal.write is REFUSED without a confirm token, when not energized, when the radio is not
+    responding, and when the package_dir is missing or does not load (daemon gate, in that order).
+  * with all satisfied, the coordinator acquires THEN releases the exclusive lease -- even when the
+    subprocess errors or raises -- and constructs the correct `package --no-lock` argv, with
+    `--modified` ONLY when the loaded package is modified and NOT when it is genuine.
+  * cal.test / cal.verify route, are non-destructive, and are also lease-wrapped.
+  * cal.preview is non-destructive, takes NO bus/lease, and classifies real containers genuine vs
+    modified via the proven cw5.load_container + the pinned stock SHA.
+  * a cal.write success does NOT deenergize / stop the keepalive (the SoC is not rebooted).
+
+Run: python -m unittest pibench.core.coordinators.test_calibration   (also collected by pytest)
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import gzip
+import hashlib
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from pibench.core import daemon as daemon_mod
+from pibench.core.coordinators import calibration as cal_mod
+from pibench.core.coordinators.calibration import CalCoordinator
+
+REAL_BENCH_CAN = str(Path(cal_mod.__file__).resolve().parents[3] / "tools" / "bench" / "bench_can")
+
+
+class FakeState:
+    def __init__(self):
+        self.updates = []
+
+    def update(self, section, **kw):
+        self.updates.append((section, kw))
+
+
+class FakeManager:
+    """Just enough CanBusManager surface for the seam: an exclusive lease CM that records
+    acquire/release ordering and radio_responding()."""
+
+    def __init__(self, responding=True):
+        self.events = []        # ("acquire"|"release", holder)
+        self.held = 0
+        self.max_held = 0
+        self._responding = responding
+
+    @contextlib.asynccontextmanager
+    async def lease(self, holder, *, timeout=None):
+        self.events.append(("acquire", holder))
+        self.held += 1
+        self.max_held = max(self.max_held, self.held)
+        try:
+            yield "tok-" + holder
+        finally:
+            self.held -= 1
+            self.events.append(("release", holder))
+
+    def radio_responding(self, *a, **kw):
+        return self._responding
+
+    def acquired_then_released(self):
+        names = [e[0] for e in self.events]
+        return names.count("acquire") == 1 and names.count("release") == 1 and self.held == 0
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def _csm(payload: bytes) -> bytes:
+    """A minimal valid CSM container (cw5.load_container checks b'CSM\\x00' at [6:10])."""
+    return b"\x00\x00\x00\x02\x00\x00CSM\x00" + payload
+
+
+def _write_container(pdir: Path, part: str, inner: bytes) -> str:
+    """Write a gzip-wrapped CSM container named by its part number; return the inner SHA-256."""
+    (pdir / part).write_bytes(gzip.compress(inner))
+    return hashlib.sha256(inner).hexdigest()
+
+
+class CoordinatorSeamTests(unittest.TestCase):
+    def setUp(self):
+        self.state = FakeState()
+        self.mgr = FakeManager()
+        self.cal = CalCoordinator(self.state, manager=self.mgr)
+        # Hermetic argv (no real repo path / interpreter resolution) for the subprocess tests.
+        self._env = dict(os.environ)
+        os.environ["PIBENCH_BENCH_CAN_DIR"] = "/opt/pibench/tools/bench/bench_can"
+        os.environ["PIBENCH_CAL_PYTHON"] = "/opt/pibench/venv/bin/python"
+        os.environ.pop("PIBENCH_HARNESS_PROFILE", None)
+        os.environ.pop("PIBENCH_ELK_PYTHON", None)
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self._env)
+
+    # ----- cal.test / cal.verify (lease-wrapped, non-destructive) -----------------------
+    def test_test_argv_and_lease_nondestructive(self):
+        seen = {}
+
+        async def fake_exec(argv, cwd, env, timeout, out_path):
+            seen["argv"], seen["cwd"], seen["env"] = argv, cwd, env
+            return {"ok": True, "rc": 0, "argv": argv,
+                    "result": {"ok": True, "mode": "test613"}, "stdout": "", "stderr": ""}
+
+        self.cal._exec_tool = fake_exec
+        out = run(self.cal.test("can0"))
+        self.assertTrue(out["ok"])
+        self.assertIs(out["destructive"], False)
+        self.assertEqual(seen["argv"][0], "/opt/pibench/venv/bin/python")
+        self.assertTrue(seen["argv"][1].endswith("calibration_write_can0.py"))
+        self.assertIn("test613", seen["argv"])
+        self.assertIn("--no-lock", seen["argv"])
+        self.assertNotIn("--modified", seen["argv"])
+        self.assertEqual(seen["env"]["PIBENCH_CORE_OWNS_CAN"], "1")
+        self.assertEqual(seen["cwd"], "/opt/pibench/tools/bench/bench_can")
+        self.assertTrue(self.mgr.acquired_then_released())
+        self.assertEqual(self.mgr.max_held, 1)
+
+    def test_verify_argv_and_lease(self):
+        seen = {}
+
+        async def fake_exec(argv, cwd, env, timeout, out_path):
+            seen["argv"] = argv
+            return {"ok": True, "rc": 0, "argv": argv,
+                    "result": {"ok": True}, "stdout": "", "stderr": ""}
+
+        self.cal._exec_tool = fake_exec
+        out = run(self.cal.verify("/pkg", slots=["02", "0a"], iface="can0"))
+        self.assertTrue(out["ok"])
+        self.assertIs(out["destructive"], False)
+        self.assertIn("verify", seen["argv"])
+        self.assertIn("--no-lock", seen["argv"])
+        self.assertIn("--package-dir", seen["argv"])
+        self.assertEqual(seen["argv"][seen["argv"].index("--package-dir") + 1], "/pkg")
+        self.assertIn("--only", seen["argv"])
+        self.assertEqual(seen["argv"][seen["argv"].index("--only") + 1], "02,0A")
+        self.assertNotIn("--modified", seen["argv"])
+        self.assertTrue(self.mgr.acquired_then_released())
+
+    # ----- cal.write argv: --modified ONLY when the package is modified -----------------
+    def test_write_genuine_has_no_modified_flag(self):
+        seen = {}
+
+        async def fake_exec(argv, cwd, env, timeout, out_path):
+            seen["argv"] = argv
+            return {"ok": True, "rc": 0, "argv": argv,
+                    "result": {"ok": True, "results": []}, "stdout": "", "stderr": ""}
+
+        self.cal._exec_tool = fake_exec
+        self.cal._classify = lambda package_dir, only=None: {
+            "ok": True, "genuine": True, "write_path": cal_mod.GENUINE_PATH,
+            "slots": ["02"], "modified_slots": [], "members": [], "error": None}
+        out = run(self.cal.write("/pkg", slots=["02"]))
+        self.assertTrue(out["ok"])
+        self.assertIs(out["destructive"], True)
+        self.assertEqual(out["write_path"], cal_mod.GENUINE_PATH)
+        self.assertIn("package", seen["argv"])
+        self.assertNotIn("--modified", seen["argv"])   # genuine: NO override
+        self.assertNotIn("vip_override", out)
+        self.assertTrue(self.mgr.acquired_then_released())
+
+    def test_write_modified_passes_modified_flag(self):
+        seen = {}
+
+        async def fake_exec(argv, cwd, env, timeout, out_path):
+            seen["argv"] = argv
+            return {"ok": True, "rc": 0, "argv": argv,
+                    "result": {"ok": True, "results": []}, "stdout": "", "stderr": ""}
+
+        self.cal._exec_tool = fake_exec
+        self.cal._classify = lambda package_dir, only=None: {
+            "ok": True, "genuine": False, "write_path": cal_mod.MODIFIED_PATH,
+            "slots": ["02"], "modified_slots": ["02"], "members": [], "error": None}
+        out = run(self.cal.write("/pkg", slots=["02"]))
+        self.assertTrue(out["ok"])
+        self.assertIn("--modified", seen["argv"])      # modified: VIP override path
+        self.assertEqual(out["write_path"], cal_mod.MODIFIED_PATH)
+        self.assertIs(out["vip_override"], True)
+        self.assertIn("override path", out["note"])
+        self.assertTrue(self.mgr.acquired_then_released())
+
+    def test_lease_released_even_when_subprocess_errors(self):
+        async def failing_exec(argv, cwd, env, timeout, out_path):
+            return {"ok": False, "rc": 1, "argv": argv, "result": None,
+                    "error": "boom", "stdout": "", "stderr": "boom"}
+
+        self.cal._exec_tool = failing_exec
+        self.cal._classify = lambda package_dir, only=None: {
+            "ok": True, "genuine": True, "write_path": cal_mod.GENUINE_PATH,
+            "slots": ["02"], "modified_slots": [], "members": [], "error": None}
+        out = run(self.cal.write("/pkg"))
+        self.assertFalse(out["ok"])
+        self.assertTrue(self.mgr.acquired_then_released())   # released despite the failure
+
+    def test_lease_released_even_when_subprocess_raises(self):
+        async def raising_exec(argv, cwd, env, timeout, out_path):
+            raise RuntimeError("subprocess blew up")
+
+        self.cal._exec_tool = raising_exec
+        self.cal._classify = lambda package_dir, only=None: {
+            "ok": True, "genuine": True, "write_path": cal_mod.GENUINE_PATH,
+            "slots": ["02"], "modified_slots": [], "members": [], "error": None}
+        with self.assertRaises(RuntimeError):
+            run(self.cal.write("/pkg"))
+        self.assertTrue(self.mgr.acquired_then_released())   # the async CM still released
+
+    def test_no_manager_takes_no_bus(self):
+        cal = CalCoordinator(self.state, manager=None)
+        cal._classify = lambda package_dir, only=None: {
+            "ok": True, "genuine": True, "write_path": cal_mod.GENUINE_PATH,
+            "slots": ["02"], "modified_slots": [], "members": [], "error": None}
+        out = run(cal.write("/pkg"))
+        self.assertFalse(out["ok"])
+        self.assertIs(out["leased"], False)
+
+    # ----- cal.preview: non-destructive classification, NO bus, real loader ------------
+    def test_preview_genuine_no_bus(self):
+        os.environ["PIBENCH_BENCH_CAN_DIR"] = REAL_BENCH_CAN   # so cw5.load_container is importable
+        with tempfile.TemporaryDirectory() as d:
+            pdir = Path(d)
+            part, _sha = "87863250", None  # slot 02's part
+            inner = _csm(b"stock-payload-02")
+            real_sha = _write_container(pdir, part, inner)
+            # Pin the stock SHA to our crafted container's real hash -> genuine.
+            self._patch_stock("02", part, real_sha)
+            out = run(self.cal.preview(str(pdir), slots=["02"]))
+        self.assertTrue(out["ok"])
+        self.assertIs(out["destructive"], False)
+        self.assertIs(out["leased"], False)
+        self.assertTrue(out["genuine"])
+        self.assertEqual(out["slots"], ["02"])
+        self.assertEqual(out["modified_slots"], [])
+        self.assertEqual(self.mgr.events, [])          # NO lease / no bus
+        self.assertIn("genuine/stock", out["note"])
+
+    def test_preview_modified_no_bus(self):
+        os.environ["PIBENCH_BENCH_CAN_DIR"] = REAL_BENCH_CAN
+        with tempfile.TemporaryDirectory() as d:
+            pdir = Path(d)
+            part = "87863250"
+            _write_container(pdir, part, _csm(b"EDITED-custom-payload"))
+            # Pin a DIFFERENT stock SHA -> the crafted container does not match -> modified.
+            self._patch_stock("02", part, "00" * 32)
+            out = run(self.cal.preview(str(pdir), slots=["02"]))
+        self.assertTrue(out["ok"])
+        self.assertFalse(out["genuine"])
+        self.assertEqual(out["modified_slots"], ["02"])
+        self.assertEqual(out["write_path"], cal_mod.MODIFIED_PATH)
+        self.assertEqual(self.mgr.events, [])
+        self.assertIn("0x613/0x614", out["note"])
+
+    def test_preview_missing_dir(self):
+        out = run(self.cal.preview("/no/such/package/dir"))
+        self.assertFalse(out["ok"])
+        self.assertIs(out["exists"], False)
+        self.assertEqual(self.mgr.events, [])
+
+    def _patch_stock(self, slot, part, sha):
+        orig = dict(cal_mod.STOCK_SLOT_SHA)
+        cal_mod.STOCK_SLOT_SHA[slot] = (part, sha)
+        self.addCleanup(lambda: (cal_mod.STOCK_SLOT_SHA.clear(),
+                                 cal_mod.STOCK_SLOT_SHA.update(orig)))
+
+
+class DaemonGateTests(unittest.TestCase):
+    """The confirm + energized + radio-responding + loadable-package gate lives in
+    Daemon._cal_write; drive it with the bound method."""
+
+    def _daemon(self, *, energized, responding=True, preview=None, write_result=None):
+        calls = {}
+
+        class FakeCal:
+            async def preview(self, package_dir, slots=None):
+                calls["preview_dir"] = package_dir
+                return preview or {"ok": True, "genuine": True, "write_path": "genuine",
+                                   "slots": ["02"], "modified_slots": [], "note": "ok"}
+
+            async def write(self, package_dir, slots=None):
+                calls["write_dir"] = package_dir
+                calls["write_slots"] = slots
+                return write_result or {"ok": True, "destructive": True, "write_path": "genuine"}
+
+        async def fake_deenergize():
+            calls["deenergized"] = True
+            return {"ok": True, "stopped": {"keepalive": True}}
+
+        return SimpleNamespace(
+            args=SimpleNamespace(iface="can0"),
+            state=FakeState(),
+            coordinators={"cal": FakeCal()},
+            manager=SimpleNamespace(radio_responding=lambda *a, **k: responding),
+            lifecycle=SimpleNamespace(energized=energized, deenergize=fake_deenergize),
+        ), calls
+
+    def test_refused_without_confirm(self):
+        d, calls = self._daemon(energized=True)
+        out = run(daemon_mod.Daemon._cal_write(d, {"package_dir": "/pkg"}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "confirm")
+        self.assertNotIn("write_dir", calls)        # subprocess never reached
+        self.assertNotIn("preview_dir", calls)
+
+    def test_refused_when_not_energized(self):
+        d, calls = self._daemon(energized=False)
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "package_dir": "/pkg"}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "energized")
+        self.assertNotIn("write_dir", calls)
+
+    def test_refused_when_radio_not_responding(self):
+        d, calls = self._daemon(energized=True, responding=False)
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "package_dir": "/pkg"}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "radio-responding")
+        self.assertNotIn("write_dir", calls)
+
+    def test_refused_when_package_does_not_load(self):
+        d, calls = self._daemon(energized=True,
+                                preview={"ok": False, "error": "package_dir does not exist"})
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "package_dir": "/bad"}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "package")
+        self.assertIn("preview_dir", calls)          # preview ran (the load check) ...
+        self.assertNotIn("write_dir", calls)         # ... but the write never did
+
+    def test_confirmed_energized_responding_loadable_runs_and_stays_energized(self):
+        d, calls = self._daemon(energized=True,
+                                write_result={"ok": True, "destructive": True,
+                                              "write_path": "genuine", "slots": ["02"]})
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": "true", "package_dir": "/pkg",
+                                                   "slots": "02"}))
+        self.assertTrue(out["ok"])
+        self.assertEqual(calls["write_dir"], "/pkg")
+        self.assertEqual(calls["write_slots"], ["02"])
+        self.assertNotIn("deenergized", calls)       # cal.write does NOT reboot -> stays energized
+        self.assertIn("preview", out)                # resolved path surfaced in the reply
+
+    def test_confirm_token_accepts_string(self):
+        d, _ = self._daemon(energized=True, write_result={"ok": False})
+        out = run(daemon_mod.Daemon._cal_write(d, {"token": "abc", "package_dir": "/pkg"}))
+        self.assertNotEqual(out.get("requires"), "confirm")   # token accepted past the confirm gate
+
+
+if __name__ == "__main__":
+    unittest.main()

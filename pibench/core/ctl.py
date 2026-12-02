@@ -8,6 +8,13 @@
   python -m pibench.core.ctl lifecycle.ack              # acknowledge a flagged restart
   python -m pibench.core.ctl decode.snapshot
   python -m pibench.core.ctl can.cosend id=284 data=000000001000
+  python -m pibench.core.ctl elk.probe                  # is the ELK USB (8087:09EF) enumerated?
+  python -m pibench.core.ctl elk.check                  # NON-destructive can0 ELK readiness
+  python -m pibench.core.ctl elk.enter confirm=true     # DESTRUCTIVE: reboots the SoC into ELK
+  python -m pibench.core.ctl cal.preview package_dir=/path/to/pkg   # genuine vs modified, NO bus
+  python -m pibench.core.ctl cal.test                   # NON-destructive 613/614 VIP dev-link check
+  python -m pibench.core.ctl cal.verify package_dir=/path/to/pkg    # NON-destructive F182 readback
+  python -m pibench.core.ctl cal.write package_dir=/path/to/pkg confirm=true  # DESTRUCTIVE cal flash
   python -m pibench.core.ctl watch can state        # stream events until Ctrl-C (or --count N)
 
 Socket: --socket, else $PIBENCH_SOCKET, else /run/pibench/core.sock. Read-only unless you call

@@ -26,6 +26,18 @@ Environment=PIBENCH_STATE_DIR=/var/lib/pibench
 Environment=PYTHONUNBUFFERED=1
 Environment=PIBENCH_SOCKET=/run/pibench/core.sock
 Environment=PIBENCH_HARNESS_PROFILE=/var/lib/pibench/harness-profile.json
+# Where the ELK entry subprocess (can0_elk.py) AND the calibration write subprocess
+# (calibration_write_can0.py + calibration_write_can5.py, plus can0_radio/can0_dev/radio_on) live.
+# pibench is on PYTHONPATH (below), but the bench_can scripts are NOT under that root, so the elk and
+# cal coordinators cannot find them relative to the package on the Pi -- they read this path instead.
+# install-units.sh substitutes __PIBENCH_BENCH_CAN_DIR__ with the absolute tools/bench/bench_can of
+# the checkout being installed (same placeholder discipline as __PIBENCH_USER__: the real path, which
+# contains the account's home, never lands in the repo). The cal seam needs NO extra dir: the write
+# imports only bench_can modules, and its genuine/modified classification reuses this dir's
+# calibration_write_can5.load_container (so config.CALTOOL_DIR is not required here). The interpreter
+# is the daemon's own (sys.executable = the venv in ExecStart, which carries python-can/can-isotp/
+# pyusb); override with PIBENCH_ELK_PYTHON or PIBENCH_CAL_PYTHON only if those deps live elsewhere.
+Environment=PIBENCH_BENCH_CAN_DIR=__PIBENCH_BENCH_CAN_DIR__
 # WorkingDirectory must NOT be the repo root if a `platform/` package shadows stdlib; pibench is
 # installed/importable on PYTHONPATH instead. Adjust the ExecStart path to your deploy layout.
 Environment=PYTHONPATH=/opt/pibench/src

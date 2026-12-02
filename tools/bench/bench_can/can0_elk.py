@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -268,6 +269,15 @@ def _enter_elk_locked(iface="can0") -> dict:
             bus.shutdown()
 
 
+def _core_owns_can() -> bool:
+    """True when the caller already holds can0 exclusively (e.g. pibench-core holds its
+    in-process lease and the keepalive is paused). Then --check/--enter must NOT run
+    exclusive_can0(): the old keepalive UNIT no longer owns the bus, so stopping it + grabbing
+    the file lock is both wrong (stale unit name) and redundant -- the bus is already single-owner.
+    Honored via --no-lock or env PIBENCH_CORE_OWNS_CAN=1."""
+    return os.environ.get("PIBENCH_CORE_OWNS_CAN", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = p.add_mutually_exclusive_group(required=True)
@@ -275,13 +285,20 @@ def main(argv=None):
     g.add_argument("--check", action="store_true")
     g.add_argument("--enter", action="store_true")
     p.add_argument("--iface", default="can0")
+    p.add_argument("--no-lock", action="store_true",
+                   help="skip exclusive_can0(): the caller already owns can0 (pibench-core holds "
+                        "the lease; keepalive paused). Also honored via PIBENCH_CORE_OWNS_CAN=1. "
+                        "tx_padding=0x00 and every frame/UDS step are unchanged.")
     args = p.parse_args(argv)
+    no_lock = args.no_lock or _core_owns_can()
     if args.probe:
-        print(json.dumps(probe_elk()))
+        print(json.dumps(probe_elk()))             # probe never locks; --no-lock is a no-op here
     elif args.check:
-        print(json.dumps(check_transport(args.iface)))
+        print(json.dumps(_check_transport_locked(args.iface) if no_lock
+                         else check_transport(args.iface)))
     else:
-        print(json.dumps(enter_elk(args.iface)))
+        print(json.dumps(_enter_elk_locked(args.iface) if no_lock
+                         else enter_elk(args.iface)))
     return 0
 
 

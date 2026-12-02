@@ -134,6 +134,8 @@ class Daemon:
             "t1": "coordinated (dumpcap subprocess): " + self.coordinators["t1"].describe(),
             "elk": "coordinated (libusb subprocess); daemon YIELDS the can0 lease: "
                    + self.coordinators["elk"].describe(),
+            "cal": "coordinated (calibration write subprocess); daemon YIELDS the can0 lease: "
+                   + self.coordinators["cal"].describe(),
             "uart": "coordinated (RX-only reader): " + self.coordinators["uart"].describe(),
         }
 
@@ -254,7 +256,104 @@ class Daemon:
         if op in ("adb.devices", "t1.status", "elk.probe", "uart.status"):
             name = op.split(".")[0]
             return await self.coordinators[name].handle(op)
+        # ----- ELK entry seam (daemon YIELDS the can0 lease to the subprocess) ---------------
+        if op == "elk.check":
+            # Non-destructive readiness; lease-wrapped, no lifecycle change, no confirm needed.
+            return await self.coordinators["elk"].check(req.get("iface") or self.args.iface)
+        if op == "elk.enter":
+            return await self._elk_enter(req)
+        # ----- calibration seam (daemon YIELDS the can0 lease to the subprocess) --------------
+        if op == "cal.preview":
+            # NON-destructive, no bus: classify the package (genuine vs 0x613/0x614-override).
+            return await self.coordinators["cal"].preview(
+                str(req.get("package_dir") or ""), slots=_slots(req))
+        if op == "cal.test":
+            # Non-destructive 613/614 dev-link health check; lease-wrapped, no confirm needed.
+            return await self.coordinators["cal"].test(req.get("iface") or self.args.iface)
+        if op == "cal.verify":
+            # Non-destructive F182 readback; lease-wrapped.
+            return await self.coordinators["cal"].verify(
+                str(req.get("package_dir") or ""), slots=_slots(req),
+                iface=req.get("iface") or self.args.iface)
+        if op == "cal.write":
+            return await self._cal_write(req)
         raise ValueError(f"unknown op {op!r}")
+
+    async def _cal_write(self, req: dict) -> dict:
+        """DESTRUCTIVE persistent calibration write. Gated here, in order, exactly like elk.enter
+        (it is at least as dangerous -- a persistent flash write). The lease-wrapped subprocess
+        lives in the cal coordinator. Unlike ELK there is NO reboot: the radio stays up, so no
+        deenergize -- releasing the lease resumes the keepalive and the bench stays energized."""
+        package_dir = str(req.get("package_dir") or "")
+        slots = _slots(req)
+        # 1) explicit confirm token: it is a persistent flash write, so never on an implicit request.
+        if not (_truthy(req.get("confirm")) or str(req.get("token") or "").strip()):
+            return {"ok": False, "requires": "confirm", "destructive": True,
+                    "error": "cal.write persistently overwrites a calibration slot on the real ECU; "
+                             "pass confirm=true (or a token) to proceed. Nothing was sent."}
+        # 2) energized: the keepalive must be holding the SoC awake for the programming session.
+        if not (self.lifecycle and self.lifecycle.energized):
+            return {"ok": False, "requires": "energized", "destructive": True,
+                    "error": "cal.write needs the bench energized (keepalive running so the radio "
+                             "answers the programming session); run `energize` first. Nothing was "
+                             "sent."}
+        # 3) radio actually answering: energized does NOT guarantee the radio is up -- a no-ACK bus
+        #    keeps the keepalive "running" while nothing replies, and UDS would just time out.
+        if not self.manager.radio_responding():
+            return {"ok": False, "requires": "radio-responding", "destructive": True,
+                    "error": "the bench is energized but the radio is not answering on can0 (no "
+                             "recent frames); the programming session would time out. Nothing was "
+                             "sent. Check the radio is powered/awake, then retry."}
+        # 4) a package_dir that exists and loads (its bytes also decide genuine vs modified).
+        preview = await self.coordinators["cal"].preview(package_dir, slots=slots)
+        if not preview.get("ok"):
+            return {"ok": False, "requires": "package", "destructive": True,
+                    "error": "cal.write needs a package_dir of part-number-named stock containers "
+                             "that load cleanly: " + (preview.get("error") or "no loadable package")
+                             + ". Nothing was sent.",
+                    "preview": preview}
+        r = await self.coordinators["cal"].write(package_dir, slots=slots)
+        # Surface the resolved write path + slots prominently, and make a MODIFIED (0x613/0x614
+        # override) write explicit in the reply (the preview/path must be visible; one confirm token suffices).
+        r["requested_slots"] = slots
+        r["preview"] = {k: preview.get(k) for k in ("genuine", "write_path", "slots",
+                                                    "modified_slots", "note")}
+        return r
+
+    async def _elk_enter(self, req: dict) -> dict:
+        """DESTRUCTIVE ELK entry: reboots the SoC into ELK. Token-gated + energized-gated here;
+        the lease-wrapped subprocess lives in the elk coordinator. On success the keepalive-held
+        state is meaningless (the SoC rebooted), so transition back to idle and flag radio.mode."""
+        # 1) explicit confirm token: it reboots the unit, so never on an implicit request.
+        if not (_truthy(req.get("confirm")) or str(req.get("token") or "").strip()):
+            return {"ok": False, "requires": "confirm", "destructive": True,
+                    "error": "elk.enter reboots the SoC into ELK; pass confirm=true (or a token) "
+                             "to proceed. Nothing was sent."}
+        # 2) energized: the keepalive must be holding the SoC awake. Refuse clearly if idle.
+        if not (self.lifecycle and self.lifecycle.energized):
+            return {"ok": False, "requires": "energized", "destructive": True,
+                    "error": "elk.enter needs the bench energized (keepalive running so the radio "
+                             "answers SecurityAccess); run `energize` first. Nothing was sent."}
+        # 3) radio actually answering: energized (keepalive running) does NOT guarantee the radio
+        #    is up -- a no-ACK bus keeps the keepalive "running" while nothing replies, and then
+        #    SecurityAccess would just time out. Hard-check that the radio's own frames are
+        #    arriving and refuse fast if not.
+        if not self.manager.radio_responding():
+            return {"ok": False, "requires": "radio-responding", "destructive": True,
+                    "error": "the bench is energized but the radio is not answering on can0 (no "
+                             "recent frames); SecurityAccess would time out. Nothing was sent. "
+                             "Check the radio is powered/awake, then retry."}
+        r = await self.coordinators["elk"].enter(req.get("iface") or self.args.iface)
+        if r.get("ok"):
+            # A deliberate reboot that leaves normal energized operation. The coordinator already
+            # stopped the keepalive UNDER the lease (no stray 0x53B on release); deenergize now
+            # finalizes idle -- forget the power-mode repeat / door and clear state -- then flag
+            # radio.mode.
+            de = await self.lifecycle.deenergize()
+            r["lifecycle"] = {"transition": "energized->idle (SoC rebooted into ELK)",
+                              "deenergize": de.get("stopped")}
+            self.state.update("radio", mode="elk")
+        return r
 
     def _profile_info(self) -> dict:
         if self.profile is None:
@@ -289,7 +388,7 @@ class Daemon:
             self.backend = SocketCanBackend(a.iface, bring_up=not a.no_bring_up)
 
         self.manager = CanBusManager(self.backend, self.state, iface=a.iface)
-        self.coordinators = build_coordinators(self.state)
+        self.coordinators = build_coordinators(self.state, manager=self.manager)
         start = self._init_lifecycle()           # reads how the previous run ended
         print(f"start: {start['kind']} ({start['detail']}); state dir {a.state_dir}"
               + ("" if self.runstate.persistent else " [NOT WRITABLE: restart visibility and "
@@ -997,6 +1096,20 @@ class Daemon:
 def _version() -> str:
     import pibench
     return pibench.__version__
+
+
+def _slots(req: dict) -> list[str] | None:
+    """Parse a `slots` arg (a list, or a comma/space-separated string like "02,0A") into a list of
+    hex slot ids, or None for "every detected slot". IPC args arrive as key=value strings from ctl."""
+    v = req.get("slots")
+    if v is None or v == "":
+        return None
+    if isinstance(v, str):
+        parts = [s.strip() for s in v.replace(" ", ",").split(",")]
+        return [s.upper() for s in parts if s] or None
+    if isinstance(v, (list, tuple)):
+        return [str(s).strip().upper() for s in v if str(s).strip()] or None
+    return None
 
 
 def _frame_from_req(req: dict) -> prof.Frame:

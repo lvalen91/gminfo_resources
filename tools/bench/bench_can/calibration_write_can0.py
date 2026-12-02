@@ -45,7 +45,9 @@ and that there is no --profile/--tools libusb machinery to think about (SocketCA
 """
 
 import argparse
+import contextlib
 import json
+import os
 import queue
 import select
 import socket
@@ -221,7 +223,13 @@ def run(args):
     transport = None
     inject_sock = None
     result = {"ok": False, "error": "no result"}
-    with can0_radio.schedule_lock(args.lock, "calibration-write-can0"):
+    # --no-lock / PIBENCH_CORE_OWNS_CAN=1: pibench-core already owns can0 exclusively (its in-process
+    # lease is held, the keepalive is paused), so the old keepalive UNIT no longer owns the bus and
+    # the cross-process schedule lock is both wrong (stale unit) and redundant. Skip it; the replay,
+    # precondition injector, write threads and the try/finally session close all run unchanged.
+    lock_cm = (contextlib.nullcontext() if getattr(args, "no_lock", False)
+               else can0_radio.schedule_lock(args.lock, "calibration-write-can0"))
+    with lock_cm:
         if not args.virtual:
             can0_radio.check_interface(args.iface)
         with can0_radio.drained_adapter(args.iface, totals, enabled=not args.no_drain and not args.virtual):
@@ -334,13 +342,26 @@ def main():
     parser.add_argument("--lock", type=Path, default=can0_radio.DEFAULT_LOCK)
     parser.add_argument("--keep-service", action="store_true",
                         help="do not stop/restart the keepalive service (caller manages it)")
+    parser.add_argument("--no-lock", action="store_true",
+                        help="skip the cross-process can0 schedule lock AND the keepalive "
+                             "stop/restart: the caller already owns can0 (pibench-core holds its "
+                             "exclusive lease; the keepalive is paused). Also honored via "
+                             "PIBENCH_CORE_OWNS_CAN=1. The replay/precondition/write threads and the "
+                             "try/finally session close are unchanged.")
     parser.add_argument("--json-out", type=Path)
     args = parser.parse_args()
 
     if args.iface != "can0" and not (args.virtual and args.iface.startswith("vcan")):
         parser.error("only can0 is a live transport; vcan* requires --virtual")
 
-    manage = not args.keep_service and not args.virtual
+    # Env escape hatch mirrors can0_elk.py: pibench-core sets PIBENCH_CORE_OWNS_CAN=1 as a
+    # belt-and-suspenders companion to --no-lock.
+    if os.environ.get("PIBENCH_CORE_OWNS_CAN", "").strip().lower() in ("1", "true", "yes", "on"):
+        args.no_lock = True
+
+    # When the core owns can0 (--no-lock), DO NOT touch the old keepalive unit: it is already
+    # stopped/paused and stopping it again (or restarting it) would fight the core's lifecycle.
+    manage = not args.keep_service and not args.virtual and not args.no_lock
     stopped = False
     try:
         if manage:

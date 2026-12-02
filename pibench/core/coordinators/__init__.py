@@ -11,13 +11,17 @@ from __future__ import annotations
 from .adb import AdbCoordinator
 from .t1 import T1Coordinator
 from .elk import ElkCoordinator
+from .calibration import CalCoordinator
 from .uart import UartCoordinator
 
 
-def build_coordinators(state) -> dict:
+def build_coordinators(state, manager=None) -> dict:
+    # elk and cal both get the CanBusManager: their lease-wrapped ops YIELD the exclusive can0 lease
+    # to a bench_can subprocess (keepalive pauses) for the ISO-TP/XCP/UDS transaction.
     return {
         "adb": AdbCoordinator(state),
         "t1": T1Coordinator(state),
-        "elk": ElkCoordinator(state),
+        "elk": ElkCoordinator(state, manager=manager),
+        "cal": CalCoordinator(state, manager=manager),
         "uart": UartCoordinator(state),
     }
