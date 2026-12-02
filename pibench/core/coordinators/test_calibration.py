@@ -62,8 +62,15 @@ class FakeManager:
             self.held -= 1
             self.events.append(("release", holder))
 
+    async def stop_keepalive(self):
+        self.events.append(("stop_keepalive",))
+        return True
+
     def radio_responding(self, *a, **kw):
         return self._responding
+
+    def event_names(self):
+        return [e[0] for e in self.events]
 
     def acquired_then_released(self):
         names = [e[0] for e in self.events]
@@ -270,6 +277,106 @@ class CoordinatorSeamTests(unittest.TestCase):
                                  cal_mod.STOCK_SLOT_SHA.update(orig)))
 
 
+class EcuResetSeamTests(unittest.TestCase):
+    """The in-core UDS ECUReset seam (socket/exchange mocked): lease discipline + the exact
+    ported 10 03 -> 11 01 to ECU 0x80 sequence and addressing."""
+
+    def setUp(self):
+        self.state = FakeState()
+        self.mgr = FakeManager()
+        self.cal = CalCoordinator(self.state, manager=self.mgr)
+
+    def test_reset_success_stops_keepalive_under_lease(self):
+        self.cal._reset_hard = lambda iface: {"ok": True, "steps": {}, "transport": "t"}
+        out = run(self.cal.reset("can0"))
+        self.assertTrue(out["ok"])
+        self.assertIs(out["destructive"], True)
+        # the keepalive is stopped INSIDE the lease, before release, so no stray 0x53B can resume
+        # and re-assert the SoC hold before the daemon deenergizes (mirrors elk.enter).
+        self.assertEqual(self.mgr.event_names(), ["acquire", "stop_keepalive", "release"])
+        self.assertIs(out["keepalive_stopped_under_lease"], True)
+        self.assertTrue(self.mgr.acquired_then_released())
+
+    def test_reset_failure_does_not_stop_keepalive(self):
+        self.cal._reset_hard = lambda iface: {
+            "ok": False, "steps": {}, "error": "extended session (10 03) refused; ECUReset not sent"}
+        out = run(self.cal.reset("can0"))
+        self.assertFalse(out["ok"])
+        self.assertIn("refused", out["error"])
+        # a failed reset must NOT stop the keepalive (it resumes on lease release)
+        self.assertEqual(self.mgr.event_names(), ["acquire", "release"])
+        self.assertNotIn("keepalive_stopped_under_lease", out)
+        self.assertTrue(self.mgr.acquired_then_released())
+
+    def test_reset_lease_released_when_exchange_raises(self):
+        def boom(iface):
+            raise RuntimeError("socket blew up")
+
+        self.cal._reset_hard = boom
+        with self.assertRaises(RuntimeError):
+            run(self.cal.reset("can0"))
+        self.assertTrue(self.mgr.acquired_then_released())
+
+    def test_reset_no_manager_takes_no_bus(self):
+        cal = CalCoordinator(self.state, manager=None)
+        out = run(cal.reset("can0"))
+        self.assertFalse(out["ok"])
+        self.assertIs(out["leased"], False)
+
+    def test_sequence_order_and_addressing(self):
+        """ecu_reset_hard sends 10 03 FIRST, then 11 01, over a socket whose arbitration IDs are
+        the ported GMLAN extended 29-bit pair (ECU 0x80). Abort before 11 01 if 10 03 is refused."""
+        sent = []
+
+        class FakeSock:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def send(self, frame): sent.append(frame)
+            def settimeout(self, t): pass
+
+        # A fake exchange that records the UDS payloads and returns positive responses.
+        calls = []
+
+        def fake_exchange(s, payload, timeout_s=1.0):
+            calls.append(payload)
+            return {"ok": True, "response_hex": (payload.hex(" ").upper())}
+
+        orig_open, orig_exch = cal_mod._ecu_open, cal_mod._ecu_exchange
+        cal_mod._ecu_open = lambda iface: FakeSock()
+        cal_mod._ecu_exchange = fake_exchange
+        try:
+            r = cal_mod.ecu_reset_hard("can0")
+        finally:
+            cal_mod._ecu_open, cal_mod._ecu_exchange = orig_open, orig_exch
+        self.assertTrue(r["ok"])
+        self.assertEqual(calls, [b"\x10\x03", b"\x11\x01"])      # 10 03 THEN 11 01
+        self.assertEqual(cal_mod.ECU_REQ_ID, 0x14DA80F1)        # tester 0xF1 -> ECU 0x80
+        self.assertEqual(cal_mod.ECU_RESP_ID, 0x14DAF180)
+
+    def test_extended_session_refused_aborts_before_reset(self):
+        calls = []
+
+        class FakeSock:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake_exchange(s, payload, timeout_s=1.0):
+            calls.append(payload)
+            # 10 03 is refused (7F 10 7F): the reset must NOT be sent.
+            return {"ok": False, "nrc": "7F", "nrc_name": "serviceNotSupportedInActiveSession"}
+
+        orig_open, orig_exch = cal_mod._ecu_open, cal_mod._ecu_exchange
+        cal_mod._ecu_open = lambda iface: FakeSock()
+        cal_mod._ecu_exchange = fake_exchange
+        try:
+            r = cal_mod.ecu_reset_hard("can0")
+        finally:
+            cal_mod._ecu_open, cal_mod._ecu_exchange = orig_open, orig_exch
+        self.assertFalse(r["ok"])
+        self.assertEqual(calls, [b"\x10\x03"])                   # 11 01 never sent
+        self.assertIn("NOT sent", r["error"])
+
+
 class DaemonGateTests(unittest.TestCase):
     """The confirm + energized + radio-responding + loadable-package gate lives in
     Daemon._cal_write; drive it with the bound method."""
@@ -347,6 +454,72 @@ class DaemonGateTests(unittest.TestCase):
         d, _ = self._daemon(energized=True, write_result={"ok": False})
         out = run(daemon_mod.Daemon._cal_write(d, {"token": "abc", "package_dir": "/pkg"}))
         self.assertNotEqual(out.get("requires"), "confirm")   # token accepted past the confirm gate
+
+
+class DaemonEcuResetGateTests(unittest.TestCase):
+    """The confirm + energized + radio-responding gate and the post-reset deenergize live in
+    Daemon._ecu_reset; drive it with the bound method."""
+
+    def _daemon(self, *, energized, responding=True, reset_result=None):
+        calls = {}
+
+        class FakeCal:
+            async def reset(self, iface):
+                calls["reset_iface"] = iface
+                return reset_result or {"ok": False}
+
+        async def fake_deenergize():
+            calls["deenergized"] = True
+            return {"ok": True, "stopped": {"keepalive": True, "power_mode": None}}
+
+        return SimpleNamespace(
+            args=SimpleNamespace(iface="can0"),
+            state=FakeState(),
+            coordinators={"cal": FakeCal()},
+            manager=SimpleNamespace(radio_responding=lambda *a, **k: responding),
+            lifecycle=SimpleNamespace(energized=energized, deenergize=fake_deenergize),
+        ), calls
+
+    def test_refused_without_confirm(self):
+        d, calls = self._daemon(energized=True)
+        out = run(daemon_mod.Daemon._ecu_reset(d, {}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "confirm")
+        self.assertNotIn("reset_iface", calls)       # nothing sent
+        self.assertNotIn("deenergized", calls)
+
+    def test_refused_when_not_energized(self):
+        d, calls = self._daemon(energized=False)
+        out = run(daemon_mod.Daemon._ecu_reset(d, {"confirm": True}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "energized")
+        self.assertNotIn("reset_iface", calls)
+
+    def test_refused_when_radio_not_responding(self):
+        d, calls = self._daemon(energized=True, responding=False)
+        out = run(daemon_mod.Daemon._ecu_reset(d, {"confirm": True}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "radio-responding")
+        self.assertNotIn("reset_iface", calls)
+
+    def test_confirmed_success_deenergizes_and_withholds_keepalive(self):
+        d, calls = self._daemon(energized=True,
+                                reset_result={"ok": True, "destructive": True, "reset": {"ok": True}})
+        out = run(daemon_mod.Daemon._ecu_reset(d, {"confirm": "true", "iface": "can0"}))
+        self.assertTrue(out["ok"])
+        self.assertEqual(calls["reset_iface"], "can0")
+        self.assertTrue(calls["deenergized"])                 # keepalive withheld via deenergize
+        self.assertIn("energized->idle", out["lifecycle"]["transition"])
+        self.assertIn("BRR_RESET_REASON_VIP_SOFTWARE", out["note"])
+        self.assertIn(("radio", {"mode": None, "responding": False}), d.state.updates)
+
+    def test_failed_reset_does_not_deenergize(self):
+        d, calls = self._daemon(energized=True,
+                                reset_result={"ok": False, "error": "extended session refused"})
+        out = run(daemon_mod.Daemon._ecu_reset(d, {"confirm": True}))
+        self.assertFalse(out["ok"])
+        self.assertNotIn("deenergized", calls)                # no lifecycle change on failure
+        self.assertNotIn(("radio", {"mode": None, "responding": False}), d.state.updates)
 
 
 if __name__ == "__main__":

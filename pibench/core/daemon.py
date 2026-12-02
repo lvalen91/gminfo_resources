@@ -256,6 +256,9 @@ class Daemon:
         if op in ("adb.devices", "t1.status", "elk.probe", "uart.status"):
             name = op.split(".")[0]
             return await self.coordinators[name].handle(op)
+        if op == "uart.tail":
+            # Last N lines of the RX-only VIP console ring (n=40 default; since=<seq> for deltas).
+            return self.coordinators["uart"].tail(req)
         # ----- ELK entry seam (daemon YIELDS the can0 lease to the subprocess) ---------------
         if op == "elk.check":
             # Non-destructive readiness; lease-wrapped, no lifecycle change, no confirm needed.
@@ -277,7 +280,43 @@ class Daemon:
                 iface=req.get("iface") or self.args.iface)
         if op == "cal.write":
             return await self._cal_write(req)
+        if op == "ecu.reset":
+            return await self._ecu_reset(req)
         raise ValueError(f"unknown op {op!r}")
+
+    async def _ecu_reset(self, req: dict) -> dict:
+        """DESTRUCTIVE UDS ECUReset (the documented post-cal+verify finalization): reboots the VIP
+        and, with the keepalive then WITHHELD, drops the SoC so the bench lands at idle. Gated here
+        like cal.write / elk.enter; the lease-wrapped exchange lives in the cal coordinator."""
+        # 1) explicit confirm token: it resets the VIP and drops the SoC, so never implicit.
+        if not (_truthy(req.get("confirm")) or str(req.get("token") or "").strip()):
+            return {"ok": False, "requires": "confirm", "destructive": True,
+                    "error": "ecu.reset resets the VIP (ECUReset) and then drops the SoC; pass "
+                             "confirm=true (or a token) to proceed. Nothing was sent."}
+        # 2) energized: the keepalive must be holding the SoC awake so the radio answers 10 03.
+        if not (self.lifecycle and self.lifecycle.energized):
+            return {"ok": False, "requires": "energized", "destructive": True,
+                    "error": "ecu.reset needs the bench energized (keepalive running so the radio "
+                             "answers the extended session); run `energize` first. Nothing was sent."}
+        # 3) radio actually answering: energized does NOT guarantee the radio is up -- UDS would
+        #    just time out on a no-ACK bus.
+        if not self.manager.radio_responding():
+            return {"ok": False, "requires": "radio-responding", "destructive": True,
+                    "error": "the bench is energized but the radio is not answering on can0 (no "
+                             "recent frames); the extended session would time out. Nothing was sent. "
+                             "Check the radio is powered/awake, then retry."}
+        r = await self.coordinators["cal"].reset(req.get("iface") or self.args.iface)
+        if r.get("ok"):
+            # A deliberate VIP reboot that leaves normal energized operation: withhold the keepalive
+            # (deenergize stops keepalive/power-repeat/door and clears state) so the SoC stays down
+            # and the bench lands at idle. Clear radio.mode.
+            de = await self.lifecycle.deenergize()
+            r["lifecycle"] = {"transition": "energized->idle (VIP reset; keepalive withheld -> SoC "
+                                            "shuts down)", "deenergize": de.get("stopped")}
+            self.state.update("radio", mode=None, responding=False)
+            r["note"] = ("VIP reset (BRR_RESET_REASON_VIP_SOFTWARE); keepalive withheld -> SoC shuts "
+                         "down -> idle")
+        return r
 
     async def _cal_write(self, req: dict) -> dict:
         """DESTRUCTIVE persistent calibration write. Gated here, in order, exactly like elk.enter

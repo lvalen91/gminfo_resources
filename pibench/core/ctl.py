@@ -15,6 +15,9 @@
   python -m pibench.core.ctl cal.test                   # NON-destructive 613/614 VIP dev-link check
   python -m pibench.core.ctl cal.verify package_dir=/path/to/pkg    # NON-destructive F182 readback
   python -m pibench.core.ctl cal.write package_dir=/path/to/pkg confirm=true  # DESTRUCTIVE cal flash
+  python -m pibench.core.ctl ecu.reset confirm=true     # DESTRUCTIVE: UDS ECUReset -> VIP reboot, SoC drops to idle
+  python -m pibench.core.ctl uart.status                # RX-only VIP console reader: device, counters
+  python -m pibench.core.ctl uart.tail n=40             # last N captured VIP console lines
   python -m pibench.core.ctl watch can state        # stream events until Ctrl-C (or --count N)
 
 Socket: --socket, else $PIBENCH_SOCKET, else /run/pibench/core.sock. Read-only unless you call

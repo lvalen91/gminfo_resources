@@ -288,6 +288,7 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `can.lease.acquire` | `holder`, `timeout?` | `{ok, token}` or `{ok:false, busy:true}` |
 | `can.lease.release` | `token` | `{ok, released}` |
 | `adb.devices` / `t1.status` / `elk.probe` / `uart.status` | — | coordinator result |
+| `uart.tail` | `n` (default 40), `since` (seq) | last captured VIP console lines (RX-only reader on `PIBENCH_UART_DEV`) |
 
 Event subscription — client writes `{"op":"subscribe","topics":["state","can"]}`; after an ack
 the connection streams `{"event":"can","can":{...frame...}}` and `{"event":"state","state":{...}}`

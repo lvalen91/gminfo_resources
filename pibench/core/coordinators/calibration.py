@@ -43,8 +43,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import socket
+import struct
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from .base import Coordinator
@@ -81,6 +84,96 @@ GENUINE_PATH = "genuine"
 MODIFIED_PATH = "modified (0x613/0x614 override)"
 
 
+# --- UDS ECUReset on raw CAN (can0) to the VIP, ECU 0x80 -----------------------------------------
+# PROMOTED VERBATIM (addressing, ISO-TP single-frame framing, 10 03 -> 11 01 sequence) from
+# tools/bench/pi_dashboard/backend/can_uds.py -- the core must not import the pi_dashboard package
+# (relative imports won't load on the core path), so the proven logic is copied here the way
+# STOCK_SLOT_SHA was. Bench-verified 2026-11-27 (diagnostics/GM_CAN_UDS_REFERENCE.md sec 13e):
+#   GMLAN extended 29-bit, request 0x14DA80F1 / response 0x14DAF180 (ECU target 0x80, tester 0xF1).
+#   default session:  02 11 01 -> 7F 11 7F (serviceNotSupportedInActiveSession) -- no reset.
+#   extended session: 02 10 03 -> 50 03 00 64 01 F4 ; then 02 11 01 -> 51 01 and the VIP reboots
+#   (BRR_RESET_REASON_VIP_SOFTWARE). So 10 03 MUST precede 11 01. Single-frame only (<=7 bytes).
+ECU_REQ_ID = 0x14DA80F1
+ECU_RESP_ID = 0x14DAF180
+_ECU_FRAME = struct.Struct("=IB3x8s")
+_ECU_PAD = 0x00
+_ECU_P2_STAR_S = 5.0   # from the 50 03 response: P2*max = 0x01F4 * 10 ms
+
+# Minimal UDS negative-response-code names (promoted; only for nicer reset error text).
+_NRC_NAMES = {0x11: "serviceNotSupported", 0x12: "subFunctionNotSupported",
+              0x13: "incorrectMessageLengthOrInvalidFormat", 0x22: "conditionsNotCorrect",
+              0x31: "requestOutOfRange", 0x33: "securityAccessDenied",
+              0x7E: "subFunctionNotSupportedInActiveSession",
+              0x7F: "serviceNotSupportedInActiveSession",
+              0x78: "requestCorrectlyReceivedResponsePending"}
+
+
+def _ecu_open(iface: str) -> socket.socket:
+    s = socket.socket(socket.PF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
+    s.setsockopt(socket.SOL_CAN_RAW, socket.CAN_RAW_FILTER,
+                 struct.pack("=II", ECU_RESP_ID | socket.CAN_EFF_FLAG,
+                             socket.CAN_EFF_MASK | socket.CAN_EFF_FLAG))
+    s.bind((iface,))
+    return s
+
+
+def _ecu_exchange(s: socket.socket, payload: bytes, timeout_s: float = 1.0) -> dict:
+    """Send one single-frame UDS request to ECU 0x80; return the first final (non-0x78) response.
+    Verbatim port of can_uds._exchange (single-frame ISO-TP, stray-frame skipping, P2* wait)."""
+    if not 1 <= len(payload) <= 7:
+        raise ValueError("single-frame payload must be 1..7 bytes")
+    data = (bytes([len(payload)]) + payload).ljust(8, bytes([_ECU_PAD]))
+    s.send(_ECU_FRAME.pack(ECU_REQ_ID | socket.CAN_EFF_FLAG, 8, data))
+    out = {"request_hex": payload.hex(" ").upper(), "frame_hex": data.hex(" ").upper()}
+    deadline = time.monotonic() + timeout_s
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            out.update(ok=False, response_hex=None,
+                       error=f"no response from {ECU_RESP_ID:08X} within {timeout_s}s")
+            return out
+        s.settimeout(remaining)
+        try:
+            _, dlc, raw = _ECU_FRAME.unpack(s.recv(_ECU_FRAME.size))
+        except socket.timeout:
+            continue
+        n = raw[0]
+        if n > 7 or n == 0:
+            out.update(ok=False, response_hex=raw[:dlc].hex(" ").upper(),
+                       error="not a single-frame ISO-TP response")
+            return out
+        resp = raw[1:1 + n]
+        sid = payload[0]
+        # Only a response to THIS request counts (positive SID+0x40, or 7F <SID> <NRC>); skip strays.
+        if resp[0] != sid + 0x40 and not (resp[0] == 0x7F and (len(resp) < 2 or resp[1] == sid)):
+            continue
+        if len(resp) == 3 and resp[0] == 0x7F and resp[2] == 0x78:
+            deadline = time.monotonic() + _ECU_P2_STAR_S   # responsePending: wait P2*
+            continue
+        out["response_hex"] = resp.hex(" ").upper()
+        if resp[0] == 0x7F:
+            nrc = resp[2] if len(resp) > 2 else None
+            out.update(ok=False, nrc=f"{nrc:02X}" if nrc is not None else None,
+                       nrc_name=_NRC_NAMES.get(nrc, "unknown") if nrc is not None else None)
+        else:
+            out["ok"] = resp[0] == payload[0] + 0x40
+        return out
+
+
+def ecu_reset_hard(iface: str = "can0") -> dict:
+    """Blocking: extended session (10 03) then ECUReset hardReset (11 01) to ECU 0x80. If the
+    extended session is refused, abort WITHOUT sending 11 01 (the reset)."""
+    with _ecu_open(iface) as s:
+        steps = {"extended_session": _ecu_exchange(s, b"\x10\x03")}
+        if not steps["extended_session"]["ok"]:
+            return {"ok": False, "steps": steps,
+                    "error": "extended session (10 03) refused; ECUReset (11 01) NOT sent"}
+        time.sleep(0.05)
+        steps["ecu_reset"] = _ecu_exchange(s, b"\x11\x01")
+    return {"ok": steps["ecu_reset"]["ok"], "steps": steps,
+            "transport": f"raw ISO-TP on {iface}, {ECU_REQ_ID:08X} -> {ECU_RESP_ID:08X} (ECU 0x80)"}
+
+
 class CalCoordinator(Coordinator):
     name = "cal"
 
@@ -96,7 +189,9 @@ class CalCoordinator(Coordinator):
                 "verify. All take the core's exclusive lease (keepalive pauses) and run "
                 "calibration_write_can0.py --no-lock off-loop; the SoC is NOT rebooted (stays "
                 "energized). cal.preview classifies a package (genuine vs 0x613/0x614-override "
-                "modified) in-process with no bus")
+                "modified) in-process with no bus. ecu.reset is a DESTRUCTIVE in-core UDS ECUReset "
+                "(10 03 -> 11 01 to ECU 0x80) that reboots the VIP; with the keepalive then withheld "
+                "the SoC drops and the bench lands at idle")
 
     async def handle(self, op: str) -> dict:
         return {"ok": False, "error": f"cal has no handle op {op!r}"}
@@ -333,6 +428,43 @@ class CalCoordinator(Coordinator):
         return {"ok": r["ok"], "destructive": False, "verify": res, "leased": r.get("leased"),
                 "error": r.get("error") or (None if r["ok"] else res.get("error")),
                 "stderr": _tail(r.get("stderr")), "argv": r.get("argv")}
+
+    # ----- ecu.reset: in-core UDS ECUReset (the daemon gates + finalizes the lifecycle) --------
+    def _reset_hard(self, iface: str) -> dict:
+        """The blocking UDS exchange (10 03 then 11 01 to ECU 0x80). A thin seam over the promoted
+        ecu_reset_hard() so tests can mock it without a CAN socket."""
+        return ecu_reset_hard(iface)
+
+    async def reset(self, iface: str = "can0") -> dict:
+        """DESTRUCTIVE in-core UDS ECUReset (the daemon has already enforced confirm + energized +
+        radio-responding). Takes the exclusive lease (keepalive pauses) and runs the two single-frame
+        requests off the event loop (asyncio.to_thread). On a SUCCESSFUL reset it STOPS the keepalive
+        while the lease is still held (mirrors elk.enter's inside_lease quiesce) so no stray 0x53B can
+        resume and briefly re-assert the SoC hold before the daemon deenergizes; the daemon's
+        deenergize then finds the keepalive already stopped and finalizes idle. A failed reset leaves
+        the keepalive untouched.
+
+        Returns {ok, destructive, reset, leased, error, keepalive_stopped_under_lease}. `leased` is
+        False only if we could not take the bus (no manager) -- then nothing was sent."""
+        if self.manager is None:
+            return {"ok": False, "destructive": True, "reset": None, "leased": False,
+                    "error": "cal coordinator has no can0 manager; cannot take the lease"}
+        stopped = None
+        async with self.manager.lease("ecu-reset"):
+            r = await asyncio.to_thread(self._reset_hard, iface)
+            if r.get("ok"):
+                # Still under the lease (keepalive paused): STOP it for good now, exactly like
+                # elk.enter's inside_lease quiesce, so no stray 0x53B can resume and re-assert the
+                # SoC hold in the window between lease release and the daemon's deenergize. A
+                # failed reset leaves the keepalive untouched (it resumes on release).
+                stopped = await self.manager.stop_keepalive()
+        ok = bool(r.get("ok"))
+        out = {"ok": ok, "destructive": True, "reset": r, "leased": True,
+               "transport": r.get("transport"),
+               "error": r.get("error") or (None if ok else "ECUReset (11 01) not accepted")}
+        if ok:
+            out["keepalive_stopped_under_lease"] = stopped
+        return out
 
 
 def _tail(s, n: int = 800):
