@@ -56,7 +56,9 @@ op sends traces to a cited bench doc (zero-guessing — nothing here is inferred
   `.down`, `t1.capture.start` / `.stop` / `.status` (T1 Ethernet, 802.1Q VLANs, supervised
   `dumpcap`; see *T1: VLANs and capture*); `uart.status` / `.tail` (RX-only VIP console reader);
   `plug.read` / `.on` / `.off` / `.toggle` / `.cycle` (bench 12V Matter plug; see *Bench 12V
-  plug*); `adb.devices`.
+  plug*); `adb.devices`, `adb.tcp.enable` (switch the USB-authorized radio adbd into TCP mode on
+  its verified T1 listener — port `9040` — then connect over the Vehicle LAN through a source-bound
+  loopback relay; energized + radio-responding, no confirm).
 
 ## Lifecycle: idle by default, energized only on request
 
@@ -348,6 +350,7 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `can.lease.acquire` | `holder`, `timeout?` | `{ok, token}` or `{ok:false, busy:true}` |
 | `can.lease.release` | `token` | `{ok, released}` |
 | `adb.devices` / `elk.probe` / `uart.status` | — | coordinator result |
+| `adb.tcp.enable` | — | switch the USB-authorized radio adbd into TCP mode on its verified T1 listener and connect from the Pi over VLAN-5: `adb tcpip 9040` → ~2s adbd restart → start a **source-bound loopback relay** (upstream socket bound to an allow-listed VLAN-5 source) → `adb connect 127.0.0.1:<relay port>`. The connect is relayed, not direct: `adb connect` cannot pick its outbound source and the radio firewall is source-gated, so the relay preserves an allow-listed VLAN-5 source (`platform/ethernet_networking.md` 4.3 documents the source-bound loopback relay as the working host setup). **Non-destructive** (adbd restarts in TCP mode; reversible via `adb usb` / USB reconnect / power cycle), so **no confirm**; gated energized + radio-responding. Preconditions (each `{ok:false, error}`, nothing run until met): a USB device in `device` state, and a VLAN-5 subinterface up with an address in the documented firewall allow-list (`.102/.104/.106/.109/.112`; `t1.vlan.up id=5 addr=<allowed>/24` first). Idempotent: a live transport already reaching the radio (the coordinator's own relay endpoint, or `192.168.1.100:9040`) → `{already_connected:true}`, not re-run. Reply `{endpoint, adb_serial, relay:{listen,source,target}, steps:[tcpip, relay, connect]}`. The relay is owned by the coordinator and lives for the adb session (torn down on daemon shutdown or when superseded). Port/target: `platform/ethernet_networking.md` 4.3 |
 | `t1.status` | — | `end0` carrier / operstate / MAC plus every 802.1Q subinterface on it (`name`, `vlan`, `link`, `addresses`) |
 | `t1.vlan.up` | `id` or `vlan` (1…4094), `addr?` (`<ip>/<prefix>`; default `$PIBENCH_T1_VLAN<id>_ADDR`), `ipv6?` | idempotent create + up of `end0.<id>` (+ address); `{iface, created, steps, state}` |
 | `t1.vlan.down` | `id` or `vlan`, `remove?` | bring `end0.<id>` down; with `remove=true` delete it |
@@ -556,7 +559,7 @@ Adjust `PYTHONPATH`/`ExecStart` paths to your deploy layout before enabling.
   discipline, observer fan-out, stats), exclusive lease + co-send, state store, unix-socket IPC
   (request/response + event stream), thin web client, two units, profile load + digest verify +
   schedule builders (keepalive/full/startup).
-- **Clean seams (stubs this pass):** adb (`adb devices` live; scrcpy/install later), T1 (link + VLAN
+- **Clean seams (stubs this pass):** adb (`adb devices` + `adb.tcp.enable` live; scrcpy/install later), T1 (link + VLAN
   subinterface ops and the dumpcap capture lifecycle implemented, offline-tested only), ELK (lsusb presence live; libusb entry/boot subprocess +
   lease-yield later — preserve `tx_padding=0x00` on the ISO-TP stack), UART (RX-only, **device
   mapping unconfirmed** — set `PIBENCH_UART_DEV` once the GPIO-header ttyS is identified).

@@ -271,6 +271,8 @@ class Daemon:
             return {"ok": True, "token": token, "holder": holder}
         if op == "can.lease.release":
             return mgr.release_lease(str(req.get("token") or ""))
+        if op == "adb.tcp.enable":
+            return await self._adb_tcp_enable(req)
         if op in ("adb.devices", "elk.probe", "uart.status"):
             name = op.split(".")[0]
             return await self.coordinators[name].handle(op)
@@ -322,6 +324,36 @@ class Daemon:
             return await self.coordinators["cal"].factory_reset_test(
                 req.get("iface") or self.args.iface)
         raise ValueError(f"unknown op {op!r}")
+
+    async def _adb_tcp_enable(self, req: dict) -> dict:
+        """adb.tcp.enable: switch the USB-authorized radio adbd into TCP mode on its verified T1
+        listener (port 9040), then connect over the Vehicle LAN through a source-bound loopback
+        relay -- `adb tcpip 9040` -> ~2s adbd restart -> start relay (upstream bound to an allow-
+        listed VLAN-5 source) -> `adb connect 127.0.0.1:<relay port>`. The connect is not direct:
+        `adb connect` cannot select its outbound source and the radio firewall is source-gated, so
+        the relay preserves an allow-listed VLAN-5 source (platform/ethernet_networking.md 4.3).
+
+        NO confirm gate. The operation is non-destructive and reversible: adbd simply restarts in
+        TCP mode (undone by `adb usb`, a USB reconnect, or a power cycle) and writes no persistent
+        state -- unlike cal.write / cal.erase / factory.reset, nothing is flashed or wiped. It does,
+        however, require the SoC to be awake for adbd to be running at all, so it gates on
+        energized + radio-responding, in that order, exactly like the other radio-dependent ops,
+        before the coordinator runs. The USB-device and T1-VLAN5 preconditions are the coordinator's
+        (AdbCoordinator.tcp_enable); it is handed the T1 coordinator for the read-only VLAN-5 check.
+        Port / target / settle: platform/ethernet_networking.md 4.3, coordinators/t1.py."""
+        # 1) energized: the keepalive must be holding the SoC awake (adbd only runs while it is up).
+        if not (self.lifecycle and self.lifecycle.energized):
+            return {"ok": False, "requires": "energized",
+                    "error": "adb.tcp.enable needs the bench energized (keepalive holding the SoC "
+                             "awake so adbd is running); run `energize` first. Nothing was run."}
+        # 2) radio actually answering: energized does NOT guarantee the SoC is up -- a no-ACK bus
+        #    keeps the keepalive "running" while nothing replies, and adbd would not be running.
+        if not self.manager.radio_responding():
+            return {"ok": False, "requires": "radio-responding",
+                    "error": "the bench is energized but the radio is not answering on can0 (no "
+                             "recent frames); the SoC is likely asleep and adbd not running. "
+                             "Nothing was run. Check the radio is powered/awake, then retry."}
+        return await self.coordinators["adb"].tcp_enable(self.coordinators["t1"])
 
     async def _plug_destructive(self, op: str, req: dict) -> dict:
         """plug.off / plug.toggle / plug.cycle can hard-cut the radio's 12V. Gate: an explicit
@@ -778,6 +810,8 @@ class Daemon:
                             ("ipc", self.ipc.close if self.ipc else None),
                             ("t1 captures", self.coordinators["t1"].shutdown
                              if self.coordinators.get("t1") else None),
+                            ("adb relay", self.coordinators["adb"].shutdown
+                             if self.coordinators.get("adb") else None),
                             ("decoder", self.decoder.stop if self.decoder else None)):
             if step is None:
                 continue
