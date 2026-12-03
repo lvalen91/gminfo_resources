@@ -427,7 +427,47 @@ No inspected call chain produces a GM release signature for an update, partition
 
 ### Key and signature container inventory (2026-12-03)
 
-Two distinct PKCS#8 RSA private keys were found within mounted Y181B AAOS files. A DER private-key parser accepted each without a password. Neither had a standalone `.pk8` filename. No caller or signing purpose was established for either key.
+The initial file and PEM scan identified two distinct PKCS#8 RSA private keys in mounted Y181B AAOS files. A DER private-key parser accepted each without a password. Neither had a standalone `.pk8` filename. Each key's public SubjectPublicKeyInfo matched exactly one of 218 distinct X.509 certificates examined across standalone files, PEM, embedded DER and CMS. Both matching certificates have the same issuer DN, `O=Google Automotive Link,L=Mountain View,ST=California,C=US`. Neither certificate is self-issued. No caller or signing purpose was established for either key.
+
+**Expanded binary DER inventory (2026-12-03).** Six additional PKCS#8 candidates across the firmware deliveries parsed as X25519. Counts are deduplicated by derived public key. X25519 performs key agreement. An embedded byte sequence accepted by a parser alone does not establish that it is a provisioned or used credential. The only RSA identities found were the two above.
+
+| Delivery | PKCS#8 RSA | Additional PKCS#8 X25519 | Distinct PKCS#7 SignedData encodings |
+|---|---:|---:|---:|
+| Y175 | 2 | 2 | 336 |
+| Y177 | 2 | 2 | 340 |
+| Y181 / Y181B (identical OS payloads) | 2 | 4 | 344 |
+| Dealer data wipe | 0 | 0 | 0 |
+| Distinct across deliveries | 2 | 6 | 448 |
+
+Of the 448 distinct PKCS#7 encodings, 104 appeared only in the older builds relative to Y181B. These are signed-data containers. No PKCS#12 container was detected in this scan. The expanded counts include common embedded DER structures, the mounted OS and Recovery trees, and the remaining supplied module files. Proprietary or opaque encodings remain outside the count.
+
+**Artifacts signed by either key (Y181B, 2026-12-03).** No match in the following offline checks:
+
+| Artifact | Comparison |
+|---|---|
+| 338 APK signing blocks | Parsed current signer public keys from each supported v2/v3 block and matched them to the leaf certificates. Neither target key appeared. |
+| 338 CMS signer records | Resolved every signer identifier to a certificate by issuer and serial. Neither target key appeared. |
+| 218 distinct X.509 certificates | Neither RSA key verified any of the 166 RSA certificate signatures. The other 52 used other signature algorithms. |
+| Y181B USB delivery `86405528.smd` | All 16 RSA signatures over recorded digests (manifest and 15 parts) verified with the package certificate. None verified with either target key. |
+| Cleanroom `provenance/vbmeta.img` | The embedded AVB signing-key modulus differed from both target keys. |
+
+**Firmware delivery comparison (2026-12-03).** Y175, Y177, Y181, Y181B and the dealer data-wipe delivery each contain one signed manifest digest and 15 signed part digests. All 80 RSA signatures verified with the same certificate, subject CN `GM Code Signature Server`, issuer CN `GPD`. Neither Google Automotive Link key verified any of them. The archived Y175 delivery also passed all 16 checks and carries the same signature file as the loose copy.
+
+| Delivery | GM signature file | GM signatures verified | Google Automotive Link matches |
+|---|---|---:|---:|
+| Y175 | `85759597.smd` | 16/16 | 0 |
+| Y177 | `86283149.smd` | 16/16 | 0 |
+| Y181 | `86331665.smd` | 16/16 | 0 |
+| Y181B | `86405528.smd` | 16/16 | 0 |
+| Dealer data wipe | `85874102.smd` | 16/16 | 0 |
+
+All 80 recorded digests were accounted for. Y181 stores product part `86331636` unpacked. The Y181B ZIP matches the Y181 signed digest, and its decompressed payload matches the loose Y181 file byte for byte. The other 79 digests matched files in their own delivery folders.
+
+The cleanroom trees yielded 330 APK signing blocks and 330 CMS signer records on Y175, 334 of each on Y177, and 338 of each on Y181B. Neither target key appeared as a signer, signed a certificate in the inspected sets, or matched a vbmeta signing key. Both target subject certificates appeared in all three trees. Y181 shares byte-identical system, vendor, product, boot and vbmeta payloads with Y181B after unpacking. Each distinct vbmeta self-signature verified.
+
+**Update trust check for the two Google Automotive Link certificates.** The Y175, Y177 and Y181B AAOS and Recovery trees contained the same production package CA public key and the same single OTA trust-store public key. Against each production package CA, OpenSSL returned `error 20 at 0 depth lookup: unable to get local issuer certificate` for both leaf certificates with time checks disabled. The genuine GM package certificate passed the same check, and its public key verified each release’s signed manifest bytes. Neither Google Automotive Link public key matched the sole certificate in any of the six OTA stores. Y181 shares the relevant OS and boot payloads with Y181B. This was an offline trust-store comparison.
+
+These checks cover stored signing records. They do not establish whether either key signs transient protocol messages at runtime.
 
 | Format | Finding |
 |---|---|
@@ -436,7 +476,7 @@ Two distinct PKCS#8 RSA private keys were found within mounted Y181B AAOS files.
 | Android signing formats | 338 APK signing blocks and three AVB public-key files. These represent different structures and can coexist with an APK's PKCS#7 signature. |
 | Other keystores | Two archive members had BKS-compatible headers. Their entry types and contents were not verified. |
 
-Scope: 6,135 cleanroom files, five Y175B GHS partition images and the extracted HostOS ELF. Archive inspection covered 162,755 members across 585 ZIP-format containers and expanded 28 gzip/XZ streams. Detection used filenames, PEM blocks, complete standalone DER structures and APK signing-block framing. No literal `.p7b`, `.pk8`, `.p12` or `.pfx` filename appeared. Arbitrary embedded binary DER and opaque storage were outside this scan.
+Initial Y181B scan scope: 6,135 cleanroom files, five Y175B GHS partition images and the extracted HostOS ELF. Archive inspection covered 162,755 members across 585 ZIP-format containers and expanded 28 gzip/XZ streams. Detection used filenames, PEM blocks, complete standalone DER structures and APK signing-block framing. No literal `.p7b`, `.pk8`, `.p12` or `.pfx` filename appeared. Arbitrary embedded binary DER and opaque storage were outside this scan.
 
 ### IInstallRecovery (`gm.IRS.IIRS`) — not in service manager
 
