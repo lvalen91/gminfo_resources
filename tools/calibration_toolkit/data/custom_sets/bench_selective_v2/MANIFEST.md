@@ -1,6 +1,6 @@
 # bench_selective_v2 — custom CSM calibration set (gminfo37 / Y175 / A11 LTZ)
 
-**FILES ONLY. Nothing here was flashed, transferred, or applied to any bench/CAN/pibench/device.** Supersedes `bench_selective_v1/` (preserved alongside). Built per the corrected per-slot/per-group spec: each BUILD slot starts from that slot's own genuine EMPTY baseline and includes ONLY the member CalIDs of the listed groups **that exist in that slot's own genuine stock container** (group CalIDs are partitioned per slot — never borrowed across slots).
+**FILES ONLY. Nothing here was flashed, transferred, or applied to any bench/CAN/pibench/device.** Supersedes `bench_selective_v1/` (since deleted; only v2 exists). Built per the corrected per-slot/per-group spec: each BUILD slot starts from that slot's own genuine EMPTY baseline and includes ONLY the member CalIDs of the listed groups **that exist in that slot's own genuine stock container** (group CalIDs are partitioned per slot — never borrowed across slots).
 
 - Genuine source blobs: `…/gm_dps/calibrations/A11_extracted/spsCacheInternal/<part>` (14 part-number outer-gzip CSM files; all verified byte-for-byte vs pinned `tools/mdi2_client/mdi2/ltz_reference_manifest.py`).
 - CalID→group resolved by parsing each slot's genuine container XML and mapping via the CalDef DB (`CalSets.db.factory` `CalDefFileName`, equivalent to `data/caldefs/` GIS-646 groups).

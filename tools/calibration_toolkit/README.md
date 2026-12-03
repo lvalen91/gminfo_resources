@@ -312,9 +312,6 @@ real-container round-trip above.
 
 **Known gaps, tracked but not yet fixed** (found by a 2026-11-22 code review — see
 `CHANGELOG.md`'s last entry for the full context of each):
-- An array value containing an empty element round-trips to XML this tool can't
-  re-ingest (`calovride.py`'s array parsing uses `.text`, which is `None` for an empty
-  element, where scalar parsing already correctly uses `.findtext`).
 - `BinaryFile` `Length`/`Checksum` fields are never verified on ingest or recomputed on
   edit (`calovride.verify_checksum()` exists but has no caller).
 
