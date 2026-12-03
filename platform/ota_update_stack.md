@@ -421,7 +421,22 @@ The native package verifier has separate production and development CA paths. Th
 | Recovery `/system/bin/recovery` | `sec_CheckSecurity → sig_VerifySignature → check_file_rsa → EVP_DigestVerifyFinal`. Recovery also contains `pkey_rsa_sign → RSA_sign` and `pkey_ec_sign → ECDSA_sign` in its crypto implementation. | The recovered update call chain verifies. The signing primitives alone establish no update-signing caller. |
 | GHS HostOS, release 85098662 | In the `.tee_keymaster.text` component, disassembly references distinct RSA sign and verify input-length errors from `rsa_operation.cpp`. The `.vmm1` boot monitor separately reports Android signature verification failure. The analyzed ELF matches the ELF embedded in the Y175B GHS system partition byte for byte. | Evidence of RSA signing support in the hosted Keymaster service and signature verification in the boot monitor. |
 
+**Signing key access.** In stock `odsign`, `KeystoreKey::initialize()` calls `getOrCreateKey()`, which calls `verifyExistingKey()` or `createKey()`. `KeystoreKey::sign()` starts a Keystore signing operation and obtains the signature from its finish operation. This establishes access to the device's ART signing key through Keystore. Recovery's update verifier calls `X509_get_pubkey()`; the traced update path supplies a public key. The GHS Keymaster implementation alone does not identify a GM release key available to a caller.
+
 No inspected call chain produces a GM release signature for an update, partition image or vbmeta. On-device ART signing and generic Keymaster capability establish no authority under the GM update or boot trust anchors. No signing operation was exercised on hardware.
+
+### Key and signature container inventory (2026-12-03)
+
+Two distinct PKCS#8 RSA private keys were found within mounted Y181B AAOS files. A DER private-key parser accepted each without a password. Neither had a standalone `.pk8` filename. No caller or signing purpose was established for either key.
+
+| Format | Finding |
+|---|---|
+| PKCS#7/CMS SignedData | 338 occurrences, 331 distinct encodings. These included 337 archive members named `.RSA` and the mounted `vendor/firmware/regulatory.db.p7s`. OpenSSL identified the latter as detached SignedData. |
+| X.509 | 206 standalone DER or PEM certificate occurrences, 169 distinct encodings. Certificates carried inside CMS are excluded from this count. |
+| Android signing formats | 338 APK signing blocks and three AVB public-key files. These represent different structures and can coexist with an APK's PKCS#7 signature. |
+| Other keystores | Two archive members had BKS-compatible headers. Their entry types and contents were not verified. |
+
+Scope: 6,135 cleanroom files, five Y175B GHS partition images and the extracted HostOS ELF. Archive inspection covered 162,755 members across 585 ZIP-format containers and expanded 28 gzip/XZ streams. Detection used filenames, PEM blocks, complete standalone DER structures and APK signing-block framing. No literal `.p7b`, `.pk8`, `.p12` or `.pfx` filename appeared. Arbitrary embedded binary DER and opaque storage were outside this scan.
 
 ### IInstallRecovery (`gm.IRS.IIRS`) — not in service manager
 

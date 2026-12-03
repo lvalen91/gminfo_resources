@@ -91,7 +91,7 @@ def is_stock_bytes(part: str, raw: bytes) -> bool:
     """True iff `raw` (an outer-gzip container's bytes) unwraps to the exact stock CSM
     payload the manifest pins for `part`. A True result means the module is genuine/stock
     and is written with the ordinary genuine path; a False result means it is a modified
-    container that must go through the 0x613/0x614 VIP override path (genuine=False)."""
+    container that must go through the 0x613/0x614 VIP XCP RAM-write path (genuine=False)."""
     exp = expected_sha_for_part(part)
     return exp is not None and _unwrapped_sha256(raw) == exp
 

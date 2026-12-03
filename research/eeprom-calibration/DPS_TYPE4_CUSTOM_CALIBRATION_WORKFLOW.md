@@ -73,10 +73,11 @@ a new transfer through a corrected driver).
 - **2026-11-16:** VIP signed-header verification failure confirmed as the live rejection
   path on the tested CAN5 route (signature-only control, immediate PEC `0015` readback,
   matching firmware-branch analysis — trace detail at GSK). A scoped temporary VIP-RAM write
-  over CAN613/614 (not a provisioned ticket) then bypassed that path and produced the first
-  accepted custom write, with an owner-confirmed runtime effect (see "Successful custom SXM
-  calibration" below).
-- **2026-11-16/17:** the bypass was reused for CarPlay/Android Auto disable, a GMBrand
+  over the VIP's ASAM XCP interface (XCP-on-CAN, command ID 0x613 / response 0x614; not a
+  provisioned ticket) then set the verifier's RAM words to the values the check accepts and
+  produced the first accepted custom write, with an owner-confirmed runtime effect (see
+  "Successful custom SXM calibration" below).
+- **2026-11-16/17:** the XCP RAM-write path was reused for CarPlay/Android Auto disable, a GMBrand
   change, a full stock LTZ restoration, and several further calibration trials (screen
   resolution, Google-app visibility, recorder, porch-view) — see the chronological log below
   for the full supersession chain.
@@ -233,7 +234,7 @@ identity, not a full live flash-byte readback.
 ### 2026-11-16: additional CAN security-profile trials
 
 A fresh in-memory candidate changing only `SXM_Enabled` (`_ysOddU1AEeO3UM5MzM17kw`) true→false
-was tried against three CAN security profiles before the scoped bypass was attempted:
+was tried against three CAN security profiles before the scoped XCP RAM write was attempted:
 
 | CAN security profile | Preparation and custom outcome | Recovery |
 |---|---|---|
@@ -543,7 +544,7 @@ mislabeled stock copy:
 | 0F | 87846380 | 2235 | 2187 | `bf8b6eaf0b7bc44d262e372960f738d2470b29a05b24c7c31cbf98d0a884f6d0` |
 
 **Method:** [`tools/bench/bench_can/calibration_write_can5.py`](../../tools/bench/bench_can/calibration_write_can5.py)
-package mode with `--modified` (the full CAN613/614 scoped-RAM-override path, §4
+package mode with `--modified` (the full CAN613/614 scoped-RAM-write path over XCP, §4
 2026-11-16 above), driven through the just-fixed single-session structure (one
 `enter_programming_session(genuine=False)` for the whole batch, `transfer_one()` looped over
 all 14 slots, one `exit_programming_session()` at the end — see
@@ -602,8 +603,8 @@ To isolate "recompression artifact" from "edit content," `caltool/container.rese
 called on the **genuine, unedited** stock slot03 header+XML — same bytes, same header
 outside the digest field, zero content change — producing a container that is functionally
 identical to stock but was pushed through this toolkit's gzip repack. That pure-repack
-container was written through the same CAN613/614 override path (override applied and
-verified both before and after session-open, as in point 1 above): **rejected identically**
+container was written through the same CAN613/614 XCP RAM-write path (the marker-pair override
+applied and verified both before and after session-open, as in point 1 above): **rejected identically**
 — `34 → 74 20 0F FF`; `36 01 → 7F 36 72`; PEC `0015`.
 
 **Conclusion:** the full-package rejection above is not about edit size or

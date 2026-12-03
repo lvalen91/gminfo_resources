@@ -5,7 +5,7 @@
 - The live calibration write + F182 verify (run_can0_cal), delegated to the single proven
   implementation, tools/bench/bench_can/calibration_write_can0.py. A genuine (hash-matched
   stock) package writes with the ordinary genuine path; a modified package (any member that
-  does not hash-match its stock reference) writes with the 0x613/0x614 VIP override path
+  does not hash-match its stock reference) writes with the 0x613/0x614 VIP XCP RAM-write path
   (genuine=False). The upload's own bytes decide which -- there is no user-facing toggle.
 - The DPS Type4 custom-calibration workflow as a documented step list (reference only).
 """
@@ -146,7 +146,7 @@ async def run_can0_cal(mode: str, package_dir: Path, slots: list[str] | None = N
     if slots:
         args += ["--only", ",".join(s.upper() for s in slots)]
     if mode == "package" and not genuine:
-        # Modified/custom container: route through the 0x613/0x614 VIP override path.
+        # Modified/custom container: route through the 0x613/0x614 VIP XCP RAM-write path.
         args.append("--modified")
     # A dashboard restart must never kill a write mid-package (observed: SIGTERM 39 s in,
     # no finally -> session not closed, keepalive not restarted). So the script runs in
@@ -211,7 +211,7 @@ async def run_can0_cal(mode: str, package_dir: Path, slots: list[str] | None = N
 # --- DPS Type4 write workflow descriptor (doc-grounded, never auto-fired) --------
 # research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md:209-262.
 DPS_WRITE_WORKFLOW = {
-    "name": "DPS Type4 custom-calibration write (CAN613/614 VIP-RAM bypass)",
+    "name": "DPS Type4 custom-calibration write (CAN613/614 VIP-RAM write, over XCP)",
     "destructive": True,
     "reversible": "overwrites a calibration slot; keep the pinned stock container as recovery payload",
     "offline_validation": "caltool ingest (digest_ok) + caltool pack --template (digest OK)",
@@ -228,7 +228,7 @@ DPS_WRITE_WORKFLOW = {
         {"n": 4, "phase": "prog-prep", "uds": "31 01 FF 01 ; 31 01 02 1E ; 10 02",
          "detail": "FF01 precheck, 021E VIP pass-through, DTC logging off, normal comm off, "
                    "then programming session 10 02."},
-        {"n": 5, "phase": "vip-ram-bypass", "bus": "CAN 0x613->0x614 (XCP-style, no SecurityAccess)",
+        {"n": 5, "phase": "vip-ram-xcp-write", "bus": "CAN 0x613->0x614 (XCP-style, no SecurityAccess)",
          "detail": "CONNECT FF 0C.. ; save words at FEBF0BF8/FEBF0BFC (read, were 0); "
                    "write FEBF0BF8=A5163829, FEBF0BFC=5AE9C7D6 (validated-SBA-ticket markers); "
                    "verify by readback. Commands: F6 SET_MTA, F5 UPLOAD, F0 DOWNLOAD."},

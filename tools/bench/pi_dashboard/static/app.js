@@ -1458,7 +1458,7 @@ function renderCalDetect(r) {
   const anyMod = r.entries.some(e => !e.genuine);
   wrap.innerHTML = `
     <p class="hint">${esc(r.source)} — ${r.entries.length} slot(s) detected. Pick which to write${
-      anyMod ? ' <b>(modified module present → the write uses the 613/614 VIP override path)</b>' : ""}.</p>
+      anyMod ? ' <b>(modified module present → the write uses the 613/614 VIP XCP RAM-write path)</b>' : ""}.</p>
     <div class="cal-slot-list">${rows}</div>
     ${unrec}
     <div class="btnrow" style="margin-top:10px">

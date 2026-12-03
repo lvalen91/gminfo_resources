@@ -965,7 +965,7 @@ async def cal_workflow():
 # The live write and its F182 verify are delegated to the single proven implementation,
 # bench_can/calibration_write_can0.py (see calibration.run_can0_cal): one programming
 # session for the whole package, 4093-byte TransferData blocks for a genuine/stock write
-# (no CAN 0x613/0x614), or the 0x613/0x614 VIP override path for a modified container. The
+# (no CAN 0x613/0x614), or the 0x613/0x614 VIP XCP RAM-write path for a modified container. The
 # write path is decided from the uploaded bytes (stock hash-match => genuine), never a UI
 # toggle. The 613/614 TEST endpoint below is a separate, read-only link check, and also
 # runs as the write's own pre-flight health check.
@@ -985,7 +985,7 @@ async def cal_write_test():
 # --- upload staging: the write's primary input is an upload (a .zip or individual module
 # files), each identified by its GM part-number filename. Detection cross-references the
 # part number -> slot map (ltz_ref.slot_for_part); the file's own bytes decide genuine
-# (hash-matches the stock reference) vs modified (does not, -> 0x613/0x614 override path).
+# (hash-matches the stock reference) vs modified (does not, -> 0x613/0x614 XCP RAM-write path).
 # Staged packages live in-memory keyed by a stage id until a plan consumes them.
 _CAL_STAGES: dict[str, dict] = {}
 CAL_STAGE_TTL = 1800.0  # seconds
@@ -1094,7 +1094,7 @@ async def cal_write_plan(body: CalPlanBody):
 
     `slots` restricts the write to a subset of the detected slots (omit for all). The write
     path (genuine stock vs 0x613/0x614 modified) is decided by the staged bytes, not here -
-    if any selected module is modified the whole package write uses the override path."""
+    if any selected module is modified the whole package write uses the XCP RAM-write path."""
     _gc_cal_stages()
     stage = _CAL_STAGES.get(body.stage_id)
     if stage is None:
@@ -1121,7 +1121,7 @@ async def cal_write_plan(body: CalPlanBody):
                                   payload={"entries": plan_entries, "genuine": package_genuine}),
             "entries": [{"slot": e["slot"], "part": e["part"],
                          "kind": "stock" if e["genuine"] else "modified"} for e in entries],
-            "write_path": "genuine" if package_genuine else "modified (0x613/0x614 override)",
+            "write_path": "genuine" if package_genuine else "modified (0x613/0x614 XCP write)",
             "will_do": (f"613/614 VIP link pre-flight check, then one programming session for all "
                         f"{len(entries)} slot(s): 10 01/10 03/27 01/27 02/31 01 FF01/31 01 021E/"
                         f"85 02/28 03 01/10 02 once -> per slot 34/36/37/22 F0F1 ({path_desc}) -> "
@@ -1162,7 +1162,7 @@ async def cal_write_execute(body: ExecuteBody):
         # Pre-flight: the non-destructive 0x613/0x614 VIP dev-link health check (the same
         # connect + save + verify-readback the standalone test runs), while the keepalive is
         # still up. Informational for a genuine write (which never touches 0x613/0x614) and a
-        # link pre-check for a modified write (whose override path does). It does NOT gate the
+        # link pre-check for a modified write (whose XCP RAM-write path does). It does NOT gate the
         # write - the write script does its own 0x613/0x614 handling when genuine=False.
         preflight = await asyncio.to_thread(calibration.cal_write_test)
         write = await calibration.run_can0_cal("package", package_dir, slots, genuine=genuine)

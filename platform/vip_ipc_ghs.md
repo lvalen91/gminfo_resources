@@ -154,8 +154,8 @@ Indexed groups sent VIP -> SoC at every boot (source text says 15 groups; only 4
 
 ### 2.5 Calibration-write pipeline is VIP-orchestrated but SoC-collaborative [C 2026-12-02, bench]
 
-A full 14-slot custom calibration write (`cal.write`, `0x613/0x614` header-verifier override
-path for modified containers) was captured on the RX-only VIP debug UART (pin 10 / `/dev/ttyS1`,
+A full 14-slot custom calibration write (`cal.write`, `0x613/0x614` XCP header-verifier RAM-write
+for modified containers) was captured on the RX-only VIP debug UART (pin 10 / `/dev/ttyS1`,
 115200) over the whole operation. Evidence: [`../research/eeprom-calibration/vip_uart_cal_write_20261202.log`](../research/eeprom-calibration/vip_uart_cal_write_20261202.log)
 (filtered from the 2723-line raw capture). The write is **not** a VIP-local store operation — the
 VIP is the CAN diagnostic front-end and orchestrator, but it streams the calibration to the SoC

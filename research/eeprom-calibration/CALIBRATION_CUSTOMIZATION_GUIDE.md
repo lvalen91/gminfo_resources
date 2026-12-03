@@ -12,7 +12,7 @@ tested so far.
 **Does NOT live here:** the per-slot `OverrideValue` catalogs (owned by `CALIBRATION_SLOT_MAP.md`),
 the signed-container format and verification mechanics (owned by
 [`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`](GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md)), the
-scoped CAN613/614 VIP-RAM bypass procedure and its chronological trial log (owned by the workflow
+scoped CAN613/614 VIP-RAM write procedure (the VIP's ASAM XCP interface) and its chronological trial log (owned by the workflow
 doc), and the checksum/container-edit byte mechanics (owned by
 [`CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md`](CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md)). This page
 is a reading of those four, not a fifth independent source.
@@ -72,7 +72,7 @@ does:
 - `ADASIS` — ADAS data interface
 
 Every trial logged in §1 edited a CalID that already existed inside a **shipped** override package;
-the CAN613/614 RAM-bypass method was proven against exactly that situation. Constructing a brand-new
+the CAN613/614 RAM-write method (over XCP) was proven against exactly that situation. Constructing a brand-new
 override against a CalID from one of these never-shipped groups is a materially different
 experiment: there's no evidence the radio's application layer even has an exercised code path for
 it, and given what these groups are named for, an unexpected result would land on chime/alert/
@@ -135,7 +135,7 @@ independently re-derived from scratch by a second agent as a check. Confirmed:
 **Practical upshot:** compiling a brand-new, well-formed override for any of the ~215 CalDef groups
 — including ones never shipped in any package on this vehicle — is a solved problem at the XML/
 container layer. The signature is not, and was never attempted here (see `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`
-and the CAN613/614 bypass in the workflow doc for that separate, already-documented obstacle). The
+and the CAN613/614 XCP RAM-write path in the workflow doc for that separate, already-documented obstacle). The
 risk triage in §§2–3 above is unchanged by any of this — knowing the formula doesn't tell you what a
 new override does once applied, and the never-shipped chime/safety groups are exactly as untested as
 before.
@@ -145,7 +145,7 @@ before.
 - [`CALIBRATION_SLOT_MAP.md`](CALIBRATION_SLOT_MAP.md) — full per-slot `OverrideValue` catalog, slot
   encoding, live-storage architecture.
 - [`DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md) — the
-  chronological trial log and the CAN613/614 bypass mechanism these recommendations are read from.
+  chronological trial log and the CAN613/614 XCP RAM-write mechanism these recommendations are read from.
 - [`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`](GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md) — signed
   container format and verification mechanics.
 - [`CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md`](CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md) —
