@@ -22,9 +22,13 @@ Two differences from ELK:
     and hash-match it against the pinned stock reference. --modified is passed to the subprocess
     only when a selected member does NOT hash-match stock (its write then routes through the
     0x613/0x614 VIP header-verifier override path for modified/custom containers).
-  * a cal write does NOT reboot the SoC -- the radio stays up. So, unlike elk.enter, the keepalive
-    is NOT stopped under the lease and there is NO deenergize: releasing the lease resumes the
-    keepalive and the bench returns to its prior energized state.
+  * cal.write issues no ECUReset of its own (unlike elk.enter), so the keepalive is NOT stopped
+    under the lease and there is NO deenergize: releasing the lease resumes the keepalive. But the
+    radio does NOT stay up -- a full write ends with the VIP's OWN coordinated apply-reset
+    (IPC_ID_RequestEmergencyUnmount -> ShutdownType 2 -> VIP software reset; see
+    platform/vip_ipc_ghs.md 2.5, bench-captured 2026-12-02). The SoC reboots, re-reads the new
+    calibration (GetCal 0..14), then powers down unless a Run power mode is held -- so after a write
+    re-energize and assert power.repeat mode=run to bring it back to the home screen.
 
 Ops:
   cal.test     non-destructive 0x613/0x614 VIP dev-link health check (calibration_write_can0.py
@@ -190,8 +194,10 @@ class CalCoordinator(Coordinator):
         return ("cal.test (613/614 VIP dev-link health check) and cal.verify (F182 readback) are "
                 "non-destructive; cal.write is a DESTRUCTIVE persistent calibration flash + F182 "
                 "verify. All take the core's exclusive lease (keepalive pauses) and run "
-                "calibration_write_can0.py --no-lock off-loop; the SoC is NOT rebooted (stays "
-                "energized). cal.preview classifies a package (genuine vs 0x613/0x614-override "
+                "calibration_write_can0.py --no-lock off-loop; cal.write issues no ECUReset of its "
+                "own, but a full write ends with the VIP's own apply-reset (see vip_ipc_ghs 2.5) so "
+                "the SoC reboots and needs re-energize + Run power mode to return. cal.preview "
+                "classifies a package (genuine vs 0x613/0x614-override "
                 "modified) in-process with no bus. cal.erase is a DESTRUCTIVE calibration clear "
                 "(RID 0249 clearAllOverrides: 10 03 / 27 01 / 27 02 / 31 01 02 49) that reverts ALL "
                 "14 slots to base part 70008 -- the radio then boots to NoCalibration(0xE); it is "
@@ -391,8 +397,9 @@ class CalCoordinator(Coordinator):
                         modified: bool = False, slots: list[str] | None = None) -> dict:
         """YIELD the exclusive lease to the calibration_write_can0.py subprocess (keepalive pauses),
         run it, read its JSON result file, then release the lease (the async CM guarantees release
-        even on error/timeout). No reboot and NO quiesce hook: the radio stays up, so the keepalive
-        simply resumes when the lease releases.
+        even on error/timeout). This op issues no ECUReset and no quiesce hook, so the keepalive
+        simply resumes when the lease releases; a full write still ends with the VIP's own
+        apply-reset (vip_ipc_ghs 2.5), so the SoC itself reboots afterward.
 
         Returns {ok, result|error, argv, stderr, rc, leased}. `leased` is False only if we could not
         take the bus (no manager) -- then no subprocess ran and nothing was sent."""
@@ -458,9 +465,11 @@ class CalCoordinator(Coordinator):
         HERE from the package bytes (not an arg): --modified is passed to the subprocess only when a
         selected member does not hash-match stock. Accepts either a package_dir or a single
         `container` file -- an individual slot write does NOT need a full package. Lease-wrapped for
-        the whole write (the staged single-file temp dir lives for the whole lease); the SoC is NOT
-        rebooted, so no keepalive stop and no deenergize -- releasing the lease resumes the keepalive
-        and the bench stays energized."""
+        the whole write (the staged single-file temp dir lives for the whole lease); this op does no
+        keepalive stop and no deenergize -- releasing the lease resumes the keepalive. A full write
+        then ends with the VIP's own apply-reset (vip_ipc_ghs 2.5): the SoC reboots and re-reads the
+        new calibration, then needs re-energize + Run power mode (power.repeat mode=run) to return to
+        the home screen."""
         with self._as_package_dir(package_dir, container) as pdir:
             c = self._classify(pdir, only=slots)
             modified = c["ok"] and not c["genuine"]

@@ -8,6 +8,11 @@
               it with the radio.wake startup window (ends on detection, capped); then START the
               0x53B keepalive, which holds the SoC awake. -> energized. If the radio does not
               answer, nothing is left transmitting: back to idle, with the reason.
+              The FIRST action once the keepalive is started is the automatic CAN time-sync
+              (auto_timesync, default ON): a host-time timesync.TimeSyncInjector window on the
+              co-send lane (it never pauses the keepalive). It is part of the keepalive start,
+              so it runs before energize returns and before any set-state op or restore step.
+              A time-sync that cannot be started never fails the energize.
 
   energized   the keepalive is running. Only now are the set-state ops accepted: engine power
               mode (one-shot or repeat, 0x284) and driver door (one-shot, 0x4DA) -- verified
@@ -46,7 +51,7 @@ class NotEnergized(RuntimeError):
 
 class Lifecycle:
     def __init__(self, manager, state, wake, power, doors, desired, get_profile,
-                 on_change=None) -> None:
+                 on_change=None, *, timesync=None, auto_timesync: bool = True) -> None:
         self.manager = manager
         self.state_store = state
         self.wake = wake
@@ -55,6 +60,10 @@ class Lifecycle:
         self.desired = desired
         self.get_profile = get_profile
         self.on_change = on_change
+        self.timesync = timesync              # TimeSyncInjector, or None (no auto time-sync)
+        self.auto_timesync = bool(auto_timesync)
+        self.last_timesync: dict | None = None  # outcome of the last automatic time-sync start
+        self._auto_timesync_wt: float | None = None   # started_wt of the window WE started
 
         self.state = IDLE
         self.since_wt = round(time.time(), 3)
@@ -88,6 +97,8 @@ class Lifecycle:
                 "keepalive": self.manager._keepalive_label(),
                 "radio_responding": self.manager.radio_responding(),
                 "last_energize": self.last_energize,
+                "auto_timesync": {"enabled": self.auto_timesync and self.timesync is not None,
+                                  "last": self.last_timesync},
                 "auto_restore": self.desired.status(), "restore": self.restore_result}
 
     def _publish(self) -> None:
@@ -120,9 +131,48 @@ class Lifecycle:
                 return False
             await asyncio.sleep(0.05)
 
+    async def _keepalive_started(self, auto_timesync: bool | None) -> dict | None:
+        """The keepalive has just been started: kick off the automatic time-sync FIRST, before
+        anything else is layered on top of it. Host time, the injector's own window/period
+        defaults, co-send lane (a tick is held while a keepalive frame is outstanding, so the
+        keepalive is never disturbed). An earlier AUTOMATIC window still running is replaced
+        (injector semantics); a window the user started explicitly with time.set (it holds at
+        idle until the bench is energized) is left as it is -- time.set keeps doing what it did.
+        Never fatal: any failure is recorded and returned, the energize carries on."""
+        want = self.auto_timesync if auto_timesync is None else bool(auto_timesync)
+        if not want or self.timesync is None:
+            self.last_timesync = None
+            return None
+        at = round(time.time(), 3)
+        try:
+            cur = self.timesync.status()
+            if cur.get("running") and cur.get("started_wt") != self._auto_timesync_wt:
+                out = {"ok": True, "at_wt": at, "started": False,
+                       "kept": "an explicit time.set window is already running",
+                       **{k: cur[k] for k in ("utc", "local", "ids", "window_s", "period_s")
+                          if k in cur}}
+                self.last_timesync = out
+                return out
+            r = await self.timesync.start()
+            self._auto_timesync_wt = r.get("started_wt")
+            out = {"ok": bool(r.get("ok")), "at_wt": at, "started": bool(r.get("ok")),
+                   **{k: r[k] for k in ("first", "utc", "local", "ids", "window_s", "period_s")
+                      if k in r}}
+            if not out["ok"]:
+                out["error"] = r.get("error") or "time-sync not started"
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 -- a time-sync failure never fails the energize
+            out = {"ok": False, "at_wt": at, "error": f"{type(e).__name__}: {e}"}
+        self.last_timesync = out
+        return out
+
     async def energize(self, *, wake: bool = True, duration: float = prof.STARTUP_WINDOW_S,
-                       hold_after: float | None = None, probe: float = PROBE_S) -> dict:
-        """Wake the radio if it is not responding, then start the keepalive. Runs to the end."""
+                       hold_after: float | None = None, probe: float = PROBE_S,
+                       auto_timesync: bool | None = None) -> dict:
+        """Wake the radio if it is not responding, then start the keepalive and, as its first
+        action, the automatic time-sync (auto_timesync=None follows the configured default;
+        True/False overrides it for this call). Runs to the end."""
         mgr = self.manager
         async with self._lock:
             if self.energized:
@@ -152,16 +202,21 @@ class Lifecycle:
                                 f"({wake_result.get('result')})", t0, wake_result)
                         how = "woke"
                 mgr.start_keepalive()
+                # FIRST action of a running keepalive; skipped if it did not come up (e.g. the
+                # link is down), and never reached on any of the failure returns above.
+                ts = await self._keepalive_started(auto_timesync) \
+                    if mgr.keepalive_running else None
             except asyncio.CancelledError:
                 await mgr.stop_keepalive()
                 self._set(IDLE)
                 raise
             self.last_energize = {"ok": True, "via": how, "at_wt": round(time.time(), 3),
                                   "took_s": round(time.monotonic() - t0, 2),
-                                  "wake": _brief(wake_result)}
+                                  "wake": _brief(wake_result), "timesync": ts}
             self._set(ENERGIZED, via=how)
             self._changed()
-            return {"ok": True, "via": how, "wake": _brief(wake_result), **self.status()}
+            return {"ok": True, "via": how, "wake": _brief(wake_result), "timesync": ts,
+                    **self.status()}
 
     def _energize_failed(self, why: str, t0: float, wake_result: dict | None = None) -> dict:
         self.last_energize = {"ok": False, "error": why, "at_wt": round(time.time(), 3),

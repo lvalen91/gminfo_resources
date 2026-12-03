@@ -36,9 +36,30 @@ subprocess-spawning dashboard. **Two processes, two systemd units:**
 | state / op | what happens |
 |---|---|
 | **idle** (default, and after every start) | The daemon owns `can0` (link UP) and runs the observer + decoder. **No keepalive, no frame of any kind.** `can.wire` reads `idle`; `can.rx.radio_responding` still tells you — without transmitting — whether the radio's own frames are arriving. |
-| **`energize`** | If the radio is not already responding (≥ 3 of its frames in the last second, listened for up to 1.5 s), wake it with the `radio.wake` startup window (ends on detection, `duration` = cap). Then **start the keepalive**. If the radio does not answer, nothing is left transmitting: back to idle with the reason. `wake=false` (or `keepalive.start`) skips the wake step. |
+| **`energize`** | If the radio is not already responding (≥ 3 of its frames in the last second, listened for up to 1.5 s), wake it with the `radio.wake` startup window (ends on detection, `duration` = cap). Then **start the keepalive** and, as its **first action**, the **automatic CAN time-sync** (see below). If the radio does not answer, nothing is left transmitting: back to idle with the reason (and no time-sync is started). `wake=false` (or `keepalive.start`) skips the wake step. |
 | **energized** | The keepalive holds the SoC. Only now are the **set-state** ops accepted: `power.send` / `power.repeat.start` (`0x284`) and `door.send` (`0x4DA`) — verified frames only. At idle they come back `{ok:false, requires:"energized"}`, nothing sent. |
 | **`deenergize`** | Stop the power-mode repeat and forget the mode, cancel a wake in flight, stop the keepalive → idle. `keepalive.stop` is the same op: *energized* **is** *the keepalive is running*, so there is no state in which a repeat transmits with the keepalive off. |
+
+### Automatic time-sync on keepalive start (default ON)
+Whenever the keepalive starts — `energize`, `keepalive.start`, or the auto-restore re-energize —
+the lifecycle's first action is to start a CAN time-sync window, exactly what a bare `time.set`
+does: host time, **advancing** `0x535` UTC + `0x534` local, the injector's default 120 s window at
+0.3 s. It runs before `energize` returns and before any set-state op or restore step (power mode,
+door). It is the same `TimeSyncInjector` on the co-send lane, so it never pauses the keepalive (a
+tick is held while a keepalive frame is outstanding or the lease is held).
+
+- The outcome is in the `energize` result and `lifecycle.status` → `last_energize.timesync` /
+  `auto_timesync: {enabled, last}`; progress is `time.status` as usual, `time.stop` ends it early.
+- **Never fatal:** a time-sync that cannot be started is recorded (`timesync.ok:false`) and the
+  energize carries on. A failed energize (back to idle) starts none. An `energize` on an
+  already-energized bench is a no-op and does not re-trigger it.
+- An earlier automatic window still running is replaced; a window you started yourself with
+  `time.set` (e.g. a target time set while idle, held until energized) is **kept**, not replaced.
+- **Disable:** `--no-auto-timesync` on the daemon, or `PIBENCH_AUTO_TIMESYNC=off` in the unit; per
+  call, `energize timesync=false` / `keepalive.start timesync=false` (`timesync=true` forces it
+  for one call when the default is off).
+- The radio-side preconditions are those of `time.set` (`auto_time=1`, VALID calibration); see
+  `platform/can_datetime_and_clock.md`.
 
 ### Restart / power-loss visibility
 A restart drops the bench back to idle, so it must be impossible to miss. `status.summary` is the
@@ -267,9 +288,9 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `ping` | — | `{pong, version}` |
 | `status` | — | `{summary, lifecycle, daemon, state, can, decode, power_mode, door, profile, resources}` |
 | `lifecycle.status` | — | `{summary, state, via, keepalive, radio_responding, last_energize, auto_restore, restore, daemon}` |
-| `energize` | `wake?` (default true), `duration?` (wake cap, s), `hold_after?`, `wait?` | wake-if-needed + start the keepalive; returns at once unless `wait=true` |
+| `energize` | `wake?` (default true), `duration?` (wake cap, s), `hold_after?`, `wait?`, `timesync?` (default: the daemon's auto-timesync setting, ON) | wake-if-needed + start the keepalive + auto time-sync (first action of the keepalive start); returns at once unless `wait=true` |
 | `deenergize` | — | stop repeat + mode + keepalive → idle |
-| `keepalive.start` / `keepalive.stop` | — | energize without the wake step / same as `deenergize` |
+| `keepalive.start` / `keepalive.stop` | `timesync?` (start only) | energize without the wake step (auto time-sync included) / same as `deenergize` |
 | `lifecycle.ack` | — | clear the unacknowledged-restart flag |
 | `autorestore.status` / `.enable` / `.disable` / `.clear` | — | the opt-in restore-after-restart setting and its saved setup |
 | `door.states` | — | catalog of the verified `0x4DA` door states, with the risk note |
@@ -283,7 +304,7 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `power.repeat.stop` | — | stop it (idempotent; never transmits) |
 | `power.repeat.status` | — | the current `power_mode` state |
 | `power.send` | `mode` | one co-send of a verified mode's frame; same refusal + energized rule |
-| `time.set` | `utc?` / `local?` (ISO or `now`; `local=none` for UTC-only), `window?` (s, default 120), `period?` | CAN time-sync: co-send **advancing** `0x535` UTC + `0x534` local to set the AAOS clock + timezone (bench-proven). Defaults to host time. Co-send lane; held when not energized. See `platform/can_datetime_and_clock.md` |
+| `time.set` | `utc?` / `local?` (ISO or `now`; `local=none` for UTC-only), `window?` (s, default 120), `period?` | CAN time-sync: co-send **advancing** `0x535` UTC + `0x534` local to set the AAOS clock + timezone (bench-proven). Defaults to host time. Co-send lane; held when not energized. Also started automatically (host time, defaults) whenever the keepalive starts — see *Automatic time-sync on keepalive start*. See `platform/can_datetime_and_clock.md` |
 | `time.status` / `time.stop` | — | the current `timesync` state / stop the injection |
 | `resources` | — | the owned-vs-coordinated table |
 | `can.cosend` | `id` (hex), `data` (hex), `ext?` | co-send result |

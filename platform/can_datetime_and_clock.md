@@ -76,7 +76,7 @@ holds (it is anchored to `elapsedRealtime`), and the source updates may stop. To
 time, set `base_utc` to the host's current UTC.
 
 Bench encoder (Python, SocketCAN) is `~/adv_inject.py` on the Pi; the `0x535` field packer
-is in §2. Proposed pibench op: §7.
+is in §2. pibench op `time.set` (implemented): §7; op table in `../pibench/README.md`.
 
 ---
 
@@ -291,6 +291,16 @@ wired into the daemon as **`time.set` / `time.status` / `time.stop`**:
   (`auto_time=1`, VALID calibration) rather than enforcing them.
 - Zero-guessing: the frame ids and calendar layout are the bench-verified decode's inverse. 12 unit
   tests in `pibench/core/test_timesync.py`.
+
+**Automatic on keepalive start (default ON).** The same injector is also started by the pibench
+lifecycle as the first action whenever the keepalive starts (`energize`, `keepalive.start`, and the
+auto-restore re-energize): host time, advancing `0x535` + `0x534`, default window/period, before
+`energize` returns and before any power-mode / door restore step. It is non-fatal (a start failure
+is recorded, the energize continues), is not started when an energize fails back to idle, and
+leaves an explicitly started `time.set` window in place. Disable with `--no-auto-timesync` /
+`PIBENCH_AUTO_TIMESYNC=off`, or per call with `timesync=false`. `time.set` / `time.status` /
+`time.stop` are unchanged. Unit tests: `pibench/core/test_lifecycle_timesync.py`. Not yet run
+live (virtual bus + unit tests only).
 
 This supersedes the unreliable ADB time-set: no USB, no T1, no UDS. ctl:
 `python -m pibench.core.ctl time.set` (sync to host now) or

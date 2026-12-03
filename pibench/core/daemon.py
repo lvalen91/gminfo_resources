@@ -134,7 +134,9 @@ class Daemon:
                     "radio.wake startup window if needed + 0x53B keepalive; explicit 0x284 "
                     "power-mode send/repeat and 0x4DA door send on the co-send lane; CAN "
                     "time-sync (time.set: advancing 0x535 UTC + 0x534 local sets the AAOS clock "
-                    "and timezone, bench-proven) also on the co-send lane",
+                    "and timezone, bench-proven) also on the co-send lane, started "
+                    "automatically as the first action of every keepalive start unless "
+                    "auto-timesync is off",
             "adb": "coordinated (subprocess): " + self.coordinators["adb"].describe(),
             "t1": "coordinated (dumpcap subprocess): " + self.coordinators["t1"].describe(),
             "elk": "coordinated (libusb subprocess); daemon YIELDS the can0 lease: "
@@ -170,6 +172,8 @@ class Daemon:
                 kw["duration"] = float(req["duration"])
             if req.get("hold_after") is not None:
                 kw["hold_after"] = float(req["hold_after"])
+            if req.get("timesync") is not None:      # per-call override of auto_timesync
+                kw["auto_timesync"] = _truthy(req.get("timesync"))
             if kw["wake"] and not _truthy(req.get("wait")):
                 return self.lifecycle.energize_start(**kw)      # a wake can take up to the cap
             return await self.lifecycle.energize(**kw)
@@ -364,8 +368,10 @@ class Daemon:
     async def _cal_write(self, req: dict) -> dict:
         """DESTRUCTIVE persistent calibration write. Gated here, in order, exactly like elk.enter
         (it is at least as dangerous -- a persistent flash write). The lease-wrapped subprocess
-        lives in the cal coordinator. Unlike ELK there is NO reboot: the radio stays up, so no
-        deenergize -- releasing the lease resumes the keepalive and the bench stays energized."""
+        lives in the cal coordinator. Unlike ELK this op issues no ECUReset, so no deenergize --
+        releasing the lease resumes the keepalive. The radio does NOT stay up, though: a full write
+        ends with the VIP's own apply-reset (vip_ipc_ghs 2.5), so the SoC reboots and needs
+        re-energize + Run power mode afterward."""
         package_dir = str(req.get("package_dir") or "") or None
         container = _cal_container(req)
         slots = _slots(req)
@@ -623,7 +629,9 @@ class Daemon:
         self.doors = doors_mod.DoorControl(self.manager, self.state)
         self.lifecycle = Lifecycle(self.manager, self.state, self.wake, self.power, self.doors,
                                    self.desired, lambda: self.profile,
-                                   on_change=self._notify_status)
+                                   on_change=self._notify_status,
+                                   timesync=self.timesync,   # auto time-sync on keepalive start
+                                   auto_timesync=bool(getattr(a, "auto_timesync", True)))
         self.state.set("daemon", self.runstate.status())
         return start
 
@@ -689,6 +697,7 @@ class Daemon:
         # NOT lifecycle.deenergize(): that would record "idle" as the desired setup. Stopping
         # the daemon is not the user changing their mind -- just stop the transmitters.
         for label, step in (("power-mode repeat", self.power._halt if self.power else None),
+                            ("time-sync", self.timesync._halt if self.timesync else None),
                             ("wake", self.wake.cancel if self.wake else None),
                             ("keepalive", self.manager.stop_keepalive if self.manager else None),
                             ("ipc", self.ipc.close if self.ipc else None),
@@ -808,6 +817,7 @@ class Daemon:
                   {"error": e.get("error"), "wake": e.get("wake"), "lifecycle": lc.state,
                    "frames_sent_by_wake": self.backend.sent - s0})
             # "just start the keepalive": energized without the wake step
+            ts_after_failed = self.timesync.status()
             k = await self.dispatch("keepalive.start", {})
             check("keepalive_start_energizes_without_wake",
                   k.get("ok") is True and k.get("via") == "keepalive-only"
@@ -827,6 +837,23 @@ class Daemon:
                   and self.state.get("lifecycle", {}).get("state") == "energized",
                   {"via": e.get("via"), "wake": e.get("wake"), "lifecycle": lc.state,
                    "keepalive": mgr.stats()["keepalive"]})
+
+        # the keepalive start kicked off the automatic time-sync as its FIRST action (host time,
+        # advancing 0x535 + 0x534, co-send lane); a FAILED energize started none. The window is
+        # then stopped so the exact co-send accounting of the checks below stays isolated.
+        ats = (k if no_ack else e).get("timesync") or {}
+        tss = self.timesync.status()
+        check("keepalive_start_auto_timesync_first",
+              ((ats.get("ok") is True and ats.get("started") is True
+                and ats.get("ids") == ["535", "534"] and tss.get("running") is True
+                and lc.status()["auto_timesync"]["enabled"] is True
+                and (lc.last_energize or {}).get("timesync") == ats)
+               if lc.auto_timesync else          # --no-auto-timesync: none may be started
+               (not ats and tss == {"running": False}))
+              and (not no_ack or ts_after_failed == {"running": False}),
+              {"timesync": ats, "running": tss.get("running"),
+               "after_failed_energize": ts_after_failed if no_ack else "n/a"})
+        await self.dispatch("time.stop", {})
 
         if no_ack:
             # 1) silent bus: the first frame must time out its echo and be SKIPPED, not confirmed
@@ -1109,6 +1136,7 @@ class Daemon:
             await asyncio.sleep(0.2)
             wake_before = dict(self.wake.last)
             e2 = await self.dispatch("energize", {"wait": "true"})
+            await self.dispatch("time.stop", {})     # auto time-sync: keep the counts isolated
             self.backend.radio_off()
             check("energize_skips_wake_when_radio_responding",
                   e2.get("ok") is True and e2.get("via") == "already-responding"
@@ -1212,6 +1240,7 @@ class Daemon:
         setup), optionally leaving the clean-stop marker; then the same start path runs again
         over the same state dir: classify the previous run, build fresh objects, restore."""
         await self.power._halt()
+        await self.timesync._halt()
         await self.wake.cancel()
         await self.manager.stop_keepalive()
         if clean:
@@ -1304,9 +1333,14 @@ def build_parser() -> argparse.ArgumentParser:
                         "missing/bad file just disables decoding")
     p.add_argument("--no-decode", action="store_true",
                    help="do not start the signal decoder (raw frames only)")
+    p.add_argument("--no-auto-timesync", dest="auto_timesync", action="store_false",
+                   help="do not start the CAN time-sync automatically when the keepalive starts "
+                        "(default: on; $PIBENCH_AUTO_TIMESYNC=off also disables it)")
     p.add_argument("--no-require-digest", dest="require_digest", action="store_false",
                    help="accept a profile whose digest differs from the pinned reference")
-    p.set_defaults(require_digest=True)
+    p.set_defaults(require_digest=True,
+                   auto_timesync=os.environ.get("PIBENCH_AUTO_TIMESYNC", "").lower()
+                   not in ("off", "0", "false", "no"))
     return p
 
 
