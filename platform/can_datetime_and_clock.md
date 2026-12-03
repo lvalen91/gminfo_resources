@@ -1,0 +1,314 @@
+# CAN date/time and the radio clock
+
+How the GM Info 3.7 radio (gminfo37, Y175 bench) gets and keeps its wall clock, and the
+**bench-confirmed** result that the AAOS date/time can be set **over CAN alone** by the UTC
+calendar frame `0x535`. Covers the four time-related CAN IDs, the VIP→AAOS path, the AAOS-side
+acceptance logic (the `TimeVerifier` rule that was the key), the preconditions, and a full bench
+test log including the negatives.
+
+Provenance markers follow the repo convention: **[C]** directly verified (bench observation or
+firmware disassembly), **[?]** inferred / unresolved. Native addresses are ELF virtual addresses in
+the build named. Source material is in
+[`../research/datetime/`](../research/datetime/): the Y175 VIP CAN-receive decode
+(`Y175_vip_can_datetime_decode.txt`) and the Y181B AAOS-side analysis
+(`Y181B_aaos_datetime_analysis.txt`).
+
+---
+
+## 0. Headline result (bench-confirmed 2026-12-02)
+
+**A CAN frame can set the AAOS wall clock.** Injecting `0x535` (UTC vehicle calendar) with an
+**advancing** timestamp drove the Android system clock from the `2024-06-27` RTC default to the
+injected value and tracked it second-for-second (observed `2029-06-15 08:30:58` → `08:31:18`). The
+set is **strictly CAN** — no ADB and no UDS are part of setting the time. [C 2026-12-02, bench]
+
+Two further results the same day [C 2026-12-02, bench]:
+
+- **Real time + timezone set over CAN.** Injecting live host UTC on `0x535` *and* host local on
+  `0x534` set the clock to the real time (`2026-12-03 02:40 UTC`, `17:40 AKST`) and the radio
+  **inferred the timezone** `America/Anchorage` (UTC−9) from the `0x534 − 0x535` offset
+  (`auto_time_zone=1`). The stale-`tzdata 2023a` caveat (§6) did **not** block the offset-inference
+  path. The set **held** after injection stopped (it is anchored to `elapsedRealtime`).
+- **Updating an already-verified clock needs a re-trigger.** `TimeVerifier` *stops* consuming
+  updates once it accepts a sample, so a second value is ignored unless the source is re-triggered —
+  **toggle `auto_time` off→on while the new advancing value is injecting**. A fresh boot with no
+  verified sample takes the first value without a toggle. The toggle is an Android setting (ADB),
+  not a CAN step; a CAN-only set is complete for the fresh-boot case.
+
+The act of setting the clock needs only `0x535`. It depends on **two preconditions that are the
+radio's normal factory state**, not on any other message:
+
+1. **`auto_time=1`** — AAOS automatic-time ON. `SettingsProvider` ships this `true` by default. [C]
+2. **Trusted-time source = the vehicle path** — selected by calibration (`GPS_DATA_SOURCE` →
+   `ExternalOnStarGPS` / TCP_GPS), which activates `GmVehicleTimeSource`. Factory calibration already
+   selects this; with a wiped/empty calibration the source is not active and 0x535 is ignored. [C]
+
+On an untouched, factory-calibrated radio both are already satisfied, so **0x535 injection alone
+sets the clock**. On the bench we had disturbed both (wiped calibration, toggled `auto_time` off
+during earlier tests), so ADB + a full-calibration UDS write were used only to **restore normal
+state** — and ADB additionally only to *read back* the clock for verification (the display shows it
+anyway).
+
+### The one insight that unlocked it
+
+Every earlier injection failed because it used a **static** (frozen) timestamp. The AAOS
+`TimeVerifier` requires the UTC sample to **advance consistently with monotonic time** — *"an
+identical timestamp does not advance the counter"*; it needs five consistent assessments (or
+immediate agreement within 3000 ms of the RTC). A frozen timestamp is rejected outright; a timestamp
+that ticks with real time is accepted. [C — Y181B static analysis §3; bench-confirmed 2026-12-02]
+
+---
+
+## 1. Confirmed CAN time-set procedure
+
+Requirements (all four):
+
+1. Frame **`0x535`** (standard 11-bit, DLC 8), UTC calendar (layout in §2).
+2. **Advancing timestamp** — re-encode on every send so the carried time ticks with real time, e.g.
+   `inject = base_utc + (now - t0)`. Do **not** send a constant value.
+3. **`auto_time=1`** (Android automatic time on — factory default).
+4. **Vehicle trusted-time source active** — i.e. the real calibration, so `GmVehicleTimeSource` is
+   registered (factory default; a wiped/minimal calibration disables it).
+
+Procedure: assert the advancing `0x535` continuously (≈3–5 Hz) and hold through the verification
+window (≤120 s; immediate if within 3 s of the RTC). Once a sample is verified the clock syncs and
+holds (it is anchored to `elapsedRealtime`), and the source updates may stop. To set the **real**
+time, set `base_utc` to the host's current UTC.
+
+Bench encoder (Python, SocketCAN) is `~/adv_inject.py` on the Pi; the `0x535` field packer
+is in §2. Proposed pibench op: §7.
+
+---
+
+## 2. The four time-related CAN IDs
+
+All four are standard 11-bit IDs with an 8-byte payload. VIP_APP has **receive** descriptors for all
+four (Y175: `0x4AC34` local, `0x4AC28` UTC, `0x4B630` GPS, `0x4B06C` sync). B0 is the first data
+byte; bit 7 is a byte's MSB. In the "A + B" notation A holds the most-significant slice.
+
+Important: the VIP also **transmits** `0x534`/`0x535` as an outgoing broadcast of its own RTC (the
+VIP log "Date Time on CAN" at `0x9B000`). On the bench the VIP reported its RTC (`[J6_CDD] RTC
+Date/Time : 2024/6/27 …`) and ignored injected `0x534`/`0x535` *as RTC input* — the input path that
+matters is the AAOS-side consumption of the decoded UTC (§3), not the hardware RTC. [C]
+
+### 2.1 `0x534` local calendar / `0x535` UTC calendar
+
+Binary fields; year is relative to **2000**. Bench-confirmed against the worked example
+`0x535 = 0F 34 59 7E A3 C8 ED 12 → 2030-03-15 21:52:44` and by the successful live set.
+
+| Component | Value bits | Conversion | Per-component status bit |
+|---|---|---|---|
+| Year  | B0[6:0] + B1[7] | 2000 + raw | B0[7] |
+| Month | B4[3:0] | January = 1 | B4[4] |
+| Day   | B3[7:3] | day of month | B2[0] |
+| Hour  | B3[1:0] + B4[7:5] | binary hour | B3[2] |
+| Minute| B1[5:0] | binary minute | B1[6] |
+| Second| B2[6:1] | binary second | B2[7] |
+
+- The six per-component status bits were **0** in both reference examples and in the working
+  injection; the AAOS VHAL copies each to byte 3 of its decoded record. `computeUTCTime` requires an
+  available property (status 0). Consumer policy for 1 is unverified. [?]
+- On `0x535`, **B5[7] = `CellNWDateTimeAvl`** (cellular-network date/time availability). It feeds the
+  *local* source's availability; `computeUTCTime` (the UTC trusted source) reads the UTC property's
+  own status, not this bit. It is therefore **not** required for the UTC set. [C — Y181B §3]
+- `0x534` has no recovered VIP receive descriptor for B5–B7; on `0x535` the 23 bits after B5[7] have
+  none.
+
+Packer (what the bench injector sends for `0x535`):
+```
+B0 = (y >> 1) & 0x7F                      # y = year - 2000; B0[7]=status(0)
+B1 = ((y & 1) << 7) | (minute & 0x3F)     # B1[7]=year LSB; B1[6]=status(0)
+B2 = (second & 0x3F) << 1                 # B2[7],B2[0]=status(0)
+B3 = ((day & 0x1F) << 3) | ((hour>>3)&3)  # B3[2]=status(0)
+B4 = ((hour & 7) << 5) | (month & 0x0F)   # B4[4]=status(0)
+B5 = 0x80                                 # CellNWDateTimeAvl (optional for UTC set)
+B6 = B7 = 0
+```
+
+### 2.2 `0x26B` GPS navigation time
+
+VIP receive record `0x4B630`; `0xB64D2` reads the group; navigation routine `0x74E16` computes a
+calendar. **Year base is 2014** (different from the calendar frames).
+
+| Bits | Meaning |
+|---|---|
+| B0 + B1 + B2 + B3[7:5] | milliseconds since midnight (27-bit) |
+| B3[4:0] + B4[7:6] | year − 2014 (capped at 2099) |
+| B4[5:0] + B5[7:5] | day of year, Jan 1 = 0 (9-bit) |
+| B5[4], B5[3], B5[2] | time / day / year qualifiers — VIP converts only when **all three are 0** |
+
+B5[1:0], B6, B7 unmapped. Bench: injecting `0x26B` (valid, qualifiers 0) produced **no** clock
+change — consistent with §3: on this unit the trusted source is the UTC vehicle property, not the
+GPS-nav path, and the GPS path additionally depends on the CSM_GPS calibration mode. [C]
+
+### 2.3 `0x4A9` time synchronization
+
+VIP receive record `0x4B06C`. `TmSyncMsg = B0–B4` (unsigned big-endian 40-bit; the comparison VHAL
+multiplies by 100). Its unit and epoch are unverified, so no calendar can be derived; untested as a
+setter. Other fields on the frame are wheel-distance-per-rev and lighting flags (not time). [?]
+
+---
+
+## 3. The data path (CAN → AAOS clock)
+
+Two distinct VIP↔AAOS channels carry time; **they are different channels and must not be
+conflated**:
+
+```
+Vehicle UTC (set path, CONFIRMED):
+  CAN 0x535  ->  VIP decode  ->  GM VHAL UTC property 0x2141010A  (over IPC3, /dev/ipc/ipc3)
+             ->  CarPropertyManager -> GM SystemTimeHandler / GmVehicleTimeSource
+             ->  TimeVerifier (5 consistent advancing samples)  ->  TimeofDayService
+             ->  AlarmManager -> kernel wall clock
+             ->  RemoteClockManager -> rtcd -> VIP RA8900 RTC (write-back)
+
+Hardware RTC (read path):
+  VIP RA8900 (I2C 0x32)  ->  IPC logical channel 5 (/dev/ttyS1, libpal_tod)  ->  rtcd
+             ->  RTC cache; first accepted report can set the kernel wall clock
+```
+
+Key AAOS properties (Y181B VHAL): `UTC 0x2141010A` (vehicle→trusted UTC),
+`LOCAL_TIME 0x21410109`, `CELLULAR_NETWORK_DATE_AND_TIME_AVAILABLE 0x21201058`,
+`DATE_AND_TIME 0x2141015D` (AAOS→vehicle), `TIME_DISPLAY_FORMAT 0x21401059` (AAOS→vehicle).
+
+`TimeOfDayCalibrations.getTrustedTimeSource` maps `ExternalOnStarGPS → TCP_GPS`, internal GPS →
+`CSM_GPS`, none → `NONE`. The packaged `CalSets.db` joins `GPS_DATA_SOURCE=2 → ExternalOnStarGPS`
+(TCP_GPS), and **the bench/image `GPS_DATA_SOURCE` value is `2`** (= vehicle property UTC), so a
+**properly-calibrated radio is already configured for this source**; a wiped/minimal calibration is
+not. **In that mode `GmVehicleTimeSource` registers for UTC changes and reads property
+`0x2141010A`** — the consumer the set path relies on. The full AAOS-side source-selection table
+(`GPS_DATA_SOURCE` 0/1/2, the RDS path gated by `FM_RDS_Clocktime_enabled=0`, and the `auto_time_zone`
+half-hour-offset rounding that yields the zone id) is in
+[`../research/calibration-map/README.md`](../research/calibration-map/README.md) ("time" rules),
+which independently corroborates this. [C — Y181B §3; calibration-map README]
+
+### `TimeVerifier` acceptance (the rule that mattered)
+
+1. A valid sample opens a **120 000 ms** acceptance window. With no previously verified time,
+   agreement with the RTC within **3000 ms** permits immediate acceptance.
+2. Otherwise `TimeVerifier` takes a baseline and requires **five** subsequent consistent
+   assessments. **An identical timestamp does not advance the counter.** A difference ≥ 3000 ms from
+   the monotonic projection resets baseline and counter.
+3. A verified sample carries a UTC epoch and an `elapsedRealtime` anchor; once synced it holds and
+   source updates can stop. The 2-minute window is an acquisition rule, not a permanent poll.
+
+This is why the injected `0x535` **must tick**: a frozen value never accrues five consistent
+assessments and never matches the (2024) RTC, so it is permanently rejected.
+
+---
+
+## 4. Other clock writers (AAOS side, Y181B static analysis)
+
+Several components can change wall time after boot; the vehicle-UTC CAN path above is one. For
+completeness (all from `Y181B_aaos_datetime_analysis.txt`):
+
+- **rtcd** (`/vendor/bin/hw/rtcd`): reads the VIP RA8900 over IPC5; its first accepted report can
+  `settimeofday`, guarded by a build-time floor (`ro.build.date.utc`, `/system` mtime) and
+  `persist.sys.clockOffset`.
+- **`NewNetworkTimeUpdateService`**: GM-modified; its trusted-time factory returns **`GMTrustedTime`**,
+  which reads the GM **TimeofDay** Binder (`com.harman.timeofday`) rather than issuing an NTP request.
+  An available default network can trigger a refresh **without** supplying a network time. Wi-Fi
+  connectivity alone does not prove an internet NTP sample was received.
+- **time_detector / GNSS / telephony** suggestions: automatic-origin priority is
+  telephony → network → gnss; governs suggestions, not direct writes by rtcd / the GM service.
+- **AlarmManager** writers in device policy, provisioning, setup-wizard, GMSettings, etc. (gated by
+  `SET_TIME`).
+- **Manual mode**: `TimeofDayService` stores `referenceUtcMs − androidWallMs` in
+  `persist.sys.clockOffset`; a repeating **30-minute** drift alarm refreshes the RTC (and Android only
+  if its error exceeds 1500 ms). On resume it clears trusted/verification state and re-reads the RTC
+  cache.
+- **The shipped calibrated source is `ExternalOnStarGPS`** — the Telematics/CGM controller (the only
+  in-vehicle module with cellular + NTP and a shared GPS feed) is the vehicle time origin that
+  normally broadcasts the UTC the radio consumes. The bench injection poses as that broadcast.
+
+The 9-byte **IPC5** RTC report (VIP→AAOS, read path) is a different layer from the CAN frame and uses
+a different year encoding — full year as unsigned **16-bit little-endian** at bytes 0–1, then
+month/day/hour/minute/second as one binary byte each, byte 7 signed offset in 15-minute units, byte
+8 bit0 = 24-hour flag. Example `EA 07 0C 02 0E 25 3A 00 00 = 2026-12-02 14:37:58`. Do not confuse
+this IPC calendar with the CAN `0x535` bit-field calendar (§2.1).
+
+---
+
+## 5. Bench test log (2026-12-02)
+
+| Attempt | Frame / conditions | Result |
+|---|---|---|
+| 1 | `0x535` static, `auto_time=0`, minimal cal | no change |
+| 2 | `0x534`+`0x535` static, `auto_time=1`, minimal cal | no change; VIP reported its own RTC (2024/6/27) |
+| 3 | `0x26B` GPS static, qualifiers 0, auto_time re-sync trigger | no change |
+| 4 | `0x535` static **+ CellNWDateTimeAvl=1**, full genuine cal | no change — `GmVehicleTime` still 0 in logcat |
+| 5 | **`0x535` ADVANCING**, `auto_time=1`, full genuine cal | **clock set to 2029-06-15 and tracked** ✓ |
+
+Diagnostics that steered the solution:
+- With the **minimal (13-empty) calibration**, AAOS `TimeOfDayService` evaluated **only RDS**
+  (`isRdsSourceAvailable: false`, 384 hits) and `GmVehicleTime` had **0** logcat hits — the vehicle
+  source was not active (calibration-gated). RDS (FM) is unavailable on the bench, so the clock stuck
+  at the RA8900 default `2024-06-27`.
+- Restoring the **full genuine 14-slot calibration** → `ReportCalibrationState 2 (VALID)` →
+  `SystemState=Run`; the vehicle trusted-time source becomes available.
+- Note on the `GmVehicleTime` = 0 logcat count: `GmVehicleTimeSource` logs/acts only on an *accepted*
+  sample, so 0 hits with the **full** cal (attempt 4) means "nothing accepted yet", NOT "source
+  inactive" — the full cal has `GPS_DATA_SOURCE=2`, so the source is selected and listening, which
+  attempt 5 proved. The 0 hits with the **minimal** cal is the genuine gating (that cal does not
+  select the vehicle source). So the full-cal failure at attempt 4 was the static timestamp alone.
+- The decisive change from attempt 4 → 5 was **static → advancing** timestamp (the Y181B
+  `TimeVerifier` rule), nothing else.
+
+Verification transport: ADB was used only to read the clock. USB ADB (`CJUD4R243a5edf`) and **ADB
+over T1 on port 9040** (source-bound to `.104`, see
+[`../diagnostics/diagnosticsd_network_topology.md`](../diagnostics/diagnosticsd_network_topology.md))
+both work; neither is part of the CAN set.
+
+---
+
+## 6. Status / zone caveats
+
+- **`auto_time=0` not separately tested.** The research gates automatic sources on `auto_time`; it is
+  on by default, so the CAN path is expected to need it, but "does 0x535 take with `auto_time=0`" is
+  an open bench item. [?]
+- **Y175 vs Y181B build.** The CAN `0x535` layout and the live set are **Y175 bench-confirmed**. The
+  AAOS-side names/addresses (`GmVehicleTimeSource`, `TimeVerifier`, property IDs, `rtcd`) are **Y181B
+  static analysis**; the two builds differ but the mechanism reproduced on Y175. [C bench / [?] cross-build]
+- **Timezone is separate.** `0x535` sets UTC (the instant). Local display = UTC + the named Android
+  zone; GM infers a zone from `local vehicle/tuner time − trusted UTC` or location. The packaged
+  `tz_version` is `005.001|2023a|001`; GM's freshness check `tzdataReleaseYear + 1 ≥ currentYear`
+  fails for a clock in ≥2025, which can suppress location-zone updates. An old tz ruleset does not
+  invalidate the six-field vehicle UTC value.
+
+---
+
+## 7. pibench feature — `time.set` over CAN (implemented)
+
+Implemented in [`../pibench/core/timesync.py`](../pibench/core/timesync.py) (`TimeSyncInjector`),
+wired into the daemon as **`time.set` / `time.status` / `time.stop`**:
+
+- `time.set` co-sends **advancing** `0x535` (UTC) + `0x534` (local) over the acceptance window
+  (default 120 s) on the co-send lane, then self-stops. Defaults to the host's current UTC/local
+  (sets the real time); `utc=`/`local=` ISO `YYYY-MM-DDTHH:MM:SS` for a target, `local=none` for
+  UTC-only (no timezone inference).
+- It never pauses the keepalive and HOLDS ticks when not energized / lease held / keepalive
+  outstanding — same policy as the power-mode repeater. It surfaces the preconditions
+  (`auto_time=1`, VALID calibration) rather than enforcing them.
+- Zero-guessing: the frame ids and calendar layout are the bench-verified decode's inverse. 12 unit
+  tests in `pibench/core/test_timesync.py`.
+
+This supersedes the unreliable ADB time-set: no USB, no T1, no UDS. ctl:
+`python -m pibench.core.ctl time.set` (sync to host now) or
+`time.set utc=2027-01-15T12:00:00 local=none`.
+
+---
+
+## 8. Provenance and sources
+
+- **Bench, 2026-12-02** — live injection on the Y175 bench radio; results in §0, §5. Primary [C].
+- [`../research/datetime/Y175_vip_can_datetime_decode.txt`](../research/datetime/Y175_vip_can_datetime_decode.txt)
+  — VIP_APP CAN-receive decode of the four IDs, RA8900/IPC5 path. Ghidra ROM, Y175.
+- [`../research/datetime/Y181B_aaos_datetime_analysis.txt`](../research/datetime/Y181B_aaos_datetime_analysis.txt)
+  — AAOS-side static analysis (build `W231E-Y181.3.2-SIHM22B-499.3`): rtcd, `libpal_tod`,
+  `TimeofDayService`, `GmVehicleTimeSource`, `TimeVerifier`, VHAL property IDs, the clock-writer
+  inventory. SHA-256 fingerprints for `rtcd`, `libpal_tod.so`, `CriticalWKSApp.apk` are in that file.
+- [`../research/calibration-map/README.md`](../research/calibration-map/README.md) — the AAOS-side
+  time-source selection table and tz rules (`GPS_DATA_SOURCE`, RDS, `auto_time_zone` offset
+  rounding), independently derived; corroborates §3.
+- Related: [`vehicle_network.md`](vehicle_network.md) (VLAN plane, `.112` telematics/CGM),
+  [`vip_ipc_ghs.md`](vip_ipc_ghs.md) (VIP↔SoC IPC).

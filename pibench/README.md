@@ -283,6 +283,8 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `power.repeat.stop` | — | stop it (idempotent; never transmits) |
 | `power.repeat.status` | — | the current `power_mode` state |
 | `power.send` | `mode` | one co-send of a verified mode's frame; same refusal + energized rule |
+| `time.set` | `utc?` / `local?` (ISO or `now`; `local=none` for UTC-only), `window?` (s, default 120), `period?` | CAN time-sync: co-send **advancing** `0x535` UTC + `0x534` local to set the AAOS clock + timezone (bench-proven). Defaults to host time. Co-send lane; held when not energized. See `platform/can_datetime_and_clock.md` |
+| `time.status` / `time.stop` | — | the current `timesync` state / stop the injection |
 | `resources` | — | the owned-vs-coordinated table |
 | `can.cosend` | `id` (hex), `data` (hex), `ext?` | co-send result |
 | `can.lease.acquire` | `holder`, `timeout?` | `{ok, token}` or `{ok:false, busy:true}` |

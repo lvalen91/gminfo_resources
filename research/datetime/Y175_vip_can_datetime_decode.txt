@@ -1,0 +1,125 @@
+VIP_APP date and time: CAN receive frames, hardware RTC and AAOS IPC5
+
+VIP_APP gets the calendar it reports on IPC channel 5 from its RA8900
+hardware clock. Four incoming CAN IDs carry local calendar, UTC calendar,
+GPS time or a synchronization value. The recovered firmware traces establish
+no direct path from these four CAN inputs to the hardware clock or IPC5
+publisher. The SoC can separately send VIP a calendar update over IPC5.
+
+Raw CAN examples
+----------------
+Synthetic offline examples, each a standard 11-bit Classical CAN data frame.
+The eight data bytes appear in wire payload order. B0 is the first data
+byte. The ID and DLC are separate from the payload. Unmapped bits were
+set to zero. No physical vehicle traffic was captured for these examples.
+
+ID      DLC  Data bytes                 Decoded result
+0x534    8   0D 25 74 11 2C 00 00 00    Local  2026-12-02 09:37:58
+0x535    8   0D 25 74 11 CC 80 00 00    UTC    2026-12-02 14:37:58
+0x26B    8   64 79 AE 03 29 E0 00 00    GPS calendar 2026-12-02 14:37:58.000
+0x4A9    8   00 00 00 30 39 64 19 15    Sync raw 12345; VHAL value 1234500
+
+The first two examples use a five-hour difference to distinguish local
+time from UTC. Neither calendar frame encodes that offset. The GPS example
+uses the same clock reading for comparison. The synchronization example is
+independent because its time unit and epoch remain unverified.
+
+0x534 local calendar and 0x535 UTC calendar
+-------------------------------------------
+VIP_APP receive records: 0x4AC34 (local) and 0x4AC28 (UTC).
+Bit 7 is the most significant bit of a byte. Joined slices are listed most
+significant first. Both calendar layouts use binary fields.
+
+Component   Value bits            Conversion           Associated status bit
+Year        B0[6:0] + B1[7]       2000 + raw           B0[7]
+Month       B4[3:0]               January = 1          B4[4]
+Day         B3[7:3]               Day of month         B2[0]
+Hour        B3[1:0] + B4[7:5]     Binary hour          B3[2]
+Minute      B1[5:0]               Binary minute        B1[6]
+Second      B2[6:1]               Binary second        B2[7]
+
+The comparison AAOS vehicle HAL (VHAL) copies each component's status bit
+unchanged to byte 3 of its decoded signal record. All six bits are zero in
+both examples. The consumer policy for 0 versus 1 remains unverified.
+On 0x535, B5[7] is CellNWDateTimeAvl (cellular-network date/time
+availability) in the comparison VHAL and is set in the example. On 0x534,
+B5-B7 have no recovered VIP receive descriptor. On 0x535, the 23 bits
+after B5[7] have no recovered descriptor.
+
+0x26B GPS navigation time
+-------------------------
+VIP_APP receive record: 0x4B630. Function 0xB64D2 reads the signal group.
+Navigation routine 0x74E16 uses the decoded fields to compute a calendar.
+
+Bits                       Meaning                       Example raw value
+B0 + B1 + B2 + B3[7:5]     Milliseconds since midnight   52678000
+B3[4:0] + B4[7:6]          Year minus 2014               12
+B4[5:0] + B5[7:5]          Day of year, January 1 = 0    335
+B5[4], B5[3], B5[2]        Time, day, year qualifiers    0, 0, 0
+
+VIP requires all three qualifiers to be zero for this conversion.
+It caps the converted year at 2099. B5[1:0], B6 and B7 are unmapped.
+For this example, day index 335 is December 2 in 2026.
+
+0x4A9 time synchronization and accompanying signals
+----------------------------------------------------
+VIP_APP receive record: 0x4B06C. The comparison VHAL assigns six signals
+to this frame. The local application effect of these fields remains unresolved.
+
+Bits                Signal (comparison VHAL)       Raw       Decoded
+B0-B4               TmSyncMsg                      12345     1234500
+B5 + B6[7:6]        WDP_WhlDistPerRevFrtAuth       400       2000
+B6[5:0] + B7[7:4]   WDP_WhlDistPerRevRrAuth        401       2003
+B7[2]               AdpLghtRspTypCstAvlFlg1        1         1
+B7[1]               AdpLghtRspTypCstAvlFlg2        0         0
+B7[0]               AdpLghtRspTypCstAvlFlg3        1         1
+
+TmSyncMsg is an unsigned big-endian 40-bit value. The comparison VHAL
+multiplies it by 100. A calendar date cannot be derived without a unit
+and epoch. The two wheel-distance-per-revolution fields use raw * 3 + 800
+in the same VHAL. Their physical unit remains unverified. B7[3] is unmapped.
+
+Instruction-level correction, 2026-12-02. The call to the CAN reader in
+0xC488C is unreachable in this build. The status helper at 0xBD2F8 always
+returns 0x86 and writes zero. At 0xC48C6 the worker requires return zero,
+then output 3, to read the frame. Once its entry conditions pass, the
+worker instead increments its saved five-byte counter and copies it to
+0xFEBD3A4C and 0xFEBD3A44. A separate caller at 0xE1EA0 reads the five
+CAN bytes into a temporary stack buffer via 0xBC05A. Its dispatcher returns
+immediately and releases that buffer. The caller at 0xE25C0 uses the
+getter status derived from a separate RAM flag. The example above still decodes to the stated VHAL value.
+
+Hardware RTC and the separate nine-byte IPC5 report
+---------------------------------------------------
+1. The RTC component at 0x955B0 calls 0xA4C4A to read seven registers from
+   the RA8900 over I2C (7-bit address 0x32). It converts BCD to binary.
+2. Function 0xB1752 publishes the snapshot in RAM and posts an event.
+   The dispatcher at 0xC0D02 reaches the J6 sender at 0x9ADB6.
+3. At 0x9AE0C the sender queues nine bytes on logical IPC channel 5.
+
+IPC byte offsets    Contents
+0-1                 Full year, unsigned 16-bit little-endian
+2-6                 Month, day, hour, minute, second, one binary byte each
+7                   Signed offset; VIP writes zero
+8                   Bit 0 is the 24-hour format flag; VIP writes byte zero
+
+IPC5 queue example: EA 07 0C 02 0E 25 3A 00 00 = 2026-12-02 14:37:58.
+An isolated Ghidra emulation verified these queue arguments. The companion
+AAOS rtcd interprets the calendar as UTC using timegm(). Physical IPC
+delivery was not measured. In the reverse direction, the VIP IPC5 receive
+dispatcher at 0x9DE3A passes a SoC calendar update to 0xB3524. The RTC task
+validates it and can program the clock through 0xA4CB8. The VIP log
+"Date Time on CAN" at 0x9B000 belongs to a separate outgoing CAN path.
+
+Evidence and scope
+------------------
+All 37 VIP signal descriptors across these four receive records were checked
+against Ghidra ROM. The frame examples are independently checked against the
+recovered field inventory. Local VIP actions above refer to VIP_APP. Signal
+names and scales attributed to the comparison VHAL come from a different
+AAOS build. Its frame initializers are at ELF VAs 0x403CC (0x534), 0x40470
+(0x535) and 0x3C4A1 (0x4A9). For the calendar status bits, cellular
+availability, wheel fields and lighting flags, a field-specific local VIP
+action remains unresolved. This report covers the four identified incoming
+time-related IDs. The original inventory and decoder are in
+reconstruction/APP/can_receive_fields.tsv and decode_can_receive.py.

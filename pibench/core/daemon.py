@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import datetime
 import os
 import signal
 import socket as _socket
@@ -33,6 +34,7 @@ from .decoder import SignalDecoder
 from .wake import WakeActivity, WakeBusy
 from . import doors as doors_mod
 from . import powermode
+from . import timesync
 from .lifecycle import Lifecycle, NotEnergized
 from .runstate import DesiredStore, RunState, systemd_restarts
 from .ipc import IpcServer
@@ -113,6 +115,7 @@ class Daemon:
         self.decoder: SignalDecoder | None = None
         self.wake: WakeActivity | None = None
         self.power: powermode.PowerModeRepeater | None = None
+        self.timesync: timesync.TimeSyncInjector | None = None
         self.doors: doors_mod.DoorControl | None = None
         self.runstate: RunState | None = None
         self.desired: DesiredStore | None = None
@@ -129,7 +132,9 @@ class Daemon:
             "can0": "owned (in-loop): bring-up, RX fan-out (stream + signal decoder), exclusive "
                     "TX lease. IDLE by default (transmits nothing); explicit energize = "
                     "radio.wake startup window if needed + 0x53B keepalive; explicit 0x284 "
-                    "power-mode send/repeat and 0x4DA door send on the co-send lane",
+                    "power-mode send/repeat and 0x4DA door send on the co-send lane; CAN "
+                    "time-sync (time.set: advancing 0x535 UTC + 0x534 local sets the AAOS clock "
+                    "and timezone, bench-proven) also on the co-send lane",
             "adb": "coordinated (subprocess): " + self.coordinators["adb"].describe(),
             "t1": "coordinated (dumpcap subprocess): " + self.coordinators["t1"].describe(),
             "elk": "coordinated (libusb subprocess); daemon YIELDS the can0 lease: "
@@ -153,6 +158,7 @@ class Daemon:
                     "decode": self.decoder.summary() if self.decoder else {"enabled": False,
                                                                            "reason": "--no-decode"},
                     "power_mode": self.power.status(), "door": self.doors.status(),
+                    "timesync": self.timesync.status(),
                     "profile": self._profile_info(), "resources": self._resource_table()}
         # ----- lifecycle: idle <-> energized, all EXPLICIT ------------------------------
         if op == "lifecycle.status":
@@ -240,6 +246,13 @@ class Daemon:
                 return {"ok": False, "mode": mode, "error": str(e)}
         if op == "power.repeat.stop":
             return await self.lifecycle.power_stop()
+        # ----- CAN time-sync (0x535 UTC + 0x534 local, advancing) on the co-send lane ---------
+        if op == "time.set":
+            return await self._time_set(req)
+        if op == "time.status":
+            return self.timesync.status()
+        if op == "time.stop":
+            return await self.timesync.stop()
         if op == "resources":
             return self._resource_table()
         if op == "can.cosend":
@@ -421,6 +434,37 @@ class Daemon:
                              "the radio is powered/awake, then retry."}
         return await self.coordinators["cal"].erase(req.get("iface") or self.args.iface)
 
+    async def _time_set(self, req: dict) -> dict:
+        """CAN time-sync (time.set): co-send advancing 0x535 (UTC) [+ 0x534 (local)] over the
+        TimeVerifier acceptance window. Defaults to the host's current UTC/local time (sets the real
+        time); pass utc=/local= ISO 'YYYY-MM-DDTHH:MM:SS' to set a target, or local=none for
+        UTC-only (no timezone inference). Not a destructive op -- it only sends time frames on the
+        co-send lane -- so it is not token-gated; it needs the bench energized (the co-send holds
+        otherwise) plus the radio's auto_time=1 and a VALID calibration (vehicle time source), which
+        it surfaces rather than enforces."""
+        def _iso(v):
+            s = str(v or "").strip()
+            if not s or s.lower() in ("now", "auto"):
+                return None
+            try:
+                return datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%S")
+            except ValueError as e:
+                raise ValueError(f"bad datetime {s!r} (want YYYY-MM-DDTHH:MM:SS): {e}") from e
+
+        with_local = str(req.get("local") or "").strip().lower() not in ("none", "false", "no", "off")
+        try:
+            r = await self.timesync.start(
+                utc=_iso(req.get("utc")),
+                local=_iso(req.get("local")) if with_local else None,
+                with_local=with_local,
+                window_s=float(req.get("window", timesync.DEFAULT_WINDOW_S)),
+                period=float(req.get("period", timesync.DEFAULT_PERIOD_S)))
+        except (ValueError, TypeError) as e:
+            return {"ok": False, "error": str(e)}
+        if not (self.lifecycle and self.lifecycle.energized):
+            r["warning"] = "bench not energized -- ticks are HELD until you energize"
+        return r
+
     async def _elk_enter(self, req: dict) -> dict:
         """DESTRUCTIVE ELK entry: reboots the SoC into ELK. Token-gated + energized-gated here;
         the lease-wrapped subprocess lives in the elk coordinator. On success the keepalive-held
@@ -575,6 +619,7 @@ class Daemon:
             in ("off", "0", "false", "no"))
         self.wake = WakeActivity(self.manager, self.state)
         self.power = powermode.PowerModeRepeater(self.manager, self.state)   # idle until asked
+        self.timesync = timesync.TimeSyncInjector(self.manager, self.state)  # idle until asked
         self.doors = doors_mod.DoorControl(self.manager, self.state)
         self.lifecycle = Lifecycle(self.manager, self.state, self.wake, self.power, self.doors,
                                    self.desired, lambda: self.profile,

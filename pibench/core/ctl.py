@@ -4,6 +4,9 @@
   python -m pibench.core.ctl energize wait=true         # wake if needed + start the keepalive
   python -m pibench.core.ctl power.repeat.start mode=run
   python -m pibench.core.ctl door.send state=open
+  python -m pibench.core.ctl time.set                   # sync AAOS clock + timezone to host time via CAN (0x535+0x534)
+  python -m pibench.core.ctl time.set utc=2027-01-15T12:00:00 local=none   # set a target UTC, no timezone
+  python -m pibench.core.ctl time.status / time.stop    # advancing co-send status / stop
   python -m pibench.core.ctl deenergize                 # back to idle
   python -m pibench.core.ctl lifecycle.ack              # acknowledge a flagged restart
   python -m pibench.core.ctl decode.snapshot

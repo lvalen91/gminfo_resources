@@ -1,0 +1,385 @@
+Y181B date and time
+===================
+
+Build examined: W231E-Y181.3.2-SIHM22B-499.3, Android 12, SDK 32, x86-64.
+Scope: static analysis of the extracted AAOS filesystem, boot kernel and ramdisk.
+Paths below are firmware paths. Native addresses are ELF virtual addresses in
+the specified build. Times are UTC unless identified as local.
+
+Findings
+--------
+
+The VIP supplies a remote RTC over IPC logical channel 5. rtcd can set the
+Android wall clock from the first valid RTC report. After initialization,
+incoming reports refresh the RTC cache. GM's TimeofDayService separately
+verifies a calibrated UTC source, corrects Android time, and writes trusted
+time back to the VIP. Several components can therefore change wall time after
+boot. The calibrated source in the packaged database is ExternalOnStarGPS.
+
+Android's service named network_time_update_service has a particularly
+important GM modification. It can write the wall clock directly, but its
+trusted-time factory returns GMTrustedTime. That object reads GM's TimeofDay
+Binder service even when given a Network. An available default network can
+trigger a refresh without supplying the time. Wi-Fi connectivity alone does
+not establish that this service received an internet NTP sample.
+
+Clock and data paths
+--------------------
+
+  Linux rtc0 -> early kernel wall clock, if that RTC is present and readable
+  VIP remote RTC -> IPCServer channel 5 -> libpal_tod -> rtcd
+                 -> RTC cache; first accepted report can set kernel wall clock
+  Vehicle UTC -> GM VHAL -> CarPropertyManager -> GM SystemTimeHandler
+              -> TimeofDayService -> AlarmManager -> kernel wall clock
+                                 -> RemoteClockManager -> rtcd -> VIP RTC
+  GM TimeofDay Binder -> GMTrustedTime -> NewNetworkTimeUpdateService
+                      -> Android wall clock when its gates pass
+  Android GNSS / telephony suggestions -> time_detector -> AlarmManager
+  Android wall clock + zone -> local date/time and format -> vehicle properties
+
+UTC is an instant. Android stores wall time as Unix epoch time. Monotonic
+elapsedRealtime supplies intervals and advances cached samples across changes
+to the wall clock. Three independent fields influence what the user sees:
+the manual clock difference in milliseconds, the named Android timezone with
+its DST rules, and the 12/24-hour preference.
+
+1. Boot sources and floors
+--------------------------
+
+* The 4.19.305 boot kernel embeds CONFIG_RTC_CLASS=y, RTC_DRV_CMOS=y,
+  RTC_HCTOSYS=y and RTC_HCTOSYS_DEVICE="rtc0". RTC_SYSTOHC=y also selects
+  rtc0 for kernel RTC writeback when its synchronization conditions are met.
+  The ramdisk assigns /dev/rtc0 to system. These establish kernel support.
+  Which RTC driver bound to rtc0 on a particular boot, its initial value,
+  and any physical relationship to the VIP remain unverified.
+* Android can write the Linux RTC explicitly. In /system/lib64/libalarm_jni.so,
+  AlarmImpl::setTime first calls settimeofday (0x2ab3), then opens its RTC
+  device, calls gmtime_r, and issues RTC_SET_TIME (0x2b58). The library
+  contains /dev/rtc0. The wall-clock write has already succeeded if the later
+  hardware write fails. Conversely rtcd's first-report write calls
+  settimeofday directly. No AlarmImpl or RTC_SET_TIME call is on that path.
+* AlarmManagerService restores the persisted zone and compares the current
+  clock with max(ro.build.date.utc * 1000, /system mtime, Build.TIME).
+  If earlier, it advances the kernel clock. ro.build.date.utc is 1753184729,
+  or 2025-07-22 11:45:29 UTC. The comparison uses the on-device mtime.
+* rtcd has its own build floor. getSystemBuildTime (0x8900) reads the build
+  property in seconds and uses the later /system mtime when stat succeeds.
+  On its first accepted RTC update, rtcd compares RTC time with that floor.
+  If the RTC is earlier it selects the floor and attempts to send the
+  corrected UTC fields back to the remote RTC. It then applies the stored
+  manual clock offset and attempts the Android wall-clock write.
+* GM Java initSystemClock first refreshes trusted time. Without a valid
+  trusted sample it tries the remote RTC. If neither is available and the
+  Android clock is earlier than 2020-01-01T00:00:00Z, it passes that epoch
+  to updateSystemClock. That helper still applies manual mode and its
+  write threshold. This is a fallback constant, not the image build date.
+  Static code establishes each guard, not the ordering of independent writers
+  on a particular boot.
+
+2. VIP remote RTC protocol and native clock write
+-------------------------------------------------
+
+/vendor/etc/init/rtcd.rc launches /vendor/bin/hw/rtcd as system, class hal,
+with SYS_TIME. The native PAL opens CommIPC time-of-day channel 5 and waits
+for inbound messages. getTime() in the HAL reads a cached epoch in SECONDS.
+The normal read path does not send a fresh time request to the VIP per client
+read. The receive worker reacts to reports; its watchdog diagnoses missing
+updates after about one second. This does not establish a transmit period or
+the VIP's boot-time behavior.
+
+/vendor/etc/ipc4.cfg sets socket_prefix=/dev/ipc/ipc, com_device=/dev/ttyS1,
+com_speed=1000000 and protocol_version=0x10. Channel 5 is assigned to system.
+The file describes the AAOS IPC configuration. It does not establish which
+external connector pin carries a particular signal.
+
+The time report carries nine binary data bytes after the transport framing.
+
+  Offset  Size  Meaning
+  0       2     Full year, unsigned little-endian
+  2       1     Month, January = 1
+  3       1     Day of month
+  4       1     Hour
+  5       1     Minute
+  6       1     Second
+  7       1     Signed timezone offset in 15-minute units
+  8       1     Bit 0 selects 24-hour format when set
+
+The decoder checks the time-body length and uses year >= 2001 in identifying
+a time report. rtcd's timeChanged constructs a broken-down UTC time and
+calls timegm. It does not add byte 7 to the epoch. Java independently confirms
+the unit on transmission: TimeZone.getOffset(epochMillis) / 900000. For UTC
+minus eight hours the signed offset is -32. The fields are binary calendar
+values; the year is neither BCD nor a year counted from 2000.
+
+onTimeChanged rejects a nonpositive epoch. The first accepted report runs a
+guarded initialization, subtracts persist.sys.clockOffset (signed ms) from
+the selected epoch in ms, and calls setSystemTime -> settimeofday. Its failure
+path attempts to restore the prior wall time and still sets the initialized
+flag. Subsequent reports update cached time and format; ordinary reception
+does not call settimeofday for every tick. The guard is initialized on object
+construction. Remote status and time callbacks, getTime, getTimeFormat24hr,
+and the outbound setTime call serve different purposes.
+
+In the other direction the Java service calls
+RemoteClockManager.setTime(ceil(trustedUtcMillis / 1000), zoneQuarters, is24h).
+The manager calls vendor.gm.tod@1.0. The HAL checks readiness and the time
+argument before handing it to the PAL. The remote RTC gets trusted UTC even
+when the user has chosen a different displayed wall time.
+
+Native evidence, 64-bit variants:
+  /vendor/lib64/libpal_tod.so
+    ProcessMessage 0x13060; ParseMessage 0x13360; time-field decoder 0x14000;
+    OpenIpcChannel 0x141f0; DoWork 0x145b0; WatchdogThread 0x14e10.
+  /vendor/bin/hw/rtcd
+    getSystemBuildTime 0x8900; setSystemTime 0x8b00; timeChanged 0xb4f0;
+    onTimeChanged 0xb860; getTime 0xbe30; setTime 0xbeb0.
+
+3. Vehicle UTC, calibration and verification
+-------------------------------------------
+
+TimeOfDayCalibrations.getTrustedTimeSource maps ExternalOnStarGPS to TCP_GPS,
+internal GPS to CSM_GPS, and no GPS to NONE. The packaged
+/vendor/calibrations/CalSets.db joins GPS_DATA_SOURCE=2 to ExternalOnStarGPS
+in EnumSets. This identifies the shipped choice. Installed overrides, signal
+availability and the source actually locked on a vehicle are runtime state.
+
+  Property                                    ID          Direction / purpose
+  UTC                                         0x2141010A  Vehicle -> trusted UTC
+  LOCAL_TIME                                  0x21410109  Vehicle -> local time
+  CELLULAR_NETWORK_DATE_AND_TIME_AVAILABLE     0x21201058  Local availability
+  DATE_AND_TIME                               0x2141015D  AAOS -> vehicle
+  TIME_DISPLAY_FORMAT                         0x21401059  AAOS -> vehicle
+
+In TCP_GPS mode GmVehicleTimeSource registers for UTC changes and reads the
+global property. computeUTCTime requires an available property (status 0)
+with a usable six-integer vector in this order: year, month, day, hour, minute,
+second. Validation allows 2014..2100, 1..12, 1..31, 0..23, 0..59, 0..59,
+respectively. It constructs a UTC Calendar. The range checks alone allow
+day 31 in a short month; they do not enforce a month-specific day limit.
+CELLULAR_NETWORK_DATE_AND_TIME_AVAILABLE participates in local-source
+availability; computeUTCTime reads the UTC property's own status and fields.
+
+The native GM VHAL references UTC at 0x608f4 and pairs property 0x2141010A
+with internal value 0x1A at 0x60e5e. Its property metadata names UTC at
+0x7f49b. The executable contains UTCYr, UTCMth, UTCDay, UTCHrs, UTCMin,
+UTCSec and /dev/ipc/ipc3, and imports libipc. These identify a VHAL signal
+representation and its IPC endpoint. They do not identify a physical bus
+frame, upstream gateway, J5/J6 pin, or UDS service. TCP_GPS is GM's enum
+label. The Java implementation subscribes to a car property.
+
+In CSM_GPS mode SystemTimeHandler requests GM location updates with a 5000 ms
+interval and reads Location.getTime(). It rejects location times at or before
+the 2020 fallback date. The alternative requires an available location fix.
+
+Verification and holdover:
+  1. A valid source sample starts a 120000 ms acceptance window. With no
+     previously verified time, agreement with the RTC within 3000 ms permits
+     immediate acceptance and stopping the source updates.
+  2. Otherwise TimeVerifier takes a baseline and requires five subsequent
+     consistent assessments. An identical timestamp does not advance the
+     counter. A difference of 3000 ms or more from the monotonic projection
+     resets the baseline and counter.
+  3. Verification can synchronize the clocks before the window ends. Further
+     assessments can continue until the window condition permits stopping.
+     A verified sample carries a UTC epoch and an elapsedRealtime anchor.
+     Without one, the Java clock path falls back to positive RTC seconds * 1000.
+     The two-minute window is an acquisition rule, not a permanent poll timer.
+
+4. Manual mode, displayed time, drift and resume
+------------------------------------------------
+
+GMSettings' TimeAndDateRepository writes global auto_time and auto_time_zone
+independently. Its manual date/time setters use AlarmManager.setTime; the
+zone manager uses setTimeZone. SettingsProvider packages true defaults for
+both switches. Existing settings determine behavior after provisioning.
+
+TimeofDayService observes time/date, zone, format and lifecycle changes. In
+automatic mode its Android target is trusted UTC. In manual mode it preserves
+the user's choice by storing referenceUtcMs - androidWallMs in
+persist.sys.clockOffset. Offset changes of at most 1000 ms are ignored when
+recalculating the manual difference. Automatic mode clears the difference.
+The RTC write continues to use the reference UTC. Example: if the user sets
+Android ten minutes ahead, the stored difference is -600000 ms and the
+manual Android target becomes referenceUtcMs + 600000.
+
+At boot-complete the service starts a repeating non-wakeup elapsed-time alarm
+with initial delay and interval both 1800000 ms (30 min). calculateDrift skips
+synchronization if the RTC is within 1500 ms and Android is within 500 ms of
+its mode-specific target. Otherwise it updates the RTC and checks the Android
+clock. updateSystemClock writes only if the absolute Android error exceeds
+1500 ms. A 900 ms wall-clock error can therefore cause a drift check to
+refresh the RTC without stepping Android.
+
+Suspend entry stops the drift monitor. On resume the service clears trusted
+time and verification state, restarts the monitor and rereads the RTC cache
+at 100 ms intervals until its value changes or roughly two seconds elapse.
+It calls updateSystemClock with the resulting RTC value, restarts trusted-time
+updates, and refreshes the display format. This loop reads the HAL cache.
+
+5. Timezone, local time and cluster display
+------------------------------------------
+
+Android persists a named zone in persist.sys.timezone. AlarmManagerService
+sets the kernel timezone, clears the Java default-zone cache, and broadcasts
+TIMEZONE_CHANGED when the zone ID changes. Updating a zone changes the civil
+display of an epoch. The per-user time_12_24 preference is separate; the GM
+service falls back to locale formatting when it is unset, informs the
+vehicle, and refreshes the remote RTC if the cached format differs.
+
+LocalTimeHandler prefers an available cellular vehicle local-time source,
+then an available tuner source. Its one-second scheduled task sends the
+current Android local calendar fields to DATE_AND_TIME and evaluates the
+local source. This outbound display update has a different direction, clock
+basis and cadence from inbound vehicle UTC or remote RTC updates.
+
+When automatic timezone is active, GM can use location-based timezone
+detection or infer a zone offset from local vehicle/tuner time minus trusted
+UTC. The latter code rounds the difference, checks the current zone, can
+validate a change with the selected source, picks a matching zone ID, calls
+AlarmManager.setTimeZone, then updates the RTC. Multiple zones can share an
+offset. The fallback cannot uniquely recover a geographic zone from it.
+
+The framework names an offline primary location timezone provider and enables
+geolocation timezone detection. GM applies its own freshness check:
+tzdataReleaseYear + 1 >= currentYear. Its active tz_version file is packaged
+as 005.001|2023a|001. With those bytes and a clock in 2025 or later, the GM
+check fails. With location enabled and sufficiently fresh rules it can enable
+the per-user location timezone setting. It skips that setting update for
+user 0. Runtime tzdata or user settings can change the outcome. An old
+timezone ruleset does not invalidate the six-field vehicle UTC value.
+
+Packaged tuner/DST calibrations: FM_RDS_Clocktime_enabled=0,
+PI_CODE_CONFIGURATION=0, RDS_CLOCK_TIME_MAX_DIFF=5 (minutes in the tuner
+code), TZDSTAdjust_LL=1800, TZDSTAdjust_UL=3600, TZDSTAckWaitTime=600.
+GMTunerTimeSource handles radio-supplied RDS time, checks sample consistency
+and the station country/PI configuration. RDS is a local-source alternative.
+
+6. Android network time and time detection
+------------------------------------------
+
+SystemServer bytecode starts NewNetworkTimeUpdateService and registers
+network_time_update_service unless config.disable_networktime is true or
+the watch feature is present. This product declares automotive. The service
+waits for a default network, monitors network availability and automatic
+time, and schedules cache refreshes. With a fresh result and automatic time
+enabled, updateSystemClock calls SystemClock.setCurrentTimeMillis directly.
+An ordinary update skips a skew below config_ntpThreshold (5000 ms); the
+automatic-setting event can force the update. The implementation includes
+a recent-NITZ guard, but registerForTelephonyIntents() has an empty body.
+
+Trace the virtual call before attributing the sample to NTP:
+  NewNetworkTimeUpdateService -> NtpTrustedTime.getInstance(context)
+    -> GMTrustedTime singleton -> ServiceManager.getService("TimeofDay")
+    -> GM TimeofDayService Binder -> trusted-time cache or remote RTC fallback
+
+The client and server share Binder descriptor com.harman.timeofday and the
+same transaction numbers for trustedTimeMillis, elapsedCachedTime,
+roundTripTime and isSourceAvailable. GMTrustedTime.forceRefresh(Network)
+reads these values over Binder. isSourceAvailable checks that a calibrated
+source type exists. A missing verified sample can return the RTC fallback
+with unknown round-trip uncertainty. GMTrustedTime.getCacheAge returns
+Long.MAX_VALUE when certainty is unknown, so that fallback alone does not
+qualify as a fresh sample for the network service. A known result is aged
+against elapsedRealtime. Binder death invalidates the cache.
+
+Base framework resources specify normal poll 86400000 ms (24 h), short retry
+60000 ms, retry count 3, threshold 5000 ms, and SNTP timeout 5000 ms. The
+generic NtpTrustedTime superclass and UDP/123 SntpClient are present. The
+factory-selected GM override does not execute the superclass SNTP request.
+A time server configured in the resource table does not prove a packet was
+sent by this path. This result concerns this caller; applications can have
+their own network clients.
+
+There is a second direction involving GNSS. In services.jar the GNSS
+NtpTimeHelper default constructor also obtains NtpTrustedTime.getInstance.
+It conditionally refreshes that object and can pass its time, monotonic
+reference and certainty to a GNSS injection callback. By the same factory
+dispatch, that assistance can originate in GM's trusted-time service. A
+GNSS time suggestion to Android and time assistance sent to the GNSS
+receiver have opposite directions.
+
+SystemServer also starts time_detector and time_zone_detector. The packaged
+automatic time-origin priority array is telephony, network, gnss. It governs
+suggestions processed by the detector. It does not arbitrate direct writes
+by rtcd, the GM service or NewNetworkTimeUpdateService. The GNSS update
+service is enabled by resource; it waits for a GPS location event, reads a
+GNSS time estimate, submits a time suggestion if one exists, then schedules
+another listening opportunity about four hours later. A packaged origin or
+enabled service establishes a possible path, not reception of a valid sample.
+
+7. Ethernet, diagnostics, other writers and alarms
+--------------------------------------------------
+
+* T1/Ethernet: vendor init provides automotive gPTP/AVB services on eth0.
+  Shipped vendor defaults select master mode and the automotive profile.
+  Other configured modes can start a receiver with syntonization. These
+  audio-profile services have network capabilities; their init capability
+  lists omit SYS_TIME. No direct gPTP -> rtcd or gPTP -> GM trusted UTC call
+  was identified. Ethernet link timing and wall-clock date have distinct
+  code paths. An upstream ECU could transport UTC before it reaches the
+  VHAL; its routing is not established by the Android artifacts. The separate
+  /vendor/lib64/hw/local_time.default.so reads clock_gettime(CLOCK_MONOTONIC)
+  at 0x1845. Its name does not imply a source of local civil date.
+* UDS: DelayedWKSApp DIDs 0x42BB..0x42BE report persist.sys.clockOffset.
+  The handlers return sign (0 nonnegative, 1 negative), absolute whole days,
+  residual whole hours, and a seconds field respectively. The last handler
+  literally computes UTC Calendar.HOUR * 3600 + MINUTE * 60 + SECOND from
+  abs(offsetMs), then rejects values above 4095. Calendar.HOUR is 12-hour
+  based. Do not assume this field always equals seconds modulo one hour.
+  The inherited write method returns an unhandled response. DID 0x4FE7
+  produces a GPS date/time readback with internal/OnStar source branches.
+  These handlers do not establish a UDS setter or a diagnostic poll by rtcd.
+* A DEX call-site scan also found AlarmManager time/zone writers in device
+  policy, managed provisioning, setup wizard, Google Play services, and GM
+  Settings; the detector environments write through AlarmManager too. These
+  are possible callers. Installation alone does not establish invocation,
+  permission at runtime, or periodic synchronization. AlarmManager's Binder
+  entry points enforce SET_TIME or SET_TIME_ZONE. Its time setter checks for
+  an alarm driver and passes the target to its kernel-time implementation.
+  The SetupWizardCarPrebuilt DateTimeActivity also has a direct zone write.
+  An ELF dynamic-import scan identified settimeofday in rtcd, libalarm_jni,
+  init, and Toybox utilities. In /system/bin/init the call at 0xdea89 passes
+  a null time pointer and a timezone pointer; that call cannot supply a new
+  epoch. Import scans do not cover direct syscalls or external firmware.
+* Remote wake alarms use the GM RTC interface and the same PAL family. rtcd
+  stores alarm state in /data/vendor/rtcd/alarm.db, implements alarm set,
+  cancel and status processing, and references vendor.rtc.alarm.boot_triggered.
+  An incoming alarm status and a nine-byte time report follow distinct PAL
+  paths. The 30-minute GM drift timer is an Android AlarmManager timer.
+
+Evidence index and limits
+-------------------------
+
+Primary artifacts for reproducing the analysis inside this build:
+  boot/kernel (embedded IKCONFIG), boot ramdisk system/etc/ueventd.rc
+  /system/build.prop, /vendor/build.prop, /vendor/etc/init/rtcd.rc
+  /vendor/bin/hw/rtcd, /vendor/lib64/libpal_tod.so, /vendor/bin/IPCServer
+  /vendor/etc/ipc4.cfg, /vendor/calibrations/CalSets.db
+  /vendor/bin/hw/android.hardware.automotive.vehicle@2.0-service-gm
+  /system/framework/info3.jar (gm.rtc.remote.RemoteClockManager)
+  /system/priv-app/CriticalWKSApp/CriticalWKSApp.apk (TimeofDayService,
+    SystemTimeHandler, LocalTimeHandler, GmVehicleTimeSource,
+    TimeOfDayCalibrations, GMTunerTimeSource, ITimeOfDayManager)
+  /system/framework/framework.jar (NtpTrustedTime, GMTrustedTime, SntpClient,
+    ITimeOfDayReceiver); /system/framework/services.jar (SystemServer, alarm,
+    network-time service, time and timezone detectors)
+  /system/framework/framework-res.apk, SettingsProvider.apk, GMSettings.apk,
+    OfflineLocationTimeZoneProviderService.apk, /apex/com.android.tzdata
+  /system/priv-app/DelayedWKSApp/DelayedWKSApp.apk (DID handlers)
+  /vendor/etc/init/daemon_cl.rc, /vendor/bin/daemon_cl
+
+Verification used native instructions, imported calls, DEX method bodies and
+call sites, the compiled resource table, the database enum/value join, init
+definitions and the decompressed kernel config. Three SHA-256 fingerprints:
+  rtcd
+    7dc0700587520bbd8a642c9f00e6af27c68b25fc0277e59fe12675baaf88c7e8
+  libpal_tod.so (64-bit)
+    20c9f000d5954aaafe9c717c3ece217f51989dd176339420c4179d71aba4adce
+  CriticalWKSApp.apk
+    338c2b422101194904b68411d014f845f67c147d8b0748f122272d9424128fda
+
+The scope ends at the AAOS-facing interfaces. The image does not supply an
+observed boot sequence, VIP-side implementation, upstream ECU bus capture,
+active customer calibration, or per-user state. In particular it cannot
+identify which writer last set a particular radio, prove a T1/UDS origin for
+vehicle UTC, or identify the physical connection of rtc0 to the remote RTC.
