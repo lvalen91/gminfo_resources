@@ -550,7 +550,7 @@ class HoldTests(unittest.TestCase):
 # ----------------------------------------------------------------------------------------------
 class DaemonHoldGateTests(unittest.TestCase):
     """Daemon._button_mute_hold_reset: confirm -> energized -> radio-responding, then the hold;
-    auto-recovery (the real Daemon._factory_recovery) only on reset evidence."""
+    auto-recovery (the shared Daemon._vip_reset_recovery) only on reset evidence."""
 
     def _daemon(self, *, energized=True, responding=True, hold_result=None):
         calls = {"hold": 0}
@@ -564,7 +564,7 @@ class DaemonHoldGateTests(unittest.TestCase):
                 return dict(hold_result or {"ok": True, "reset_evidence": False,
                                             "observed": "NO reset evidence"})
 
-        async def fake_energize():
+        async def fake_energize(**kw):
             calls["energize"] = True
             return {"ok": True, "already": True, "via": "already-responding"}
 
@@ -572,12 +572,17 @@ class DaemonHoldGateTests(unittest.TestCase):
             calls["power_mode"] = mode
             return {"ok": True, "mode": mode}
 
+        # the shared routine is covered in test_recovery.py; here it is a recorder (trigger only)
+        async def fake_recovery(trigger):
+            calls.setdefault("recovery", []).append(trigger)
+            return {"ok": True, "trigger": trigger, "final": "recovered on the first attempt"}
+
         d = SimpleNamespace(
             args=SimpleNamespace(iface="can0"), state=FakeState(), swc=FakeSwc(),
             manager=SimpleNamespace(radio_responding=lambda *a, **k: responding),
             lifecycle=SimpleNamespace(energized=energized, energize=fake_energize,
-                                      power_repeat=fake_power_repeat))
-        d._factory_recovery = lambda: daemon_mod.Daemon._factory_recovery(d)
+                                      power_repeat=fake_power_repeat),
+            _vip_reset_recovery=fake_recovery)
         return d, calls
 
     def _hold(self, d, req):
@@ -611,8 +616,9 @@ class DaemonHoldGateTests(unittest.TestCase):
                                              "observed": "UART reported a VIP reset"})
         out = self._hold(d, {"confirm": True})
         self.assertEqual(calls["hold"], 1)
-        self.assertTrue(calls["energize"])
-        self.assertEqual(calls["power_mode"], "run")
+        self.assertEqual(calls["recovery"], ["button.mute.hold.reset"])   # shared routine, once
+        self.assertNotIn("energize", calls)          # no direct energize / power_repeat any more
+        self.assertNotIn("power_mode", calls)
         self.assertTrue(out["recovery"]["ok"])
         self.assertIn("reset evidence observed", out["note"])
 
@@ -620,8 +626,7 @@ class DaemonHoldGateTests(unittest.TestCase):
         d, calls = self._daemon()
         out = self._hold(d, {"confirm": True})
         self.assertEqual(calls["hold"], 1)
-        self.assertNotIn("energize", calls)
-        self.assertNotIn("power_mode", calls)
+        self.assertNotIn("recovery", calls)
         self.assertIsNone(out["recovery"])
         self.assertIn("NOT claimed", out["note"])
 
@@ -630,7 +635,7 @@ class DaemonHoldGateTests(unittest.TestCase):
                                              "error": "bus lease held by 'elk'"})
         out = self._hold(d, {"confirm": True})
         self.assertFalse(out["ok"])
-        self.assertNotIn("energize", calls)
+        self.assertNotIn("recovery", calls)
 
 
 if __name__ == "__main__":

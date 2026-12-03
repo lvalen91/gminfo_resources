@@ -5,7 +5,8 @@
               boot, restart, crash recovery -- unless the user opted in to auto-restore.
 
   energize    explicit. If the radio is not already responding (its own frames arriving), wake
-              it with the radio.wake startup window (ends on detection, capped); then START the
+              it with the radio.wake startup window (ends on detection, capped; force_wake plays
+              it regardless -- the post-VIP-reset path, see recovery.py); then START the
               0x53B keepalive, which holds the SoC awake. -> energized. If the radio does not
               answer, nothing is left transmitting: back to idle, with the reason.
               The FIRST action once the keepalive is started is the automatic CAN time-sync
@@ -174,23 +175,34 @@ class Lifecycle:
 
     async def energize(self, *, wake: bool = True, duration: float = prof.STARTUP_WINDOW_S,
                        hold_after: float | None = None, probe: float = PROBE_S,
-                       auto_timesync: bool | None = None) -> dict:
+                       auto_timesync: bool | None = None, force_wake: bool = False) -> dict:
         """Wake the radio if it is not responding, then start the keepalive and, as its first
         action, the automatic time-sync (auto_timesync=None follows the configured default;
-        True/False overrides it for this call). Runs to the end."""
+        True/False overrides it for this call). Runs to the end.
+
+        force_wake=True (with wake=True and a harness profile loaded) skips the probe and always
+        plays the wake window. The probe is a false positive right after a VIP-driven reset: the
+        radio's frames around its own reset satisfy radio_responding, the window is skipped
+        (via "already-responding"), and the radio then goes down with nothing waking it. The
+        window also runs the verified adapter flush (CanBusManager.restart_link), the only thing
+        besides a late echo that drops an outstanding keepalive frame. On a radio that is awake
+        the window ends on detection after its hold_after tail. Used by recovery.py; without a
+        profile it falls back to the probe (a window cannot be played). An already-energized
+        lifecycle still returns `already` -- de-energize first."""
         mgr = self.manager
         async with self._lock:
             if self.energized:
                 return {"ok": True, "already": True, **self.status()}
             self._set(ENERGIZING)
             t0 = time.monotonic()
-            how, wake_result = "keepalive-only", None
+            how, wake_result, forced = "keepalive-only", None, False
             try:
                 if wake:
-                    if await self._probe(probe):
+                    profile = self.get_profile()
+                    forced = bool(force_wake) and profile is not None
+                    if not forced and await self._probe(probe):
                         how = "already-responding"
                     else:
-                        profile = self.get_profile()
                         if profile is None:
                             return self._energize_failed(
                                 "the radio is not responding and no harness profile is loaded "
@@ -217,11 +229,12 @@ class Lifecycle:
                 raise
             self.last_energize = {"ok": True, "via": how, "at_wt": round(time.time(), 3),
                                   "took_s": round(time.monotonic() - t0, 2),
+                                  "forced_wake": forced,
                                   "wake": _brief(wake_result), "timesync": ts}
             self._set(ENERGIZED, via=how)
             self._changed()
-            return {"ok": True, "via": how, "wake": _brief(wake_result), "timesync": ts,
-                    **self.status()}
+            return {"ok": True, "via": how, "forced_wake": forced,
+                    "wake": _brief(wake_result), "timesync": ts, **self.status()}
 
     def _energize_failed(self, why: str, t0: float, wake_result: dict | None = None) -> dict:
         self.last_energize = {"ok": False, "error": why, "at_wt": round(time.time(), 3),

@@ -42,11 +42,13 @@ op sends traces to a cited bench doc (zero-guessing — nothing here is inferred
   time-sync on keepalive start* and `platform/can_datetime_and_clock.md`.
 - **Calibration** — non-destructive: `cal.preview` (genuine-vs-modified classification, no bus),
   `cal.test` (613/614 VIP dev-link check), `cal.verify` (F182 readback). Destructive: `cal.write`
-  (package dir or a single header-routed file), `cal.erase` (RID 0249, reverts all 14 slots).
+  (package dir or a single header-routed file; an `ok` write on the modified `0x613/0x614` path
+  is followed by the shared *VIP-reset recovery*), `cal.erase` (RID 0249, reverts all 14 slots;
+  no recovery, stays energized).
 - **Factory reset** — `factory.reset.test` (non-destructive dry run: session + SecurityAccess
   only, stops before the routine); `factory.reset` (**destructive + irreversible**: RID `0x0247`
-  full AAOS user-data wipe behind the modified-`0x20D` VIP gate, with a built-in post-wipe
-  auto-recovery — re-energize + hold Run power mode through the VIP's own reboot). See the IPC
+  full AAOS user-data wipe behind the modified-`0x20D` VIP gate, followed by the shared
+  *VIP-reset recovery*). See the IPC
   op table and `research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md`.
 - **ECU / ELK** — `ecu.reset` (UDS ECUReset → VIP reboot, SoC drops to idle); `elk.probe` /
   `elk.check` / `elk.enter` (ELK USB dev-mode entry).
@@ -382,9 +384,60 @@ unverified or non-pressable names are refused untransmitted. Both ops use the co
     `Mute buttons pressed` is reported as timer arming only. Reply: `steps:[hold, release,
     observe]`, `evidence`, `reset_evidence`, `verdict` (`reset-evidence` / `no-reset-evidence`),
     `observed` (plain statement).
-  - **Auto-recovery** (re-energize + Run power mode, the `factory.reset` recovery) runs only when
+  - **Auto-recovery** (the shared *VIP-reset recovery*, below) runs only when
     `reset_evidence` is true; otherwise `recovery:null`, the reset is not claimed, and the reply
     says to re-assert Run manually if the radio did restart.
+
+## VIP-reset recovery (shared by `cal.write`, `factory.reset`, `button.mute.hold.reset`)
+
+One routine, `core/recovery.py` (`Daemon._vip_reset_recovery`), runs after every op that makes
+the VIP reset itself. Its reply is the op's `recovery` field; it never changes the op's own `ok`.
+
+| Trigger | Condition |
+|---|---|
+| `cal.write` | write `ok` **and** the preview classified the package modified (`0x613/0x614` XCP write). A genuine/stock write is **not** auto-recovered (`recovery:null`): the apply-reset capture (`platform/vip_ipc_ghs.md` 2.5) and the bench incident are both modified writes; no genuine write has been captured either way |
+| `factory.reset` | genuine `71 01 02 47` |
+| `button.mute.hold.reset` | `reset_evidence` true |
+| `ecu.reset`, `cal.erase` | never (by design: `ecu.reset` lands at idle, `cal.erase` stays energized without a reboot) |
+
+Why the immediate replies of `energize` / `power.repeat.start` are not used as the result:
+
+- `energize` returns `{ok, already}` without probing or waking while the lifecycle is still
+  energized, and none of the triggering ops stops the keepalive. From idle, its 1.5 s probe
+  (`radio_responding`) passes on the frames the VIP sends around its own reset and the wake
+  window is skipped (`via:"already-responding"`).
+- `power.repeat.start` returns `ok` once the repeat task exists. Bench diagnostic after a modified
+  `cal.write`: `power.repeat.status` = `{sends_ok:0, held:27, last:{ok:false, held:"nothing is
+  ACKing (keepalive frame outstanding)"}}` — no Run frame was ever sent. VIP UART on both boots
+  that followed: `evSuspendFault` → `evUnmountTimeout` → `FAILURE DETECTED: Unmount Timeout` →
+  `CSM_Sleep` at ~21.3 s VIP uptime. An outstanding keepalive frame is dropped only by its late
+  echo or by the wake window's adapter flush (`restart_link`); stopping the keepalive keeps it.
+
+Stages of one attempt (the first failed stage ends the attempt):
+
+| Stage | What | Bound / constant |
+|---|---|---|
+| `deenergize` | stop the power-mode repeat and the keepalive, whatever the lifecycle reports | — |
+| `settle` | idle, transmitting nothing | `SETTLE_S` = 5.0 s: above the 2.0 s keepalive echo window (`canbus.ECHO_TIMEOUT_S`), well below the ~21.3 s VIP sleep point; a choice within those bounds (the manual procedure's gap was not timed) |
+| `energize` | `energize(force_wake=True)`: the wake window is played without the probe short-circuit (adapter flush + wake); an `already` reply fails the stage | wake cap 40 s |
+| `power_mode` | `power.repeat.start mode=run` | — |
+| `run_verify` | poll the repeater: `sends_ok` ≥ 2 (first frame + one re-assert), last tick sent (not held/failed), no keepalive frame outstanding | `RUN_VERIFY_TIMEOUT_S` = 15 s (3 repeat periods); stuck `held` past it is a failure |
+| `radio` | `radio_responding`, lifecycle energized, last Run tick sent, no keepalive frame outstanding | judged `OBSERVE_S` = 30 s after the energize returned (past 21.3 s + one 5 s repeat period + one 2 s echo window) |
+
+Escalation: if attempt 1 fails, the routine de-energizes, runs **one** `plug.cycle` (hard 12V
+cycle, default 5 s off-time; no further confirm — the triggering op was confirm-gated) and makes
+**one** more attempt. If `plug.cycle` could not run (no chip-tool, `off` failed) the second
+attempt is still made, marked `cold_boot:false`; if it left 12V off, the second attempt is
+skipped. A second failure leaves the bench idle and reports `ok:false`. At most 2 attempts and 1
+`plug.cycle`; no loop. Worst case is roughly 80 s per attempt plus the `plug.cycle` (about a
+minute).
+
+Reply: `{ok, trigger, attempts:[{attempt, cold_boot, ok, failed_stage, stages:{deenergize,
+settle, energize, power_mode, run_verify, radio}}], escalation:{reason, deenergize, plug_cycle}
+| null, final, left?, took_s, bounds}`.
+
+Not covered: the `radio` stage is CAN-side only (no UART `evHMIReady` check), and a VIP reset
+that lands after the 30 s observation point is not seen by it.
 
 ## Signal decoder (optional RX subscriber)
 
@@ -422,7 +475,7 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `ping` | — | `{pong, version}` |
 | `status` | — | `{summary, lifecycle, daemon, state, can, decode, power_mode, door, profile, resources}` |
 | `lifecycle.status` | — | `{summary, state, via, keepalive, radio_responding, last_energize, auto_restore, restore, daemon}` |
-| `energize` | `wake?` (default true), `duration?` (wake cap, s), `hold_after?`, `wait?`, `timesync?` (default: the daemon's auto-timesync setting, ON) | wake-if-needed + start the keepalive + auto time-sync (first action of the keepalive start); returns at once unless `wait=true` |
+| `energize` | `wake?` (default true), `duration?` (wake cap, s), `hold_after?`, `wait?`, `timesync?` (default: the daemon's auto-timesync setting, ON), `force?` | wake-if-needed + start the keepalive + auto time-sync (first action of the keepalive start); returns at once unless `wait=true`. `force=true` plays the wake window without the already-responding probe (needs a profile; an already-energized bench still returns `already` — `deenergize` first) |
 | `deenergize` | — | stop repeat + mode + keepalive → idle |
 | `keepalive.start` / `keepalive.stop` | `timesync?` (start only) | energize without the wake step (auto time-sync included) / same as `deenergize` |
 | `lifecycle.ack` | — | clear the unacknowledged-restart flag |
@@ -432,7 +485,7 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `button.states` | — | catalog of the verified `0x526` steering-wheel button frames, press/hold limits, hold risk |
 | `button.mute.press` / `button.volume_up.press` / `button.volume_down.press` | `dwell?` (s, default 0.05, 0.02…1.0) | **non-destructive**: press frame → dwell → all-zero release, once; energized only, no confirm; `{refused:true}` for unknown/unverified, `{requires:"energized"}` at idle |
 | `button.favorites_down.press` / `button.favorites_up.press` / `button.push_to_talk.press` | `dwell?` (as above) | same press as above on b5 bit6 / bit5 / bit4 (C73/C74/C75); bit position from the repo's firmware C72–C77 analysis, name identified by the owner from VIP_APP firmware; VIP action `0x78286` → `evResetLocalInfotainmentTimer`, no duration branch (owner firmware analysis); live 2026-12-03: that UART line per press (causal vs. quiet control), no named SWC log line, no adb event, AAOS effect undocumented; reply adds `evidence_tier` + `provenance`; no hold op |
-| `button.mute.hold.reset` | `confirm=true` (or `token`), `hold_s?` (default 12, 11…15) | **DESTRUCTIVE**: hold `0x526` b5 bit7 at 0.1 s past the VIP's ~10 s mute timer → VIP software reset + SoC restart (raw CAN input, not UDS `ecu.reset`); gated confirm + energized + radio-responding; always releases; `{steps:[hold, release, observe], evidence, reset_evidence, verdict, observed, recovery}`; auto-recovery (re-energize + Run) only when `reset_evidence` |
+| `button.mute.hold.reset` | `confirm=true` (or `token`), `hold_s?` (default 12, 11…15) | **DESTRUCTIVE**: hold `0x526` b5 bit7 at 0.1 s past the VIP's ~10 s mute timer → VIP software reset + SoC restart (raw CAN input, not UDS `ecu.reset`); gated confirm + energized + radio-responding; always releases; `{steps:[hold, release, observe], evidence, reset_evidence, verdict, observed, recovery}`; auto-recovery (*VIP-reset recovery*) only when `reset_evidence` |
 | `decode.snapshot` | — | every DBC message: seen/dir/count/age/raw + signals with their provenance notes |
 | `can.link` | — | re-read the controller state / error counters / bit timing now |
 | `radio.wake` | `duration?` (cap in s, default 40), `hold_after?` (s after detection, default 3), `flush?`, `wait?` | start the explicit wake window; ends early once the radio answers; needs `--profile` |
@@ -463,7 +516,7 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `plug.cycle` | `confirm=true` (or `token`), `delay?` (s, default 5, 1…60) | **DESTRUCTIVE** recovery: off → wait → on; `{steps:[off,on]}` |
 | `uart.tail` | `n` (default 40), `since` (seq) | last captured VIP console lines (RX-only reader on `PIBENCH_UART_DEV`) |
 | `factory.reset.test` | — | **NON-destructive** dry run: `factory_reset_can0.py` **without** `--confirm` — opens the extended session + level-1 SecurityAccess and stops **before** `31 01 02 47`; `{dry_run:true, steps:[…]}`. Lease-wrapped; no confirm |
-| `factory.reset` | `confirm=true` (or `token`) | **DESTRUCTIVE + IRREVERSIBLE**: RID `0x0247` full AAOS user-data wipe (`factory_reset_can0.py --confirm`) behind the modified-`0x20D` byte4 bits5-7=2 VIP gate; gated confirm + energized + radio-responding. On a genuine `71 01 02 47` the VIP self-reboots, so the op **auto-recovers** (re-energize + Run power mode); reply carries `recovery:{energize, power_mode}`. Routine/gate/sequence: `research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md` |
+| `factory.reset` | `confirm=true` (or `token`) | **DESTRUCTIVE + IRREVERSIBLE**: RID `0x0247` full AAOS user-data wipe (`factory_reset_can0.py --confirm`) behind the modified-`0x20D` byte4 bits5-7=2 VIP gate; gated confirm + energized + radio-responding. On a genuine `71 01 02 47` the VIP self-reboots, so the op **auto-recovers** (*VIP-reset recovery*); reply carries `recovery:{ok, attempts, escalation, final}`. Routine/gate/sequence: `research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md` |
 
 Event subscription — client writes `{"op":"subscribe","topics":["state","can"]}`; after an ack
 the connection streams `{"event":"can","can":{...frame...}}` and `{"event":"state","state":{...}}`

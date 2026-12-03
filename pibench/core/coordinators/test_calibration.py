@@ -190,10 +190,10 @@ class CoordinatorSeamTests(unittest.TestCase):
             "slots": ["02"], "modified_slots": ["02"], "members": [], "error": None}
         out = run(self.cal.write("/pkg", slots=["02"]))
         self.assertTrue(out["ok"])
-        self.assertIn("--modified", seen["argv"])      # modified: VIP override path
+        self.assertIn("--modified", seen["argv"])      # modified: VIP ASAM XCP RAM-write path
         self.assertEqual(out["write_path"], cal_mod.MODIFIED_PATH)
         self.assertIs(out["vip_override"], True)
-        self.assertIn("override path", out["note"])
+        self.assertIn("XCP RAM-write path", out["note"])
 
     # ----- cal.erase (RID 0249): destructive, lease-wrapped, no package ------------------
     def test_erase_argv_and_lease_destructive(self):
@@ -547,7 +547,8 @@ class DaemonGateTests(unittest.TestCase):
     """The confirm + energized + radio-responding + loadable-package gate lives in
     Daemon._cal_write; drive it with the bound method."""
 
-    def _daemon(self, *, energized, responding=True, preview=None, write_result=None):
+    def _daemon(self, *, energized, responding=True, preview=None, write_result=None,
+                recovery_result=None):
         calls = {}
 
         class FakeCal:
@@ -567,13 +568,22 @@ class DaemonGateTests(unittest.TestCase):
             calls["deenergized"] = True
             return {"ok": True, "stopped": {"keepalive": True}}
 
+        async def fake_recovery(trigger):
+            calls.setdefault("recovery", []).append(trigger)
+            return dict(recovery_result or {"ok": True, "trigger": trigger,
+                                            "final": "recovered on the first attempt"})
+
         return SimpleNamespace(
             args=SimpleNamespace(iface="can0"),
             state=FakeState(),
             coordinators={"cal": FakeCal()},
             manager=SimpleNamespace(radio_responding=lambda *a, **k: responding),
             lifecycle=SimpleNamespace(energized=energized, deenergize=fake_deenergize),
+            _vip_reset_recovery=fake_recovery,
         ), calls
+
+    MODIFIED_PREVIEW = {"ok": True, "genuine": False, "write_path": cal_mod.MODIFIED_PATH,
+                        "slots": ["02"], "modified_slots": ["02"], "note": "modified"}
 
     def test_refused_without_confirm(self):
         d, calls = self._daemon(energized=True)
@@ -615,8 +625,58 @@ class DaemonGateTests(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertEqual(calls["write_dir"], "/pkg")
         self.assertEqual(calls["write_slots"], ["02"])
-        self.assertNotIn("deenergized", calls)       # cal.write does NOT reboot -> stays energized
+        self.assertNotIn("deenergized", calls)       # the gate itself never deenergizes
         self.assertIn("preview", out)                # resolved path surfaced in the reply
+
+    # ----- VIP-reset recovery trigger: ok AND modified (0x613/0x614) path only ----------------
+    def test_modified_ok_write_runs_vip_reset_recovery_once(self):
+        d, calls = self._daemon(energized=True, preview=self.MODIFIED_PREVIEW,
+                                write_result={"ok": True, "destructive": True,
+                                              "write_path": cal_mod.MODIFIED_PATH})
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "package_dir": "/pkg"}))
+        self.assertTrue(out["ok"])
+        self.assertEqual(calls["recovery"], ["cal.write (modified)"])
+        self.assertTrue(out["recovery"]["ok"])
+        self.assertIn("vip_ipc_ghs 2.5", out["recovery_note"])
+
+    def test_genuine_ok_write_does_not_run_recovery_and_says_so(self):
+        d, calls = self._daemon(energized=True,
+                                write_result={"ok": True, "destructive": True,
+                                              "write_path": "genuine"})
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "package_dir": "/pkg"}))
+        self.assertTrue(out["ok"])
+        self.assertNotIn("recovery", calls)
+        self.assertIsNone(out["recovery"])
+        self.assertIn("no auto-recovery ran", out["recovery_note"])
+
+    def test_failed_modified_write_does_not_run_recovery(self):
+        d, calls = self._daemon(energized=True, preview=self.MODIFIED_PREVIEW,
+                                write_result={"ok": False, "destructive": True,
+                                              "error": "verify mismatch"})
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "package_dir": "/pkg"}))
+        self.assertFalse(out["ok"])
+        self.assertNotIn("recovery", calls)
+        self.assertNotIn("recovery", out)
+
+    def test_refused_modified_write_does_not_run_recovery(self):
+        for kw, req in (({"energized": True}, {"package_dir": "/pkg"}),             # no confirm
+                        ({"energized": False}, {"confirm": True, "package_dir": "/pkg"}),
+                        ({"energized": True, "responding": False},
+                         {"confirm": True, "package_dir": "/pkg"})):
+            d, calls = self._daemon(preview=self.MODIFIED_PREVIEW, **kw)
+            out = run(daemon_mod.Daemon._cal_write(d, req))
+            self.assertFalse(out["ok"])
+            self.assertNotIn("recovery", calls)
+
+    def test_failed_recovery_is_non_fatal_to_the_write(self):
+        d, calls = self._daemon(
+            energized=True, preview=self.MODIFIED_PREVIEW,
+            write_result={"ok": True, "destructive": True},
+            recovery_result={"ok": False, "final": "FAILED: attempt 2 failed at stage 'radio'"})
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "package_dir": "/pkg"}))
+        self.assertTrue(out["ok"])                   # the write's own result is untouched
+        self.assertFalse(out["recovery"]["ok"])
+        self.assertIn("NOT recovered", out["recovery_note"])
 
     def test_confirm_token_accepts_string(self):
         d, _ = self._daemon(energized=True, write_result={"ok": False})
@@ -823,7 +883,7 @@ class DaemonFactoryResetGateTests(unittest.TestCase):
     bound methods. factory.reset.test is NON-destructive and routes straight to the coordinator."""
 
     def _daemon(self, *, energized, responding=True, factory_result=None,
-                energize_result=None, power_result=None):
+                recovery_result=None):
         calls = {}
 
         class FakeCal:
@@ -835,13 +895,21 @@ class DaemonFactoryResetGateTests(unittest.TestCase):
                 calls["factory_test_iface"] = iface
                 return {"ok": True, "destructive": False, "dry_run": True, "steps": []}
 
-        async def fake_energize():
+        async def fake_energize(**kw):
             calls["energized_called"] = True
-            return energize_result or {"ok": True, "already": True, "via": "already-responding"}
+            return {"ok": True, "already": True, "via": "already-responding"}
 
         async def fake_power_repeat(mode, period=None):
             calls["power_mode"] = mode
-            return power_result or {"ok": True, "mode": mode}
+            return {"ok": True, "mode": mode}
+
+        # The shared routine itself is covered in pibench/core/test_recovery.py; here only the
+        # trigger condition is under test, so _vip_reset_recovery is a recorder. energize /
+        # power_repeat stay as spies to prove the op no longer calls them directly.
+        async def fake_recovery(trigger):
+            calls.setdefault("recovery", []).append(trigger)
+            return dict(recovery_result or {"ok": True, "trigger": trigger,
+                                            "final": "recovered on the first attempt"})
 
         d = SimpleNamespace(
             args=SimpleNamespace(iface="can0"),
@@ -850,10 +918,8 @@ class DaemonFactoryResetGateTests(unittest.TestCase):
             manager=SimpleNamespace(radio_responding=lambda *a, **k: responding),
             lifecycle=SimpleNamespace(energized=energized, energize=fake_energize,
                                       power_repeat=fake_power_repeat),
+            _vip_reset_recovery=fake_recovery,
         )
-        # _factory_reset calls self._factory_recovery(); bind the REAL daemon method to this
-        # namespace so the recovery path is exercised end-to-end (not re-faked).
-        d._factory_recovery = lambda: daemon_mod.Daemon._factory_recovery(d)
         return d, calls
 
     def test_refused_without_confirm_no_subprocess_no_recovery(self):
@@ -863,8 +929,7 @@ class DaemonFactoryResetGateTests(unittest.TestCase):
         self.assertEqual(out["requires"], "confirm")
         self.assertIn("IRREVERSIBLE", out["error"])
         self.assertNotIn("factory_iface", calls)          # nothing sent
-        self.assertNotIn("energized_called", calls)        # no recovery
-        self.assertNotIn("power_mode", calls)
+        self.assertNotIn("recovery", calls)                # no recovery
 
     def test_refused_when_not_energized(self):
         d, calls = self._daemon(energized=False)
@@ -893,12 +958,12 @@ class DaemonFactoryResetGateTests(unittest.TestCase):
         out = run(daemon_mod.Daemon._factory_reset(d, {"confirm": "true", "iface": "can0"}))
         self.assertTrue(out["ok"])
         self.assertEqual(calls["factory_iface"], "can0")
-        # recovery ran: re-energize THEN assert Run power mode.
-        self.assertTrue(calls["energized_called"])
-        self.assertEqual(calls["power_mode"], "run")
+        # the shared VIP-reset recovery ran, once, and is the ONLY recovery path (no direct
+        # energize / power_repeat from the op any more).
+        self.assertEqual(calls["recovery"], ["factory.reset"])
+        self.assertNotIn("energized_called", calls)
+        self.assertNotIn("power_mode", calls)
         self.assertTrue(out["recovery"]["ok"])
-        self.assertTrue(out["recovery"]["energize"]["ok"])
-        self.assertTrue(out["recovery"]["power_mode"]["ok"])
         self.assertIn("71 01 02 47", out["note"])
 
     def test_failed_wipe_does_not_trigger_recovery(self):
@@ -908,20 +973,19 @@ class DaemonFactoryResetGateTests(unittest.TestCase):
         out = run(daemon_mod.Daemon._factory_reset(d, {"confirm": True}))
         self.assertFalse(out["ok"])
         self.assertEqual(calls["factory_iface"], "can0")   # the attempt ran ...
-        self.assertNotIn("energized_called", calls)        # ... but recovery did NOT
-        self.assertNotIn("power_mode", calls)
+        self.assertNotIn("recovery", calls)                # ... but recovery did NOT
         self.assertNotIn("recovery", out)
 
-    def test_recovery_is_non_fatal_when_power_mode_fails(self):
+    def test_recovery_is_non_fatal_when_it_fails(self):
         d, calls = self._daemon(
             energized=True,
             factory_result={"ok": True, "destructive": True, "steps": []},
-            power_result={"ok": False, "mode": "run", "error": "co-send held"})
+            recovery_result={"ok": False,
+                             "final": "FAILED: attempt 2 failed at stage 'run_verify'"})
         out = run(daemon_mod.Daemon._factory_reset(d, {"confirm": True}))
         self.assertTrue(out["ok"])                          # the wipe still succeeded ...
         self.assertFalse(out["recovery"]["ok"])             # ... recovery reported a problem
-        self.assertFalse(out["recovery"]["power_mode"]["ok"])
-        self.assertIn("held", out["recovery"]["power_mode"]["error"])
+        self.assertIn("NOT recovered", out["note"])
 
     def test_factory_reset_test_routes_without_confirm_or_recovery(self):
         # factory.reset.test dispatches straight to the coordinator (non-destructive, ungated like
@@ -931,8 +995,7 @@ class DaemonFactoryResetGateTests(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertIs(out["destructive"], False)
         self.assertEqual(calls["factory_test_iface"], "can0")
-        self.assertNotIn("energized_called", calls)        # no recovery for the dry run
-        self.assertNotIn("power_mode", calls)
+        self.assertNotIn("recovery", calls)                # no recovery for the dry run
 
 
 if __name__ == "__main__":

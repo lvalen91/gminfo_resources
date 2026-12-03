@@ -34,6 +34,7 @@ from .decoder import SignalDecoder
 from .wake import WakeActivity, WakeBusy
 from . import doors as doors_mod
 from . import powermode
+from . import recovery
 from . import swc as swc_mod
 from . import timesync
 from .lifecycle import Lifecycle, NotEnergized
@@ -177,6 +178,8 @@ class Daemon:
                 kw["hold_after"] = float(req["hold_after"])
             if req.get("timesync") is not None:      # per-call override of auto_timesync
                 kw["auto_timesync"] = _truthy(req.get("timesync"))
+            if op == "energize" and _truthy(req.get("force")):
+                kw["force_wake"] = True              # play the wake window without the probe
             if kw["wake"] and not _truthy(req.get("wait")):
                 return self.lifecycle.energize_start(**kw)      # a wake can take up to the cap
             return await self.lifecycle.energize(**kw)
@@ -318,7 +321,7 @@ class Daemon:
             return await self._elk_enter(req)
         # ----- calibration seam (daemon YIELDS the can0 lease to the subprocess) --------------
         if op == "cal.preview":
-            # NON-destructive, no bus: classify the package (genuine vs 0x613/0x614-override).
+            # NON-destructive, no bus: classify the package (genuine vs 0x613/0x614-XCP-write).
             # A single `file`/`container` is accepted instead of a package_dir (individual writes).
             return await self.coordinators["cal"].preview(
                 str(req.get("package_dir") or "") or None, slots=_slots(req),
@@ -433,9 +436,12 @@ class Daemon:
         different trigger). Gated confirm -> energized -> radio-responding, in that order, like
         ecu.reset / factory.reset. There is no UDS response: swc.SwcButtons.hold_mute_reset reports
         only observed evidence (radio silence on can0 after responding, or a VIP UART reset line).
-        Auto-recovery (re-energize + Run power mode, the factory.reset recovery) runs ONLY when that
-        evidence is present; otherwise nothing is claimed and nothing is recovered. Sources:
-        platform/can_network.md (0x526), runtime/boot_timing.md (mute-hold reset, 2026-11-15/16)."""
+        Auto-recovery is the shared _vip_reset_recovery (recovery.py: deenergize -> settle ->
+        forced-wake energize -> Run, verified transmitting -> radio check; one plug.cycle
+        escalation). It runs ONLY when that evidence is present; otherwise nothing is claimed and
+        nothing is recovered. Its outcome is reported in `recovery` and never changes the hold's
+        own result. Sources: platform/can_network.md (0x526), runtime/boot_timing.md (mute-hold
+        reset, 2026-11-15/16)."""
         # 1) explicit confirm token: the radio restarts, so never implicit.
         if not (_truthy(req.get("confirm")) or str(req.get("token") or "").strip()):
             return {"ok": False, "requires": "confirm", "destructive": True,
@@ -463,9 +469,9 @@ class Daemon:
         except (TypeError, ValueError) as e:
             return {"ok": False, "destructive": True, "error": f"{e}. Nothing was sent."}
         if r.get("reset_evidence"):
-            r["recovery"] = await self._factory_recovery()
-            r["note"] = ("reset evidence observed (" + r.get("observed", "") + "); re-energized and "
-                         "held Run power mode to return the SoC through the VIP restart")
+            r["recovery"] = await self._vip_reset_recovery("button.mute.hold.reset")
+            r["note"] = ("reset evidence observed (" + r.get("observed", "") + "); VIP-reset "
+                         "recovery ran: " + _recovery_summary(r["recovery"]))
         else:
             r["recovery"] = None
             r["note"] = ("no reset evidence observed; the reset is NOT claimed and no auto-recovery "
@@ -476,10 +482,21 @@ class Daemon:
     async def _cal_write(self, req: dict) -> dict:
         """DESTRUCTIVE persistent calibration write. Gated here, in order, exactly like elk.enter
         (it is at least as dangerous -- a persistent flash write). The lease-wrapped subprocess
-        lives in the cal coordinator. Unlike ELK this op issues no ECUReset, so no deenergize --
-        releasing the lease resumes the keepalive. The radio does NOT stay up, though: a full write
-        ends with the VIP's own apply-reset (vip_ipc_ghs 2.5), so the SoC reboots and needs
-        re-energize + Run power mode afterward."""
+        lives in the cal coordinator. Unlike ELK this op issues no ECUReset, and releasing the lease
+        resumes the keepalive -- but the radio does NOT stay up: the write ends with the VIP's own
+        apply-reset (IPC_ID_RequestEmergencyUnmount -> ShutdownType 2 -> VIP software reset,
+        vip_ipc_ghs 2.5), and without a Run power mode actually on the wire the rebooted VIP goes
+        evSuspendFault -> Unmount Timeout -> CSM_Sleep (UART, ~21.3 s uptime).
+
+        AUTO-RECOVERY (_vip_reset_recovery, recovery.py) therefore runs after a write that is
+        `ok` AND took the MODIFIED (0x613/0x614 XCP write) path per the preview. That is the only
+        path with evidence: the vip_ipc_ghs 2.5 capture and the bench incident were both modified
+        writes. A GENUINE (stock-only) write is not captured either way -- 2.5 describes the
+        apply-reset as part of the VIP's $34/$36/$37 pipeline, which a genuine write also uses,
+        but no genuine write has been observed through it -- so it is deliberately NOT
+        auto-recovered (`recovery: None`, and the note says so) rather than power-cycled on an
+        assumption. A failed write is left untouched. The recovery outcome is reported in
+        `recovery` and never changes the write's own `ok`."""
         package_dir = str(req.get("package_dir") or "") or None
         container = _cal_container(req)
         slots = _slots(req)
@@ -514,10 +531,23 @@ class Daemon:
                     "preview": preview}
         r = await self.coordinators["cal"].write(package_dir, slots=slots, container=container)
         # Surface the resolved write path + slots prominently, and make a MODIFIED (0x613/0x614
-        # override) write explicit in the reply (the preview/path must be visible; one confirm token suffices).
+        # XCP write) write explicit in the reply (the preview/path must be visible; one confirm token suffices).
         r["requested_slots"] = slots
         r["preview"] = {k: preview.get(k) for k in ("genuine", "write_path", "slots",
                                                     "modified_slots", "note")}
+        if r.get("ok") and preview.get("genuine") is False:
+            # ok + MODIFIED path: the VIP's own apply-reset follows (vip_ipc_ghs 2.5).
+            r["recovery"] = await self._vip_reset_recovery("cal.write (modified)")
+            r["recovery_note"] = ("modified write applied; the VIP's own apply-reset follows "
+                                  "(vip_ipc_ghs 2.5), so VIP-reset recovery ran: "
+                                  + _recovery_summary(r["recovery"]))
+        elif r.get("ok"):
+            r["recovery"] = None
+            r["recovery_note"] = ("genuine/stock write: no auto-recovery ran (a VIP apply-reset "
+                                  "after a genuine write is not bench-captured either way). If "
+                                  "the radio restarts, run `deenergize`, wait a few seconds, "
+                                  "`energize force=true wait=true`, `power.repeat.start mode=run`, "
+                                  "then check `power.repeat.status` for sends_ok advancing.")
         return r
 
     async def _cal_erase(self, req: dict) -> dict:
@@ -554,8 +584,11 @@ class Daemon:
         before the lease-wrapped subprocess (factory_reset_can0.py --confirm) runs. No package arg
         (the routine takes none). On a GENUINE 71 01 02 47 the VIP drives its own coordinated
         apply-reset/reboot (vip_ipc_ghs 2.5), so the SoC would otherwise sleep/Unmount-Timeout; this
-        op therefore AUTO-RECOVERS afterward (re-energize + Run power mode) -- but only after a real
-        wipe, never after a refused/failed attempt. Routine, gate value and the UDS sequence trace to
+        op therefore AUTO-RECOVERS afterward with the shared _vip_reset_recovery (recovery.py:
+        deenergize -> settle -> forced-wake energize -> Run, verified transmitting -> radio check;
+        one plug.cycle escalation) -- but only after a real wipe, never after a refused/failed
+        attempt. The recovery outcome is reported in `recovery` and never changes the wipe's own
+        `ok`. Routine, gate value and the UDS sequence trace to
         research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md."""
         # 1) explicit confirm token: an irreversible full user-data wipe, so never implicit.
         if not (_truthy(req.get("confirm")) or str(req.get("token") or "").strip()):
@@ -580,41 +613,31 @@ class Daemon:
         # Auto-recovery ONLY after a genuinely successful wipe (71 01 02 47) and the lease released.
         # A refused/failed attempt returns ok=False and is left untouched.
         if r.get("ok"):
-            r["recovery"] = await self._factory_recovery()
+            r["recovery"] = await self._vip_reset_recovery("factory.reset")
             r["note"] = ("RID 0x0247 accepted (71 01 02 47); the VIP drives its own apply-reset/"
-                         "reboot (vip_ipc_ghs 2.5), so the SoC was re-energized and held in Run "
-                         "power mode to return it through the reboot")
+                         "reboot (vip_ipc_ghs 2.5), so VIP-reset recovery ran: "
+                         + _recovery_summary(r["recovery"]))
         return r
 
-    async def _factory_recovery(self) -> dict:
-        """Post-wipe recovery, built into factory.reset: after a GENUINE RID 0x0247 wipe (and the
-        lease released), re-energize (wake if needed) and assert Run power mode so the SoC is held
-        up through the VIP's coordinated apply-reset/reboot -- the manual step the owner otherwise
-        had to do. Non-fatal by construction: every step's outcome is recorded, nothing is raised.
-        Mirrors lifecycle.restore()'s energize -> power_repeat style."""
-        rec: dict = {}
-        # a. re-energize (idempotent: returns `already` if the keepalive is still up; wakes a
-        #    radio that is not responding). A failure here is recorded, not raised.
+    async def _vip_reset_recovery(self, trigger: str) -> dict:
+        """The ONE recovery every VIP-reset-triggering op uses (cal.write on the modified path,
+        factory.reset, button.mute.hold.reset); ecu.reset and cal.erase deliberately do not.
+        Runs recovery.vip_reset_recovery -- stages, constants and their evidence are documented
+        there:
+          deenergize -> SETTLE_S idle -> energize(force_wake=True) -> power_repeat("run") ->
+          verify Run is actually transmitted (sends_ok advancing, last tick sent, no keepalive
+          frame outstanding, within RUN_VERIFY_TIMEOUT_S) -> radio still up at OBSERVE_S;
+          on failure ONE plug.cycle (hard 12V cycle, issued here without a further confirm: the
+          triggering op was itself confirm-gated) and ONE more attempt; then idle + failure.
+        Bounded (2 attempts, 1 plug.cycle, no loop) and non-fatal: every stage's outcome is in the
+        reply and nothing is raised into the triggering op."""
+        plug = self.coordinators.get("plug")
+        plug_cycle = None if plug is None else (lambda: plug._guarded(plug.cycle()))
         try:
-            e = await self.lifecycle.energize()
-            rec["energize"] = {"ok": bool(e.get("ok")), "via": e.get("via"),
-                               "already": bool(e.get("already")), "error": e.get("error")}
-        except Exception as ex:  # noqa: BLE001 -- recovery is best-effort
-            rec["energize"] = {"ok": False, "error": f"{type(ex).__name__}: {ex}"}
-        # b. assert Run power mode (0x284 repeat) so the SoC stays up through the VIP reboot.
-        try:
-            pm = await self.lifecycle.power_repeat("run")
-            rec["power_mode"] = {"ok": bool(pm.get("ok")), "mode": "run",
-                                 "error": pm.get("error") if not pm.get("ok") else None}
-        except NotEnergized as ex:
-            rec["power_mode"] = {"ok": False, "mode": "run", "requires": "energized",
-                                 "error": str(ex)}
-        except (powermode.PowerModeRefused, ValueError) as ex:
-            rec["power_mode"] = {"ok": False, "mode": "run", "error": str(ex)}
-        except Exception as ex:  # noqa: BLE001 -- recovery is best-effort
-            rec["power_mode"] = {"ok": False, "mode": "run", "error": f"{type(ex).__name__}: {ex}"}
-        rec["ok"] = bool(rec.get("energize", {}).get("ok") and rec.get("power_mode", {}).get("ok"))
-        return rec
+            return await recovery.vip_reset_recovery(
+                self.lifecycle, self.manager, self.power, plug_cycle, trigger=trigger)
+        except Exception as ex:  # noqa: BLE001 -- recovery is never fatal to the triggering op
+            return {"ok": False, "trigger": trigger, "error": f"{type(ex).__name__}: {ex}"}
 
     async def _time_set(self, req: dict) -> dict:
         """CAN time-sync (time.set): co-send advancing 0x535 (UTC) [+ 0x534 (local)] over the
@@ -1452,6 +1475,14 @@ class Daemon:
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
+
+
+def _recovery_summary(rec: dict) -> str:
+    """One line for a triggering op's note: the recovery verdict, never a claim beyond it."""
+    if rec.get("ok"):
+        return str(rec.get("final") or "recovered")
+    return ("NOT recovered -- " + str(rec.get("final") or rec.get("error") or "see `recovery`")
+            + "; the radio needs manual attention (see `recovery` for every stage)")
 
 
 def _version() -> str:

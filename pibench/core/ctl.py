@@ -28,7 +28,7 @@
   python -m pibench.core.ctl cal.erase confirm=true     # DESTRUCTIVE: clear ALL 14 cal overrides (RID 0249)
   python -m pibench.core.ctl ecu.reset confirm=true     # DESTRUCTIVE: UDS ECUReset -> VIP reboot, SoC drops to idle
   python -m pibench.core.ctl factory.reset.test         # NON-destructive dry run: session+SecurityAccess, stops before RID 0247
-  python -m pibench.core.ctl factory.reset confirm=true # DESTRUCTIVE + IRREVERSIBLE: RID 0247 full AAOS user-data wipe (auto re-energize + Run after)
+  python -m pibench.core.ctl factory.reset confirm=true # DESTRUCTIVE + IRREVERSIBLE: RID 0247 full AAOS user-data wipe (VIP-reset recovery runs after)
   python -m pibench.core.ctl adb.tcp.enable             # USB-authorized adbd -> TCP mode on radio 9040, then connect over T1 via a source-bound loopback relay (energized + radio-responding)
   python -m pibench.core.ctl t1.status                  # T1 parent link + its 802.1Q subinterfaces
   python -m pibench.core.ctl t1.vlan.up id=5 addr=<ip>/24   # create+up end0.5 (addr optional)

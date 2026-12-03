@@ -21,25 +21,28 @@ Two differences from ELK:
     load each part-number-named container in-process (the proven cw5.load_container, stdlib-only)
     and hash-match it against the pinned stock reference. --modified is passed to the subprocess
     only when a selected member does NOT hash-match stock (its write then routes through the
-    0x613/0x614 VIP header-verifier override path for modified/custom containers).
+    0x613/0x614 VIP XCP RAM-write path, setting the header-verifier words for modified/custom
+    containers).
   * cal.write issues no ECUReset of its own (unlike elk.enter), so the keepalive is NOT stopped
     under the lease and there is NO deenergize: releasing the lease resumes the keepalive. But the
     radio does NOT stay up -- a full write ends with the VIP's OWN coordinated apply-reset
     (IPC_ID_RequestEmergencyUnmount -> ShutdownType 2 -> VIP software reset; see
     platform/vip_ipc_ghs.md 2.5, bench-captured 2026-12-02). The SoC reboots, re-reads the new
-    calibration (GetCal 0..14), then powers down unless a Run power mode is held -- so after a write
-    re-energize and assert power.repeat mode=run to bring it back to the home screen.
+    calibration (GetCal 0..14), then powers down unless a Run power mode is held. The DAEMON runs
+    the shared VIP-reset recovery (core/recovery.py) after an ok MODIFIED-path write; a genuine
+    write is not auto-recovered (no capture of one either way; see Daemon._cal_write).
 
 Ops:
   cal.test     non-destructive 0x613/0x614 VIP dev-link health check (calibration_write_can0.py
-               test613): connect the dev link, read+verify the two verifier words. No override,
-               no write, no restore. Lease-wrapped (it uses the bus); no confirm.
+               test613): connect the dev link, read+verify the two verifier words. No RAM write,
+               no UDS write, no restore. Lease-wrapped (it uses the bus); no confirm.
   cal.preview  NON-destructive, NO bus: load package_dir and report genuine (all members
                hash-match stock) vs modified/custom (list which differ), the slots, and that a
-               modified write will use the 0x613/0x614 override. The safety preview before a write.
+               modified write will use the 0x613/0x614 XCP RAM write. The safety preview before a write.
   cal.write    DESTRUCTIVE persistent calibration write + F182 verify (mode="package"). Daemon-
                gated (confirm + energized + radio-responding + a loadable package). Lease-wrapped
-               for the WHOLE write; stays energized afterward.
+               for the WHOLE write; no deenergize here (the daemon runs the VIP-reset recovery
+               after an ok modified-path write).
   cal.verify   non-destructive F182 readback (mode="verify"). Lease-wrapped.
 
   factory.reset       DESTRUCTIVE + IRREVERSIBLE full AAOS user-data wipe. Runs the bench-proven
@@ -77,7 +80,7 @@ from .base import Coordinator
 # tools/bench/pi_dashboard/backend/ltz_ref.py LTZ_REFERENCE, itself transcribed from
 # tools/mdi2_client/mdi2/ltz_reference_manifest.py. A package member is GENUINE/stock iff its bytes
 # unwrap (cw5.load_container) to exactly this SHA for its part; anything else is a MODIFIED/custom
-# container whose write must go through the 0x613/0x614 VIP override. The HASHING is the existing
+# container whose write must go through the 0x613/0x614 VIP XCP RAM write. The HASHING is the existing
 # logic (sha256 of the proven loader's output), not a new scheme; only this pinned table is copied.
 STOCK_SLOT_SHA: dict[str, tuple[str, str]] = {
     "02": ("87863250", "604f34c19822f204a852a252b601fb1d9b3dc425a989a9a41a807864a509b286"),
@@ -104,7 +107,7 @@ FACTORY_RESET_TIMEOUT_S = 120.0   # full-profile replay admission + settle + 4-s
                                   # step capped at the script's own 8 s UDS timeout; headroom.
 
 GENUINE_PATH = "genuine"
-MODIFIED_PATH = "modified (0x613/0x614 override)"
+MODIFIED_PATH = "modified (0x613/0x614 XCP write)"
 
 
 # --- UDS ECUReset on raw CAN (can0) to the VIP, ECU 0x80 -----------------------------------------
@@ -213,7 +216,7 @@ class CalCoordinator(Coordinator):
                 "calibration_write_can0.py --no-lock off-loop; cal.write issues no ECUReset of its "
                 "own, but a full write ends with the VIP's own apply-reset (see vip_ipc_ghs 2.5) so "
                 "the SoC reboots and needs re-energize + Run power mode to return. cal.preview "
-                "classifies a package (genuine vs 0x613/0x614-override "
+                "classifies a package (genuine vs 0x613/0x614-XCP-write "
                 "modified) in-process with no bus. cal.erase is a DESTRUCTIVE calibration clear "
                 "(RID 0249 clearAllOverrides: 10 03 / 27 01 / 27 02 / 31 01 02 49) that reverts ALL "
                 "14 slots to base part 70008 -- the radio then boots to NoCalibration(0xE); it is "
@@ -295,11 +298,11 @@ class CalCoordinator(Coordinator):
         HEADER slot (data[3], via the shared cw5.discover_containers) -- NOT its filename -- then
         hash-match each one's unwrapped bytes against the pinned stock SHA for that slot. A member
         that matches is genuine/stock; one that does not (edited/custom) is modified and forces the
-        0x613/0x614 override path. `only` filters by that same header slot. The filename is only a
+        0x613/0x614 XCP RAM-write path. `only` filters by that same header slot. The filename is only a
         label here; the VIP->SoC pipeline routes on the header, so discovery does too.
 
         package_genuine == all SELECTED present members are genuine (mirrors the dashboard: if any
-        selected module is modified, the whole write uses the override). `ok` is False (and nothing
+        selected module is modified, the whole write uses the XCP RAM write). `ok` is False (and nothing
         is writeable) when the dir is absent, two containers claim the same header slot, or no
         selected member is present -- the daemon write-gate refuses on `ok` False. Files that do
         not load as CSM containers are reported under `skipped` (never silently routed)."""
@@ -382,7 +385,7 @@ class CalCoordinator(Coordinator):
         if slots:
             argv += ["--only", ",".join(s.upper() for s in slots)]
         if mode == "package" and modified:
-            # Only when the loaded package is actually modified: route through the VIP override.
+            # Only when the loaded package is actually modified: route through the VIP XCP RAM write.
             argv.append("--modified")
         return argv
 
@@ -450,7 +453,7 @@ class CalCoordinator(Coordinator):
                       container: str | None = None) -> dict:
         """NON-destructive, NO bus, NO lease: classify the package from its own bytes. The safety
         preview before any write -- shows genuine vs modified/custom, which slots, and that a
-        modified write routes through the 0x613/0x614 VIP override path for custom containers.
+        modified write routes through the 0x613/0x614 VIP XCP RAM-write path for custom containers.
         Accepts either a package_dir or a single `container` file (individual writes are supported;
         a full package is not required)."""
         with self._as_package_dir(package_dir, container) as pdir:
@@ -464,8 +467,8 @@ class CalCoordinator(Coordinator):
                "error": c["error"], "leased": False}
         if c["ok"] and not c["genuine"]:
             out["note"] = ("MODIFIED/custom package: a write sets the header-verifier words over "
-                           "the 0x613/0x614 VIP dev interface so a custom container is accepted (the "
-                           f"0x613/0x614 override path) for slot(s) {', '.join(c['modified_slots'])}. "
+                           "the 0x613/0x614 VIP dev interface (XCP) so a custom container is accepted "
+                           f"(the 0x613/0x614 XCP RAM write) for slot(s) {', '.join(c['modified_slots'])}. "
                            "A bad container can brick the module.")
         elif c["ok"]:
             out["note"] = ("genuine/stock package: every selected member hash-matches the pinned "
@@ -474,7 +477,7 @@ class CalCoordinator(Coordinator):
 
     async def test(self, iface: str = "can0") -> dict:
         """Non-destructive 0x613/0x614 VIP dev-link health check (test613): connect + read/verify
-        the two verifier words. Lease-wrapped (it uses the bus); no write/override/restore."""
+        the two verifier words. Lease-wrapped (it uses the bus); no RAM write, no restore."""
         r = await self._run_tool("test613", iface=iface, package_dir=self._bench_can_dir(),
                                  timeout=TEST_TIMEOUT_S)
         res = r.get("result") or {}
@@ -491,8 +494,9 @@ class CalCoordinator(Coordinator):
         the whole write (the staged single-file temp dir lives for the whole lease); this op does no
         keepalive stop and no deenergize -- releasing the lease resumes the keepalive. A full write
         then ends with the VIP's own apply-reset (vip_ipc_ghs 2.5): the SoC reboots and re-reads the
-        new calibration, then needs re-energize + Run power mode (power.repeat mode=run) to return to
-        the home screen."""
+        new calibration, then needs a Run power mode actually on the wire to return to the home
+        screen -- the daemon's VIP-reset recovery (core/recovery.py) does that after an ok
+        modified-path write."""
         with self._as_package_dir(package_dir, container) as pdir:
             c = self._classify(pdir, only=slots)
             modified = c["ok"] and not c["genuine"]
@@ -508,8 +512,8 @@ class CalCoordinator(Coordinator):
         if modified:
             out["vip_override"] = True
             out["note"] = ("MODIFIED write: sets the header-verifier words over the 0x613/0x614 VIP "
-                           "dev interface first so a custom container is accepted (the 0x613/0x614 "
-                           f"override path) for slot(s) {', '.join(c['modified_slots'])}. A bad "
+                           "ASAM XCP interface first so a custom container is accepted (the 0x613/0x614 "
+                           f"XCP RAM-write path) for slot(s) {', '.join(c['modified_slots'])}. A bad "
                            "container can brick the module.")
         return out
 
