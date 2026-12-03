@@ -21,9 +21,16 @@ intact (TPID at 12, EtherType at 16, AVTP header at 18); on a `<parent>.<vlan>` 
 the kernel has stripped it (EtherType at 12, AVTP header at 14). This module detects that per
 frame from the bytes, so one decoder serves both (same rule as tools/bench/avb_listen.py).
 
-This is a live vehicle network, so everything here is receive / analyze only:
+This is a live vehicle network, so everything here is receive / analyze / local playback only:
   * nothing in this file ever transmits: no socket is opened, no frame is built for the wire,
     no CAN / calibration / power-mode / plug op is reachable from here.
+  * avb.listen.* supervises ONE child process, tools/bench/avb_listen.py: a receive-only
+    AF_PACKET reader that downmixes csm_amp to stereo and pipes it into `aplay` on the Pi's
+    3.5 mm jack (local audio hardware, not the vehicle network). It is a subprocess, not a task
+    in the daemon, because the per-packet decode + downmix is continuous pure-Python work
+    (750 packets/s; 21-59 % of one Pi 4 core in bench runs) that
+    must not share the event loop / GIL with the can0 keepalive. The interface is guarded by
+    the T1 coordinator's _guard_iface(); the argv is exec'd, never a shell, never sudo.
   * avb.analyze reads an existing pcap, read-only. A `file=` path must be an existing regular
     .pcap inside the T1 capture directory (symlinks resolved); a `capture=` id is looked up
     in the T1 coordinator's own capture table and must not still be running.
@@ -31,7 +38,14 @@ This is a live vehicle network, so everything here is receive / analyze only:
     t1.capture.start (same interface guard, same supervised promiscuous-receive dumpcap,
     same bounds); it adds no capture path of its own and the pcap is kept, never deleted.
 
-Decoding is never in-loop: the pcap walk runs in a worker thread (asyncio.to_thread).
+Decoding is never in-loop: the pcap walk runs in a worker thread (asyncio.to_thread); the
+listener is its own process (own session), stopped with SIGINT, which makes the script close
+aplay's stdin, wait for aplay and print its totals. The supervisor then checks that the
+child's whole process group is gone and SIGKILLs whatever is left of it.
+
+Listener permission: the child inherits the daemon's ambient CAP_NET_RAW (AF_PACKET) and its
+supplementary `audio` group (/dev/snd is root:audio 0660). Neither needs sudo at run time; a
+permission failure is reported with the fix.
 
 Ops (all args arrive over IPC, usually as strings from ctl.py key=value):
   avb.streams    the firmware-derived CSM stream table (ids, DMACs, channels, known positions)
@@ -44,20 +58,37 @@ Ops (all args arrive over IPC, usually as strings from ctl.py key=value):
                  ignored)
   avb.snapshot   [seconds=<1..60>] [vlan=<id> | iface=<T1 iface>] + the avb.analyze options
                  one bounded T1 capture, then avb.analyze on it
+  avb.listen.start   [vlan=<id> | iface=<T1 iface>] [positions=<0-based comma list>]
+                     [device=<ALSA pcm>] [seconds=<1..86400>] [stats=<1..60>]
+                     [buffer_us=<10000..2000000>] [pipe_bytes=<4096..1048576>] [play=false]
+                     start the csm_amp -> jack listener (default end0.2, positions 0..5, the
+                     Headphones card, unbounded). One listener at a time: refused, with the
+                     running listener's view, while one is running (as t1.capture.start
+                     refuses at its cap; nothing is restarted implicitly)
+  avb.listen.status  running or not + the listener's last periodic stats (rates, totals,
+                     per-position peak of the last interval and since start, underruns,
+                     dropped chunks)
+  avb.listen.stop    SIGINT, wait for the script and its aplay to exit, report the final totals
+                     (ok with running=false when nothing is running)
 """
 from __future__ import annotations
 
 import array
 import asyncio
 import bisect
+import contextlib
 import os
+import re
+import signal
 import struct
 import sys
+import time
+from collections import deque
 from pathlib import Path
 
 from . import t1 as t1_mod
 from .base import Coordinator
-from .t1 import T1Refused, _int_arg, _named
+from .t1 import T1Refused, _int_arg, _named, _truthy
 
 ETH_P_8021Q = 0x8100
 ETH_P_AVTP = 0x22F0
@@ -125,6 +156,43 @@ SNAPSHOT_GRACE_S = 10.0          # dumpcap start/stop slack on top of the captur
 # untagged test comes first because the BPF `vlan` keyword shifts later offsets.
 SNAPSHOT_PARENT_FILTER = "ether proto 0x88f7 or vlan 2"
 _TS_KEEP = 200_000               # (capture time, AVTP timestamp) pairs kept for gPTP correlation
+
+# ----- avb.listen.* (supervised tools/bench/avb_listen.py) --------------------------------
+# The script decodes exactly one payload shape: 6 positions x 64 frames x S16_BE = 768 bytes,
+# i.e. csm_amp. The stream id is taken from the table above, not repeated here.
+LISTEN_STREAM = next(sid for sid, info in KNOWN_STREAMS.items() if info["name"] == "csm_amp")
+LISTEN_CHANNELS = KNOWN_STREAMS[LISTEN_STREAM]["channels"]
+LISTEN_VLAN = 2
+LISTEN_DEVICE = "plughw:CARD=Headphones,DEV=0"      # avb_listen.py's own default
+LISTEN_STATS_S = 2
+MAX_LISTEN_S = 24 * 3600
+LISTEN_START_GRACE_S = 1.5       # how long to watch for an immediate failure (no iface, no
+                                 # permission, aplay cannot open the device)
+LISTEN_STOP_WAIT_S = 6.0         # SIGINT grace before SIGKILL (script: <= 0.5 s socket timeout
+                                 # + <= 3 s aplay wait)
+LISTEN_DRAIN_S = 1.0             # output still readable after the script exited
+LISTEN_GROUP_WAIT_S = 1.0        # for the rest of the process group (aplay) to be gone
+# An ALSA PCM name as ONE argv element of aplay -D: no leading '-', no whitespace / shell
+# metacharacters (the argv is exec'd, so this only keeps junk out of aplay's parser and logs).
+_ALSA_DEV_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_:=,.-]{0,63}$")
+_KV_RE = re.compile(r"([A-Za-z_/]+)=\s*(-?\d+(?:\.\d+)?)")
+_PEAK_RE = re.compile(r"peak=\[([-\d, ]*)\]")
+_EXIT_RE = re.compile(r"exit after ([\d.]+)s")
+_LISTEN_PERM_RE = re.compile(r"(?i)permission|not permitted|EACCES|EPERM")
+LISTEN_PERM_FIX = ("the listener lacked a permission. It needs (no sudo at run time): the "
+                   "daemon's ambient CAP_NET_RAW for the AF_PACKET socket "
+                   "(AmbientCapabilities= in pibench-core.service) and the daemon in the "
+                   "`audio` group for /dev/snd (SupplementaryGroups=audio in the unit drop-in, "
+                   "then restart pibench-core).")
+# avb_listen.py stats / exit-line keys -> view keys
+_STAT_KEYS = {"t": "t_s", "rx/s": "rx_per_s", "match/s": "match_per_s",
+              "out_B/s": "out_bytes_per_s", "tot_match": "matched", "other": "other",
+              "badlen": "bad_len", "seq_gaps": "seq_gaps", "seq_lost": "seq_lost",
+              "dropped_chunks": "dropped_chunks", "underruns": "underruns",
+              "cpu": "cpu_pct", "rss": "rss_kb"}
+_FINAL_KEYS = {"rx": "rx", "matched": "matched", "other": "other", "badlen": "bad_len",
+               "seq_gaps": "seq_gaps", "seq_lost": "seq_lost", "bytes_out": "bytes_out",
+               "dropped_chunks": "dropped_chunks", "underruns": "underruns"}
 
 
 class PcapError(ValueError):
@@ -622,22 +690,111 @@ def _stream_view(st: _Stream, t0, gptp_pairs, buckets, duration) -> dict:
     return v
 
 
+def _num(text: str):
+    return float(text) if "." in text else int(text)
+
+
+def _listen_script() -> str:
+    """tools/bench/avb_listen.py. PIBENCH_AVB_LISTEN names the file; else it is the sibling of
+    the bench_can directory the deploy already points at (PIBENCH_BENCH_CAN_DIR =
+    <checkout>/tools/bench/bench_can); else relative to this package (a repo checkout)."""
+    env = os.environ.get("PIBENCH_AVB_LISTEN")
+    if env:
+        return env
+    bench_can = os.environ.get("PIBENCH_BENCH_CAN_DIR")
+    if bench_can:
+        return str(Path(bench_can).parent / "avb_listen.py")
+    return str(Path(__file__).resolve().parents[3] / "tools" / "bench" / "avb_listen.py")
+
+
+class _Listener:
+    """One supervised avb_listen.py run and what its output said."""
+
+    def __init__(self, iface: str, positions: list[int], device: str, play: bool,
+                 bounds: dict, argv: list[str]):
+        self.iface, self.positions, self.device, self.play = iface, positions, device, play
+        self.bounds, self.argv = bounds, argv
+        self.proc = None
+        self.pid: int | None = None
+        self.started = time.time()
+        self._t0 = time.monotonic()
+        self._t1: float | None = None
+        self.ended: float | None = None
+        self.rc: int | None = None
+        self.state = "running"
+        self.stop_requested = False
+        self.tail: deque[str] = deque(maxlen=20)
+        self.stats: dict | None = None          # the last periodic stats line
+        self._stats_at: float | None = None
+        self.intervals = 0
+        self.peak_max = [0] * len(positions)    # since start (the script's peak is per interval)
+        self.final: dict | None = None          # the script's exit totals
+        self.group: dict | None = None          # process-group check after exit
+        self.error: str | None = None
+        self.task: asyncio.Task | None = None
+
+    def note(self, line: str) -> None:
+        if line.startswith("[stats "):
+            kv = {k: _num(v) for k, v in _KV_RE.findall(line)}
+            st = {_STAT_KEYS[k]: v for k, v in kv.items() if k in _STAT_KEYS}
+            m = _PEAK_RE.search(line)
+            if m:
+                peak = [int(x) for x in m.group(1).split(",") if x.strip()]
+                if len(peak) == len(self.positions):
+                    st["peak"] = peak
+                    self.peak_max = [max(a, b) for a, b in zip(self.peak_max, peak)]
+            self.stats, self._stats_at = st, time.monotonic()
+            self.intervals += 1
+            return                              # periodic: kept as stats, not in the tail
+        self.tail.append(line)
+        m = _EXIT_RE.search(line)
+        if m:
+            kv = {k: _num(v) for k, v in _KV_RE.findall(line)}
+            self.final = {"elapsed_s": float(m.group(1)),
+                          **{_FINAL_KEYS[k]: v for k, v in kv.items() if k in _FINAL_KEYS}}
+
+    def view(self) -> dict:
+        end = self._t1 if self._t1 is not None else time.monotonic()
+        labels = KNOWN_STREAMS[LISTEN_STREAM]["positions"]
+        last = (self.stats or {}).get("peak")
+        stats = None
+        if self.stats is not None:
+            stats = {**self.stats, "age_s": round(end - self._stats_at, 2)}
+        return {"state": self.state, "running": self.state == "running", "pid": self.pid,
+                "rc": self.rc, "iface": self.iface, "stream_id": LISTEN_STREAM,
+                "stream": KNOWN_STREAMS[LISTEN_STREAM]["name"], "positions": self.positions,
+                "device": self.device if self.play else None, "play": self.play,
+                "bounds": self.bounds, "duration_s": round(end - self._t0, 2),
+                "started": self.started, "ended": self.ended,
+                "stats_intervals": self.intervals, "stats": stats,
+                "peaks": [{"position": p, "peak": last[i] if last else None,
+                           "peak_max": self.peak_max[i], "label": labels.get(str(p))}
+                          for i, p in enumerate(self.positions)],
+                "final": self.final, "group": self.group, "error": self.error,
+                "argv": self.argv, "tail": list(self.tail)[-6:]}
+
+
 class AvbCoordinator(Coordinator):
     name = "avb"
 
     def __init__(self, state, t1=None) -> None:
         super().__init__(state)
         self.t1 = t1            # the T1Coordinator: capture ids + the snapshot capture
+        self.listener: _Listener | None = None      # the current / most recent listener
 
     def describe(self) -> str:
         return ("IEEE 1722 AVTP decode of T1 VLAN 2 captures (avb.streams / avb.analyze / "
                 "avb.snapshot): AAF per-position activity, clock-reference and gPTP timing; "
-                "receive/analyze only, never transmits, captures only through t1.capture.*")
+                "receive/analyze only, never transmits, captures only through t1.capture.*. "
+                "avb.listen.start / .status / .stop: one supervised receive-only "
+                "avb_listen.py child playing csm_amp out the local 3.5 mm jack")
 
     async def handle(self, op: str, req: dict | None = None) -> dict:
         req = req or {}
         fn = {"avb.streams": self._streams, "avb.analyze": self._analyze,
-              "avb.snapshot": self._snapshot}.get(op)
+              "avb.snapshot": self._snapshot, "avb.listen.start": self._listen_start,
+              "avb.listen.status": self._listen_status,
+              "avb.listen.stop": self._listen_stop}.get(op)
         if fn is None:
             return {"ok": False, "error": f"avb has no op {op!r}"}
         try:
@@ -750,3 +907,189 @@ class AvbCoordinator(Coordinator):
         if cap.state == "failed":
             return {"ok": False, "stage": "capture", "error": cap.error, "capture": summary}
         return await self._decode(cap.out, opts, {"capture": summary})
+
+    # ----- avb.listen.* -------------------------------------------------------------------
+    async def _spawn_listener(self, argv: list[str]):
+        """Start the listener child in its own session, so it and its aplay form one process
+        group that can be checked / reaped as a unit. (Patched in tests.)"""
+        return await asyncio.create_subprocess_exec(
+            *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT, start_new_session=True)
+
+    @staticmethod
+    def _group_signal(pgid: int, sig: int) -> bool:
+        """Signal the listener's process group; sig 0 only probes. -> the group still has a
+        member. (Patched in tests: no real pid is ever signalled there.)"""
+        try:
+            os.killpg(pgid, sig)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+
+    def _plan_listen(self, req: dict) -> _Listener:
+        """Validate an avb.listen.start request. No I/O; raises T1Refused."""
+        stream = self._options({"stream": req.get("stream")})["stream"]
+        if stream is not None and stream != LISTEN_STREAM:
+            raise T1Refused(f"avb.listen plays only csm_amp ({LISTEN_STREAM}): the listener "
+                            f"decodes the {LISTEN_CHANNELS}-position payload")
+        vlan = _int_arg(req, "vlan", t1_mod.VLAN_MIN, t1_mod.VLAN_MAX)
+        if vlan is not None and req.get("iface"):
+            raise T1Refused("pass either iface or vlan, not both")
+        iface = t1_mod._guard_iface(req.get("iface") if req.get("iface")
+                                    else t1_mod._subif(LISTEN_VLAN if vlan is None else vlan))
+        raw = req.get("positions")
+        if raw is None or str(raw).strip() == "":
+            positions = list(range(LISTEN_CHANNELS))
+        else:
+            try:
+                positions = sorted({int(p.strip(), 10) for p in str(raw).split(",")
+                                    if p.strip() != ""})
+            except ValueError:
+                raise T1Refused(f"positions must be a comma list of 0-based integers, got "
+                                f"{raw!r}") from None
+            if not positions or positions[0] < 0 or positions[-1] >= LISTEN_CHANNELS:
+                raise T1Refused(f"positions must be within 0..{LISTEN_CHANNELS - 1} (0-based)")
+        device = str(req.get("device") or LISTEN_DEVICE).strip()
+        if not _ALSA_DEV_RE.match(device):
+            raise T1Refused("device must be an ALSA PCM name (letters, digits and _ : = , . -; "
+                            "e.g. plughw:CARD=Headphones,DEV=0)")
+        seconds = _int_arg(req, "seconds", 1, MAX_LISTEN_S)
+        stats = _int_arg(req, "stats", 1, 60) or LISTEN_STATS_S
+        buffer_us = _int_arg(req, "buffer_us", 10_000, 2_000_000)
+        pipe_bytes = _int_arg(req, "pipe_bytes", 4096, 1 << 20)
+        play = req.get("play")
+        play = True if play is None or str(play).strip() == "" else _truthy(play)
+        # Each value is its own argv element: no shell, nothing to escape, no sudo.
+        argv = [sys.executable, _listen_script(), "--iface", iface,
+                "--stream-id", LISTEN_STREAM,
+                "--positions", ",".join(str(p) for p in positions),
+                "--device", device, "--stats", str(stats)]
+        if seconds is not None:
+            argv += ["--duration", str(seconds)]
+        if buffer_us is not None:
+            argv += ["--buffer-us", str(buffer_us)]
+        if pipe_bytes is not None:
+            argv += ["--pipe-bytes", str(pipe_bytes)]
+        if not play:
+            argv.append("--no-play")
+        return _Listener(iface, positions, device, play,
+                         {"seconds": seconds, "stats_s": stats, "buffer_us": buffer_us,
+                          "pipe_bytes": pipe_bytes}, argv)
+
+    async def _listen_start(self, req: dict) -> dict:
+        cur = self.listener
+        if cur is not None and cur.state == "running":
+            return {"ok": False, "refused": True, "already_running": True,
+                    "error": f"a listener is already running (pid {cur.pid}); "
+                             "avb.listen.stop it first", "listener": cur.view()}
+        lis = self._plan_listen(req)
+        script = lis.argv[1]
+        if not os.path.isfile(script):
+            return {"ok": False, "argv": lis.argv,
+                    "error": f"listener script not found: {script} (set PIBENCH_AVB_LISTEN, or "
+                             "put avb_listen.py next to the PIBENCH_BENCH_CAN_DIR directory)"}
+        try:
+            lis.proc = await self._spawn_listener(lis.argv)
+        except OSError as e:
+            return {"ok": False, "argv": lis.argv,
+                    "error": f"cannot start the listener ({type(e).__name__}: {e})"}
+        lis.pid = lis.proc.pid
+        self.listener = lis
+        lis.task = asyncio.create_task(self._watch_listener(lis))
+        # Catch the immediate failures here so the caller gets the reason, not a dead pid.
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(asyncio.shield(lis.task), LISTEN_START_GRACE_S)
+        if lis.state == "failed":
+            return {"ok": False, "permission": bool(lis.error and LISTEN_PERM_FIX in lis.error),
+                    "error": lis.error, "listener": lis.view()}
+        return {"ok": True, "running": lis.state == "running", "listener": lis.view()}
+
+    @staticmethod
+    async def _read_listener(lis: _Listener) -> None:
+        try:
+            while lis.proc.stdout is not None:
+                line = await lis.proc.stdout.readline()
+                if not line:
+                    break
+                text = line.decode(errors="replace").rstrip()
+                if text:
+                    lis.note(text)
+        except Exception:   # noqa: BLE001 -- a reader problem must never escape the supervisor
+            pass
+
+    async def _watch_listener(self, lis: _Listener) -> None:
+        # The reader is raced against the exit, not awaited to EOF: aplay inherits the script's
+        # stdout, so a stuck aplay would hold the pipe open after the script is gone.
+        reader = asyncio.ensure_future(self._read_listener(lis))
+        lis.rc = await lis.proc.wait()
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(reader, LISTEN_DRAIN_S)
+        lis.group = await self._reap_group(lis.pid)
+        lis._t1, lis.ended = time.monotonic(), time.time()
+        if lis.rc == 0 or (lis.stop_requested and lis.rc in (-signal.SIGINT, 130)):
+            lis.state = "stopped" if lis.stop_requested else "finished"
+        elif lis.stop_requested:
+            lis.state = "killed"
+        else:
+            lis.state = "failed"
+            last = " | ".join(list(lis.tail)[-3:])
+            lis.error = f"avb_listen.py exited rc {lis.rc}" + (f": {last}" if last else "")
+            if _LISTEN_PERM_RE.search(" ".join(lis.tail)):
+                lis.error += f". {LISTEN_PERM_FIX}"
+
+    async def _reap_group(self, pgid: int) -> dict:
+        """After the script exited: is anything of its process group (aplay) still there?
+        Wait briefly, then SIGKILL the group. -> {"exited", "killed"}."""
+        async def gone(wait: float) -> bool:
+            end = time.monotonic() + wait
+            while self._group_signal(pgid, 0):
+                if time.monotonic() >= end:
+                    return False
+                await asyncio.sleep(0.05)
+            return True
+
+        if await gone(LISTEN_GROUP_WAIT_S):
+            return {"exited": True, "killed": False}
+        self._group_signal(pgid, signal.SIGKILL)
+        return {"exited": await gone(0.5), "killed": True}
+
+    async def _stop_listener(self, lis: _Listener, wait: float = LISTEN_STOP_WAIT_S,
+                             kill_wait: float = 3.0) -> dict:
+        if lis.state == "running" and lis.proc is not None:
+            lis.stop_requested = True
+            with contextlib.suppress(ProcessLookupError):
+                lis.proc.send_signal(signal.SIGINT)     # the script closes aplay and reports
+            try:
+                await asyncio.wait_for(asyncio.shield(lis.task), wait)
+            except asyncio.TimeoutError:
+                with contextlib.suppress(ProcessLookupError):
+                    lis.proc.kill()
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(asyncio.shield(lis.task), kill_wait)
+        return lis.view()
+
+    async def _listen_stop(self, req: dict | None = None) -> dict:
+        lis = self.listener
+        if lis is None or lis.state != "running":
+            return {"ok": True, "running": False, "stopped": False,
+                    "note": "no listener running",
+                    "listener": lis.view() if lis is not None else None}
+        v = await self._stop_listener(lis)
+        clean = v["state"] != "running" and bool(v["group"] and v["group"]["exited"])
+        return {"ok": clean, "running": v["running"], "stopped": v["state"] != "running",
+                "final": v["final"], "listener": v,
+                **({} if clean else {"error": "the listener or its aplay did not exit"})}
+
+    async def _listen_status(self, req: dict | None = None) -> dict:
+        lis = self.listener
+        return {"ok": True, "running": bool(lis is not None and lis.state == "running"),
+                "listener": lis.view() if lis is not None else None,
+                "script": _listen_script()}
+
+    async def shutdown(self) -> None:
+        """Daemon stop: end a running listener (and its aplay) inside the 5 s step budget."""
+        lis = self.listener
+        if lis is not None and lis.state == "running":
+            await self._stop_listener(lis, wait=2.0, kill_wait=2.0)

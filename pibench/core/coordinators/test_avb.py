@@ -13,21 +13,34 @@ Proves:
   * avb.analyze only reads pcaps inside the T1 capture directory (or a finished T1 capture by
     id) and refuses everything else before touching a file.
   * avb.snapshot reaches the wire only through t1.capture.start / t1.capture.stop.
+  * avb.listen.start builds the exact avb_listen.py argv (exec, own session, no shell, no sudo,
+    T1 interface guard), refuses a second listener, and the real script accepts that argv;
+    status parses real bench stats lines; stop sends SIGINT, reports the script's totals and
+    reaps a left-over process group; failures name the reason (and the permission fix).
+  * the daemon process itself still opens no socket and has no send / CAN surface, and the
+    listener script has no transmit call.
 
 Run: python -m unittest pibench.core.coordinators.test_avb   (also collected by pytest)
 """
 from __future__ import annotations
 
+import ast
 import asyncio
+import importlib.util
 import os
+import signal
 import struct
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from pibench.core.coordinators import avb as avb_mod
 from pibench.core.coordinators import build_coordinators
+from pibench.core.coordinators import t1 as t1_mod
+from pibench.core.coordinators.test_t1 import FakeProc
 from pibench.core.coordinators.avb import (AvbCoordinator, KNOWN_STREAMS, PcapError,
                                            analyze_pcap, decode_aaf_header, decode_crf_d6,
                                            iter_pcap, locate_avtp)
@@ -43,6 +56,21 @@ REAL_AAF_UNTAGGED_HEAD = bytes.fromhex(
 # Tagged (parent) csm_rsi AAF frame head, capture of 2026-12-02: ethernet+tag(18) + AVTP(24):
 REAL_RSI_TAGGED_HEAD = bytes.fromhex(
     "91e0f000fe030204000001008100400222f00281dd0091e0f000fe81000297f48bf80400051002000004")
+
+# The real listener script, resolved before any test clears the PIBENCH_* environment (on the
+# Pi it is found through the unit's PIBENCH_BENCH_CAN_DIR, in a checkout relative to the repo).
+REAL_LISTEN_SCRIPT = avb_mod._listen_script()
+# Real avb_listen.py output, bench T1 link 2026-12-03 (media playing on positions 0/1):
+REAL_STATS_1 = ("[stats t=   1.0s] rx/s=1504.7 match/s= 752.9 out_B/s=  192733 tot_match=753 "
+                "other=752 badlen=0 seq_gaps=0 seq_lost=0 dropped_chunks=0 underruns=0 "
+                "peak=[15509, 15482, 0, 0, 0, 0] cpu=54.0% rss=17912kB")
+REAL_STATS_2 = ("[stats t=   2.0s] rx/s=1499.8 match/s= 749.9 out_B/s=  191974 tot_match=1503 "
+                "other=1502 badlen=0 seq_gaps=0 seq_lost=0 dropped_chunks=0 underruns=0 "
+                "peak=[15743, 15443, 0, 0, 0, 0] cpu=59.0% rss=20024kB")
+REAL_BANNER = ("[avb_listen] iface=end0.2 tagged=False stream=91e0f000fe810001 "
+               "positions=[0, 1, 2, 3, 4, 5] device=plughw:CARD=Headphones,DEV=0")
+REAL_EXIT = ("[avb_listen] exit after 4.3s rx=6005 matched=3003 other=3002 badlen=0 "
+             "seq_gaps=0 seq_lost=0 bytes_out=768768 dropped_chunks=0 underruns=0")
 
 SMAC = bytes.fromhex("020400000100")
 SID_AMP = bytes.fromhex("91e0f000fe810001")
@@ -588,27 +616,395 @@ class WiringTests(unittest.TestCase):
                 raise AssertionError("avb ops must not reach another coordinator")
 
         d = SimpleNamespace(manager=object(), coordinators={"avb": Rec(), "t1": Boom()})
-        for op in ("avb.streams", "avb.analyze", "avb.snapshot"):
+        for op in ("avb.streams", "avb.analyze", "avb.snapshot", "avb.listen.start",
+                   "avb.listen.status", "avb.listen.stop"):
             req = {"op": op, "capture": "t1c1"}
             self.assertEqual(run(daemon_mod.Daemon.dispatch(d, op, req)), {"ok": True})
             self.assertEqual(seen[-1], (op, req))
 
     def test_module_has_no_transmit_or_can_surface(self):
-        import ast
-        tree = ast.parse(Path(avb_mod.__file__).read_text())
+        """The daemon-side module: no socket / CAN / subprocess-module import, no send or
+        file-mutating call. The ONLY process it can start is the listener child, through the
+        single create_subprocess_exec in _spawn_listener (argv pinned by ListenTests)."""
+        src = Path(avb_mod.__file__).read_text()
+        tree = ast.parse(src)
         imported = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported |= {a.name for a in node.names}
             elif isinstance(node, ast.ImportFrom):
                 imported.add("." * node.level + (node.module or ""))
-        # stdlib decode helpers + the T1 coordinator only: no socket, no subprocess, no CAN
-        self.assertEqual(imported, {"__future__", "array", "asyncio", "bisect", "os", "struct",
-                                    "sys", "pathlib", ".", ".base", ".t1"})
-        attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
-        for banned in ("_run", "_spawn", "create_subprocess_exec", "create_subprocess_shell",
-                       "send", "sendto", "sendall", "write", "unlink", "remove", "system"):
+        # stdlib helpers + the T1 coordinator only: no socket, no subprocess module, no CAN
+        self.assertEqual(imported, {"__future__", "array", "asyncio", "bisect", "contextlib",
+                                    "os", "re", "signal", "struct", "sys", "time",
+                                    "collections", "pathlib", ".", ".base", ".t1"})
+        attrs = [n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)]
+        for banned in ("_run", "_spawn", "create_subprocess_shell", "socket", "send", "sendto",
+                       "sendall", "sendmsg", "write", "unlink", "remove", "system", "popen",
+                       "Popen", "kill_all"):
             self.assertNotIn(banned, attrs, banned)
+        self.assertEqual(attrs.count("create_subprocess_exec"), 1)
+        fn = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)
+                  and any(isinstance(a, ast.Attribute) and a.attr == "create_subprocess_exec"
+                          for a in ast.walk(n)))
+        self.assertEqual(fn.name, "_spawn_listener")
+        self.assertNotIn("sudo", src.replace("no sudo", "").replace("never sudo", "")
+                         .replace("needs sudo", ""))
+
+    def test_daemon_shutdown_stops_the_listener(self):
+        from pibench.core import daemon as daemon_mod
+        import inspect
+        self.assertIn('self.coordinators["avb"].shutdown',
+                      inspect.getsource(daemon_mod.Daemon._shutdown))
+
+
+class ListenTests(unittest.TestCase):
+    def setUp(self):
+        self._env = dict(os.environ)
+        for k in [k for k in os.environ if k.startswith("PIBENCH_")]:
+            del os.environ[k]
+        self.tmp = tempfile.TemporaryDirectory()
+        self.script = str(Path(self.tmp.name) / "avb_listen.py")
+        Path(self.script).write_text("# stand-in; never executed (spawn is faked)\n")
+        os.environ["PIBENCH_AVB_LISTEN"] = self.script
+        for name, val in (("LISTEN_START_GRACE_S", 0.05), ("LISTEN_DRAIN_S", 0.05),
+                          ("LISTEN_GROUP_WAIT_S", 0.1)):
+            p = mock.patch.object(avb_mod, name, val)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(t1_mod, "T1_IFACE", "end0")
+        p.start()
+        self.addCleanup(p.stop)
+        self.avb = AvbCoordinator(FakeState(), t1=FakeT1())
+        self.seen = {"argv": [], "procs": []}
+        self.spawn_exc = None
+        self.next_proc = None
+        self.group_alive = False            # is anything left of the child's process group
+        self.group_signals: list[tuple[int, int]] = []
+
+        async def fake_spawn(argv):
+            self.seen["argv"].append(list(argv))
+            if self.spawn_exc is not None:
+                raise self.spawn_exc
+            p = self.next_proc or FakeProc(pid=6000 + len(self.seen["procs"]),
+                                           lines=[REAL_BANNER], summary=[REAL_EXIT])
+            self.next_proc = None
+            self.seen["procs"].append(p)
+            return p
+
+        def fake_group_signal(pgid, sig):
+            self.group_signals.append((pgid, sig))
+            if sig == signal.SIGKILL:
+                self.group_alive = False
+            return self.group_alive
+
+        self.avb._spawn_listener = fake_spawn
+        self.avb._group_signal = fake_group_signal
+
+    def tearDown(self):
+        self.tmp.cleanup()
+        os.environ.clear()
+        os.environ.update(self._env)
+
+    def head(self, iface="end0.2", positions="0,1,2,3,4,5",
+             device="plughw:CARD=Headphones,DEV=0", stats="2"):
+        return [sys.executable, self.script, "--iface", iface,
+                "--stream-id", "91e0f000fe810001", "--positions", positions,
+                "--device", device, "--stats", stats]
+
+    def test_start_default_argv_no_sudo_and_view(self):
+        async def go():
+            out = await self.avb.handle("avb.listen.start", {"id": 1, "op": "avb.listen.start"})
+            await self.avb.shutdown()
+            return out
+        out = run(go())
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.seen["argv"], [self.head()])
+        self.assertNotIn("sudo", " ".join(self.seen["argv"][0]))
+        lis = out["listener"]
+        self.assertEqual((out["running"], lis["state"], lis["pid"], lis["iface"]),
+                         (True, "running", 6000, "end0.2"))
+        self.assertEqual((lis["stream"], lis["positions"], lis["device"], lis["play"]),
+                         ("csm_amp", [0, 1, 2, 3, 4, 5], "plughw:CARD=Headphones,DEV=0", True))
+        self.assertEqual(lis["bounds"]["seconds"], None)            # unbounded by default
+        self.assertEqual(lis["tail"], [REAL_BANNER])
+        self.assertEqual(self.avb.t1.calls, [])                     # not a T1 capture
+
+    def test_start_all_options_exact_argv(self):
+        async def go():
+            out = await self.avb.handle("avb.listen.start", {
+                "iface": "end0", "positions": "3, 1,0,1", "device": "hw:1,0", "seconds": "60",
+                "stats": "5", "buffer_us": "100000", "pipe_bytes": "8192", "play": "false",
+                "stream": "91:e0:f0:00:fe:81:00:01"})
+            await self.avb.shutdown()
+            return out
+        out = run(go())
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.seen["argv"], [
+            self.head(iface="end0", positions="0,1,3", device="hw:1,0", stats="5")
+            + ["--duration", "60", "--buffer-us", "100000", "--pipe-bytes", "8192",
+               "--no-play"]])
+        lis = out["listener"]
+        self.assertEqual((lis["positions"], lis["play"], lis["device"]),
+                         ([0, 1, 3], False, None))
+        self.assertEqual([p["position"] for p in lis["peaks"]], [0, 1, 3])
+        self.assertIn("alarm", lis["peaks"][2]["label"])
+
+    def test_vlan_argument_selects_the_subinterface(self):
+        async def go():
+            await self.avb.handle("avb.listen.start", {"vlan": "2", "play": "true"})
+            await self.avb.shutdown()
+        run(go())
+        self.assertEqual(self.seen["argv"], [self.head()])
+
+    def test_bad_arguments_refused_before_any_spawn(self):
+        for req, needle in (
+                ({"iface": "can0"}, "refused"), ({"iface": "wlan0"}, "refused"),
+                ({"iface": "end0.2; rm -rf /"}, "refused"),
+                ({"vlan": "2", "iface": "end0.2"}, "not both"), ({"vlan": "0"}, "vlan"),
+                ({"positions": "6"}, "0..5"), ({"positions": "-1,0"}, "0..5"),
+                ({"positions": "a,b"}, "comma list"), ({"positions": ","}, "0..5"),
+                ({"device": "-D"}, "ALSA"), ({"device": "hw:0 --dump"}, "ALSA"),
+                ({"device": "$(reboot)"}, "ALSA"), ({"seconds": "0"}, "seconds"),
+                ({"seconds": "999999"}, "seconds"), ({"stats": "0"}, "stats"),
+                ({"buffer_us": "1"}, "buffer_us"), ({"pipe_bytes": "12"}, "pipe_bytes"),
+                ({"stream": "91e0f000fe810002"}, "only csm_amp"),
+                ({"stream": "zz"}, "16-hex")):
+            out = run(self.avb.handle("avb.listen.start", req))
+            self.assertEqual((out["ok"], out.get("refused")), (False, True), (req, out))
+            self.assertIn(needle, out["error"], req)
+        self.assertEqual(self.seen["argv"], [])
+        self.assertIsNone(self.avb.listener)
+
+    def test_second_start_is_refused_while_running(self):
+        async def go():
+            a = await self.avb.handle("avb.listen.start", {})
+            b = await self.avb.handle("avb.listen.start", {"positions": "0"})
+            c = await self.avb.handle("avb.listen.stop", {})
+            d = await self.avb.handle("avb.listen.start", {"positions": "0"})
+            await self.avb.shutdown()
+            return a, b, c, d
+        a, b, c, d = run(go())
+        self.assertTrue(a["ok"])
+        self.assertEqual((b["ok"], b["refused"], b["already_running"]), (False, True, True))
+        self.assertEqual(b["listener"]["pid"], a["listener"]["pid"])
+        self.assertIn("avb.listen.stop", b["error"])
+        self.assertTrue(c["ok"])
+        self.assertTrue(d["ok"], d)                                 # startable again after stop
+        self.assertEqual(len(self.seen["argv"]), 2)
+        self.assertEqual(self.seen["procs"][0].signals, [signal.SIGINT])
+
+    def test_status_parses_real_stats_and_stop_reports_final(self):
+        async def go():
+            idle = await self.avb.handle("avb.listen.status", {})
+            none = await self.avb.handle("avb.listen.stop", {})
+            await self.avb.handle("avb.listen.start", {})
+            proc = self.seen["procs"][0]
+            for line in (REAL_STATS_1, REAL_STATS_2):
+                proc._q.put_nowait((line + "\n").encode())
+            await asyncio.sleep(0.02)
+            st = await self.avb.handle("avb.listen.status", {})
+            stop = await self.avb.handle("avb.listen.stop", {})
+            after = await self.avb.handle("avb.listen.status", {})
+            again = await self.avb.handle("avb.listen.stop", {})
+            return idle, none, st, stop, after, again, proc
+        idle, none, st, stop, after, again, proc = run(go())
+        self.assertEqual((idle["ok"], idle["running"], idle["listener"], idle["script"]),
+                         (True, False, None, self.script))
+        self.assertEqual((none["ok"], none["running"], none["stopped"]), (True, False, False))
+        self.assertEqual((st["ok"], st["running"]), (True, True))
+        s = st["listener"]["stats"]
+        self.assertEqual((s["t_s"], s["rx_per_s"], s["match_per_s"], s["out_bytes_per_s"]),
+                         (2.0, 1499.8, 749.9, 191974))
+        self.assertEqual((s["matched"], s["other"], s["bad_len"], s["seq_gaps"], s["seq_lost"],
+                          s["dropped_chunks"], s["underruns"]), (1503, 1502, 0, 0, 0, 0, 0))
+        self.assertEqual((s["peak"], s["cpu_pct"], s["rss_kb"]),
+                         ([15743, 15443, 0, 0, 0, 0], 59.0, 20024))
+        self.assertGreaterEqual(s["age_s"], 0)
+        self.assertEqual(st["listener"]["stats_intervals"], 2)
+        p0, p1, p2 = st["listener"]["peaks"][:3]
+        self.assertEqual((p0["position"], p0["peak"], p0["peak_max"]), (0, 15743, 15743))
+        self.assertEqual((p1["peak"], p1["peak_max"]), (15443, 15482))   # max is since start
+        self.assertEqual((p2["peak"], p2["peak_max"]), (0, 0))
+        self.assertIn("left", p0["label"])
+        self.assertIn("navigation", p2["label"])
+        self.assertEqual(st["listener"]["tail"], [REAL_BANNER])     # stats are not tail noise
+        # stop: SIGINT only, the script's own totals, the process group checked and found gone
+        self.assertEqual((proc.signals, proc.killed), ([signal.SIGINT], False))
+        self.assertEqual((stop["ok"], stop["running"], stop["stopped"]), (True, False, True))
+        self.assertEqual(stop["final"], {
+            "elapsed_s": 4.3, "rx": 6005, "matched": 3003, "other": 3002, "bad_len": 0,
+            "seq_gaps": 0, "seq_lost": 0, "bytes_out": 768768, "dropped_chunks": 0,
+            "underruns": 0})
+        self.assertEqual((stop["listener"]["state"], stop["listener"]["rc"]), ("stopped", 0))
+        self.assertEqual(stop["listener"]["group"], {"exited": True, "killed": False})
+        self.assertEqual(self.group_signals, [(6000, 0)])           # probed, nothing signalled
+        self.assertEqual((after["running"], after["listener"]["state"],
+                          after["listener"]["final"]["matched"]), (False, "stopped", 3003))
+        self.assertEqual((again["ok"], again["stopped"]), (True, False))    # idempotent
+
+    def test_left_over_aplay_group_is_killed_after_the_script_exits(self):
+        self.group_alive = True                     # aplay outlives the script
+        async def go():
+            await self.avb.handle("avb.listen.start", {})
+            return await self.avb.handle("avb.listen.stop", {})
+        stop = run(go())
+        self.assertEqual(stop["listener"]["group"], {"exited": True, "killed": True})
+        self.assertTrue(stop["ok"])
+        self.assertEqual(self.group_signals[-2], (6000, signal.SIGKILL))
+        self.assertEqual({s for _, s in self.group_signals}, {0, signal.SIGKILL})
+        self.assertEqual({p for p, _ in self.group_signals}, {6000})   # only its own group
+
+    def test_hung_listener_is_killed(self):
+        proc = FakeProc(pid=6100)
+        proc.send_signal = lambda sig: proc.signals.append(sig)        # ignores SIGINT
+        self.next_proc = proc
+        async def go():
+            await self.avb.handle("avb.listen.start", {})
+            return await self.avb._stop_listener(self.avb.listener, wait=0.05)
+        v = run(go())
+        self.assertEqual((proc.signals, proc.killed), ([signal.SIGINT], True))
+        self.assertEqual((v["state"], v["rc"], v["running"]), ("killed", -9, False))
+
+    def test_reader_cannot_hang_on_a_pipe_held_open_by_aplay(self):
+        proc = FakeProc(pid=6200, lines=[REAL_BANNER])
+
+        def exit_without_eof(sig):                  # script gone, aplay still holds stdout
+            proc.signals.append(sig)
+            proc.returncode = 0
+            proc._done.set()
+        proc.send_signal = exit_without_eof
+        self.next_proc = proc
+        async def go():
+            await self.avb.handle("avb.listen.start", {})
+            return await asyncio.wait_for(self.avb.handle("avb.listen.stop", {}), 2.0)
+        stop = run(go())
+        self.assertEqual((stop["ok"], stop["listener"]["state"]), (True, "stopped"))
+
+    def test_immediate_failures_name_the_reason(self):
+        self.next_proc = FakeProc(exit_rc=1, lines=[
+            "Traceback (most recent call last):",
+            "  File \"avb_listen.py\", line 135, in main",
+            "PermissionError: [Errno 1] Operation not permitted"])
+        out = run(self.avb.handle("avb.listen.start", {}))
+        self.assertEqual((out["ok"], out["permission"], out["listener"]["state"]),
+                         (False, True, "failed"))
+        self.assertIn("Operation not permitted", out["error"])
+        self.assertIn("SupplementaryGroups=audio", out["error"])
+        self.assertIn("no sudo", out["error"])
+
+        self.next_proc = FakeProc(exit_rc=1, lines=[
+            REAL_BANNER, "[aplay] aplay: main:831: audio open error: Permission denied",
+            "[avb_listen] aplay exited rc=1", REAL_EXIT])
+        out = run(self.avb.handle("avb.listen.start", {}))
+        self.assertEqual((out["ok"], out["permission"]), (False, True))
+        self.assertEqual(out["listener"]["final"]["matched"], 3003)
+
+        self.next_proc = FakeProc(exit_rc=1, lines=[
+            "OSError: [Errno 19] No such device"])
+        out = run(self.avb.handle("avb.listen.start", {}))
+        self.assertEqual((out["ok"], out["permission"]), (False, False))
+        self.assertIn("No such device", out["error"])
+        st = run(self.avb.handle("avb.listen.status", {}))
+        self.assertEqual((st["ok"], st["running"], st["listener"]["state"]),
+                         (True, False, "failed"))
+
+        self.spawn_exc = FileNotFoundError(2, "No such file")
+        out = run(self.avb.handle("avb.listen.start", {}))
+        self.assertEqual(out["ok"], False)
+        self.assertIn("cannot start the listener", out["error"])
+
+    def test_missing_script_is_reported_without_spawning(self):
+        os.environ["PIBENCH_AVB_LISTEN"] = str(Path(self.tmp.name) / "gone.py")
+        out = run(self.avb.handle("avb.listen.start", {}))
+        self.assertEqual(out["ok"], False)
+        self.assertIn("listener script not found", out["error"])
+        self.assertEqual(self.seen["argv"], [])
+
+    def test_bounded_run_finishes_on_its_own(self):
+        self.next_proc = FakeProc(pid=6300, lines=[REAL_BANNER, REAL_STATS_1, REAL_EXIT],
+                                  exit_rc=0)
+        out = run(self.avb.handle("avb.listen.start", {"seconds": "4"}))
+        self.assertEqual((out["ok"], out["running"], out["listener"]["state"]),
+                         (True, False, "finished"))
+        self.assertEqual(out["listener"]["final"]["bytes_out"], 768768)
+        self.assertEqual(self.seen["procs"][0].signals, [])
+
+    def test_shutdown_stops_a_running_listener(self):
+        async def go():
+            await self.avb.handle("avb.listen.start", {})
+            await self.avb.shutdown()
+            await self.avb.shutdown()                       # nothing left: no-op
+        run(go())
+        self.assertEqual(self.seen["procs"][0].signals, [signal.SIGINT])
+        self.assertEqual(self.avb.listener.state, "stopped")
+
+    def test_spawn_uses_exec_in_its_own_session(self):
+        avb = AvbCoordinator(FakeState())
+
+        async def go():
+            with mock.patch("asyncio.create_subprocess_exec") as ex, \
+                    mock.patch("asyncio.create_subprocess_shell") as sh:
+                ex.return_value = FakeProc()
+                await avb._spawn_listener(["/py", "/x/avb_listen.py", "--device", "a|b"])
+                return ex.call_args, sh.called
+        call, shell_used = run(go())
+        self.assertEqual(call.args, ("/py", "/x/avb_listen.py", "--device", "a|b"))
+        self.assertEqual(call.kwargs["start_new_session"], True)
+        self.assertEqual(call.kwargs["stdin"], asyncio.subprocess.DEVNULL)
+        self.assertFalse(shell_used)
+
+    def test_script_path_resolution(self):
+        self.assertEqual(avb_mod._listen_script(), self.script)
+        del os.environ["PIBENCH_AVB_LISTEN"]
+        os.environ["PIBENCH_BENCH_CAN_DIR"] = "/srv/checkout/tools/bench/bench_can"
+        self.assertEqual(avb_mod._listen_script(), "/srv/checkout/tools/bench/avb_listen.py")
+        del os.environ["PIBENCH_BENCH_CAN_DIR"]
+        self.assertEqual(Path(avb_mod._listen_script()).parts[-3:],
+                         ("tools", "bench", "avb_listen.py"))
+
+    def test_listen_stream_comes_from_the_firmware_table(self):
+        self.assertEqual(avb_mod.LISTEN_STREAM, "91e0f000fe810001")
+        self.assertEqual(avb_mod.LISTEN_CHANNELS, 6)
+
+
+@unittest.skipUnless(os.path.isfile(REAL_LISTEN_SCRIPT),
+                     f"listener script not present at {REAL_LISTEN_SCRIPT}")
+class RealScriptTests(unittest.TestCase):
+    """The supervised script itself (read / imported, never run: no socket, no aplay)."""
+
+    def test_script_has_no_transmit_call(self):
+        tree = ast.parse(Path(REAL_LISTEN_SCRIPT).read_text())
+        attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+        for banned in ("send", "sendto", "sendall", "sendmsg", "sendfile"):
+            self.assertNotIn(banned, attrs, banned)
+        self.assertIn("recv_into", attrs)
+
+    def test_script_accepts_the_coordinators_argv_and_agrees_on_defaults(self):
+        spec = importlib.util.spec_from_file_location("avb_listen_under_test",
+                                                      REAL_LISTEN_SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)                # defines only; main() is guarded
+        self.assertEqual(mod.DEFAULT_STREAM, avb_mod.LISTEN_STREAM)
+        with mock.patch.object(t1_mod, "T1_IFACE", "end0"):
+            avb = AvbCoordinator(FakeState())
+            for req in ({}, {"iface": "end0", "positions": "0,1", "device": "hw:1,0",
+                             "seconds": "60", "stats": "5", "buffer_us": "100000",
+                             "pipe_bytes": "8192", "play": "false"}):
+                lis = avb._plan_listen(req)
+                with mock.patch.object(sys, "argv", lis.argv[1:]):
+                    a = mod.parse_args()
+                self.assertEqual((a.iface, a.stream_id, a.device), (lis.iface,
+                                 avb_mod.LISTEN_STREAM, lis.device))
+                self.assertEqual([int(p) for p in a.positions.split(",")], lis.positions)
+                self.assertEqual(a.no_play, not lis.play)
+                self.assertEqual(a.duration, float(lis.bounds["seconds"] or 0))
+                self.assertFalse(a.no_promisc)
+            with mock.patch.object(sys, "argv", ["avb_listen.py"]):     # the script's defaults
+                a = mod.parse_args()
+            self.assertEqual((a.iface, a.device, a.positions),
+                             (t1_mod._subif(avb_mod.LISTEN_VLAN), avb_mod.LISTEN_DEVICE,
+                              "0,1,2,3,4,5"))
 
 
 if __name__ == "__main__":

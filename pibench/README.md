@@ -69,6 +69,8 @@ op sends traces to a cited bench doc (zero-guessing — nothing here is inferred
   `dumpcap`; see *T1: VLANs and capture*); `avb.streams`, `avb.analyze`, `avb.snapshot`
   (receive/analyze-only IEEE 1722 AVTP decode of T1 VLAN 2 captures: stream inventory, AAF
   per-position activity, clock-reference / gPTP timing; see *AVB: decoding the audio streams*);
+  `avb.listen.start` / `.status` / `.stop` (supervised receive-only `tools/bench/avb_listen.py`
+  child: `csm_amp` out the Pi's 3.5 mm jack, no sudo);
   `uart.status` / `.tail` (RX-only VIP console reader);
   `plug.read` / `.on` / `.off` / `.toggle` / `.cycle` (bench 12V Matter plug; see *Bench 12V
   plug*); `adb.devices`, `adb.tcp.enable` (switch the USB-authorized radio adbd into TCP mode on
@@ -514,6 +516,9 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `t1.capture.status` | `id?` (or `capture?`) | no id: every known capture, running + finished: `out`, `packets`, `dropped`, `size_bytes`, `duration_s` |
 | `avb.streams` | — | the firmware-derived CSM AVTP stream table: `stream_id`, `name`, `direction`, `dmac`, `channels`, known 0-based `positions`, and whether each id has been seen on the bench wire. No I/O |
 | `avb.analyze` | `file` (a `.pcap` inside the T1 capture dir) **or** `capture` / `id` (a finished `t1.capture.*` id); `stream?` (16 hex), `buckets?` (1…600), `max_frames?` | read-only decode of one pcap in a worker thread: per stream `kind` (`aaf` / `crf_d6`), `dmac`/`vlan`, `frames`, `pps`, `seq_gaps`, header fields + raw bytes, firmware cross-check; per AAF position (0-based) `nonzero_samples`, `peak`, `first_active_s` / `last_active_s` (+ `timeline` with `buckets`); timestamp cadence; `gptp` summary and, when the pcap holds gPTP, `presentation_lead` |
+| `avb.listen.start` | `vlan?` **or** `iface?` (default `end0.2`), `positions?` (0-based comma list, default `0,1,2,3,4,5`), `device?` (ALSA PCM, default `plughw:CARD=Headphones,DEV=0`), `seconds?` (1…86400, default unbounded), `stats?` (1…60 s, default 2), `buffer_us?`, `pipe_bytes?`, `play?` (`false` = decode/count only) | start the one `avb_listen.py` child (own session, exec, no sudo). Refused with `already_running` + the running listener's view while one is running. `{running, listener:{state,pid,argv,…}}`; an immediate failure returns `ok:false` with the script's last lines (`permission:true` + the fix when it was a permission) |
+| `avb.listen.status` | — | `{running, listener}`: `state` (`running` / `stopped` / `finished` / `failed` / `killed`), `stats` (last periodic line: `rx_per_s`, `match_per_s`, `out_bytes_per_s`, `matched`, `other`, `bad_len`, `seq_gaps`, `seq_lost`, `dropped_chunks`, `underruns`, `peak[]`, `cpu_pct`, `rss_kb`, `age_s`), `peaks[]` per selected position (`peak` last interval, `peak_max` since start, firmware `label`), `final`, `tail` |
+| `avb.listen.stop` | — | SIGINT, wait for the script and its `aplay` (whole process group; leftovers are SIGKILLed and reported in `listener.group`), `{stopped, final:{elapsed_s,rx,matched,bytes_out,dropped_chunks,underruns,…}, listener}`. `ok` with `stopped:false` when nothing is running |
 | `avb.snapshot` | `seconds?` (1…60, default 5), `vlan?` **or** `iface?`, + the `avb.analyze` options | one bounded receive-only capture through `t1.capture.start` (parent `end0` by default, filter `ether proto 0x88f7 or vlan 2`), then `avb.analyze` on it; the pcap is kept. `{capture:{id,out,…}, streams, gptp}` |
 | `plug.read` | — | `{ok, on}` from `chip-tool onoff read on-off <node> <ep>`; sets `state.bench.powered_12v` |
 | `plug.on` | — | `chip-tool onoff on <node> <ep>`; restorative, no confirm |
@@ -584,9 +589,9 @@ VCS/EOCM `172.16.4.0/24`, VLAN 2 = AVB audio + gPTP. The `t1.*` ops are host-sid
 `avb.*` (`core/coordinators/avb.py`) turns a T1 capture into a structured description of the
 radio's IEEE 1722 AVTP traffic on VLAN 2. Wire format, stream table and every constant are cited
 in `platform/avb_audio_transport.md` section 11. It is **receive / analyze only**: it opens no
-socket and builds no frame, reads pcaps read-only, and its one live op captures through
+socket and builds no frame, reads pcaps read-only, and its live capture op goes through
 `t1.capture.start` (same interface guard and bounds). No CAN, calibration or power op is
-reachable from it.
+reachable from it. `avb.listen.*` adds local playback: one supervised receive-only child.
 
 - **Wire format.** The radio sends the IEEE 1722a *Draft 6* layout (`compatibility.audio=d6_1722a`),
   not IEEE 1722-2016: in the AAF header the byte pair a generic dissector shows as "5 channels"
@@ -606,6 +611,19 @@ reachable from it.
 - **`avb.snapshot seconds=5`** is the one-call form: capture, wait, decode. It blocks its IPC
   reply for the capture duration, which is why it is limited to 60 s; use `t1.capture.start` +
   `avb.analyze capture=<id>` for longer windows.
+- **`avb.listen.start` / `.status` / `.stop`** play `csm_amp` out the Pi's 3.5 mm jack by
+  supervising `tools/bench/avb_listen.py` (receive-only `AF_PACKET` reader on `end0.2`, stereo
+  downmix: position 0 → L, 1 → R, other selected positions into both at half gain, clamped,
+  piped to `aplay`). It is a child process, not daemon code: the per-packet decode is continuous
+  pure-Python work that must not share the event loop with the can0 keepalive. The script is
+  located by `PIBENCH_AVB_LISTEN`, else next to the `PIBENCH_BENCH_CAN_DIR` directory
+  (`<checkout>/tools/bench/avb_listen.py`), else relative to the package. Permissions come from
+  the unit, not sudo: ambient `CAP_NET_RAW` (AF_PACKET) and `SupplementaryGroups=audio`
+  (`/dev/snd`). One listener at a time; a second `start` is refused until `stop`. The interface
+  must be the T1 parent or one of its subinterfaces and must already exist (`t1.vlan.up id=2`).
+  `status` peaks are per selected position: `peak` is the script's last stats interval,
+  `peak_max` the maximum since start. `stop` returns the script's totals after the script and
+  `aplay` have both exited. A daemon stop/restart stops the listener.
 
 ## Bench 12V plug (`plug.*`)
 

@@ -41,6 +41,10 @@
   python -m pibench.core.ctl avb.analyze capture=t1c3   # decode a finished T1 capture: streams, per-position activity (0-based), timing
   python -m pibench.core.ctl avb.analyze file=/var/lib/pibench/captures/<name>.pcap buckets=30   # + per-position activity timeline
   python -m pibench.core.ctl avb.snapshot seconds=5     # NON-destructive: one bounded receive-only T1 capture (VLAN 2 + gPTP), then decode
+  python -m pibench.core.ctl avb.listen.start           # play csm_amp (end0.2, positions 0-5) out the Pi 3.5mm jack: supervised receive-only avb_listen.py, no sudo
+  python -m pibench.core.ctl avb.listen.start positions=0,1 seconds=60 device=plughw:CARD=Headphones,DEV=0   # also vlan=|iface=, stats=, buffer_us=, pipe_bytes=, play=false
+  python -m pibench.core.ctl avb.listen.status          # running? + last stats: rates, per-position peaks, underruns, dropped chunks
+  python -m pibench.core.ctl avb.listen.stop            # SIGINT, waits for the script and aplay to exit, returns the final totals
   python -m pibench.core.ctl uart.status                # RX-only VIP console reader: device, counters
   python -m pibench.core.ctl uart.tail n=40             # last N captured VIP console lines
   python -m pibench.core.ctl plug.read                  # bench 12V Matter plug: on/off (chip-tool, slow)

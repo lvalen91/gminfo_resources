@@ -19,10 +19,17 @@ Latency bound: the aplay stdin pipe is shrunk (F_SETPIPE_SZ) and written
 non-blocking; a chunk that does not fit is dropped and counted rather than
 queued, so source/sink clock drift cannot grow latency without limit.
 
-Needs root (AF_PACKET; /dev/snd is root:audio).
+Permissions: an AF_PACKET socket (root, or CAP_NET_RAW) and write access to /dev/snd
+(root:audio 0660). Bench-verified without root as the pibench daemon's context: user process
+with ambient CAP_NET_ADMIN + CAP_NET_RAW and supplementary group audio. The daemon supervises
+this script as `avb.listen.start` / `avb.listen.status` / `avb.listen.stop`
+(pibench/core/coordinators/avb.py), no sudo. Run by hand, sudo is needed only where the
+calling user lacks the capability or the group.
+
+Exit status: 0 after --duration or SIGINT/SIGTERM; 1 if aplay exited or closed its pipe.
 
 Usage:
-  sudo python3 avb_listen.py [--iface end0.2] [--positions 0,1,2,3,4,5]
+  [sudo] python3 avb_listen.py [--iface end0.2] [--positions 0,1,2,3,4,5]
        [--device plughw:CARD=Headphones,DEV=0] [--stats 2] [--duration 0]
        [--no-promisc] [--no-play]
 """
@@ -178,6 +185,7 @@ def main():
     last = dict(rx=0, matched=0, bytes_out=0)
     cpu0 = os.times()
     prev_seq = None
+    rc = 0
     buf = bytearray(2048)
     out = array.array("h", bytes(2 * 64 * nch))
 
@@ -203,6 +211,7 @@ def main():
             t_last = now
         if aplay is not None and aplay.poll() is not None:
             print(f"[avb_listen] aplay exited rc={aplay.returncode}", file=sys.stderr)
+            rc = 1
             break
         try:
             n = sock.recv_into(buf)
@@ -270,6 +279,7 @@ def main():
                 st.dropped += 1
             except BrokenPipeError:
                 print("[avb_listen] aplay pipe closed", file=sys.stderr)
+                rc = 1
                 break
 
     sock.close()
@@ -288,7 +298,8 @@ def main():
           f"seq_lost={st.seq_lost} bytes_out={st.bytes_out} "
           f"dropped_chunks={st.dropped} underruns={st.underruns}",
           file=sys.stderr, flush=True)
+    return rc
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -143,7 +143,8 @@ class Daemon:
                     "auto-timesync is off",
             "adb": "coordinated (subprocess): " + self.coordinators["adb"].describe(),
             "t1": "coordinated (dumpcap subprocess): " + self.coordinators["t1"].describe(),
-            "avb": "coordinated (pcap decode in a worker thread): "
+            "avb": "coordinated (pcap decode in a worker thread; avb_listen.py jack-playback "
+                   "subprocess): "
                    + self.coordinators["avb"].describe(),
             "elk": "coordinated (libusb subprocess); daemon YIELDS the can0 lease: "
                    + self.coordinators["elk"].describe(),
@@ -308,7 +309,8 @@ class Daemon:
             return await self.coordinators["t1"].handle(op, req)
         if op.startswith("avb."):
             # IEEE 1722 AVTP decode of T1 VLAN 2 captures. Receive/analyze only: reads pcaps,
-            # and its one live op (avb.snapshot) captures through the T1 coordinator above.
+            # and avb.snapshot captures through the T1 coordinator above. avb.listen.* supervises
+            # the receive-only avb_listen.py child (csm_amp -> the Pi's 3.5 mm jack).
             return await self.coordinators["avb"].handle(op, req)
         # ----- bench 12V plug (Matter / chip-tool). Independent of energized / radio state: it is
         # the recovery for an unresponsive radio, so the destructive ops need ONLY a confirm. ---
@@ -911,6 +913,8 @@ class Daemon:
                             ("ipc", self.ipc.close if self.ipc else None),
                             ("t1 captures", self.coordinators["t1"].shutdown
                              if self.coordinators.get("t1") else None),
+                            ("avb listener", self.coordinators["avb"].shutdown
+                             if self.coordinators.get("avb") else None),
                             ("adb relay", self.coordinators["adb"].shutdown
                              if self.coordinators.get("adb") else None),
                             ("decoder", self.decoder.stop if self.decoder else None)):
