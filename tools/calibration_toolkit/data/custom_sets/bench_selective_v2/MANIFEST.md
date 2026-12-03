@@ -12,7 +12,7 @@
 |---|---|---|---|---|---|---|---|
 | 02 | 87863250 | AA | BUILD | 17 | nav + trailer-app UI + MFC button map + global info | `c5551a6d…480bd0` | genuine carried-forward, **stale** (digest recomputed) |
 | 03 | 84517309 | AA | STOCK | 0 | reference empty | `dccff168…5973ed` | genuine (intact) |
-| 04 | 85045371 | AA | BUILD | 320 | audio/amp/chime/buttons/brightness/diagnostics + WiFi device name (myChevrolet) | `ba54ea31…a2552e` | genuine carried-forward, **stale** (digest recomputed) |
+| 04 | 85045371 | AA | BUILD | 323 | audio/amp/chime/buttons/brightness/diagnostics + WiFi device name (myChevrolet) + GMBrand/GMModel/GMTrim (Chevrolet Silverado LTZ) | `b510fb0c…d08be2` | genuine carried-forward, **stale** (digest recomputed) |
 | 05 | 87846416 | AB | BUILD | 67 | region/language + tuner (FM/HD/AMFM-common) + seat-status pane; home-screen app icons disabled | `5e9fd27f…962558` | genuine carried-forward, **stale** (digest recomputed) |
 | 06 | 87846371 | AA | BUILD | 14 | speech recognition (adaptation + screen flows + SR tuning files) | `f6b4cf19…0af14b` | genuine carried-forward, **stale** (digest recomputed) |
 | 07 | 85783460 | AA | STOCK | 34 | Bluetooth profiles + hands-free | `763d0a53…d76820` | genuine (intact) |
@@ -43,7 +43,7 @@ Files named `slot<HEX>_<part>.csm.gz` (outer-gzip CSM, stock on-disk form).
 | GIS652_MULTIFUNCTIONCONTROLLER | 12: MultiFunctionControllerSwitch1, MultiFunctionControllerSwitch2, MultiFunctionControllerSwitch3, MultiFunctionControllerSwitch4, MultiFunctionControllerSwitch… | as-is (verbatim) | — |
 | GLOBAL_INFO3 | 3: ENABLE_APPLICATION_NAVIGATION, VEHICLE_FUEL_TYPE_DIESEL, VEHICLE_FUEL_TYPE_PETROL | as-is (verbatim) | — |
 
-### Slot 04 — 85045371 (AA), 320 overrides
+### Slot 04 — 85045371 (AA), 323 overrides
 
 | Group | Members pulled (from THIS slot) | Diff | Non-boolean left at stock |
 |---|---|---|---|
@@ -53,6 +53,7 @@ Files named `slot<HEX>_<part>.csm.gz` (outer-gzip CSM, stock on-disk form).
 | AUDIOHMICALS | 5: DEFAULT_DSP_MODE, ENABLE_NOISE_COMP_TEXT_STRING_OVERRIDE, NOISE_COMP_TEXT_STRING, SIMULATED_SURROUND_DISPLAY_TEXT_ENABLE, SIMULATED_SURROUND_DISPLAY_TEXT_STRING | as-is (verbatim) | — |
 | BRANDANIMATIONSAUDIOCUES | 12: AUDIO_CUE_ACUE_RUN_ENABLED, AUDIO_CUE_ACUE_STOP_ENABLED, AUDIO_CUE_SHUTDOWN_ENABLE, AUDIO_CUE_STARTUP_ENABLE, AUDIO_CUE_WELCOME_ENABLE, VEHICLE_ANIMATION_SHU… | as-is (verbatim) | — |
 | FACEPLATEBUTTONS_GLOBALA | 29: ILIN_FACEPLATE_SWITCH_1, ILIN_FACEPLATE_SWITCH_2, ILIN_FACEPLATE_SWITCH_3, ILIN_FACEPLATE_SWITCH_4, ILIN_FACEPLATE_SWITCH_5, ILIN_FACEPLATE_SWITCH_6, ILIN_FA… | as-is (verbatim) | — |
+| GIS500_UI | 3: GMBrand, GMModel, GMTrim | set to Chevrolet(3)/Silverado(4)/LTZ(16) — NEW, not present in the original slot04 build; added per owner request. Version 1 each (matches genuine stock slot 04 entries) | all three (Enumeration) |
 | GIS502_TUNERHMI | 1: Album_Art_Menu_Item_On | as-is (verbatim) | — |
 | GIS512_CONNECTIONS | 1: BluetoothModuleDeviceName | as-is (verbatim) | — |
 | GIS604_SAFETYRELATEDVOLUMEGROUPOVERRIDES | 1: SAFETY_VOL_OVRD_LEVEL | as-is (verbatim) | — |
