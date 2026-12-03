@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-root=/home/zeno.guest/gm-kernel-y175
+root=/home/user.guest/gm-kernel-y175
 out="$root/out-elk-linux"
 mkdir -p "$out/certs"
 cp /work/reference/vm.config "$out/.config"

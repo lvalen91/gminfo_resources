@@ -15,7 +15,7 @@ StartLimitIntervalSec=0
 Type=notify
 NotifyAccess=main
 WatchdogSec=60
-User=zeno
+User=bench
 Environment=PYTHONUNBUFFERED=1
 ExecStartPre=+/opt/pibench/bin/can0-setup ensure
 ExecStart=/opt/pibench/venv/bin/python /opt/pibench/tools/bench/bench_can/can0_radio.py keepalive --profile /var/lib/pibench/harness-profile.json --startup-if /var/lib/pibench/startup-once

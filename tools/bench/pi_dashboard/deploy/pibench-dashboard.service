@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=exec
-User=zeno
+User=bench
 WorkingDirectory=/opt/pibench/dashboard
 Environment=PYTHONUNBUFFERED=1
 Environment=GMINFO_TOOLS=/opt/pibench/tools/bench

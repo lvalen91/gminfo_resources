@@ -6,7 +6,7 @@ Additive and independent of every other feature:
   * T1  -- `dumpcap` (Wireshark's capture engine) on the PHYSICAL parent `eth0`, never a
            VLAN subinterface. eth0 (bcmgenet) reports rx-vlan-offload "off [fixed]", so
            802.1Q tags stay in the frame: a bench test captured VLAN 2 (IEEE 1722 AVTP),
-           VLAN 4, VLAN 5 and untagged gPTP (0x88F7) in one file. Runs as this user: zeno
+           VLAN 4, VLAN 5 and untagged gPTP (0x88F7) in one file. Runs as this user: bench
            is in the `wireshark` group, which Debian's dumpcap grants CAP_NET_RAW, so no
            sudo. Promiscuous (dumpcap default), full snaplen.
   * CAN -- its own `candump` process: a SECOND, independent CAN_RAW socket on can0 with no

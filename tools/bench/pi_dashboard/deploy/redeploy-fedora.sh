@@ -9,13 +9,13 @@
 #     sudo REPO_SRC=/path/to/gminfo_resources ./redeploy-fedora.sh        # from a local copy
 #     sudo REPO_URL=https://github.com/lvalen91/gminfo_resources.git ./redeploy-fedora.sh
 #   Optional env:
-#     BENCH_USER=zeno    SKIP_PKG=1   (skip package install; needed as step 2 on rpm-ostree)
+#     BENCH_USER=bench    SKIP_PKG=1   (skip package install; needed as step 2 on rpm-ostree)
 #
 # On Fedora IoT/Silverblue (rpm-ostree): package layering needs a reboot. The script installs
 # the layer, then stops and tells you to reboot and re-run with SKIP_PKG=1. Idempotent.
 set -euo pipefail
 
-BENCH_USER="${BENCH_USER:-zeno}"
+BENCH_USER="${BENCH_USER:-bench}"
 REPO_URL="${REPO_URL:-https://github.com/lvalen91/gminfo_resources.git}"
 REPO_SRC="${REPO_SRC:-}"
 PREFIX=/opt/pibench

@@ -400,7 +400,7 @@ BLOCKED VECTORS:
 9. TOOLS CREATED
 ================================================================================
 
-Location: /Users/zeno/Downloads/gm_aaos/scripts/
+Location: /Users/user/Downloads/gm_aaos/scripts/
 
 1. gm_aaos_enum.sh
    - Comprehensive system enumeration
@@ -442,7 +442,7 @@ Location: /Users/zeno/Downloads/gm_aaos/scripts/
 10. THE Y177 SITUATION
 ================================================================================
 
-Y177 Package Location: /Users/zeno/Downloads/gm_aaos/update_packages/Y177/
+Y177 Package Location: /Users/user/Downloads/gm_aaos/update_packages/Y177/
 
 Y177 Benefits:
 - SELinux PERMISSIVE (confirmed from earlier research)
@@ -618,7 +618,7 @@ FOR HARDWARE UART INVESTIGATION:
 15. FILE LOCATIONS
 ================================================================================
 
-Project Root: /Users/zeno/Downloads/gm_aaos/
+Project Root: /Users/user/Downloads/gm_aaos/
 
 EEPROM Dumps:
 - /EEPROM/EEPROM_Analysis_Report.md (comprehensive analysis)
@@ -671,6 +671,6 @@ To Continue Research in New Session:
 1. Have Claude read this file first
 2. Reference specific sections as needed
 3. Update this document with new findings
-4. Maintain file at: /Users/zeno/Downloads/gm_aaos/SESSION_KNOWLEDGE_TRANSFER.txt
+4. Maintain file at: /Users/user/Downloads/gm_aaos/SESSION_KNOWLEDGE_TRANSFER.txt
 
 ================================================================================

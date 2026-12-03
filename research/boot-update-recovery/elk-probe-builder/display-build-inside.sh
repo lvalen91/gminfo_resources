@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-root=/home/zeno.guest/gm-kernel-y175
+root=/home/user.guest/gm-kernel-y175
 out="$root/out-elk-linux"
 export PATH="$root/aosp-clang/clang-r416183b1/bin:$PATH"
 export KBUILD_BUILD_USER=probe KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=8

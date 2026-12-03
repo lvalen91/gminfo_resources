@@ -9,14 +9,14 @@
 #     sudo REPO_SRC=/path/to/gminfo_resources ./redeploy-debian.sh       # from a local copy
 #     sudo REPO_URL=git@github.com:lvalen91/gminfo_resources.git ./redeploy-debian.sh  # clone
 #   Optional env:
-#     BENCH_USER=zeno            # the unprivileged user the services run as (default: zeno)
+#     BENCH_USER=bench            # the unprivileged user the services run as (default: bench)
 #     SKIP_APT=1                 # skip apt install (deps already present)
 #
 # Idempotent: safe to re-run. It never starts the keepalive against a radio for you;
 # it enables the boot units and leaves them to systemd.
 set -euo pipefail
 
-BENCH_USER="${BENCH_USER:-zeno}"
+BENCH_USER="${BENCH_USER:-bench}"
 REPO_URL="${REPO_URL:-https://github.com/lvalen91/gminfo_resources.git}"
 REPO_SRC="${REPO_SRC:-}"
 PREFIX=/opt/pibench

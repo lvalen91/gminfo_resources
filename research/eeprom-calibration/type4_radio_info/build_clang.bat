@@ -2,7 +2,7 @@
 REM Build the Type4 DLL (x86) with portable LLVM + lld, freestanding (no MSVC/SDK/CRT needed).
 REM Run on the DPS box after portable LLVM is extracted to %LLVM%.
 setlocal
-set LLVM=C:\Users\zeno\llvm\bin
+set LLVM=C:\Users\user\llvm\bin
 set TISDLL=C:\DPS\Type4 App Crash Optional Files\tisvcsv4.dll
 
 if not exist "%LLVM%\clang.exe" ( echo [!] clang not at %LLVM% & exit /b 1 )

@@ -1,4 +1,4 @@
-zeno@McLappy ~ % picocom -b 115200 /dev/tty.usbserial-B0010KMC
+user@host ~ % picocom -b 115200 /dev/tty.usbserial-B0010KMC
 picocom v3.1
 
 port is        : /dev/tty.usbserial-B0010KMC

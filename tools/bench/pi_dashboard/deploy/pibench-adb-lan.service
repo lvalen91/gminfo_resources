@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=zeno
+User=bench
 # Kill any loopback-only adb server a plain `adb` invocation may have auto-spawned,
 # so this unit owns the port instead of failing to bind it.
 ExecStartPre=-/usr/bin/adb kill-server

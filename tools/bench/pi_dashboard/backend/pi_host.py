@@ -4,7 +4,7 @@ other tabs drive.
 
 Every state-changing action here is a Tier-2 plan->execute action (see app.py); this
 module only builds and runs the commands. All privileged commands use `sudo -n` (the
-service runs as zeno; the Pi's sudoers grants zeno NOPASSWD), so a missing grant fails
+service runs as bench; the Pi's sudoers grants bench NOPASSWD), so a missing grant fails
 fast with an error instead of hanging on a password prompt.
 
 Self-disruptive actions (restarting this dashboard, restarting nginx which proxies this

@@ -2,9 +2,9 @@ openjdk version "25.0.2" 2026-01-20 LTS
 OpenJDK Runtime Environment Temurin-25.0.2+10 (build 25.0.2+10-LTS)
 OpenJDK 64-Bit Server VM Temurin-25.0.2+10 (build 25.0.2+10-LTS, mixed mode)
 INFO  Using log config file: jar:file:/Applications/ghidra_12.0_PUBLIC/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml (LoggingInitialization)  
-INFO  Using log file: /Users/zeno/Library/ghidra/ghidra_12.0_PUBLIC/application.log (LoggingInitialization)  
-INFO  Loading user preferences: /Users/zeno/Library/ghidra/ghidra_12.0_PUBLIC/preferences (Preferences)  
-INFO  Loading previous preferences: /Users/zeno/Library/ghidra/ghidra_11.3.2_PUBLIC/preferences (Preferences)  
+INFO  Using log file: /Users/user/Library/ghidra/ghidra_12.0_PUBLIC/application.log (LoggingInitialization)  
+INFO  Loading user preferences: /Users/user/Library/ghidra/ghidra_12.0_PUBLIC/preferences (Preferences)  
+INFO  Loading previous preferences: /Users/user/Library/ghidra/ghidra_11.3.2_PUBLIC/preferences (Preferences)  
 INFO  Searching for classes... (ClassSearcher)  
 INFO  Class search complete (470 ms) (ClassSearcher)  
 INFO  Initializing SSL Context (SSLContextInitializer)  
@@ -18,7 +18,7 @@ WARNING: sun.misc.Unsafe::staticFieldOffset has been called by org.apache.felix.
 WARNING: Please consider reporting this to the maintainers of class org.apache.felix.framework.util.SecureAction
 WARNING: sun.misc.Unsafe::staticFieldOffset will be removed in a future release
 INFO  HEADLESS Script Paths:
-    /Users/zeno/ghidra_scripts
+    /Users/user/ghidra_scripts
     /Applications/ghidra_12.0_PUBLIC/Ghidra/Features/Decompiler/ghidra_scripts
     /Applications/ghidra_12.0_PUBLIC/Ghidra/Processors/Atmel/ghidra_scripts
     /Applications/ghidra_12.0_PUBLIC/Ghidra/Features/FunctionID/ghidra_scripts
