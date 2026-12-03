@@ -266,8 +266,11 @@ def check_safety_gate(entries: list[calovride.Override], acknowledged: bool) -> 
 
 
 def _reseal_with(template: bytes, xml: bytes) -> bytes | None:
+    """Repack `xml` under the header borrowed from `template`, in whichever form the
+    template is (signed CSM container or applied-override .cmod). Returns None if the
+    template is neither."""
     c = container.parse_any(template)
-    return None if c is None else container.pack_outer(container.reseal(c.header, xml))
+    return None if c is None else c.repack(xml)
 
 
 def export_module(entry_dicts, fmt: str = "xml", template: bytes | None = None,

@@ -200,3 +200,27 @@ Entries are grouped by date, oldest first within each date, newest date at the b
   a predicted row without a map rule follow its new status; the invariant is now checked
   over every bundled row. `README.md`: same.
 - No code change; full suite green after.
+
+## 2026-12-02 — applied-override .cmod form + live CalSets.db reader
+
+- **feat:** `caltool/container.py` now handles the **applied-override `.cmod`** form in
+  addition to the signed CSM container — the on-device representation stored under the
+  radio's live ext4 `/mnt/vendor/calibration/applied_overrides/` partition (14-byte field
+  header: slot/ModID BE u16 @4, DLS @8, part number BE u32 @10, then inner gzip; no
+  signature, no digest). New `AppliedModule`, `parse_applied()`, `reseal_applied()`; both
+  forms share one read/`repack()` interface and `parse_any()` auto-detects. Verified
+  against all 14 live Y175 modules (slot/DLS/part match the `<part>.<DLS>.<slot>.cmod`
+  filename, inner payload is plaintext CalOvride XML). `cli.py ingest`/`pack` and
+  `service` accept `.cmod` templates transparently.
+- **feat:** `caltool/calsetsdb.py` — read-only reader for a live on-device `CalSets.db`
+  (recoverable from an eMMC `/calibration` dump), plus a `caltool calsetsdb` CLI command
+  (slot summary / per-slot rows / CalID lookup). Encodes the corrected semantic that
+  **`AllCalSets.OverRiden` is the owning slot/ModID (2–15), not a 0/1 flag** (0 = stock);
+  verified against a live Y175 dump (982/982 overridden cals matched their owning module).
+- **docs:** README §8 rewritten to document both container forms, the SHA-256 digest
+  (= `SHA-256(container[858:])`, recomputable) vs. the RSA signature being the real gate,
+  the plaintext-payload fact (a CSM container's high entropy is its signature header, not
+  encryption), content-not-filename targeting, and the CalID↔slot disjoint-but-unenforced
+  relationship.
+- `tests/test_toolkit.py`: added `AppliedModuleForm` and `CalSetsDB` classes (synthetic
+  fixtures); full suite green (27 tests, 1 Tk skip).

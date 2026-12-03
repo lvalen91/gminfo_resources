@@ -19,7 +19,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from caltool import caldef, calovride, container
+from caltool import caldef, calovride, calsetsdb, container
 
 
 # Canonical JSON shape for an Override lives in caltool.calovride (to_jsonable/
@@ -151,18 +151,40 @@ def cmd_pack(args):
     template_raw = Path(args.template).read_bytes()
     c = container.parse_any(template_raw)
     if c is None:
-        print(f"error: {args.template} is not a recognized CSM container (gzip-wrapped or unwrapped)", file=sys.stderr)
+        print(f"error: {args.template} is not a recognized calibration module "
+              f"(CSM container, gzip-wrapped or unwrapped, or an applied-override .cmod)", file=sys.stderr)
         sys.exit(1)
     meta = entries_json.get("meta", {})
     if meta.get("slot") is not None and meta["slot"] != c.slot:
         print(f"warning: this JSON's entries came from slot {meta['slot']}, but --template is slot "
               f"{c.slot} -- packing {meta['slot']}-slot content under a {c.slot}-slot header", file=sys.stderr)
-    unwrapped = container.reseal(c.header, xml)
-    outer = container.pack_outer(unwrapped)
-    Path(args.out).write_bytes(outer)
-    ok = container.verify_digest(unwrapped)
-    print(f"wrote container ({len(outer)} bytes) to {args.out} -- digest {'OK' if ok else 'FAILED'}; "
-          f"signature is UNCHANGED/STALE from the template, as always (see module docstring)")
+    out = c.repack(xml)
+    Path(args.out).write_bytes(out)
+    if c.kind == "applied":
+        print(f"wrote applied-override .cmod ({len(out)} bytes) to {args.out} -- 14-byte header "
+              f"(slot/DLS/part) carried forward; this form has no digest or signature")
+    else:
+        ok = container.verify_digest(container.reseal(c.header, xml))
+        print(f"wrote CSM container ({len(out)} bytes) to {args.out} -- digest {'OK' if ok else 'FAILED'}; "
+              f"signature is UNCHANGED/STALE from the template, as always (see module docstring)")
+
+
+def cmd_calsetsdb(args):
+    from dataclasses import asdict as _asdict
+    summary = calsetsdb.slot_summary(args.db)
+    if args.slot is None and not args.calid:
+        out = {
+            "total": calsetsdb.total(args.db),
+            "stock": summary.get(calsetsdb.STOCK, 0),
+            "overridden_by_slot": {str(k): v for k, v in summary.items() if k != calsetsdb.STOCK},
+            "note": "OverRiden is the owning slot (ModID 2-15); 0 = stock, not a boolean flag",
+        }
+    elif args.calid:
+        r = calsetsdb.row(args.db, args.calid)
+        out = None if r is None else _asdict(r)
+    else:
+        out = [_asdict(r) for r in calsetsdb.overrides(args.db, args.slot)]
+    print(json.dumps(out, indent=2, default=lambda o: o.decode("latin-1") if isinstance(o, bytes) else str(o)))
 
 
 def main():
@@ -172,7 +194,7 @@ def main():
     p = argparse.ArgumentParser(prog="caltool", description=__doc__.split("\n\n")[0], allow_abbrev=False)
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("ingest", help="parse a container or .calovride file to JSON", allow_abbrev=False)
+    s = sub.add_parser("ingest", help="parse a CSM container, applied .cmod, or .calovride file to JSON", allow_abbrev=False)
     s.add_argument("file")
     s.set_defaults(func=cmd_ingest)
 
@@ -213,8 +235,16 @@ def main():
     s.add_argument("file")
     s.add_argument("-o", "--out", required=True)
     s.add_argument("--xml-only", action="store_true", help="write only the CalOvride XML, no container/header")
-    s.add_argument("--template", help="a genuine container file to borrow the header from (required unless --xml-only)")
+    s.add_argument("--template", help="a genuine module file to borrow the header from -- a CSM container "
+                                       "or an applied-override .cmod (required unless --xml-only). The packed "
+                                       "output takes the template's form.")
     s.set_defaults(func=cmd_pack)
+
+    s = sub.add_parser("calsetsdb", help="read a live on-device CalSets.db (OverRiden = owning slot)", allow_abbrev=False)
+    s.add_argument("db", help="path to a CalSets.db (e.g. from an eMMC /calibration partition dump)")
+    s.add_argument("--slot", type=int, default=None, help="list only this slot's overridden rows (2-15)")
+    s.add_argument("--calid", help="look up one calibration by exact CalID")
+    s.set_defaults(func=cmd_calsetsdb)
 
     args = p.parse_args()
     try:

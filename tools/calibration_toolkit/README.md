@@ -336,7 +336,44 @@ horizontally at the page level in extreme cases.
 container on this platform (28/28, independently re-verified — see the customization
 guide §5): CRLF line endings, 2-space indent per nesting depth, no trailing newline, a
 self-closing root when empty, and the twelve override value types listed in
-[§3](#3-component-descriptions).
+[§3](#3-component-descriptions). CalIDs are EMF ids of the form `_` + 22 base64 chars.
+
+**Two container forms** wrap that XML (`caltool/container.py` parses and repacks both;
+`container.parse_any()` auto-detects, and the inner payload is **plaintext** gzipped XML
+in both — a CSM container's high-entropy bytes are its signature header, not an encrypted
+payload):
+
+- **CSM SPS/DPS container** — the signed delivery form. 872-byte header: `CSM\x00` magic
+  at offset 6, slot/ModID at byte 3, SHA‑256 payload digest at `0x1e` (= `SHA‑256(container[858:])`,
+  recomputable), RSA header signature at `[600:856]` and CA signer record at `[62:344]`,
+  DLS at `0x362`, part number (BE u32) at `0x364`; inner gzip → CalOvride XML at `0x368`.
+  The RSA signature is the real acceptance gate and is **not** recomputed here (see the
+  module docstring and the CAN613/614 note below).
+- **Applied-override `.cmod`** — the on-device storage form under the radio's live ext4
+  `/mnt/vendor/calibration/applied_overrides/` partition. A 14-byte field header with no
+  signature and no digest: `[0:4]` reserved, `[4:6]` slot/ModID (BE u16, 0x02–0x0F),
+  `[6:8]` reserved, `[8:10]` DLS (`AA`/`AB`), `[10:14]` part number (BE u32); inner gzip →
+  CalOvride XML at offset 14. On-disk filename `<part>.<DLS>.<slot>.cmod` echoes those
+  fields. Verified across all 14 live Y175 modules.
+
+**Live `CalSets.db`** (`caltool/calsetsdb.py`, read-only) — the applied, at-rest SQLite
+database at `/mnt/vendor/calibration/database/CalSets.db`, recoverable from an eMMC
+`/calibration` partition dump. Plaintext; one row per calibration in `AllCalSets`, keyed
+by the unique CalID (`_id`, PRIMARY KEY). **`OverRiden` is not a 0/1 flag — it stores the
+owning slot/ModID (2–15); 0 = stock.** Verified against a live Y175 dump: 982/982
+overridden cals matched their owning module, and the slots partition the CalID space with
+no overlap (a convention, not a schema-enforced constraint — `AllCalSets` has no ModID
+column and the apply path matches only on `_id`, so nothing prevents a module from writing
+another slot's CalID).
+
+**Targeting:** a module is routed by the **slot field in its header/content**, never by its
+filename; the filename is a bookkeeping label. Values are addressed by CalID.
+
+**Signature / hardware acceptance** is out of scope, as always: the SHA‑256 digest is a
+plain integrity field, but the RSA signature over the CSM header is the gate, and getting a
+resealed-but-unsigned module accepted on real hardware requires the separate CAN613/614
+VIP‑RAM bypass documented in
+[`DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`](docs/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md).
 
 **Reference material:**
 - [`CALIBRATION_SLOT_MAP.md`](docs/CALIBRATION_SLOT_MAP.md)

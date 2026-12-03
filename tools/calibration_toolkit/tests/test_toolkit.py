@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "vendor")]
 
-from caltool import caldef, calovride, container, service  # noqa: E402
+from caltool import caldef, calovride, calsetsdb, container, service  # noqa: E402
 
 SAMPLE = (ROOT / "tests/fixtures/ltz_trim_sample.calovride").read_bytes()
 
@@ -217,6 +217,91 @@ class Backend(unittest.TestCase):
 
 
 @unittest.skipIf(sys.version_info < (3, 10), "web UI needs Python 3.10+")
+def applied_cmod(slot=0x05, dls=b"AB", part=87846416, xml=SAMPLE):
+    """A synthetic applied-override .cmod: 14-byte header + gzip(XML), the on-device
+    /mnt/vendor/calibration/applied_overrides/ form."""
+    import gzip
+    header = bytearray(container.APPLIED_HEADER_LEN)
+    header[container.APPLIED_SLOT_OFF:container.APPLIED_SLOT_OFF + 2] = slot.to_bytes(2, "big")
+    header[container.APPLIED_DLS_OFF:container.APPLIED_DLS_OFF + 2] = dls
+    header[container.APPLIED_PART_OFF:container.APPLIED_PART_OFF + 4] = part.to_bytes(4, "big")
+    return bytes(header) + gzip.compress(xml, mtime=0)
+
+
+class AppliedModuleForm(unittest.TestCase):
+    def test_parse_fields_and_payload(self):
+        c = container.parse_applied(applied_cmod())
+        self.assertEqual((c.kind, c.slot, c.alpha_code, c.part_number, c.digest_ok),
+                         ("applied", 0x05, "AB", 87846416, True))
+        self.assertEqual(c.inner_xml, SAMPLE)
+
+    def test_parse_any_recognizes_it(self):
+        c = container.parse_any(applied_cmod())
+        self.assertIsInstance(c, container.AppliedModule)
+        # a CSM container and a bare XML must NOT be mistaken for the applied form
+        self.assertIsInstance(container.parse_any(template()), container.Container)
+        self.assertIsNone(container.parse_any(SAMPLE))
+
+    def test_repack_is_byte_stable_and_reparses(self):
+        c = container.parse_applied(applied_cmod())
+        again = c.repack(c.inner_xml)
+        self.assertEqual(again, applied_cmod())
+        self.assertEqual(container.parse_applied(again).inner_xml, SAMPLE)
+
+    def test_reseal_applied_rejects_wrong_header_len(self):
+        with self.assertRaises(container.ContainerError):
+            container.reseal_applied(b"\x00" * 13, SAMPLE)
+
+    def test_service_loads_and_exports_applied(self):
+        m = service.load_module("x.cmod", applied_cmod())
+        self.assertEqual((m["meta"]["slot"], m["meta"]["alpha_code"], m["meta"]["part_number"]),
+                         (0x05, "AB", 87846416))
+        out = service.export_module(m["entries"], "container", applied_cmod(), safety_ack=True)
+        self.assertEqual(container.parse_applied(out).inner_xml, SAMPLE)
+
+
+class CalSetsDB(unittest.TestCase):
+    def _db(self):
+        import sqlite3
+        import tempfile
+        fd = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        fd.close()
+        con = sqlite3.connect(fd.name)
+        con.execute("CREATE TABLE AllCalSets (_id TEXT PRIMARY KEY, CalName TEXT, "
+                    "CalDefFileName TEXT, CalType INT, CalValue, OverRiden INT)")
+        con.executemany("INSERT INTO AllCalSets VALUES (?,?,?,?,?,?)", [
+            ("_stockA", "StockA", "G1", 0, "false", 0),
+            ("_ovr5a", "FiveA", "G1", 0, "true", 5),
+            ("_ovr5b", "FiveB", "G2", 4, "2", 5),
+            ("_ovr2a", "TwoA", "G3", 1, "99", 2),
+        ])
+        con.commit()
+        con.close()
+        return fd.name
+
+    def test_overriden_is_the_owning_slot(self):
+        db = self._db()
+        self.assertEqual(calsetsdb.total(db), 4)
+        self.assertEqual(calsetsdb.slot_summary(db), {0: 1, 2: 1, 5: 2})
+        five = calsetsdb.overrides(db, slot=5)
+        self.assertEqual([r.cal_id for r in five], ["_ovr5a", "_ovr5b"])
+        self.assertTrue(all(r.overriding_slot == 5 and r.is_overridden for r in five))
+        self.assertEqual(len(calsetsdb.overrides(db)), 3)  # all non-stock
+        self.assertEqual(calsetsdb.row(db, "_stockA").overriding_slot, 0)
+        self.assertIsNone(calsetsdb.row(db, "_missing"))
+
+    def test_read_only_and_schema_guard(self):
+        import sqlite3
+        import tempfile
+        with self.assertRaises(calsetsdb.CalSetsDBError):
+            calsetsdb.slot_summary("/no/such/file.db")
+        empty = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        empty.close()
+        sqlite3.connect(empty.name).close()
+        with self.assertRaises(calsetsdb.CalSetsDBError):
+            calsetsdb.total(empty.name)  # no AllCalSets table
+
+
 class Web(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
