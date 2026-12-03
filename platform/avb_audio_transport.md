@@ -8,8 +8,9 @@ display chain ([hardware_specs.md](../hardware/specs.md), [pi_swap_feasibility.m
 
 Evidence tags: **[confirmed-fw]** seen in extracted Y181B firmware; **[confirmed-vehicle]** owner's real radio-removal
 test; **[confirmed-service]** GM ALLDATA / prior repo docs; **[inferred]** / **[general]** platform knowledge, not
-vehicle-specific. Measured wire results carry their capture date (2026-11-15 unless noted); "configuration evidence"
-means policy/config text, not a measured playback.
+vehicle-specific. Measured wire results carry their capture date (2026-11-15 unless noted; section 9's bench rewire
+and position-mapping reconfirmation is dated 2026-12-03); "configuration evidence" means policy/config text, not a
+measured playback.
 
 Related: [ethernet_networking.md](ethernet_networking.md), [vehicle_network.md](vehicle_network.md),
 [hardware_specs.md](../hardware/specs.md), [pi_swap_feasibility.md](pi_swap_feasibility.md),
@@ -26,7 +27,9 @@ captures retain their own dates; not every item below was freshly measured on th
 - **gPTP role:** configured grandmaster; wire transmission observed, elected role not independently decoded (see 2).
 - **AVB streamhandler:** v3.2.7.2 (GM3/CSM).
 - **External audio endpoint:** Bose amplifier (`.103 = AMP_ETH`, owner-confirmed; vlan5 table in [ethernet_networking.md](ethernet_networking.md)). Physical speaker count and the correspondence between AVTP sample positions and speaker outputs are unverified; the earlier four-speaker claim was not supported by the capture.
-- **Physical pair:** GM service data names Ethernet bus **6** (circuits 7214/7215) = A11 to T3 Bose amp, "the AVB audio pair" [confirmed-service]. Full bus map: [ethernet_networking.md](ethernet_networking.md) (Physical Automotive-Ethernet bus map).
+- **Physical pair:** Ethernet bus **6** (circuits 7214/7215) = A11 to T3 Bose amp, "the AVB audio pair"
+  [confirmed-service]; live-confirmed 2026-12-03 by recapturing A768 after moving the bench's T1 converter
+  onto Bus 6 (section 9) [confirmed-vehicle]. Full bus map: [ethernet_networking.md](ethernet_networking.md) (Physical Automotive-Ethernet bus map).
 - **Audio-output buses (live `media.audio_policy`, 2026-11-15):** 12 (numbers 0-8 and 11-13). `audio_zones` is unverified: logical buses do not establish zone count. Occupant zones: driver_only. (TS L266-294 `android_automotive` block.)
 
 ## 2. gPTP
@@ -252,7 +255,51 @@ Pi-based replacement feasibility (TSN NIC, `linuxptp`, COVESA StreamHandler, TDF
 analog fallback) and the panel/touch/serdes chain: [pi_swap_feasibility.md](pi_swap_feasibility.md); serdes/touch
 hardware: [hardware_specs.md](../hardware/specs.md).
 
-## 9. Emulator audio
+## 9. Bus 6 rewire and live position-mapping confirmation (2026-12-03)
+
+**Physical correction.** The T1 converter had been on a pair never wired in the vehicle (Bus 2/4/6 were not
+connected to it), so the earlier AVB captures (sections 2-6) were all taken on **Bus 2** (A11 to K56 gateway),
+not the amp pair. The owner moved the converter onto **Bus 6** (A11 X11 pins 8/9 to T3 Bose amp X3 pins 1/2,
+circuits 7214/7215, per [ethernet_networking.md](ethernet_networking.md)). Post-move, `end0`/`end0.2`/`end0.4`/`end0.5`
+all showed carrier up. **This resolves Open conflict #2 below**: the Bus 2 VLAN 2 flood was gateway-forwarded
+traffic, a separate copy of the domain, not the amp-pair capture itself; Bus 6 is the live amp pair.
+
+**Live reconfirmation of A768 on Bus 6.** A 30-second Bus 6 capture during media playback captured **22,494**
+A768 frames; **21,092 (93.8%)** had nonzero payload. Positions 1 and 2 (left/right media) were continuously
+active across the full capture; positions 3-6 stayed zero. This is the first A768 observation taken on the
+correct physical pair, superseding the Bus 2 (gateway-forwarded) observations in section 3.
+
+**Capture-method note.** `t1.vlan.up id=2` creates a Linux VLAN subinterface (`end0.2`); the kernel strips the
+802.1Q tag before it reaches the capture, so AVTP frames captured on `end0.2` are untagged (EtherType `22 f0`
+at byte offset 12, AVTP header starting at offset 14) rather than the tagged layout in section 4 (TPID/TCI at
+offset 12-15, EtherType at 16-17, AVTP header starting at offset 18). Capturing on the bare parent `end0`
+retains the tag. Any parsing script must branch on which interface was captured.
+
+**Usage-to-position tests repeated on Bus 6 (synthetic probe and real apps):**
+
+- **Notification (synthetic probe, `bus6_notification_out`).** 15 s capture, 11,246 A768 frames. Position 4
+  activated at approximately **t=7.5 s** and held through the end of the capture. Matches the section 5 table
+  (NOTIFICATION to position 4), now confirmed on the correct physical pair.
+- **Real phone call (VOICE_COMMUNICATION, not the synthetic probe).** 60 s capture, 44,994 A768 frames.
+  Positions 1 and 2 (the media bus) activated at approximately **t=18 s** and remained active through the end
+  of the call, confirming the section 5 table's prediction that VOICE_COMMUNICATION "may fall back to the
+  media bus" — it does, on real hardware. Two anomalies, neither explained by this test: a brief position-3
+  (navigation bus) activation coincident with call connect (**t=18-24 s**, 19,432 nonzero sample bytes), and a
+  brief position-4 (notification bus) activation mid-call (**t=36-48 s**, 4,406 nonzero sample bytes). Possible
+  causes (connect tone routed via another bus, an unrelated system notification) were not isolated.
+- **Navigation (synthetic probe, reconfirmation).** 15 s capture, 11,247 A768 frames. Position 3 activated at
+  approximately **t=6 s** and held through the end of the capture, reconfirming the section 5 table entry on
+  Bus 6.
+- **Real CarPlay navigation prompt (not the synthetic probe).** 30 s capture, 22,497 A768 frames. Position 3
+  was the only position to activate, starting at approximately **t=21 s** (silent for the first ~70% of the
+  capture) and holding to the end, peak sample magnitude 25,499. Confirms that a real third-party navigation
+  app, not just the AAOS Audio Probe synthetic test, routes guidance audio to position 3.
+
+These four tests used the per-position parser in [aaos_audio_probe](../tools/bench/aaos_audio_probe/README.md)'s
+test methodology: decode the 768-byte AAF payload as 64 frames x 6 interleaved signed 16-bit BE PCM positions
+(section 4), then bucket nonzero-sample counts over the capture to find when each position activated.
+
+## 10. Emulator audio
 
 The emulator treats this transport as a physical-network dependency with no libipc fix (EM L356-365; build-level
 status lives in [emulator.md](emulator.md)).
@@ -265,13 +312,21 @@ status lives in [emulator.md](emulator.md)).
 ## Open conflicts
 
 1. **gPTP grandmaster status.** vehicle_network.md L435 ("`-GM` grandmaster") and L598-599, L607-611 ("I210 is gPTP grandmaster", "AVB gPTP grandmaster" as removal mechanism) assert the role as fact. retired `networking.md` L641-644 (successor `ethernet_networking.md`) and vehicle_network.md L305-307 (corrected 2026-11-15) state firmware configures GM and gPTP transmission is observed, but elected role is not decoded. This doc follows the 2026-11-15 correction; the VN assertions are stale unless re-measured (e.g. BMCA/announce decode).
-2. **Which bus carried the capture vs which bus is the amp pair.** The VLAN 2 AAF/gPTP captures were taken on a **Bus 2** T1 tap (A11 to K56 gateway; retired `networking.md` L648; vehicle_network.md L288-300), while service data names the amp pair as **Bus 6** (vehicle_network.md L285, L598). Not reconciled in either source: it is not established whether the Bus 2 VLAN 2 traffic is a gateway-forwarded copy of the Bus 6 stream, a separate stream, or the same domain tag-multiplexed. Also unreconciled: ~2,900 pps VLAN 2 flood (VN L290) vs 3 x ~750 pps AAF streams (+ TSCF) measured in 3.
+2. **Resolved 2026-12-03.** The VLAN 2 AAF/gPTP captures through section 8 were taken on a **Bus 2** T1 tap
+   (A11 to K56 gateway; retired `networking.md` L648; vehicle_network.md L288-300) because the bench's T1
+   converter was on a pair never wired in the vehicle. Moving the converter to **Bus 6** (A11 to T3 Bose amp;
+   vehicle_network.md L285, L598) and recapturing confirmed Bus 6 is the live amp pair (section 9); the Bus 2
+   traffic was a gateway-forwarded copy of the same domain, not a separate stream. The ~2,900 pps VLAN 2 flood
+   (VN L290) vs 3 x ~750 pps AAF streams (+ TSCF) (section 3) discrepancy is unaffected by this and remains open.
 3. **Radio as chime source vs gPTP grandmaster.** vehicle_network.md L605-608 offers both mechanisms for "no chimes when radio removed" without choosing; see 7.
 
 Open questions (not conflicts; unresolved evidence): A128/A512 packing inference; `00 05` raw rate/channel word vs six validated positions; TSCF payload format; sample-rate conversion location (44.1 to 48 kHz); SRP/MSRP requirement; physical speaker map; buses 8/11/12/13 (`ecall_ring`, `mix_unduck`, `audio_cue`, `high_priority_mutex`) and system usages 1000-1003 unmapped on the wire.
 
 ## History
 
+- 2026-12-03: T1 converter moved from Bus 2 to Bus 6 (the actual amp pair); A768 reconfirmed live on Bus 6
+  (93.8% nonzero frames); notification/navigation position mapping reconfirmed and real phone-call and
+  real-CarPlay-navigation tests added; Open conflict #2 resolved.
 - 2026-09-27: firmware audio-path analysis (Plane 3a) added.
 - 2026-09-26: emulator `-no-audio` removed.
 - 2026-11-13: gPTP transmission confirmed on live Bus 2 tap (146 frames).
