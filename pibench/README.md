@@ -617,7 +617,10 @@ args...]`.
 - Both SSH tunnels (the adb-server control port and scrcpy's fixed data port) are opened
   idempotently; a second run reuses them if already up.
 - Env overrides: `PIBENCH_HOST` (ssh alias, default `pibench`), `PIBENCH_ADB_SERVER_PORT`
-  (default 15037), `PIBENCH_SCRCPY_PORT` (default 27183), `PIBENCH_USB_SERIAL`.
+  (default 15037), `PIBENCH_SCRCPY_PORT` (default 27183), `PIBENCH_USB_SERIAL` (no default --
+  auto-detected when exactly one USB adb device is attached; set it only to disambiguate
+  when more than one is, since a specific unit's serial is hardware-instance-specific, not
+  a repo-wide constant).
 
 ## Run it
 

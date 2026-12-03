@@ -26,14 +26,17 @@
 #
 # Usage: ./bench_scrcpy.sh [scrcpy args...]
 # Env overrides: PIBENCH_HOST (ssh alias/host, default "pibench"), PIBENCH_ADB_SERVER_PORT
-# (default 15037), PIBENCH_SCRCPY_PORT (default 27183), PIBENCH_USB_SERIAL (default the
-# bench-observed gminfo37 serial; override if a different unit is attached).
+# (default 15037), PIBENCH_SCRCPY_PORT (default 27183), PIBENCH_USB_SERIAL (which attached
+# unit to mirror -- no default: the specific serial of any one bench radio is hardware-
+# instance-specific, not a repo-wide constant, same as the account/VLAN5 values kept out of
+# pibench itself. Auto-detected below when exactly one USB adb device is attached; set this
+# only to disambiguate when more than one is).
 set -euo pipefail
 
 PIBENCH_HOST="${PIBENCH_HOST:-pibench}"
 ADB_SERVER_PORT="${PIBENCH_ADB_SERVER_PORT:-15037}"
 SCRCPY_DATA_PORT="${PIBENCH_SCRCPY_PORT:-27183}"
-USB_SERIAL="${PIBENCH_USB_SERIAL:-CJUD4R243a5edf}"
+USB_SERIAL="${PIBENCH_USB_SERIAL:-}"
 
 tunnel_up() { nc -z localhost "$1" 2>/dev/null; }
 
@@ -66,7 +69,34 @@ ensure_tunnel "$SCRCPY_DATA_PORT"
 export ANDROID_ADB_SERVER_PORT="$ADB_SERVER_PORT"
 
 echo "== devices via the Pi's adb server ==" >&2
-adb devices -l >&2
+DEVICES_OUT="$(adb devices -l)"
+echo "$DEVICES_OUT" >&2
+
+if [ -z "$USB_SERIAL" ]; then
+  # USB-attached serials show a "usb:" transport detail; a network (T1/TCP) transport's
+  # serial is itself host:port and carries no "usb:" field -- same classification pibench's
+  # own AdbCoordinator uses, done here from devices -l's text instead of re-deriving it.
+  # Portable (no mapfile/readarray -- macOS's default /bin/bash is 3.2, bash 4+ only).
+  USB_SERIALS_RAW="$(echo "$DEVICES_OUT" | awk '$0 ~ /usb:/ {print $1}')"
+  USB_SERIAL_COUNT="$(printf '%s\n' "$USB_SERIALS_RAW" | grep -c . || true)"
+  case "$USB_SERIAL_COUNT" in
+    0)
+      echo "ERROR: no USB-attached adb device found. Connect the radio over USB (already" >&2
+      echo "authorized) and retry, or set PIBENCH_USB_SERIAL explicitly." >&2
+      exit 1
+      ;;
+    1)
+      USB_SERIAL="$USB_SERIALS_RAW"
+      echo "auto-detected USB serial: $USB_SERIAL" >&2
+      ;;
+    *)
+      echo "ERROR: more than one USB-attached adb device found:" >&2
+      printf '%s\n' "$USB_SERIALS_RAW" >&2
+      echo "Set PIBENCH_USB_SERIAL to the one you want." >&2
+      exit 1
+      ;;
+  esac
+fi
 
 echo "== launching scrcpy over USB (via the Pi's real adb server) ==" >&2
 exec scrcpy -s "$USB_SERIAL" --force-adb-forward --tunnel-port="$SCRCPY_DATA_PORT" "$@"
