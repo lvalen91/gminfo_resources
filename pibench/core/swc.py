@@ -127,6 +127,37 @@ OWNER_NAMED_PRESS_NOTE = ("bit position from this repo's firmware C72-C77 = 0x52
                           "0x78286 dispatches only evResetLocalInfotainmentTimer for this button "
                           "and has no press-duration branch -- and no adb logcat event. No AAOS "
                           "effect is claimed either way.")
+PUSH_TO_TALK_AAOS_NOTE = (
+    "AAOS CONFIRMATION, push_to_talk ONLY (owner's bench, 2026-12-03, live UART + adb logcat "
+    "correlation; supersedes 'No AAOS effect is claimed either way' above for this button -- "
+    "favorites_down / favorites_up were not retested this way and that line still stands for "
+    "them). Three 50 ms press+release cycles and one 10 s sustained hold (raw can.cosend at "
+    "526 b5 bit4, ~100 ms repetition) were run with both captured. VIP side: each short "
+    "press+release produced exactly 6 '[SS_LOG] evt=evResetLocalInfotainmentTimer' lines (4 on "
+    "the press edge, 2 on release, repeatable across all three trials); the 10 s hold produced "
+    "the same event continuously, once per ~100 ms CAN frame, for the full duration and stopped "
+    "immediately on release -- the VIP has no debounce for this bit and no reset-arming "
+    "behavior on it (no 'SWC Reset Button Press detected' / 'CSM Reset' line at any point). "
+    "AAOS side (adb logcat): 'GMVHAL: SWC KEY 1002 EVENT 1' / 'EVENT 0' bracket each short press "
+    "exactly once, ~50 ms apart, each followed by 'Telecom: TSI.iR' / "
+    "'TSI.getCallStateUsingPackage' queries. During the 10 s hold AAOS cleanly debounces the "
+    "input into ONE Android KeyEvent: 'CAR.INPUT: Dispatching CustomInputEvent ... "
+    "prop=289475120 value=[1002,0,0]' is injected repeatedly, and "
+    "'GMCarInputService.onKeyEvent' logs a single logical key press -- action=ACTION_DOWN "
+    "keyCode=KEYCODE_VOICE_ASSIST with repeatCount incrementing every tick (0 up to 193 over "
+    "10 s), then one action=ACTION_UP at release. On every repeat tick GMCarInputService calls "
+    "isCallRinging(), which checks CarPlay's phone-projection call state "
+    "('CarPlay_PhoneProjectionServiceIntf: getCarplayCallState: carplay not in session') then "
+    "'OnStar.OnStarCallingManager.getCallState()' (failed in this bench config: "
+    "'OnStarPhoneFSAClient is not ready [SEARCHING]', logged as an uncaught OnStarException up "
+    "through GMCarInputService.m/b). No voice-assistant launch or dialer/call UI change was "
+    "observed at release in this bench config; OnStar's backend being unavailable is the "
+    "visible candidate cause but the 'else launch assistant' branch was not independently "
+    "traced to confirm that is what gates it. CONCLUSION: this is GM's Call-Pickup/Voice-"
+    "Assistant combo button -- 526 b5 bit4 (push_to_talk, C75) maps to Android "
+    "KEYCODE_VOICE_ASSIST via GM's VHAL custom input property 289475120, and while held it "
+    "polls for a ringing call to answer immediately."
+)
 HOLD_RISK = ("DESTRUCTIVE: holding 0x526 b5 bit7 past the ~10 s arming interval makes the VIP request "
              "a reset (coordinated SoC shutdown, then VIP software reset, "
              "BRR_RESET_REASON_VIP_SOFTWARE). The radio restarts. This is a raw CAN input, not the "
@@ -275,6 +306,8 @@ class SwcButtons:
         if button in OWNER_NAMED:
             base["evidence_tier"] = TIER_OWNER_NAMED
             base["provenance"] = OWNER_NAMED_PRESS_NOTE
+        if button == "push_to_talk":
+            base["aaos_confirmation"] = PUSH_TO_TALK_AAOS_NOTE
         if self._busy.locked():
             return {**base, "ok": False, "busy": True,
                     "error": "another SWC operation (press or mute hold) is in progress"}

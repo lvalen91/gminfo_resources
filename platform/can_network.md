@@ -176,6 +176,37 @@ application meanings unresolved. Full button-mapping test log and reset-timing p
 [boot timing](../runtime/boot_timing.md#mute-hold-reset-and-adb-reboot-boundaries-2026-11-15),
 `can_bench_experiments.md`.
 
+**C75 / b5 bit4 (`push_to_talk`) identified as the Call-Pickup / Voice-Assistant button
+(2026-12-03).** Live UART + `adb logcat` correlation on the owner's bench, three 50 ms
+press+release cycles and one 10 s sustained hold (raw `can.cosend` at `526`, ~100 ms
+repetition for the hold). **VIP side:** each short press+release produced exactly 6
+`[SS_LOG] evt=evResetLocalInfotainmentTimer` lines (4 on the press edge, 2 on release,
+repeatable across all three trials); the 10 s hold produced the same event continuously,
+once per ~100 ms CAN frame, for the full duration and stopped immediately on release — the
+VIP has no debounce for this bit and no reset-arming behavior on it (no "SWC Reset Button
+Press detected" / "CSM Reset" line at any point, unlike C72/bit7). **AAOS side:**
+`GMVHAL: SWC KEY 1002 EVENT 1` / `EVENT 0` bracket each short press exactly once, ~50 ms
+apart, each immediately followed by `Telecom: TSI.iR` / `TSI.getCallStateUsingPackage`
+queries. During the 10 s hold, AAOS cleanly debounces the input into **one** Android
+`KeyEvent`, despite the VIP-side flood: `CAR.INPUT: Dispatching CustomInputEvent ...
+prop=289475120 value=[1002,0,0]` is injected on every repeat, and
+`GMCarInputService.onKeyEvent` logs a single `action=ACTION_DOWN
+keyCode=KEYCODE_VOICE_ASSIST` with `repeatCount` incrementing every tick (0 up to 193 over
+10 s), then one `action=ACTION_UP` at release. On every repeat tick `GMCarInputService`
+calls `isCallRinging()`, which checks CarPlay's phone-projection call state
+(`CarPlay_PhoneProjectionServiceIntf: getCarplayCallState: carplay not in session`) then
+`OnStar.OnStarCallingManager.getCallState()` (failed in this bench config —
+`OnStarPhoneFSAClient is not ready [SEARCHING]`, an uncaught `OnStarException` logged up
+through `GMCarInputService.m`/`b`). No voice-assistant launch or dialer/call UI change was
+observed at release in this bench config; OnStar's backend being unavailable is the visible
+candidate cause, not independently confirmed as what gates the "else launch assistant"
+branch. **Conclusion:** `526` b5 bit4 (`push_to_talk`, C75) maps to Android
+`KEYCODE_VOICE_ASSIST` via GM's VHAL custom input property `289475120` and is GM's
+Call-Pickup/Voice-Assistant combo button — while held it polls for a ringing call to answer
+immediately. `favorites_down`/`favorites_up` (C73/C74) were not retested this way; their
+AAOS effect remains unknown. Code: `pibench/core/swc.py` `PUSH_TO_TALK_AAOS_NOTE`,
+`pibench/core/vehicle_state.py` `SWC_BUTTON_STATES["push_to_talk"]`.
+
 Smallest demonstrated **home-screen ID set**:
 
 | ID | Proven role in this bench work |

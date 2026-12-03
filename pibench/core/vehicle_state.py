@@ -222,9 +222,13 @@ DOOR_STATES: dict[str, dict] = {
 #     NOT in gm_bench.dbc / decoder.py.
 #   * favorites_down / favorites_up / push_to_talk / volume_down / volume_up share one VIP action
 #     (owner's firmware analysis): function 0x78286 dispatches evResetLocalInfotainmentTimer, with
-#     no press-duration branch (SWC_SHARED_DISPATCH_NOTE). Live 2026-12-03, for the three new bits
-#     only: each press caused that UART line (absent in a quiet control window) -- no named SS_SWC
-#     button line, no adb logcat event, AAOS effect unknown.
+#     no press-duration branch (SWC_SHARED_DISPATCH_NOTE). Live 2026-12-03, for the three new bits:
+#     each press caused that UART line (absent in a quiet control window) -- no named SS_SWC
+#     button line. For favorites_down / favorites_up, AAOS effect is still unknown (no adb logcat
+#     event observed). For push_to_talk, a follow-up live test (UART + logcat correlation, short
+#     presses and a 10 s hold) DID find a clear AAOS effect: push_to_talk is GM's Call-Pickup /
+#     Voice-Assistant combo button (Android KEYCODE_VOICE_ASSIST). See PUSH_TO_TALK_AAOS_NOTE in
+#     pibench/core/swc.py and platform/can_network.md.
 # Byte numbering is zero-based ("b5" = the sixth data byte), as for 0x20D b5 bit7 = Motorola
 # start bit 47 (platform/can_bench_experiments.md).
 SWC_BUTTON_CAN_ID = 0x526
@@ -326,11 +330,26 @@ SWC_BUTTON_STATES: dict[str, dict] = {
                     + SWC_BUTTON_NOTE,
     },
     "push_to_talk": {
-        "label": "Push-to-talk (b5 bit4, C75; owner-named, partial live evidence)", "verified": True,
+        "label": "Call-Pickup / Voice-Assistant (b5 bit4, C75; owner-named bit position, "
+                 "AAOS effect confirmed live 2026-12-03)",
+        "verified": True,
         "can_id": SWC_BUTTON_CAN_ID, "dlc": SWC_BUTTON_DLC,
         "data_hex": "0000000000100000",
         "evidence": "b5 bit4 = firmware Com signal C75. " + SWC_OWNER_NAMED_NOTE + " "
-                    + SWC_BUTTON_NOTE,
+                    + SWC_BUTTON_NOTE + " AAOS CONFIRMATION (owner's bench, 2026-12-03, live "
+                    "UART + adb logcat correlation; supersedes the 'AAOS effect unknown' "
+                    "language above for push_to_talk specifically -- favorites_down / "
+                    "favorites_up were not retested this way): maps to Android "
+                    "KEYCODE_VOICE_ASSIST via GM VHAL custom input property 289475120 "
+                    "('GMVHAL: SWC KEY 1002', 'CAR.INPUT: CustomInputEvent ... "
+                    "value=[1002,0,0]'); GMCarInputService.onKeyEvent logs one clean "
+                    "ACTION_DOWN/repeat/ACTION_UP Android KeyEvent even though the VIP side "
+                    "re-fires evResetLocalInfotainmentTimer continuously (no debounce) for the "
+                    "whole duration of a held CAN frame. While held, GMCarInputService calls "
+                    "isCallRinging() every repeat tick (checks CarPlay phone-projection call "
+                    "state, then OnStar.OnStarCallingManager.getCallState()) -- this is GM's "
+                    "Call-Pickup/Voice-Assistant combo button. Full log evidence: "
+                    "pibench/core/swc.py PUSH_TO_TALK_AAOS_NOTE, platform/can_network.md.",
     },
     "released": {
         "label": "All buttons released", "verified": True,
