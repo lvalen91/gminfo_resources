@@ -37,6 +37,10 @@
   python -m pibench.core.ctl t1.capture.start vlan=5 maxpkts=1000 "filter=arp or icmp"
   python -m pibench.core.ctl t1.capture.status          # running/finished captures, pcap paths
   python -m pibench.core.ctl t1.capture.stop all=true   # or id=<capture id>
+  python -m pibench.core.ctl avb.streams                # firmware-derived AVTP stream table (ids, DMACs, channels, positions)
+  python -m pibench.core.ctl avb.analyze capture=t1c3   # decode a finished T1 capture: streams, per-position activity (0-based), timing
+  python -m pibench.core.ctl avb.analyze file=/var/lib/pibench/captures/<name>.pcap buckets=30   # + per-position activity timeline
+  python -m pibench.core.ctl avb.snapshot seconds=5     # NON-destructive: one bounded receive-only T1 capture (VLAN 2 + gPTP), then decode
   python -m pibench.core.ctl uart.status                # RX-only VIP console reader: device, counters
   python -m pibench.core.ctl uart.tail n=40             # last N captured VIP console lines
   python -m pibench.core.ctl plug.read                  # bench 12V Matter plug: on/off (chip-tool, slow)

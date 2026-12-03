@@ -143,6 +143,8 @@ class Daemon:
                     "auto-timesync is off",
             "adb": "coordinated (subprocess): " + self.coordinators["adb"].describe(),
             "t1": "coordinated (dumpcap subprocess): " + self.coordinators["t1"].describe(),
+            "avb": "coordinated (pcap decode in a worker thread): "
+                   + self.coordinators["avb"].describe(),
             "elk": "coordinated (libusb subprocess); daemon YIELDS the can0 lease: "
                    + self.coordinators["elk"].describe(),
             "cal": "coordinated (calibration write subprocess); daemon YIELDS the can0 lease: "
@@ -304,6 +306,10 @@ class Daemon:
             # T1 link / 802.1Q subinterfaces / dumpcap captures. Host-side only; the coordinator
             # refuses any interface other than the T1 parent and its own .<vlan> subifs.
             return await self.coordinators["t1"].handle(op, req)
+        if op.startswith("avb."):
+            # IEEE 1722 AVTP decode of T1 VLAN 2 captures. Receive/analyze only: reads pcaps,
+            # and its one live op (avb.snapshot) captures through the T1 coordinator above.
+            return await self.coordinators["avb"].handle(op, req)
         # ----- bench 12V plug (Matter / chip-tool). Independent of energized / radio state: it is
         # the recovery for an unresponsive radio, so the destructive ops need ONLY a confirm. ---
         if op in ("plug.read", "plug.on"):

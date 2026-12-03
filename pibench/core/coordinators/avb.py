@@ -1,0 +1,752 @@
+"""AVB (IEEE 1722 AVTP on T1 VLAN 2) coordinator: decode / analyze captured radio audio streams.
+
+The radio (CSM) talks IEEE 1722 AVTP, EtherType 0x22f0, on 802.1Q VLAN 2 of the T1 link
+(reference: platform/avb_audio_transport.md; nothing here is guessed, every table below cites
+its firmware or capture source in that document's section 11):
+
+  * AAF PCM audio, subtype 0x02, in the IEEE 1722a *Draft 6* header layout (the streamhandler
+    runs with `compatibility.audio=d6_1722a`), NOT the IEEE 1722-2016 layout a generic dissector
+    assumes. Per AVTP header offset: 16 format (0x04 = INT16), 17 zero, 18 nominal-sample-rate
+    code (5 = 48 kHz), 19 bit depth, 20-21 stream_data_length, 22-23 channel count (BE16).
+    A 1722-2016 dissector reads bytes 17-18 (`00 05`) as "user rate, 5 channels"; that is the
+    rate code, and the channel count is the trailing word (`00 06` on the 6-channel stream).
+  * A Draft 6 clock reference stream, subtype 0x05 (which 1722-2016 later reassigned to
+    TSCF, hence the dissector's "ACF type 3, 1024 bytes" misread): offset 20-21 packet data
+    length (4 + 8 x timestamps), 22-23 type (1 = audio sample), 24 nominal-frequency code
+    (7 = 48 kHz), 26-27 timestamp interval in media-clock events (64), 28.. 64-bit gPTP
+    nanosecond timestamps.
+
+Frame offsets depend on where the capture was taken: on the T1 parent the 802.1Q tag is
+intact (TPID at 12, EtherType at 16, AVTP header at 18); on a `<parent>.<vlan>` subinterface
+the kernel has stripped it (EtherType at 12, AVTP header at 14). This module detects that per
+frame from the bytes, so one decoder serves both (same rule as tools/bench/avb_listen.py).
+
+This is a live vehicle network, so everything here is receive / analyze only:
+  * nothing in this file ever transmits: no socket is opened, no frame is built for the wire,
+    no CAN / calibration / power-mode / plug op is reachable from here.
+  * avb.analyze reads an existing pcap, read-only. A `file=` path must be an existing regular
+    .pcap inside the T1 capture directory (symlinks resolved); a `capture=` id is looked up
+    in the T1 coordinator's own capture table and must not still be running.
+  * avb.snapshot takes its bounded live window through the T1 coordinator's own
+    t1.capture.start (same interface guard, same supervised promiscuous-receive dumpcap,
+    same bounds); it adds no capture path of its own and the pcap is kept, never deleted.
+
+Decoding is never in-loop: the pcap walk runs in a worker thread (asyncio.to_thread).
+
+Ops (all args arrive over IPC, usually as strings from ctl.py key=value):
+  avb.streams    the firmware-derived CSM stream table (ids, DMACs, channels, known positions)
+  avb.analyze    file=<pcap in the T1 capture dir> | capture=<t1 capture id>
+                 [stream=<16 hex>] [buckets=<1..600>] [max_frames=<n>]
+                 per-stream inventory, AAF per-position activity (0-based positions: nonzero
+                 samples, peak magnitude, first/last active time), AVTP timestamp cadence,
+                 clock-reference decode, gPTP summary, firmware-table cross-check
+                 (`id=` is accepted for `capture=`; see t1._named() for why a numeric id is
+                 ignored)
+  avb.snapshot   [seconds=<1..60>] [vlan=<id> | iface=<T1 iface>] + the avb.analyze options
+                 one bounded T1 capture, then avb.analyze on it
+"""
+from __future__ import annotations
+
+import array
+import asyncio
+import bisect
+import os
+import struct
+import sys
+from pathlib import Path
+
+from . import t1 as t1_mod
+from .base import Coordinator
+from .t1 import T1Refused, _int_arg, _named
+
+ETH_P_8021Q = 0x8100
+ETH_P_AVTP = 0x22F0
+ETH_P_GPTP = 0x88F7
+SUBTYPE_AAF = 0x02
+SUBTYPE_CRF_D6 = 0x05           # 1722a Draft 6 clock reference (1722-2016 calls 0x05 TSCF)
+AVTP_HDR_LEN = 24               # common stream header + AAF format words; payload follows
+AAF_FORMAT_INT16 = 0x04
+
+# AAF nominal-sample-rate code -> Hz. Firmware: IasAvbAudioStream::sampleRateTable in
+# libias-media_transport-avb_streamhandler.so (.data 0x1681d0), index = code.
+AAF_RATE_HZ = (0, 8000, 16000, 32000, 44100, 48000, 88200, 96000, 176400, 192000, 24000)
+# Draft 6 clock-reference nominal-frequency code -> Hz. Firmware: the table read by
+# IasAvbClockReferenceStream::decodeNominalFreq (.rodata 0x44590), index = code - 1.
+CRF_D6_FREQ_HZ = {1: 8000, 2: 16000, 3: 32000, 4: 44100, 5: 88200, 6: 176400, 7: 48000,
+                  8: 96000, 9: 192000}
+
+# CSM profile stream table. Firmware: pluginias-media_transport-avb_configuration_reference.so,
+# profile "CSM" (RX table .data 0x12700, TX table 0x127a0, clock-reference TX 0x12840); names
+# from the ALSA table the static initializer builds. `wire` = seen in a bench capture with
+# exactly this stream id + DMAC (platform/avb_audio_transport.md section 11).
+KNOWN_STREAMS: dict[str, dict] = {
+    "91e0f000fe810000": {"name": "clock_reference", "direction": "tx", "kind": "crf",
+                         "dmac": "91:e0:f0:00:fe:01", "wire": True,
+                         "note": "1722a Draft 6 clock reference: 1 gPTP timestamp per PDU, "
+                                 "every 64 samples at 48 kHz"},
+    "91e0f000fe810001": {"name": "csm_amp", "direction": "tx", "kind": "aaf", "channels": 6,
+                         "dmac": "91:e0:f0:00:fe:02", "wire": True,
+                         "note": "radio -> amplifier program audio",
+                         "positions": {
+                             "0": "media / call / voice / ringtone, left (bench-confirmed)",
+                             "1": "media / call / voice / ringtone, right (bench-confirmed)",
+                             "2": "navigation guidance (bench-confirmed)",
+                             "3": "alarm / notification / system sound (bench-confirmed)",
+                             "4": "crossbar EAVB sink 7, chime return pair (firmware; never "
+                                  "observed nonzero)",
+                             "5": "crossbar EAVB sink 7, chime return pair (firmware; never "
+                                  "observed nonzero)"}},
+    "91e0f000fe810002": {"name": "csm_rsi", "direction": "tx", "kind": "aaf", "channels": 4,
+                         "dmac": "91:e0:f0:00:fe:03", "wire": True,
+                         "note": "radio -> rear-seat infotainment; no PulseAudio sink is "
+                                 "loaded for it in this build, only observed silent"},
+    "91e0f000fe810003": {"name": "csm_tcp", "direction": "tx", "kind": "aaf", "channels": 1,
+                         "dmac": "91:e0:f0:00:fe:06", "wire": False,
+                         "note": "radio -> telematics: OnStar uplink, mono (asound.conf "
+                                 "pcmOnstar_ul_pro_p); stream id not yet capture-verified"},
+    "91e0f000fe820001": {"name": "rsi_csm", "direction": "rx", "kind": "aaf", "channels": 2,
+                         "dmac": "91:e0:f0:00:fe:04", "wire": False,
+                         "note": "rear-seat infotainment -> radio (RSE source)"},
+    "91e0f000fe850001": {"name": "amp_csm", "direction": "rx", "kind": "aaf", "channels": 4,
+                         "dmac": "91:e0:f0:00:fe:07", "wire": False,
+                         "note": "amplifier -> radio"},
+    "91e0f000fe840001": {"name": "tcp_csm", "direction": "rx", "kind": "aaf", "channels": 2,
+                         "dmac": "91:e0:f0:00:fe:05", "wire": False,
+                         "note": "telematics -> radio: slot 0 OnStar downlink, slot 1 prompt"},
+}
+
+DEFAULT_MAX_FRAMES = 500_000     # ~5.5 min of the two Bus 6 streams
+MAX_MAX_FRAMES = 5_000_000
+MAX_BUCKETS = 600
+MAX_SNAPSHOT_S = 60
+DEFAULT_SNAPSHOT_S = 5
+SNAPSHOT_GRACE_S = 10.0          # dumpcap start/stop slack on top of the capture duration
+# On the tagged parent: VLAN 2 (AVTP) plus untagged gPTP, nothing from the IP VLANs. The
+# untagged test comes first because the BPF `vlan` keyword shifts later offsets.
+SNAPSHOT_PARENT_FILTER = "ether proto 0x88f7 or vlan 2"
+_TS_KEEP = 200_000               # (capture time, AVTP timestamp) pairs kept for gPTP correlation
+
+
+class PcapError(ValueError):
+    """The file is not a classic pcap this module can walk."""
+
+
+def _mac(b: bytes) -> str:
+    return ":".join(f"{x:02x}" for x in b)
+
+
+def iter_pcap(path):
+    """Yield (timestamp_s, frame_bytes) from a classic pcap (either byte order, usec or nsec
+    timestamps, Ethernet link type). dumpcap -F pcap, which t1.capture.start uses, writes this."""
+    with open(path, "rb") as f:
+        gh = f.read(24)
+        if len(gh) < 24:
+            raise PcapError("file shorter than a pcap global header")
+        magic = gh[:4]
+        if magic in (b"\xd4\xc3\xb2\xa1", b"\x4d\x3c\xb2\xa1"):
+            end = "<"
+        elif magic in (b"\xa1\xb2\xc3\xd4", b"\xa1\xb2\x3c\x4d"):
+            end = ">"
+        elif magic == b"\x0a\x0d\x0d\x0a":
+            raise PcapError("pcapng is not supported; capture with t1.capture.start "
+                            "(dumpcap -F pcap)")
+        else:
+            raise PcapError(f"not a pcap file (magic {magic.hex()})")
+        frac = 1e-9 if magic in (b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d") else 1e-6
+        linktype = struct.unpack(end + "I", gh[20:24])[0]
+        if linktype != 1:
+            raise PcapError(f"link type {linktype} is not Ethernet (1)")
+        rec = struct.Struct(end + "IIII")
+        while True:
+            h = f.read(16)
+            if len(h) < 16:
+                return
+            sec, sub, caplen, _orig = rec.unpack(h)
+            data = f.read(caplen)
+            if len(data) < caplen:
+                return                      # truncated tail (capture cut mid-record)
+            yield sec + sub * frac, data
+
+
+def pcap_span(path, max_frames: int) -> tuple[float | None, float]:
+    """(first timestamp, duration) of the first max_frames records, reading record headers only."""
+    t0 = t = None
+    n = 0
+    with open(path, "rb") as f:
+        gh = f.read(24)
+        if len(gh) < 24:
+            raise PcapError("file shorter than a pcap global header")
+        if gh[:4] in (b"\xd4\xc3\xb2\xa1", b"\x4d\x3c\xb2\xa1"):
+            end = "<"
+        elif gh[:4] in (b"\xa1\xb2\xc3\xd4", b"\xa1\xb2\x3c\x4d"):
+            end = ">"
+        else:
+            raise PcapError(f"not a classic pcap file (magic {gh[:4].hex()})")
+        frac = 1e-9 if gh[:4] in (b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d") else 1e-6
+        rec = struct.Struct(end + "IIII")
+        while n < max_frames:
+            h = f.read(16)
+            if len(h) < 16:
+                break
+            sec, sub, caplen, _orig = rec.unpack(h)
+            f.seek(caplen, os.SEEK_CUR)
+            t = sec + sub * frac
+            if t0 is None:
+                t0 = t
+            n += 1
+    return t0, (t - t0) if n > 1 else 0.0
+
+
+def locate_avtp(frame: bytes):
+    """-> (ethertype, payload offset, vlan) for one Ethernet frame, or None if too short.
+    vlan is {"vid", "pcp"} when an 802.1Q tag is present in the bytes (T1 parent capture),
+    None when the kernel already stripped it (VLAN subinterface capture)."""
+    if len(frame) < 14:
+        return None
+    et = (frame[12] << 8) | frame[13]
+    if et != ETH_P_8021Q:
+        return et, 14, None
+    if len(frame) < 18:
+        return None
+    tci = (frame[14] << 8) | frame[15]
+    return (frame[16] << 8) | frame[17], 18, {"vid": tci & 0x0FFF, "pcp": tci >> 13}
+
+
+def decode_aaf_header(h: bytes) -> dict:
+    """Decode the 24 AVTP header bytes of an AAF (subtype 0x02) frame.
+
+    layout is "d6_1722a" (what this radio sends), "ieee1722_2016", or "unknown" when neither
+    reading gives a channel count that divides the declared payload length; the raw format
+    bytes are always returned so nothing is silently reinterpreted."""
+    length = (h[20] << 8) | h[21]
+    out = {"flags": h[1], "stream_id_valid": bool(h[1] & 0x80),
+           "timestamp_valid": bool(h[1] & 0x01), "sequence": h[2],
+           "stream_id": h[4:12].hex(), "avtp_timestamp": int.from_bytes(h[12:16], "big"),
+           "format": h[16], "bit_depth": h[19], "stream_data_length": length,
+           "format_raw": h[16:24].hex(), "layout": "unknown", "channels": None,
+           "rate_code": None, "sample_rate": None}
+    sample_bytes = h[19] // 8 if h[19] and h[19] % 8 == 0 else 0
+    d6_ch = (h[22] << 8) | h[23]
+    std_ch = ((h[17] & 0x03) << 8) | h[18]
+    if sample_bytes and h[17] == 0 and d6_ch and length % (d6_ch * sample_bytes) == 0:
+        out.update(layout="d6_1722a", channels=d6_ch, rate_code=h[18])
+    elif sample_bytes and std_ch and length % (std_ch * sample_bytes) == 0:
+        out.update(layout="ieee1722_2016", channels=std_ch, rate_code=h[17] >> 4)
+    if out["rate_code"] is not None and out["rate_code"] < len(AAF_RATE_HZ):
+        out["sample_rate"] = AAF_RATE_HZ[out["rate_code"]] or None
+    return out
+
+
+def decode_crf_d6(avtp: bytes) -> dict | None:
+    """Decode a 1722a Draft 6 clock-reference PDU (subtype 0x05) from its AVTP bytes, or None
+    if the bytes do not have that structure (e.g. a real IEEE 1722-2016 TSCF frame)."""
+    if len(avtp) < 28:
+        return None
+    pdl = (avtp[20] << 8) | avtp[21]
+    if pdl < 4 or (pdl - 4) % 8 or len(avtp) < 24 + pdl:
+        return None
+    n = (pdl - 4) // 8
+    return {"flags": avtp[1], "sequence": avtp[2], "stream_id": avtp[4:12].hex(),
+            "packet_data_length": pdl, "type": (avtp[22] << 8) | avtp[23],
+            "nominal_freq_code": avtp[24], "nominal_freq_hz": CRF_D6_FREQ_HZ.get(avtp[24]),
+            "timestamp_interval": (avtp[26] << 8) | avtp[27],
+            "timestamps": [int.from_bytes(avtp[28 + 8 * i:36 + 8 * i], "big")
+                           for i in range(n)],
+            "header_raw": avtp[12:28].hex()}
+
+
+def _signed32(x: int) -> int:
+    x &= 0xFFFFFFFF
+    return x - (1 << 32) if x & 0x80000000 else x
+
+
+class _Seq:
+    """8-bit AVTP sequence continuity."""
+
+    def __init__(self):
+        self.prev = None
+        self.gaps = 0
+        self.lost = 0
+
+    def feed(self, seq: int) -> None:
+        if self.prev is not None:
+            d = (seq - self.prev) & 0xFF
+            if d != 1:
+                self.gaps += 1
+                if d and d < 128:
+                    self.lost += d - 1
+        self.prev = seq
+
+
+class _Deltas:
+    """Running min / max / sum of successive timestamp differences."""
+
+    def __init__(self):
+        self.prev = None
+        self.n = 0
+        self.total = 0
+        self.lo = None
+        self.hi = None
+        self.wraps = 0
+
+    def feed(self, v: int, modulo: int | None = None) -> None:
+        if self.prev is not None:
+            d = v - self.prev
+            if modulo is not None:
+                if d < 0:
+                    self.wraps += 1
+                d %= modulo
+            self.n += 1
+            self.total += d
+            self.lo = d if self.lo is None else min(self.lo, d)
+            self.hi = d if self.hi is None else max(self.hi, d)
+        self.prev = v
+
+    def view(self, nominal_ns: float | None) -> dict:
+        mean = self.total / self.n if self.n else None
+        out = {"intervals": self.n, "delta_ns_min": self.lo, "delta_ns_max": self.hi,
+               "delta_ns_mean": round(mean, 3) if mean is not None else None,
+               "nominal_delta_ns": round(nominal_ns, 3) if nominal_ns else None,
+               "ppm_vs_nominal": None}
+        if mean is not None and nominal_ns:
+            out["ppm_vs_nominal"] = round((mean / nominal_ns - 1.0) * 1e6, 2)
+        return out
+
+
+class _Stream:
+    def __init__(self, sid: str, subtype: int, frame: bytes, vlan, t: float):
+        self.sid, self.subtype, self.vlan = sid, subtype, vlan
+        self.dmac, self.smac = _mac(frame[0:6]), _mac(frame[6:12])
+        self.t_first = self.t_last = t
+        self.frames = 0
+        self.frame_lens: dict[int, int] = {}
+        self.seq = _Seq()
+        self.ts = _Deltas()
+        self.headers: dict[str, int] = {}      # distinct raw format words -> count
+        self.hdr: dict | None = None           # first decoded header
+        self.bad_len = 0
+        self.undecoded = 0
+        self.nonzero_frames = 0
+        self.pos: list[dict] = []
+        self.buckets: list[list[int]] = []
+        self.crf_phase = [None, None, 0, 0]    # min, max, sum, n  (AAF ts - last CRF ts)
+        self.ts_pairs: list[tuple[float, int]] = []
+        self.crf_last: dict | None = None
+        self.not_crf = 0
+
+
+def analyze_pcap(path, stream: str | None = None, buckets: int = 0,
+                 max_frames: int = DEFAULT_MAX_FRAMES) -> dict:
+    """Walk one pcap and return the structured AVB analysis. Pure, synchronous, read-only.
+
+    stream   only this stream id (16 hex chars) is reported; None = every stream found
+    buckets  when > 0, each AAF stream also gets a per-position activity timeline of this many
+             equal time slices (nonzero-sample counts), enough to see when a position woke up
+    """
+    want = stream.lower() if stream else None
+    streams: dict[tuple[str, int], _Stream] = {}
+    other: dict[str, int] = {}
+    gptp = {"frames": 0, "sync": 0, "follow_up": 0, "announce": 0, "pdelay": 0, "other": 0,
+            "sources": {}, "log_sync_interval": None, "clock_identity": None, "vlan_tagged": 0}
+    sync_t: dict[int, float] = {}
+    gptp_pairs: list[tuple[float, int]] = []        # (capture time of Sync, gPTP ns)
+    last_crf_ts = None
+    t0 = t_end = None
+    total = 0
+    truncated = False
+    span_t0, span = pcap_span(path, max_frames) if buckets else (None, 0.0)
+
+    for t, frame in iter_pcap(path):
+        if total >= max_frames:
+            truncated = True
+            break
+        total += 1
+        if t0 is None:
+            t0 = t
+        t_end = t
+        loc = locate_avtp(frame)
+        if loc is None:
+            other["runt"] = other.get("runt", 0) + 1
+            continue
+        et, off, vlan = loc
+        if et == ETH_P_GPTP:
+            _feed_gptp(gptp, frame, off, vlan, t, sync_t, gptp_pairs)
+            continue
+        if et != ETH_P_AVTP:
+            key = f"0x{et:04x}" + (f"@vlan{vlan['vid']}" if vlan else "")
+            other[key] = other.get(key, 0) + 1
+            continue
+        if len(frame) < off + 12:
+            other["avtp_runt"] = other.get("avtp_runt", 0) + 1
+            continue
+        subtype = frame[off]
+        sid = frame[off + 4:off + 12].hex()
+        if want and sid != want:
+            other["avtp_other_stream"] = other.get("avtp_other_stream", 0) + 1
+            continue
+        st = streams.get((sid, subtype))
+        if st is None:
+            st = streams[(sid, subtype)] = _Stream(sid, subtype, frame, vlan, t)
+        st.frames += 1
+        st.t_last = t
+        st.frame_lens[len(frame)] = st.frame_lens.get(len(frame), 0) + 1
+        st.seq.feed(frame[off + 2])
+        if subtype == SUBTYPE_AAF:
+            b = None
+            if buckets:
+                b = min(buckets - 1, int((t - span_t0) / span * buckets)) if span > 0 else 0
+            _feed_aaf(st, frame, off, t, last_crf_ts, b, buckets)
+        elif subtype == SUBTYPE_CRF_D6:
+            crf = decode_crf_d6(frame[off:])
+            if crf is None:
+                st.not_crf += 1
+            else:
+                st.crf_last = crf
+                if st.hdr is None:
+                    st.hdr = crf
+                for ts in crf["timestamps"]:
+                    st.ts.feed(ts)
+                    last_crf_ts = ts
+                    if len(st.ts_pairs) < _TS_KEEP:
+                        st.ts_pairs.append((t, ts))
+
+    duration = (t_end - t0) if total > 1 else 0.0
+    out_streams = [_stream_view(st, t0, gptp_pairs, buckets, duration)
+                   for st in sorted(streams.values(), key=lambda s: (s.sid, s.subtype))]
+    gptp["sync_follow_up_pairs"] = len(gptp_pairs)
+    if len(gptp_pairs) >= 2:
+        (ta, ga), (tb, gb) = gptp_pairs[0], gptp_pairs[-1]
+        gptp["time_first_ns"] = ga
+        if tb > ta:
+            gptp["rate_vs_capture_clock"] = round((gb - ga) / 1e9 / (tb - ta), 9)
+    return {"ok": True, "file": str(path), "frames": total, "truncated": truncated,
+            "max_frames": max_frames, "duration_s": round(duration, 6),
+            "capture_start": t0, "avtp_frames": sum(s.frames for s in streams.values()),
+            "streams": out_streams, "gptp": gptp, "other_frames": other,
+            "position_numbering": "0-based (position 0 is the first sample of each frame)"}
+
+
+def _feed_gptp(g, frame, off, vlan, t, sync_t, pairs) -> None:
+    g["frames"] += 1
+    if vlan is not None:
+        g["vlan_tagged"] += 1
+    p = frame[off:]
+    if len(p) < 34:
+        g["other"] += 1
+        return
+    src = _mac(frame[6:12])
+    g["sources"][src] = g["sources"].get(src, 0) + 1
+    mt = p[0] & 0x0F
+    seq = (p[30] << 8) | p[31]
+    if mt == 0x0:
+        g["sync"] += 1
+        g["log_sync_interval"] = struct.unpack("b", p[33:34])[0]
+        g["clock_identity"] = p[20:28].hex()
+        sync_t[seq] = t
+        if len(sync_t) > 64:                       # only the latest few Syncs can still pair
+            for k in sorted(sync_t, key=sync_t.get)[:32]:
+                del sync_t[k]
+    elif mt == 0x8:
+        g["follow_up"] += 1
+        if seq in sync_t and len(p) >= 44:
+            ns = int.from_bytes(p[34:40], "big") * 10**9 + int.from_bytes(p[40:44], "big")
+            corr = struct.unpack(">q", p[8:16])[0] >> 16      # correctionField, whole ns
+            pairs.append((sync_t.pop(seq), ns + corr))      # ints: 1e18 ns exceeds a float
+    elif mt == 0xB:
+        g["announce"] += 1
+    elif mt in (0x2, 0x3, 0xA):
+        g["pdelay"] += 1
+    else:
+        g["other"] += 1
+
+
+def _feed_aaf(st: _Stream, frame: bytes, off: int, t: float, last_crf_ts,
+              bucket: int | None = None, buckets: int = 0) -> None:
+    if len(frame) < off + AVTP_HDR_LEN:
+        st.bad_len += 1
+        return
+    h = decode_aaf_header(frame[off:off + AVTP_HDR_LEN])
+    st.headers[h["format_raw"]] = st.headers.get(h["format_raw"], 0) + 1
+    if st.hdr is None:
+        st.hdr = h
+    if h["timestamp_valid"]:
+        ts = h["avtp_timestamp"]
+        st.ts.feed(ts, modulo=1 << 32)
+        if len(st.ts_pairs) < _TS_KEEP:
+            st.ts_pairs.append((t, ts))
+        if last_crf_ts is not None:
+            d = _signed32(ts - (last_crf_ts & 0xFFFFFFFF))
+            c = st.crf_phase
+            c[0] = d if c[0] is None else min(c[0], d)
+            c[1] = d if c[1] is None else max(c[1], d)
+            c[2] += d
+            c[3] += 1
+    plen = h["stream_data_length"]
+    pay = frame[off + AVTP_HDR_LEN:off + AVTP_HDR_LEN + plen]
+    if len(pay) < plen:                 # do not read Ethernet padding / a cut frame as PCM
+        st.bad_len += 1
+        return
+    nz = len(pay) - pay.count(0)
+    if nz:
+        st.nonzero_frames += 1
+    ch = h["channels"]
+    if not ch or h["format"] != AAF_FORMAT_INT16 or h["bit_depth"] != 16 \
+            or h["format_raw"] != st.hdr["format_raw"]:
+        st.undecoded += 1
+        return
+    if not st.pos:
+        st.pos = [{"nonzero_samples": 0, "peak": 0, "first": None, "last": None}
+                  for _ in range(ch)]
+        if buckets:
+            st.buckets = [[0] * buckets for _ in range(ch)]
+    if not nz:
+        return
+    samples = array.array("h", pay)
+    if sys.byteorder == "little":
+        samples.byteswap()                              # S16_BE on the wire
+    for p in range(ch):
+        col = samples[p::ch]
+        n = len(col) - col.count(0)
+        if not n:
+            continue
+        rec = st.pos[p]
+        rec["nonzero_samples"] += n
+        if bucket is not None:
+            st.buckets[p][bucket] += n
+        pk = max(max(col), -min(col))
+        if pk > rec["peak"]:
+            rec["peak"] = pk
+        if rec["first"] is None:
+            rec["first"] = t
+        rec["last"] = t
+
+
+def _presentation(pairs, gptp_pairs, modulo32: bool) -> dict | None:
+    """Stream timestamp minus the gPTP time at which the frame was captured (gPTP time taken
+    from the Sync/Follow_Up pairs in the same pcap, linearly interpolated). This is the lead
+    of the presentation time over the wire time, as seen by a capture host whose own receive
+    latency is included, so it is an upper-bounded estimate, not a calibrated measurement."""
+    if len(gptp_pairs) < 2:
+        return None
+    gt = [p[0] for p in gptp_pairs]
+    vals = []
+    for t, ts in pairs:
+        if not gt[0] <= t <= gt[-1]:
+            continue
+        i = min(max(bisect.bisect_right(gt, t) - 1, 0), len(gptp_pairs) - 2)
+        (ta, ga), (tb, gb) = gptp_pairs[i], gptp_pairs[i + 1]
+        if tb <= ta:
+            continue
+        g = ga + int((t - ta) * (gb - ga) / (tb - ta))
+        vals.append(_signed32(ts - (g & 0xFFFFFFFF)) if modulo32 else ts - g)
+    if not vals:
+        return None
+    vals.sort()
+    n = len(vals)
+    return {"samples": n, "min_ns": int(vals[0]), "median_ns": int(vals[n // 2]),
+            "max_ns": int(vals[-1]),
+            "basis": "stream timestamp - gPTP time (Sync/Follow_Up in this capture) at the "
+                     "frame's capture time; includes capture-host receive latency"}
+
+
+def _stream_view(st: _Stream, t0, gptp_pairs, buckets, duration) -> dict:
+    known = KNOWN_STREAMS.get(st.sid)
+    span = st.t_last - st.t_first
+    v = {"stream_id": st.sid, "subtype": st.subtype,
+         "name": known["name"] if known else None, "known": bool(known),
+         "dmac": st.dmac, "smac": st.smac, "vlan": st.vlan,
+         "frames": st.frames, "pps": round((st.frames - 1) / span, 3) if span > 0 else None,
+         "frame_lengths": {str(k): n for k, n in sorted(st.frame_lens.items())},
+         "seq_gaps": st.seq.gaps, "seq_lost": st.seq.lost,
+         "first_s": round(st.t_first - t0, 6), "last_s": round(st.t_last - t0, 6)}
+    if known:
+        v["firmware"] = {"direction": known["direction"], "dmac": known["dmac"],
+                         "dmac_matches": known["dmac"] == st.dmac,
+                         "channels": known.get("channels"), "note": known["note"]}
+    if st.subtype == SUBTYPE_AAF:
+        h = st.hdr or {}
+        ch = h.get("channels")
+        rate = h.get("sample_rate")
+        fpp = None
+        if ch and h.get("bit_depth"):
+            fpp = h["stream_data_length"] // (ch * (h["bit_depth"] // 8))
+        v.update(kind="aaf", layout=h.get("layout"), format=h.get("format"),
+                 format_raw=h.get("format_raw"), header_variants=len(st.headers),
+                 rate_code=h.get("rate_code"), sample_rate=rate, bit_depth=h.get("bit_depth"),
+                 channels=ch, stream_data_length=h.get("stream_data_length"),
+                 frames_per_packet=fpp, nonzero_frames=st.nonzero_frames,
+                 bad_length_frames=st.bad_len, undecoded_frames=st.undecoded)
+        if known and known.get("channels") is not None:
+            v["firmware"]["channels_match"] = known["channels"] == ch
+        labels = (known or {}).get("positions") or {}
+        v["positions"] = [
+            {"position": i, "active": bool(r["nonzero_samples"]),
+             "nonzero_samples": r["nonzero_samples"], "peak": r["peak"],
+             "first_active_s": None if r["first"] is None else round(r["first"] - t0, 4),
+             "last_active_s": None if r["last"] is None else round(r["last"] - t0, 4),
+             **({"label": labels[str(i)]} if str(i) in labels else {})}
+            for i, r in enumerate(st.pos)]
+        v["active_positions"] = [p["position"] for p in v["positions"] if p["active"]]
+        if buckets and st.buckets:
+            v["timeline"] = {"buckets": buckets,
+                             "bucket_s": round(duration / buckets, 6) if duration else None,
+                             "nonzero_samples": {str(i): b for i, b in enumerate(st.buckets)}}
+        nominal = fpp / rate * 1e9 if fpp and rate else None
+        v["timestamp"] = {**st.ts.view(nominal), "wraps_32bit": st.ts.wraps,
+                          "presentation_lead": _presentation(st.ts_pairs, gptp_pairs, True)}
+        c = st.crf_phase
+        if c[3]:
+            v["timestamp"]["minus_last_clock_reference_ns"] = {
+                "min": c[0], "max": c[1], "mean": round(c[2] / c[3], 1), "samples": c[3]}
+    elif st.subtype == SUBTYPE_CRF_D6 and st.crf_last is not None:
+        c = st.hdr
+        nominal = None
+        if c["nominal_freq_hz"] and c["timestamp_interval"]:
+            nominal = c["timestamp_interval"] / c["nominal_freq_hz"] * 1e9
+        v.update(kind="crf_d6", layout="d6_1722a", crf_type=c["type"],
+                 nominal_freq_code=c["nominal_freq_code"],
+                 nominal_freq_hz=c["nominal_freq_hz"],
+                 timestamp_interval=c["timestamp_interval"],
+                 timestamps_per_pdu=len(c["timestamps"]),
+                 packet_data_length=c["packet_data_length"], header_raw=c["header_raw"],
+                 undecoded_frames=st.not_crf,
+                 first_timestamp_ns=st.ts_pairs[0][1] if st.ts_pairs else None,
+                 last_timestamp_ns=st.crf_last["timestamps"][-1] if st.crf_last["timestamps"]
+                 else None,
+                 timestamp={**st.ts.view(nominal),
+                            "presentation_lead": _presentation(st.ts_pairs, gptp_pairs, False)})
+    else:
+        v.update(kind="unknown", undecoded_frames=st.frames,
+                 note="AVTP subtype not decoded here (only AAF 0x02 and the Draft 6 clock "
+                      "reference 0x05 are)")
+    return v
+
+
+class AvbCoordinator(Coordinator):
+    name = "avb"
+
+    def __init__(self, state, t1=None) -> None:
+        super().__init__(state)
+        self.t1 = t1            # the T1Coordinator: capture ids + the snapshot capture
+
+    def describe(self) -> str:
+        return ("IEEE 1722 AVTP decode of T1 VLAN 2 captures (avb.streams / avb.analyze / "
+                "avb.snapshot): AAF per-position activity, clock-reference and gPTP timing; "
+                "receive/analyze only, never transmits, captures only through t1.capture.*")
+
+    async def handle(self, op: str, req: dict | None = None) -> dict:
+        req = req or {}
+        fn = {"avb.streams": self._streams, "avb.analyze": self._analyze,
+              "avb.snapshot": self._snapshot}.get(op)
+        if fn is None:
+            return {"ok": False, "error": f"avb has no op {op!r}"}
+        try:
+            return await fn(req)
+        except T1Refused as e:
+            return {"ok": False, "refused": True, "error": str(e)}
+
+    # ----- avb.streams --------------------------------------------------------------------
+    async def _streams(self, req: dict | None = None) -> dict:
+        return {"ok": True, "vlan": 2, "ethertype": f"0x{ETH_P_AVTP:04x}",
+                "profile": "CSM", "aaf_layout": "d6_1722a",
+                "position_numbering": "0-based",
+                "streams": [{"stream_id": sid, **info} for sid, info in KNOWN_STREAMS.items()],
+                "source": "pluginias-media_transport-avb_configuration_reference.so profile "
+                          "CSM; see platform/avb_audio_transport.md section 11"}
+
+    # ----- argument validation ------------------------------------------------------------
+    @staticmethod
+    def _options(req: dict) -> dict:
+        stream = req.get("stream")
+        if stream is not None and str(stream).strip() != "":
+            stream = str(stream).strip().lower().replace(":", "")
+            if len(stream) != 16 or any(c not in "0123456789abcdef" for c in stream):
+                raise T1Refused("stream must be a 16-hex-digit AVTP stream id")
+        else:
+            stream = None
+        return {"stream": stream,
+                "buckets": _int_arg(req, "buckets", 1, MAX_BUCKETS) or 0,
+                "max_frames": _int_arg(req, "max_frames", 1, MAX_MAX_FRAMES)
+                or DEFAULT_MAX_FRAMES}
+
+    def _capture_path(self, cid: str) -> str:
+        caps = getattr(self.t1, "captures", None) or {}
+        cap = caps.get(cid)
+        if cap is None:
+            raise T1Refused(f"no T1 capture {cid!r} (known: {list(caps)})")
+        if cap.state == "running":
+            raise T1Refused(f"capture {cid} is still running; stop it or wait for it to finish")
+        return cap.out
+
+    @staticmethod
+    def _file_path(raw) -> str:
+        raw = str(raw)
+        p = Path(raw)
+        if "\x00" in raw or not p.is_absolute() or ".." in p.parts:
+            raise T1Refused("file must be an absolute path without '..'")
+        if p.suffix.lower() not in (".pcap", ".cap"):
+            raise T1Refused("file must end in .pcap")
+        base = Path(os.path.realpath(t1_mod._capture_dir()))
+        real = Path(os.path.realpath(p))
+        if base != real.parent and base not in real.parents:
+            raise T1Refused(f"file must be inside the T1 capture directory {base} "
+                            "(or pass capture=<t1 capture id>)")
+        return str(real)
+
+    # ----- avb.analyze --------------------------------------------------------------------
+    async def _analyze(self, req: dict) -> dict:
+        opts = self._options(req)
+        cid = _named(req, "capture")
+        if cid and req.get("file"):
+            raise T1Refused("pass either file or capture, not both")
+        if cid:
+            path, source = self._capture_path(cid), {"capture_id": cid}
+        elif req.get("file"):
+            path, source = self._file_path(req["file"]), {}
+        else:
+            raise T1Refused("avb.analyze needs file=<pcap in the T1 capture dir> or "
+                            "capture=<t1 capture id>")
+        return await self._decode(path, opts, source)
+
+    async def _decode(self, path: str, opts: dict, extra: dict) -> dict:
+        if not os.path.isfile(path):
+            return {"ok": False, "file": path, "error": f"no such pcap file: {path}", **extra}
+        try:
+            out = await asyncio.to_thread(analyze_pcap, path, **opts)
+        except PcapError as e:
+            return {"ok": False, "file": path, "error": str(e), **extra}
+        except OSError as e:
+            return {"ok": False, "file": path, "error": f"cannot read {path}: {e}", **extra}
+        out.update(extra)
+        return out
+
+    # ----- avb.snapshot -------------------------------------------------------------------
+    async def _snapshot(self, req: dict) -> dict:
+        if self.t1 is None:
+            return {"ok": False, "error": "no T1 coordinator available for a live capture"}
+        opts = self._options(req)
+        seconds = _int_arg(req, "seconds", 1, MAX_SNAPSHOT_S) or DEFAULT_SNAPSHOT_S
+        creq: dict = {"seconds": str(seconds)}
+        if req.get("vlan") not in (None, ""):
+            if req.get("iface"):
+                raise T1Refused("pass either iface or vlan, not both")
+            creq["vlan"] = str(req["vlan"])
+        elif req.get("iface"):
+            creq["iface"] = str(req["iface"])
+        if "vlan" not in creq and "." not in str(creq.get("iface") or ""):
+            creq["filter"] = SNAPSHOT_PARENT_FILTER     # tagged parent: VLAN 2 + gPTP only
+        start = await self.t1.handle("t1.capture.start", creq)   # T1's own guards apply
+        if not start.get("ok"):
+            return {"ok": False, "stage": "capture", "error": start.get("error"),
+                    "capture": start}
+        cap = self.t1.captures[start["id"]]
+        try:
+            await asyncio.wait_for(asyncio.shield(cap.task), seconds + SNAPSHOT_GRACE_S)
+        except asyncio.TimeoutError:
+            await self.t1.handle("t1.capture.stop", {"capture": cap.id})
+        view = cap.view()
+        summary = {k: view[k] for k in ("id", "state", "iface", "out", "filter", "packets",
+                                        "dropped", "duration_s", "error")}
+        if cap.state == "failed":
+            return {"ok": False, "stage": "capture", "error": cap.error, "capture": summary}
+        return await self._decode(cap.out, opts, {"capture": summary})

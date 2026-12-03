@@ -66,7 +66,10 @@ op sends traces to a cited bench doc (zero-guessing — nothing here is inferred
   `can.link`, `can.cosend`, `can.lease.acquire` / `.release`, `watch` (streamed event subscription).
 - **Bench peripherals** — `door.send` / `door.states` (`0x4DA`); `t1.status`, `t1.vlan.up` /
   `.down`, `t1.capture.start` / `.stop` / `.status` (T1 Ethernet, 802.1Q VLANs, supervised
-  `dumpcap`; see *T1: VLANs and capture*); `uart.status` / `.tail` (RX-only VIP console reader);
+  `dumpcap`; see *T1: VLANs and capture*); `avb.streams`, `avb.analyze`, `avb.snapshot`
+  (receive/analyze-only IEEE 1722 AVTP decode of T1 VLAN 2 captures: stream inventory, AAF
+  per-position activity, clock-reference / gPTP timing; see *AVB: decoding the audio streams*);
+  `uart.status` / `.tail` (RX-only VIP console reader);
   `plug.read` / `.on` / `.off` / `.toggle` / `.cycle` (bench 12V Matter plug; see *Bench 12V
   plug*); `adb.devices`, `adb.tcp.enable` (switch the USB-authorized radio adbd into TCP mode on
   its verified T1 listener — port `9040` — then connect over the Vehicle LAN through a source-bound
@@ -509,6 +512,9 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `t1.capture.start` | `iface?` (default `end0`) **or** `vlan?`, `filter?` (BPF), `seconds?`, `maxpkts?`, `out?`, `unbounded?` | starts a supervised `dumpcap`; `{id, out, pid, argv, …}` |
 | `t1.capture.stop` | `id` (or `capture`) or `all=true` | SIGINT the capture(s); final state with packet count / size / duration |
 | `t1.capture.status` | `id?` (or `capture?`) | no id: every known capture, running + finished: `out`, `packets`, `dropped`, `size_bytes`, `duration_s` |
+| `avb.streams` | — | the firmware-derived CSM AVTP stream table: `stream_id`, `name`, `direction`, `dmac`, `channels`, known 0-based `positions`, and whether each id has been seen on the bench wire. No I/O |
+| `avb.analyze` | `file` (a `.pcap` inside the T1 capture dir) **or** `capture` / `id` (a finished `t1.capture.*` id); `stream?` (16 hex), `buckets?` (1…600), `max_frames?` | read-only decode of one pcap in a worker thread: per stream `kind` (`aaf` / `crf_d6`), `dmac`/`vlan`, `frames`, `pps`, `seq_gaps`, header fields + raw bytes, firmware cross-check; per AAF position (0-based) `nonzero_samples`, `peak`, `first_active_s` / `last_active_s` (+ `timeline` with `buckets`); timestamp cadence; `gptp` summary and, when the pcap holds gPTP, `presentation_lead` |
+| `avb.snapshot` | `seconds?` (1…60, default 5), `vlan?` **or** `iface?`, + the `avb.analyze` options | one bounded receive-only capture through `t1.capture.start` (parent `end0` by default, filter `ether proto 0x88f7 or vlan 2`), then `avb.analyze` on it; the pcap is kept. `{capture:{id,out,…}, streams, gptp}` |
 | `plug.read` | — | `{ok, on}` from `chip-tool onoff read on-off <node> <ep>`; sets `state.bench.powered_12v` |
 | `plug.on` | — | `chip-tool onoff on <node> <ep>`; restorative, no confirm |
 | `plug.off` | `confirm=true` (or `token`) | **DESTRUCTIVE**: hard-cuts the radio's 12V; `{requires:"confirm"}` without it |
@@ -572,6 +578,34 @@ VCS/EOCM `172.16.4.0/24`, VLAN 2 = AVB audio + gPTP. The `t1.*` ops are host-sid
   alternatively `sudo setcap cap_net_raw,cap_net_admin+eip "$(command -v dumpcap)"`. A permission
   failure comes back as `{ok:false, permission:true}` with that fix in `error`.
   `PIBENCH_DUMPCAP` overrides the binary path.
+
+## AVB: decoding the audio streams
+
+`avb.*` (`core/coordinators/avb.py`) turns a T1 capture into a structured description of the
+radio's IEEE 1722 AVTP traffic on VLAN 2. Wire format, stream table and every constant are cited
+in `platform/avb_audio_transport.md` section 11. It is **receive / analyze only**: it opens no
+socket and builds no frame, reads pcaps read-only, and its one live op captures through
+`t1.capture.start` (same interface guard and bounds). No CAN, calibration or power op is
+reachable from it.
+
+- **Wire format.** The radio sends the IEEE 1722a *Draft 6* layout (`compatibility.audio=d6_1722a`),
+  not IEEE 1722-2016: in the AAF header the byte pair a generic dissector shows as "5 channels"
+  is the sample-rate code (5 = 48 kHz) and the channel count is the last header word; subtype
+  `0x05` is a Draft 6 clock-reference stream (one 64-bit gPTP timestamp per 64 samples), not TSCF.
+  The decoder reports `layout` and always returns the raw header bytes.
+- **Capture point.** `end0` captures keep the 802.1Q tag, `end0.2` captures do not; the decoder
+  detects this per frame, so both work. Only a parent capture also contains gPTP (untagged), which
+  `presentation_lead` needs.
+- **Positions are 0-based** everywhere in `avb.*` output (`platform/avb_audio_transport.md`
+  section 5 uses 1-based numbers: its position 1 is `position: 0` here).
+- **`avb.analyze`** accepts `capture=t1c3` (or `id=t1c3` from `ctl.py`) for a finished capture of
+  this daemon run, or `file=` for a `.pcap` inside the T1 capture directory (symlinks resolved;
+  anything else is refused). `buckets=N` adds a per-position timeline of N equal time slices,
+  which is how to see when a usage started playing. `max_frames` (default 500000) bounds the walk;
+  `truncated` says if it was hit. pcapng is not accepted (`t1.capture.start` writes classic pcap).
+- **`avb.snapshot seconds=5`** is the one-call form: capture, wait, decode. It blocks its IPC
+  reply for the capture duration, which is why it is limited to 60 s; use `t1.capture.start` +
+  `avb.analyze capture=<id>` for longer windows.
 
 ## Bench 12V plug (`plug.*`)
 
