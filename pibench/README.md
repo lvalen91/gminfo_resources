@@ -21,6 +21,43 @@ subprocess-spawning dashboard. **Two processes, two systemd units:**
 > `python -m` smoke command. `pibench` matches the rest of the stack (`pibench` host alias,
 > `pibench-*` units, `/run/pibench/`, `/var/lib/pibench/`). Renaming is a one-liner if desired.
 
+## Features
+
+A categorized index of every op the core supports today (full details, args and reply shapes
+are in the IPC protocol's op table below and the sections each row links to; `cal.*`/`ecu.reset`/
+`factory.*` usage is also summarized at the top of `core/ctl.py`). Every destructive op requires
+`confirm=true` (or a token) and runs under the exclusive can0 lease; every CAN id/byte value any
+op sends traces to a cited bench doc (zero-guessing — nothing here is inferred).
+
+- **Lifecycle / power** — `energize` / `deenergize` / `keepalive.start` / `keepalive.stop`
+  (idle ↔ energized: wake-if-needed + the `0x53B` keepalive holding the SoC; see *Lifecycle*);
+  `power.repeat.start` / `.stop` / `.status`, `power.send`, `power.modes` (hold or one-shot a
+  verified `0x284` power mode, e.g. Run; see *Holding a power mode*); `radio.wake` / `.status`
+  (the explicit startup window; see *Waking the radio*); `autorestore.status` / `.enable` /
+  `.disable` / `.clear`, `lifecycle.ack`, `lifecycle.status` (restart/crash-recovery bookkeeping;
+  see *Restart / power-loss visibility* and *Auto-restore*).
+- **CAN time-sync** — `time.set` / `time.status` / `time.stop`: sets the AAOS clock + timezone
+  over CAN alone (advancing `0x535` UTC + `0x534` local; bench-proven), and now **auto-starts as
+  the first action whenever the keepalive starts** (energize or restore) — see *Automatic
+  time-sync on keepalive start* and `platform/can_datetime_and_clock.md`.
+- **Calibration** — non-destructive: `cal.preview` (genuine-vs-modified classification, no bus),
+  `cal.test` (613/614 VIP dev-link check), `cal.verify` (F182 readback). Destructive: `cal.write`
+  (package dir or a single header-routed file), `cal.erase` (RID 0249, reverts all 14 slots).
+- **Factory reset** — `factory.reset.test` (non-destructive dry run: session + SecurityAccess
+  only, stops before the routine); `factory.reset` (**destructive + irreversible**: RID `0x0247`
+  full AAOS user-data wipe behind the modified-`0x20D` VIP gate, with a built-in post-wipe
+  auto-recovery — re-energize + hold Run power mode through the VIP's own reboot). See the IPC
+  op table and `research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md`.
+- **ECU / ELK** — `ecu.reset` (UDS ECUReset → VIP reboot, SoC drops to idle); `elk.probe` /
+  `elk.check` / `elk.enter` (ELK USB dev-mode entry).
+- **Bus / diagnostics** — `status`, `ping`, `decode.snapshot` (every DBC signal with provenance),
+  `can.link`, `can.cosend`, `can.lease.acquire` / `.release`, `watch` (streamed event subscription).
+- **Bench peripherals** — `door.send` / `door.states` (`0x4DA`); `t1.status`, `t1.vlan.up` /
+  `.down`, `t1.capture.start` / `.stop` / `.status` (T1 Ethernet, 802.1Q VLANs, supervised
+  `dumpcap`; see *T1: VLANs and capture*); `uart.status` / `.tail` (RX-only VIP console reader);
+  `plug.read` / `.on` / `.off` / `.toggle` / `.cycle` (bench 12V Matter plug; see *Bench 12V
+  plug*); `adb.devices`.
+
 ## Lifecycle: idle by default, energized only on request
 
 ```

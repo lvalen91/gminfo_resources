@@ -49,9 +49,9 @@ during earlier tests), so ADB + a full-calibration UDS write were used only to *
 state** — and ADB additionally only to *read back* the clock for verification (the display shows it
 anyway).
 
-### The one insight that unlocked it
+### TimeVerifier requires an advancing sample
 
-Every earlier injection failed because it used a **static** (frozen) timestamp. The AAOS
+A static (frozen) timestamp is rejected: the AAOS
 `TimeVerifier` requires the UTC sample to **advance consistently with monotonic time** — *"an
 identical timestamp does not advance the counter"*; it needs five consistent assessments (or
 immediate agreement within 3000 ms of the RTC). A frozen timestamp is rejected outright; a timestamp
@@ -239,7 +239,7 @@ this IPC calendar with the CAN `0x535` bit-field calendar (§2.1).
 | 4 | `0x535` static **+ CellNWDateTimeAvl=1**, full genuine cal | no change — `GmVehicleTime` still 0 in logcat |
 | 5 | **`0x535` ADVANCING**, `auto_time=1`, full genuine cal | **clock set to 2029-06-15 and tracked** ✓ |
 
-Diagnostics that steered the solution:
+Supporting diagnostics:
 - With the **minimal (13-empty) calibration**, AAOS `TimeOfDayService` evaluated **only RDS**
   (`isRdsSourceAvailable: false`, 384 hits) and `GmVehicleTime` had **0** logcat hits — the vehicle
   source was not active (calibration-gated). RDS (FM) is unavailable on the bench, so the clock stuck
