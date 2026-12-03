@@ -4,6 +4,12 @@
   python -m pibench.core.ctl energize wait=true         # wake if needed + start the keepalive
   python -m pibench.core.ctl power.repeat.start mode=run
   python -m pibench.core.ctl door.send state=open
+  python -m pibench.core.ctl button.states              # verified 0x526 steering-wheel button frames
+  python -m pibench.core.ctl button.mute.press          # NON-destructive: 0x526 b5bit7 press, 50 ms, release (energized)
+  python -m pibench.core.ctl button.volume_up.press     # also button.volume_down.press; dwell=<s> (0.02-1.0)
+  python -m pibench.core.ctl button.favorites_down.press   # b5bit6 (C73); also button.favorites_up.press (b5bit5, C74), button.push_to_talk.press (b5bit4, C75); press only, no hold.
+                                                           #   bit position: repo firmware C72-C77 = b5 bits 7-2 analysis; name: owner-identified from VIP_APP firmware; VIP action 0x78286 -> evResetLocalInfotainmentTimer, no duration branch (owner firmware analysis), UART-corroborated live; no named SWC line, no adb event
+  python -m pibench.core.ctl button.mute.hold.reset confirm=true   # DESTRUCTIVE: hold 0x526 b5bit7 12 s -> VIP reset (not ecu.reset; auto Run only on reset evidence)
   python -m pibench.core.ctl time.set                   # sync AAOS clock + timezone to host time via CAN (0x535+0x534)
   python -m pibench.core.ctl time.set utc=2027-01-15T12:00:00 local=none   # set a target UTC, no timezone
   python -m pibench.core.ctl time.status / time.stop    # advancing co-send status / stop

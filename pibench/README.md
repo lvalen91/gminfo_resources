@@ -50,6 +50,16 @@ op sends traces to a cited bench doc (zero-guessing — nothing here is inferred
   op table and `research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md`.
 - **ECU / ELK** — `ecu.reset` (UDS ECUReset → VIP reboot, SoC drops to idle); `elk.probe` /
   `elk.check` / `elk.enter` (ELK USB dev-mode entry).
+- **Steering-wheel buttons (`0x526`)** — `button.states` (catalog); `button.mute.press`,
+  `button.volume_up.press`, `button.volume_down.press` (**non-destructive** short press: press
+  frame, 50 ms, all-zero release; energized, no confirm); `button.favorites_down.press`,
+  `button.favorites_up.press`, `button.push_to_talk.press` (same short press; bit position from
+  the repo's firmware C72–C77 analysis, button name identified by the owner from VIP_APP
+  firmware; VIP action = `0x78286` → `evResetLocalInfotainmentTimer` (owner analysis), live UART-corroborated,
+  no named SWC log line, no adb event, AAOS effect undocumented; no hold variant); `button.mute.hold.reset`
+  (**destructive**: holds the mute input past the VIP's ~10 s timer → VIP software reset and SoC
+  restart; a raw CAN input, not the UDS `ecu.reset`; confirm + energized + radio-responding; reset
+  claimed and auto-recovered only on observed evidence). See *Steering-wheel buttons*.
 - **Bus / diagnostics** — `status`, `ping`, `decode.snapshot` (every DBC signal with provenance),
   `can.link`, `can.cosend`, `can.lease.acquire` / `.release`, `watch` (streamed event subscription).
 - **Bench peripherals** — `door.send` / `door.states` (`0x4DA`); `t1.status`, `t1.vlan.up` /
@@ -221,9 +231,10 @@ one-shot (door or `power.send`) is **not queued** while nothing is ACKing, so it
 out late. Risk carried from the bench notes and returned with every send: a door-open edge while
 the power mode is Off drives display-off → Sleep → SoC off; in Run/Propulsion it does not.
 
-- **Data:** `pibench/core/vehicle_state.py` is a **byte-identical copy** of
+- **Data:** `pibench/core/vehicle_state.py` is a copy of
   `tools/bench/pi_dashboard/backend/vehicle_state.py` — the verified control-surface module with
-  every evidence citation. CAN `0x284`, DLC 6, tester→radio (VHAL `58A SPMP_SysPwrModeAuth`):
+  every evidence citation — plus one pibench-only table appended at the end
+  (`SWC_BUTTON_STATES`, CAN `0x526`; see *Steering-wheel buttons*). CAN `0x284`, DLC 6, tester→radio (VHAL `58A SPMP_SysPwrModeAuth`):
 
   | mode | data | status |
   |---|---|---|
@@ -291,6 +302,90 @@ whatever is stuck in its TX mailboxes — on a no-ACK bus, forever (live-observe
 `ctl watch`) are dropped rather than waited for, so a connected subscriber can never hold the
 daemon in shutdown.
 
+## Steering-wheel buttons: `0x526` press and mute-hold reset
+
+`pibench/core/swc.py`, data in `vehicle_state.SWC_BUTTON_STATES` (CAN `0x526`, DLC 8,
+tester→radio; synthetic frames, one bit set, all others zero):
+
+| name | data | bit | evidence |
+|---|---|---|---|
+| `mute` | `0000000000800000` | b5 bit7 (C72) — mute-hold reset input | bench-tested (`platform/can_network.md` verified-signal table); in `gm_bench.dbc` |
+| `favorites_down` | `0000000000400000` | b5 bit6 (C73) | bit position: firmware analysis; name: owner, VIP_APP firmware; VIP action `0x78286` → `evResetLocalInfotainmentTimer` (owner analysis), live UART-corroborated; no hold |
+| `favorites_up` | `0000000000200000` | b5 bit5 (C74) | bit position: firmware analysis; name: owner, VIP_APP firmware; VIP action `0x78286` → `evResetLocalInfotainmentTimer` (owner analysis), live UART-corroborated; no hold |
+| `push_to_talk` | `0000000000100000` | b5 bit4 (C75) | bit position: firmware analysis; name: owner, VIP_APP firmware; VIP action `0x78286` → `evResetLocalInfotainmentTimer` (owner analysis), live UART-corroborated; no hold |
+| `volume_down` | `0000000000080000` | b5 bit3 (C76) | bench-tested (verified-signal table); in `gm_bench.dbc`; also `0x78286` timer reset (owner analysis) |
+| `volume_up` | `0000000000040000` | b5 bit2 (C77) | bench-tested (verified-signal table); in `gm_bench.dbc`; also `0x78286` timer reset and `0xBBE00` signal-liveness reader (owner analysis) |
+| `released` | `0000000000000000` | all-zero release | bench-tested (verified-signal table) |
+
+`favorites_down` / `favorites_up` / `push_to_talk`: the bit positions come from the repo's own
+firmware analysis — `Com_ReceiveSignal` direct indexing maps button inputs C72–C77 to `0x526` b5
+bits 7–2 (`platform/can_network.md:172`), function `0x78236` reads `0xC72`–`0xC77`
+(`runtime/boot_timing.md:307`), C72 = b5 bit7 is live-validated (`runtime/boot_timing.md:339`).
+With C72/C76/C77 already named, bits 6/5/4 were the unnamed gap; these three fill it exactly.
+The button names were identified by the owner from the radio's VIP_APP firmware (its CAN
+known-button table) directly; no bench observation proves which physical button each one is.
+
+**Shared VIP action (owner's VIP firmware analysis, 2026-12-03; not otherwise documented in this
+repo):** VIP firmware function `0x78286`, on a press of any of favorites down, favorites up,
+push-to-talk, volume down or volume up, dispatches `evResetLocalInfotainmentTimer`, which resets
+the inactivity countdown. The handler does not measure press duration and has no different
+action for a held press, so this VIP handler gives none of these five a hold behavior and no hold
+op exists for them. (The bench record's "longer holds repeated" for the volume bits is not
+attributed to `0x78286`.) The named `[SS_SWC] Mute buttons pressed` log belongs to mute's `0x78236` timer-arming
+branch (`runtime/boot_timing.md:307`). Volume up also has a separate reader at `0xBBE00` whose
+timeout tracks whether the CAN signal is still being received (signal-liveness watchdog), not how
+long the button is held; it is not a held-button feature and no op is built on it (same
+owner analysis).
+
+Corroborating live test 2026-12-03 (favorites down / favorites up / push-to-talk only): a press +
+all-zero release of each produced
+`[SS_LOG] evt=evResetLocalInfotainmentTimer` on the VIP UART at the send timestamp; a quiet 3 s
+control window with no CAN sent showed zero UART line growth, so the line is caused by the
+frame — the observable output of the `0x78286` dispatch. It is not the confirmation `mute` has:
+none produced a named `[SS_SWC] ... buttons pressed` line (expected, since `0x78286` has no
+button-specific action), and no adb logcat line specific to any of the three was seen; nothing
+SoC/AAOS-side was independently observed to react, and whether AAOS reacts is not known either
+way. They are not in `gm_bench.dbc` / `decoder.py`. `verified: True` here means
+only that the frame may be built and sent; a press of one of them returns `evidence_tier` and a
+`provenance` string saying the above, and `button.states` carries `evidence_tier` per entry.
+
+Frames are built only by `powermode.frame_from_catalog` from verified entries; unknown,
+unverified or non-pressable names are refused untransmitted. Both ops use the co-send lane.
+
+- **`button.<mute|volume_up|volume_down|favorites_down|favorites_up|push_to_talk>.press`** —
+  non-destructive, energized only, no confirm
+  (like `door.send`). One press frame, `dwell` (default 0.05 s — the bench's "separate 50 ms
+  presses"; bounded 0.02–1.0 s), one release frame; not a repeat, not queued while nothing ACKs;
+  the release is retried and a failed release is reported. Why no confirm for `mute`: the VIP
+  mute logic is a sustained-condition timer, not a press counter — a false predicate cancels the
+  active flag and remaining ticks (`runtime/boot_timing.md`, *Mute-hold reset and adb reboot
+  boundaries*), and the measured arming→reset interval is 9.998–9.999 s, so a press released
+  within 1 s cannot expire it. The AAOS-side effect of a short mute press is not bench-documented.
+  The favorites down / favorites up / push-to-talk presses use the same frame shape and dwell
+  rules; their live evidence is the UART timer-reset line only (see above). There is no hold op
+  for them or for the volume buttons: `0x78286` has no press-duration branch, and only `mute` has
+  the documented reset-timer behavior.
+- **`button.mute.hold.reset`** — **destructive**; gated `confirm` → energized → radio-responding
+  (same order as `ecu.reset` / `factory.reset`). Co-sends the mute frame every 0.1 s ("~100 ms
+  repetition") for `hold_s` (default 12 s, bounded 11–15 s: floor = the 11 s OTA post-install
+  hold, `platform/ota_update_stack.md`; ceiling below the 20 s trial ceiling and below twice the
+  arming interval, since a still-held input re-arms after expiry), then always sends the release.
+  On expiry the VIP runs `evResetRequestCSM` → `SetShutdownAndResetCSM` → `IPC_ID_RequestShutdown`
+  → SoC shutdown/unmount → `CSM Reset`, `BRR_RESET_REASON_VIP_SOFTWARE` — the reset reason of
+  `ecu.reset`, by a different trigger. The 10 s figure is a measurement; the configured count is
+  not statically proven.
+  - **Outcome = evidence only** (no UDS response exists): after release the op observes up to
+    15 s. Reset evidence is either (a) the radio, responding before, sending no frame on can0
+    for ≥1 s, or (b) a UART line received during the op (RX-only reader, needs
+    `PIBENCH_UART_DEV`) containing `SWC Reset Button Press detected` / `evResetRequestCSM` /
+    `CSM Reset` / `BRR_RESET_REASON_VIP_SOFTWARE`; the hold also releases early on (a) or (b).
+    `Mute buttons pressed` is reported as timer arming only. Reply: `steps:[hold, release,
+    observe]`, `evidence`, `reset_evidence`, `verdict` (`reset-evidence` / `no-reset-evidence`),
+    `observed` (plain statement).
+  - **Auto-recovery** (re-energize + Run power mode, the `factory.reset` recovery) runs only when
+    `reset_evidence` is true; otherwise `recovery:null`, the reset is not claimed, and the reply
+    says to re-assert Run manually if the radio did restart.
+
 ## Signal decoder (optional RX subscriber)
 
 `pibench/core/decoder.py` (promoted from `tools/bench/pi_dashboard/backend/candecode.py`) is just
@@ -334,6 +429,10 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `autorestore.status` / `.enable` / `.disable` / `.clear` | — | the opt-in restore-after-restart setting and its saved setup |
 | `door.states` | — | catalog of the verified `0x4DA` door states, with the risk note |
 | `door.send` | `state` (`open`/`closed`) | one-shot co-send; energized only; refused if unknown |
+| `button.states` | — | catalog of the verified `0x526` steering-wheel button frames, press/hold limits, hold risk |
+| `button.mute.press` / `button.volume_up.press` / `button.volume_down.press` | `dwell?` (s, default 0.05, 0.02…1.0) | **non-destructive**: press frame → dwell → all-zero release, once; energized only, no confirm; `{refused:true}` for unknown/unverified, `{requires:"energized"}` at idle |
+| `button.favorites_down.press` / `button.favorites_up.press` / `button.push_to_talk.press` | `dwell?` (as above) | same press as above on b5 bit6 / bit5 / bit4 (C73/C74/C75); bit position from the repo's firmware C72–C77 analysis, name identified by the owner from VIP_APP firmware; VIP action `0x78286` → `evResetLocalInfotainmentTimer`, no duration branch (owner firmware analysis); live 2026-12-03: that UART line per press (causal vs. quiet control), no named SWC log line, no adb event, AAOS effect undocumented; reply adds `evidence_tier` + `provenance`; no hold op |
+| `button.mute.hold.reset` | `confirm=true` (or `token`), `hold_s?` (default 12, 11…15) | **DESTRUCTIVE**: hold `0x526` b5 bit7 at 0.1 s past the VIP's ~10 s mute timer → VIP software reset + SoC restart (raw CAN input, not UDS `ecu.reset`); gated confirm + energized + radio-responding; always releases; `{steps:[hold, release, observe], evidence, reset_evidence, verdict, observed, recovery}`; auto-recovery (re-energize + Run) only when `reset_evidence` |
 | `decode.snapshot` | — | every DBC message: seen/dir/count/age/raw + signals with their provenance notes |
 | `can.link` | — | re-read the controller state / error counters / bit timing now |
 | `radio.wake` | `duration?` (cap in s, default 40), `hold_after?` (s after detection, default 3), `flush?`, `wait?` | start the explicit wake window; ends early once the radio answers; needs `--profile` |

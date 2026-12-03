@@ -34,6 +34,7 @@ from .decoder import SignalDecoder
 from .wake import WakeActivity, WakeBusy
 from . import doors as doors_mod
 from . import powermode
+from . import swc as swc_mod
 from . import timesync
 from .lifecycle import Lifecycle, NotEnergized
 from .runstate import DesiredStore, RunState, systemd_restarts
@@ -117,6 +118,7 @@ class Daemon:
         self.power: powermode.PowerModeRepeater | None = None
         self.timesync: timesync.TimeSyncInjector | None = None
         self.doors: doors_mod.DoorControl | None = None
+        self.swc: swc_mod.SwcButtons | None = None
         self.runstate: RunState | None = None
         self.desired: DesiredStore | None = None
         self.lifecycle: Lifecycle | None = None
@@ -132,7 +134,8 @@ class Daemon:
             "can0": "owned (in-loop): bring-up, RX fan-out (stream + signal decoder), exclusive "
                     "TX lease. IDLE by default (transmits nothing); explicit energize = "
                     "radio.wake startup window if needed + 0x53B keepalive; explicit 0x284 "
-                    "power-mode send/repeat and 0x4DA door send on the co-send lane; CAN "
+                    "power-mode send/repeat, 0x4DA door send and 0x526 steering-wheel button "
+                    "press / mute-hold reset on the co-send lane; CAN "
                     "time-sync (time.set: advancing 0x535 UTC + 0x534 local sets the AAOS clock "
                     "and timezone, bench-proven) also on the co-send lane, started "
                     "automatically as the first action of every keepalive start unless "
@@ -203,6 +206,24 @@ class Daemon:
                 return {"ok": False, "refused": True, "door": want, "error": str(e)}
             except NotEnergized as e:
                 return {"ok": False, "requires": "energized", "door": want, "error": str(e)}
+        # ----- steering-wheel buttons (0x526): VERIFIED frames only -------------------------
+        # button.<name>.press is NON-destructive (press + release, energized only, no confirm);
+        # button.mute.hold.reset is DESTRUCTIVE (VIP reset via the raw input; NOT ecu.reset).
+        if op == "button.states":
+            return swc_mod.catalog()
+        if op.startswith("button.") and op.endswith(".press"):
+            want = op[len("button."):-len(".press")]
+            try:
+                return await self.lifecycle.button_press(
+                    want, dwell_s=float(req.get("dwell", swc_mod.PRESS_DWELL_S)))
+            except swc_mod.SwcRefused as e:
+                return {"ok": False, "refused": True, "button": want, "error": str(e)}
+            except NotEnergized as e:
+                return {"ok": False, "requires": "energized", "button": want, "error": str(e)}
+            except ValueError as e:
+                return {"ok": False, "button": want, "error": str(e)}
+        if op == "button.mute.hold.reset":
+            return await self._button_mute_hold_reset(req)
         if op == "decode.snapshot":
             if self.decoder is None:
                 return {"enabled": False, "reason": "--no-decode", "messages": []}
@@ -402,6 +423,54 @@ class Daemon:
             self.state.update("radio", mode=None, responding=False)
             r["note"] = ("VIP reset (BRR_RESET_REASON_VIP_SOFTWARE); keepalive withheld -> SoC shuts "
                          "down -> idle")
+        return r
+
+    async def _button_mute_hold_reset(self, req: dict) -> dict:
+        """DESTRUCTIVE mute-hold reset (button.mute.hold.reset): hold CAN 0x526 b5 bit7 at ~100 ms
+        for hold_s (default 12 s; 11..15) so the VIP's ~10 s sustained-condition timer expires and
+        it requests a reset -- coordinated SoC shutdown, then VIP software reset
+        (BRR_RESET_REASON_VIP_SOFTWARE, the same reset reason as ecu.reset's UDS ECUReset, by a
+        different trigger). Gated confirm -> energized -> radio-responding, in that order, like
+        ecu.reset / factory.reset. There is no UDS response: swc.SwcButtons.hold_mute_reset reports
+        only observed evidence (radio silence on can0 after responding, or a VIP UART reset line).
+        Auto-recovery (re-energize + Run power mode, the factory.reset recovery) runs ONLY when that
+        evidence is present; otherwise nothing is claimed and nothing is recovered. Sources:
+        platform/can_network.md (0x526), runtime/boot_timing.md (mute-hold reset, 2026-11-15/16)."""
+        # 1) explicit confirm token: the radio restarts, so never implicit.
+        if not (_truthy(req.get("confirm")) or str(req.get("token") or "").strip()):
+            return {"ok": False, "requires": "confirm", "destructive": True,
+                    "error": "button.mute.hold.reset holds the steering-wheel MUTE input (CAN 0x526 "
+                             "b5 bit7) past the VIP's ~10 s reset timer -- the VIP then shuts the "
+                             "SoC down and resets itself (the radio restarts). This is not ecu.reset "
+                             "(no UDS); pass confirm=true (or a token) to proceed. Nothing was sent."}
+        # 2) energized: the hold is co-sent next to the keepalive; it holds every tick otherwise.
+        if not (self.lifecycle and self.lifecycle.energized):
+            return {"ok": False, "requires": "energized", "destructive": True,
+                    "error": "button.mute.hold.reset needs the bench energized (keepalive running); "
+                             "run `energize` first. Nothing was sent."}
+        # 3) radio actually answering: needed for the VIP to act on the input, and the
+        #    "radio stopped responding" evidence is meaningless unless it was responding before.
+        if not self.manager.radio_responding():
+            return {"ok": False, "requires": "radio-responding", "destructive": True,
+                    "error": "the bench is energized but the radio is not answering on can0 (no "
+                             "recent frames). Nothing was sent. Check the radio is powered/awake, "
+                             "then retry."}
+        try:
+            r = await self.swc.hold_mute_reset(
+                hold_s=float(req.get("hold_s", swc_mod.DEFAULT_HOLD_S)))
+        except swc_mod.SwcRefused as e:
+            return {"ok": False, "refused": True, "destructive": True, "error": str(e)}
+        except (TypeError, ValueError) as e:
+            return {"ok": False, "destructive": True, "error": f"{e}. Nothing was sent."}
+        if r.get("reset_evidence"):
+            r["recovery"] = await self._factory_recovery()
+            r["note"] = ("reset evidence observed (" + r.get("observed", "") + "); re-energized and "
+                         "held Run power mode to return the SoC through the VIP restart")
+        else:
+            r["recovery"] = None
+            r["note"] = ("no reset evidence observed; the reset is NOT claimed and no auto-recovery "
+                         "ran. If the radio did restart, re-assert Run with `power.repeat.start "
+                         "mode=run`.")
         return r
 
     async def _cal_write(self, req: dict) -> dict:
@@ -734,11 +803,14 @@ class Daemon:
         self.power = powermode.PowerModeRepeater(self.manager, self.state)   # idle until asked
         self.timesync = timesync.TimeSyncInjector(self.manager, self.state)  # idle until asked
         self.doors = doors_mod.DoorControl(self.manager, self.state)
+        self.swc = swc_mod.SwcButtons(self.manager, self.state,
+                                      uart=self.coordinators.get("uart"))
         self.lifecycle = Lifecycle(self.manager, self.state, self.wake, self.power, self.doors,
                                    self.desired, lambda: self.profile,
                                    on_change=self._notify_status,
                                    timesync=self.timesync,   # auto time-sync on keepalive start
-                                   auto_timesync=bool(getattr(a, "auto_timesync", True)))
+                                   auto_timesync=bool(getattr(a, "auto_timesync", True)),
+                                   swc=self.swc)
         self.state.set("daemon", self.runstate.status())
         return start
 

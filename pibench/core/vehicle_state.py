@@ -209,3 +209,136 @@ DOOR_STATES: dict[str, dict] = {
         "evidence": "CAN 0x4DA byte7 bit0 = 0 (DriverDoorClosed). " + DOOR_NOTE,
     },
 }
+
+# --- Steering-wheel-switch buttons (CAN 0x526 GM_AudioInputs) --------------------
+# pibench-only addition (not in the dashboard copy of this module). Two evidence tiers, both
+# `verified: True` (= the frame may be built and sent, per powermode.frame_from_catalog):
+#   * mute / volume_down / volume_up / released: bench-driven frames with an observed effect.
+#     pibench/core/gm_bench.dbc carries the same bits (MuteHoldReset 47, VolumeDown 43,
+#     VolumeUp 42), and tools/bench/bench_can/reset_vip_can.py uses the same held/released payloads.
+#   * favorites_down / favorites_up / push_to_talk (b5 bits 6/5/4 = C73/C74/C75): bit position
+#     from this repo's firmware C72-C77 = b5 bits 7-2 analysis (SWC_OWNER_NAMED_NOTE); button
+#     NAME identified by the owner from VIP_APP firmware directly (identity not bench-proven);
+#     NOT in gm_bench.dbc / decoder.py.
+#   * favorites_down / favorites_up / push_to_talk / volume_down / volume_up share one VIP action
+#     (owner's firmware analysis): function 0x78286 dispatches evResetLocalInfotainmentTimer, with
+#     no press-duration branch (SWC_SHARED_DISPATCH_NOTE). Live 2026-12-03, for the three new bits
+#     only: each press caused that UART line (absent in a quiet control window) -- no named SS_SWC
+#     button line, no adb logcat event, AAOS effect unknown.
+# Byte numbering is zero-based ("b5" = the sixth data byte), as for 0x20D b5 bit7 = Motorola
+# start bit 47 (platform/can_bench_experiments.md).
+SWC_BUTTON_CAN_ID = 0x526
+SWC_BUTTON_DLC = 8
+SWC_BUTTON_NOTE = (
+    "CAN 0x526, DLC 8, tester -> radio; firmware Com signals C72-C77 = b5 bits 7-2 "
+    "(platform/can_network.md, verified-signal table and firmware button mapping). Bench frames "
+    "are SYNTHETIC: the one button bit set, every other bit zero. b5 bit7 is the VIP mute-hold "
+    "reset input: firmware 0x78236 arms a sustained-condition timer while the predicate is true "
+    "and a false predicate cancels the active flag and remaining ticks "
+    "(runtime/boot_timing.md, 'Mute-hold reset and adb reboot boundaries (2026-11-15)')."
+)
+SWC_SHARED_DISPATCH_NOTE = (
+    "VIP ACTION (owner's VIP firmware analysis, 2026-12-03; not otherwise documented in this "
+    "repo): VIP firmware function 0x78286, on a press of any of favorites down, favorites up, "
+    "push-to-talk, volume down or volume up, dispatches evResetLocalInfotainmentTimer, which "
+    "resets the inactivity countdown. That handler does not measure how long the button stays "
+    "pressed and has no different action for a held press: this VIP handler has no hold "
+    "behavior for any of these five (no hold op exists for them here). Any repeat on a longer "
+    "hold (see volume evidence) is not attributed to 0x78286."
+)
+SWC_OWNER_NAMED_NOTE = (
+    "BIT POSITION: from this repo's own firmware analysis -- Com_ReceiveSignal direct indexing "
+    "maps button inputs C72-C77 to 0x526 b5 bits 7-2 (platform/can_network.md:172), function "
+    "0x78236 reads input signals 0xC72-0xC77 (runtime/boot_timing.md:307), and C72 = b5 bit7 is "
+    "live-validated (runtime/boot_timing.md:339). With C72 = mute (bit7), C76 = volume down "
+    "(bit3) and C77 = volume up (bit2) already named, bits 6/5/4 (C73/C74/C75) were the unnamed "
+    "gap; favorites down / favorites up / push-to-talk fill exactly that gap. BUTTON NAME: "
+    "identified by the owner from the radio's VIP_APP firmware (CAN transceiver code, its own "
+    "known-button table) directly, not from an independent bench capture; the specific button "
+    "identity is not proven by any bench observation. " + SWC_SHARED_DISPATCH_NOTE + " The named "
+    "'[SS_SWC] Mute buttons pressed' log belongs to mute's 0x78236 timer-arming branch "
+    "(runtime/boot_timing.md:307), so no button-specific VIP log is expected for these. "
+    "CORROBORATING LIVE TEST (2026-12-03, owner's bench): a "
+    "press + all-zero release of each of the three (raw can.cosend) reliably and immediately "
+    "produced '[SS_LOG] evt=evResetLocalInfotainmentTimer' on the VIP UART at the send "
+    "timestamp; a quiet 3 s control window with no CAN sent showed zero UART line growth, so the "
+    "line is caused by the frame, not background chatter -- the observable output of the 0x78286 "
+    "dispatch above. It is NOT the confirmation mute has: no named '[SS_SWC] ... buttons "
+    "pressed' line -- consistent with 0x78286 having no button-specific action, not a "
+    "contradiction -- and no adb logcat line specific "
+    "to the signal (only unrelated background: tuner, camera, ethctrlmgr); nothing SoC/AAOS-side "
+    "was independently observed to react. Whether AAOS reacts is not known either way. Unlike "
+    "mute / volume_down / "
+    "volume_up, it is not in gm_bench.dbc."
+)
+SWC_BUTTON_STATES: dict[str, dict] = {
+    "mute": {
+        "label": "Mute (b5 bit7, mute-hold reset input)", "verified": True,
+        "can_id": SWC_BUTTON_CAN_ID, "dlc": SWC_BUTTON_DLC,
+        "data_hex": "0000000000800000",
+        "evidence": "platform/can_network.md verified-signal table ('526, tester -> radio | b5 "
+                    "bit 7: mute-hold reset input, DLC 8') and summary table (526 b5 bit7: "
+                    "mute-hold reset): synthetic frame, all other bits zero, ~100 ms repetition "
+                    "-> 'Mute buttons pressed' then 'SWC Reset Button Press detected' after "
+                    "9.998 s (runtime/boot_timing.md, live CAN validation 2026-11-16). Also held "
+                    "11 s in the OTA post-install sequence (platform/ota_update_stack.md). The "
+                    "AAOS-side effect of a SHORT press of this bit is not bench-documented. "
+                    + SWC_BUTTON_NOTE,
+    },
+    "volume_down": {
+        "label": "Volume down (b5 bit3)", "verified": True,
+        "can_id": SWC_BUTTON_CAN_ID, "dlc": SWC_BUTTON_DLC,
+        "data_hex": "0000000000080000",
+        "evidence": "platform/can_network.md verified-signal table ('b5 bit 3: volume down'): "
+                    "normal CAN button press/release -> AAOS diagnostic volume readback; separate "
+                    "50 ms presses with all-zero releases gave 15->14->15; longer holds "
+                    "repeated. " + SWC_SHARED_DISPATCH_NOTE + " (The 2026-12-03 UART check of "
+                    "evResetLocalInfotainmentTimer covered favorites down / favorites up / "
+                    "push-to-talk only, not this bit.) " + SWC_BUTTON_NOTE,
+    },
+    "volume_up": {
+        "label": "Volume up (b5 bit2)", "verified": True,
+        "can_id": SWC_BUTTON_CAN_ID, "dlc": SWC_BUTTON_DLC,
+        "data_hex": "0000000000040000",
+        "evidence": "platform/can_network.md verified-signal table ('b5 bit 2: volume up'): "
+                    "normal CAN button press/release -> AAOS diagnostic volume readback; separate "
+                    "50 ms presses with all-zero releases gave 15->14->15; longer holds "
+                    "repeated. " + SWC_SHARED_DISPATCH_NOTE + " (The 2026-12-03 UART check of "
+                    "evResetLocalInfotainmentTimer covered favorites down / favorites up / "
+                    "push-to-talk only, not this bit.) SEPARATE READER (owner's VIP firmware "
+                    "analysis, 2026-12-03): volume up also has a reader at 0xBBE00 whose timeout "
+                    "tracks whether the CAN signal is still being received (signal-liveness "
+                    "watchdog), not how long the button is physically held; it is not a held-"
+                    "button feature and no op is built on it. " + SWC_BUTTON_NOTE,
+    },
+    "favorites_down": {
+        "label": "Favorites down (b5 bit6, C73; owner-named, partial live evidence)", "verified": True,
+        "can_id": SWC_BUTTON_CAN_ID, "dlc": SWC_BUTTON_DLC,
+        "data_hex": "0000000000400000",
+        "evidence": "b5 bit6 = firmware Com signal C73. " + SWC_OWNER_NAMED_NOTE + " "
+                    + SWC_BUTTON_NOTE,
+    },
+    "favorites_up": {
+        "label": "Favorites up (b5 bit5, C74; owner-named, partial live evidence)", "verified": True,
+        "can_id": SWC_BUTTON_CAN_ID, "dlc": SWC_BUTTON_DLC,
+        "data_hex": "0000000000200000",
+        "evidence": "b5 bit5 = firmware Com signal C74. " + SWC_OWNER_NAMED_NOTE + " "
+                    + SWC_BUTTON_NOTE,
+    },
+    "push_to_talk": {
+        "label": "Push-to-talk (b5 bit4, C75; owner-named, partial live evidence)", "verified": True,
+        "can_id": SWC_BUTTON_CAN_ID, "dlc": SWC_BUTTON_DLC,
+        "data_hex": "0000000000100000",
+        "evidence": "b5 bit4 = firmware Com signal C75. " + SWC_OWNER_NAMED_NOTE + " "
+                    + SWC_BUTTON_NOTE,
+    },
+    "released": {
+        "label": "All buttons released", "verified": True,
+        "can_id": SWC_BUTTON_CAN_ID, "dlc": SWC_BUTTON_DLC,
+        "data_hex": "0000000000000000",
+        "evidence": "platform/can_network.md verified-signal table: 'all-zero releases' after the "
+                    "50 ms volume presses. For b5 bit7 this is the false predicate that cancels an "
+                    "armed mute timer (runtime/boot_timing.md); the 2026-11-16 trial released the "
+                    "input after reset detection. " + SWC_BUTTON_NOTE,
+    },
+}

@@ -10,9 +10,8 @@ ZERO-GUESSING, enforced here and nowhere bypassable: the ONLY frames this module
 are the ones spelled out in vehicle_state.POWER_MODES with `verified: True` -- each carries its
 bench-evidence citation. This module builds no byte pattern of its own and takes no raw id/data
 from a caller. An unverified mode (today: `service`) or an unknown name is REFUSED with its
-reason and nothing is sent. vehicle_state.py is a byte-identical copy of the dashboard's module;
-its doors (verified) and gear (unverified) tables are carried as data only and are not wired to
-any transmit path in this pass.
+reason and nothing is sent. vehicle_state.py is the dashboard's module plus a pibench-only
+0x526 steering-wheel button table (swc.py); its gear (unverified) table is carried as data only.
 
 How it transmits: the CO-SEND lane (CanBusManager.cosend) -- one extra frame next to the running
 keepalive, sharing the bus by CAN arbitration. It takes no lease and never pauses, delays or

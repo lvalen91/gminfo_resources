@@ -16,7 +16,9 @@
 
   energized   the keepalive is running. Only now are the set-state ops accepted: engine power
               mode (one-shot or repeat, 0x284) and driver door (one-shot, 0x4DA) -- verified
-              frames only, built from vehicle_state by powermode.frame_from_catalog.
+              frames only, built from vehicle_state by powermode.frame_from_catalog. The
+              steering-wheel button press (0x526, press + release) has the same energized gate
+              but is an input event, not part of the saved setup.
 
   de-energize explicit. Stop the power-mode repeat and forget the mode, stop the keepalive,
               cancel a wake in flight -> idle. The radio is allowed to sleep.
@@ -39,6 +41,7 @@ import time
 
 from . import doors as doors_mod
 from . import powermode
+from . import swc as swc_mod
 from . import profile as prof
 
 IDLE, ENERGIZING, ENERGIZED = "idle", "energizing", "energized"
@@ -51,7 +54,8 @@ class NotEnergized(RuntimeError):
 
 class Lifecycle:
     def __init__(self, manager, state, wake, power, doors, desired, get_profile,
-                 on_change=None, *, timesync=None, auto_timesync: bool = True) -> None:
+                 on_change=None, *, timesync=None, auto_timesync: bool = True,
+                 swc=None) -> None:
         self.manager = manager
         self.state_store = state
         self.wake = wake
@@ -61,6 +65,7 @@ class Lifecycle:
         self.get_profile = get_profile
         self.on_change = on_change
         self.timesync = timesync              # TimeSyncInjector, or None (no auto time-sync)
+        self.swc = swc                        # swc.SwcButtons, or None (no button ops)
         self.auto_timesync = bool(auto_timesync)
         self.last_timesync: dict | None = None  # outcome of the last automatic time-sync start
         self._auto_timesync_wt: float | None = None   # started_wt of the window WE started
@@ -297,6 +302,17 @@ class Lifecycle:
         r = await self.doors.send(door_state)
         self._changed()
         return r
+
+    async def button_press(self, button: str,
+                           dwell_s: float = swc_mod.PRESS_DWELL_S) -> dict:
+        """NON-destructive steering-wheel button press (0x526): press -> dwell -> release, once.
+        No confirm (a press released within 1 s cannot reach the VIP's ~10 s mute-reset interval,
+        see swc.py); energized only, like door_send. Not part of the saved setup."""
+        swc_mod.press_frames(button)             # refuse unknown/unverified/non-pressable first
+        self._require_energized("a steering-wheel button press")
+        if self.swc is None:
+            raise RuntimeError("no SWC button control is configured")
+        return await self.swc.press(button, dwell_s=dwell_s)
 
     # ----- auto-restore -----------------------------------------------------------------
     def set_auto_restore(self, on: bool) -> dict:
