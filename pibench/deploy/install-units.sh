@@ -58,7 +58,7 @@ BENCH_CAN_DIR="$(cd "$BENCH_CAN_DIR" 2>/dev/null && pwd || true)"
 esc_dir="${BENCH_CAN_DIR//&/\\&}"
 
 DEST=/etc/systemd/system
-for u in pibench-core.service pibench-web.service; do
+for u in pibench-core.service pibench-web.service pibench-dashboard.service; do
   [ -f "$SRC/$u" ] || { echo "ERROR: $SRC/$u not found" >&2; exit 1; }
   sed -e "s/__PIBENCH_USER__/${BENCH_USER}/g" \
       -e "s|__PIBENCH_BENCH_CAN_DIR__|${esc_dir}|g" "$SRC/$u" > "$DEST/$u"
@@ -71,3 +71,4 @@ echo
 echo "Done. Now:"
 echo "  sudo systemctl daemon-reload"
 echo "  sudo systemctl enable --now pibench-core.service pibench-web.service"
+echo "  sudo systemctl enable --now pibench-dashboard.service   # optional: browser UI on 127.0.0.1:8090"

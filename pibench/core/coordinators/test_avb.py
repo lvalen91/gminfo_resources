@@ -19,6 +19,12 @@ Proves:
     reaps a left-over process group; failures name the reason (and the permission fix).
   * the daemon process itself still opens no socket and has no send / CAN surface, and the
     listener script has no transmit call.
+  * avb.stream.start runs the same script with --no-play --pcm-fifo on a named pipe the
+    coordinator creates but never opens, independent of the jack listener; the script's
+    FifoSink writes whole chunks only while a reader has the pipe open, drops (never blocks)
+    when it is full, and reports how long it has had no reader; the script's own main loop,
+    fed synthetic csm_amp frames through a fake socket, puts the jack's stereo downmix
+    (positions 0/1 -> L/R, others at half gain into both, int16 clamp) into the pipe.
 
 Run: python -m unittest pibench.core.coordinators.test_avb   (also collected by pytest)
 """
@@ -140,6 +146,11 @@ def tone(position, value, n=64, channels=6):
 
 def run(coro):
     return asyncio.run(coro)
+
+
+def array_h(pcm: bytes) -> list[int]:
+    """S16_LE bytes -> ints."""
+    return list(struct.unpack(f"<{len(pcm) // 2}h", pcm))
 
 
 class FakeState:
@@ -617,7 +628,8 @@ class WiringTests(unittest.TestCase):
 
         d = SimpleNamespace(manager=object(), coordinators={"avb": Rec(), "t1": Boom()})
         for op in ("avb.streams", "avb.analyze", "avb.snapshot", "avb.listen.start",
-                   "avb.listen.status", "avb.listen.stop"):
+                   "avb.listen.status", "avb.listen.stop", "avb.stream.start",
+                   "avb.stream.status", "avb.stream.stop"):
             req = {"op": op, "capture": "t1c1"}
             self.assertEqual(run(daemon_mod.Daemon.dispatch(d, op, req)), {"ok": True})
             self.assertEqual(seen[-1], (op, req))
@@ -658,7 +670,7 @@ class WiringTests(unittest.TestCase):
                       inspect.getsource(daemon_mod.Daemon._shutdown))
 
 
-class ListenTests(unittest.TestCase):
+class ListenBase(unittest.TestCase):
     def setUp(self):
         self._env = dict(os.environ)
         for k in [k for k in os.environ if k.startswith("PIBENCH_")]:
@@ -668,7 +680,7 @@ class ListenTests(unittest.TestCase):
         Path(self.script).write_text("# stand-in; never executed (spawn is faked)\n")
         os.environ["PIBENCH_AVB_LISTEN"] = self.script
         for name, val in (("LISTEN_START_GRACE_S", 0.05), ("LISTEN_DRAIN_S", 0.05),
-                          ("LISTEN_GROUP_WAIT_S", 0.1)):
+                          ("LISTEN_GROUP_WAIT_S", 0.1), ("HANDOFF_RESTORE_DELAY_S", 0.05)):
             p = mock.patch.object(avb_mod, name, val)
             p.start()
             self.addCleanup(p.stop)
@@ -712,6 +724,8 @@ class ListenTests(unittest.TestCase):
                 "--stream-id", "91e0f000fe810001", "--positions", positions,
                 "--device", device, "--stats", stats]
 
+
+class ListenTests(ListenBase):
     def test_start_default_argv_no_sudo_and_view(self):
         async def go():
             out = await self.avb.handle("avb.listen.start", {"id": 1, "op": "avb.listen.start"})
@@ -968,6 +982,398 @@ class ListenTests(unittest.TestCase):
         self.assertEqual(avb_mod.LISTEN_CHANNELS, 6)
 
 
+STREAM_STATS = (REAL_STATS_2.replace("out_B/s=  191974", "out_B/s=       0")
+                + " fifo_B/s=  191974 fifo_dropped=3 fifo_open=1")
+STREAM_EXIT = REAL_EXIT.replace("bytes_out=768768", "bytes_out=0") \
+    + " fifo_bytes=768768 fifo_dropped=3"
+
+
+class StreamTests(ListenBase):
+    def setUp(self):
+        super().setUp()
+        self.fifo = str(Path(self.tmp.name) / "avb_pcm.fifo")
+        os.environ["PIBENCH_AVB_PCM_FIFO"] = self.fifo
+
+    def tail(self):
+        return ["--no-play", "--pcm-fifo", self.fifo, "--fifo-idle", "15"]
+
+    def test_fifo_path_default_is_next_to_the_daemon_socket(self):
+        del os.environ["PIBENCH_AVB_PCM_FIFO"]
+        self.assertEqual(avb_mod._stream_fifo(), "/run/pibench/avb_pcm.fifo")
+        os.environ["PIBENCH_SOCKET"] = "/tmp/x/core.sock"
+        self.assertEqual(avb_mod._stream_fifo(), "/tmp/x/avb_pcm.fifo")
+
+    def test_start_argv_creates_the_pipe_and_never_plays(self):
+        async def go():
+            out = await self.avb.handle("avb.stream.start", {})
+            st = await self.avb.handle("avb.stream.status", {})
+            await self.avb.shutdown()
+            return out, st
+        out, st = run(go())
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.seen["argv"], [self.head(positions="0,1") + self.tail()])
+        self.assertTrue(Path(self.fifo).is_fifo())
+        self.assertEqual(os.stat(self.fifo).st_mode & 0o777, 0o600)
+        v = out["stream"]
+        self.assertEqual((v["positions"], v["play"], v["device"], v["fifo"]),
+                         ([0, 1], False, None, self.fifo))
+        self.assertEqual((v["format"], v["rate"], v["channels"]), ("S16_LE", 48000, 2))
+        self.assertNotIn("listener", out)
+        self.assertEqual((st["running"], st["fifo"]), (True, self.fifo))
+        self.assertIsNone(self.avb.listener)                # the jack slot is untouched
+
+    def test_positions_and_bounds_exact_argv(self):
+        async def go():
+            out = await self.avb.handle("avb.stream.start", {
+                "positions": "3,0", "seconds": "60", "stats": "1", "pipe_bytes": "8192"})
+            await self.avb.shutdown()
+            return out
+        self.assertTrue(run(go())["ok"])
+        self.assertEqual(self.seen["argv"], [
+            self.head(positions="0,3", stats="1")
+            + ["--duration", "60", "--pipe-bytes", "8192"] + self.tail()])
+
+    def test_jack_only_arguments_and_bad_positions_refused_before_any_spawn(self):
+        async def go():
+            return [await self.avb.handle("avb.stream.start", req) for req in (
+                {"device": "hw:1,0"}, {"play": "true"}, {"buffer_us": "100000"},
+                {"positions": "6"}, {"positions": "a"}, {"iface": "eth0"},
+                {"stream": "91e0f000fe810002"})]
+        for out in run(go()):
+            self.assertEqual((out["ok"], out.get("refused")), (False, True), out)
+        self.assertEqual(self.seen["argv"], [])
+        self.assertFalse(os.path.lexists(self.fifo))
+
+    def test_a_path_that_is_not_a_pipe_is_refused_without_spawning(self):
+        Path(self.fifo).write_text("not a pipe")
+        out = run(self.avb.handle("avb.stream.start", {}))
+        self.assertFalse(out["ok"])
+        self.assertIn("not a named pipe", out["error"])
+        os.unlink(self.fifo)
+        os.symlink(self.script, self.fifo)
+        self.assertIn("not a named pipe", run(self.avb.handle("avb.stream.start", {}))["error"])
+        self.assertEqual(self.seen["argv"], [])
+        self.assertEqual(Path(self.script).read_text()[:1], "#")    # nothing written through
+
+    def test_one_stream_at_a_time_and_stop_is_idempotent(self):
+        async def go():
+            b = await self.avb.handle("avb.stream.start", {})
+            c = await self.avb.handle("avb.stream.start", {})       # one stream at a time
+            stop = await self.avb.handle("avb.stream.stop", {})
+            again = await self.avb.handle("avb.stream.stop", {})
+            await asyncio.sleep(0.2)
+            await self.avb.shutdown()
+            return b, c, stop, again
+        b, c, stop, again = run(go())
+        self.assertTrue(b["ok"])
+        self.assertEqual((c["ok"], c["refused"], c["already_running"]), (False, True, True))
+        self.assertIn("avb.stream.stop", c["error"])
+        self.assertEqual(c["stream"]["pid"], 6000)
+        self.assertEqual(len(self.seen["argv"]), 1)         # and no jack appeared afterwards
+        self.assertEqual((stop["ok"], stop["stopped"], stop["stream"]["state"]),
+                         (True, True, "stopped"))
+        self.assertEqual((again["ok"], again["stopped"], again["note"]),
+                         (True, False, "no PCM stream running"))
+        self.assertEqual(self.seen["procs"][0].signals, [signal.SIGINT])
+        self.assertIsNone(self.avb.listener)
+
+    def test_status_parses_the_fifo_stats_and_totals(self):
+        async def go():
+            self.next_proc = FakeProc(pid=6000, lines=[REAL_BANNER], summary=[STREAM_EXIT])
+            await self.avb.handle("avb.stream.start", {})
+            self.seen["procs"][0]._q.put_nowait((STREAM_STATS + "\n").encode())
+            await asyncio.sleep(0.02)
+            st = await self.avb.handle("avb.stream.status", {})
+            return st, await self.avb.handle("avb.stream.stop", {})
+        st, stop = run(go())
+        s = st["stream"]["stats"]
+        self.assertEqual((s["fifo_bytes_per_s"], s["fifo_dropped"], s["fifo_open"],
+                          s["out_bytes_per_s"], s["match_per_s"]), (191974, 3, 1, 0, 749.9))
+        self.assertEqual((stop["final"]["fifo_bytes"], stop["final"]["fifo_dropped"]),
+                         (768768, 3))
+
+    def test_shutdown_stops_both_children(self):
+        async def go():
+            await self.avb.handle("avb.listen.start", {})
+            await self.avb.handle("avb.stream.start", {})       # pauses the jack listener
+            await self.avb.shutdown()
+            await asyncio.sleep(0.2)                            # and nothing is restored
+        run(go())
+        self.assertEqual([p.signals for p in self.seen["procs"]], [[signal.SIGINT]] * 2)
+        self.assertEqual((self.avb.listener.state, self.avb.streamer.state),
+                         ("stopped", "stopped"))
+
+
+JACK_REQ = {"positions": "1,0", "device": "hw:1,0", "stats": "5", "buffer_us": "100000"}
+
+
+class HandoffTests(StreamTests):
+    """avb.stream.* takes over from a running jack listener and hands back when it ends."""
+
+    def jack_argv(self):
+        return self.head(positions="0,1", device="hw:1,0", stats="5") + ["--buffer-us", "100000"]
+
+    async def settle(self):
+        await asyncio.sleep(0.3)        # restore delay (0.05) + start grace (0.05), with margin
+
+    async def both(self):
+        a = await self.avb.handle("avb.listen.start", {"id": 7, "op": "x", **JACK_REQ})
+        b = await self.avb.handle("avb.stream.start", {"positions": "0,1"})
+        return a, b
+
+    def test_stream_start_stops_a_running_listener_and_remembers_it(self):
+        async def go():
+            a, b = await self.both()
+            jack = await self.avb.handle("avb.listen.status", {})
+            st = await self.avb.handle("avb.stream.status", {})
+            await self.settle()                                     # nothing restores meanwhile
+            n, rec = len(self.seen["argv"]), dict(self.avb._handoff)
+            await self.avb.shutdown()
+            return a, b, jack, st, n, rec
+        a, b, jack, st, n, rec = run(go())
+        self.assertTrue(a["ok"] and b["ok"], (a, b))
+        self.assertEqual(a["handoff"]["jack_paused"], False)
+        self.assertEqual(self.seen["procs"][0].signals, [signal.SIGINT])    # the stop path
+        self.assertEqual((jack["running"], jack["listener"]["state"], jack["stream_running"]),
+                         (False, "stopped", True))
+        self.assertEqual(jack["listener"]["group"], {"exited": True, "killed": False})
+        for h in (b["handoff"], jack["handoff"], st["handoff"]):
+            self.assertEqual((h["jack_paused"], h["restore_pending"], h["positions"],
+                              h["device"], h["last_restore"]),
+                             (True, False, [0, 1], "hw:1,0", None))
+        self.assertEqual(rec["req"], JACK_REQ)                      # no id / op noise
+        self.assertEqual(rec["pid"], 6000)
+        self.assertTrue(st["running"])
+        self.assertEqual(n, 2)
+
+    def test_explicit_stream_stop_restores_the_listener_with_its_arguments(self):
+        async def go():
+            await self.both()
+            stop = await self.avb.handle("avb.stream.stop", {})
+            early = await self.avb.handle("avb.listen.status", {})
+            await self.settle()
+            jack = await self.avb.handle("avb.listen.status", {})
+            st = await self.avb.handle("avb.stream.status", {})
+            await self.avb.shutdown()
+            return stop, early, jack, st
+        stop, early, jack, st = run(go())
+        self.assertEqual((stop["ok"], stop["stopped"]), (True, True))
+        self.assertEqual((stop["handoff"]["jack_paused"], stop["handoff"]["restore_pending"]),
+                         (True, True))
+        self.assertFalse(early["running"])                          # still inside the delay
+        self.assertEqual(self.seen["argv"], [self.jack_argv(),
+                                             self.head(positions="0,1") + self.tail(),
+                                             self.jack_argv()])
+        self.assertEqual((jack["running"], jack["listener"]["pid"],
+                          jack["listener"]["positions"], jack["listener"]["device"]),
+                         (True, 6002, [0, 1], "hw:1,0"))
+        for h in (jack["handoff"], st["handoff"]):
+            self.assertEqual((h["jack_paused"], h["restore_pending"]), (False, False))
+            self.assertEqual((h["last_restore"]["restored"], h["last_restore"]["ok"],
+                              h["last_restore"]["error"], h["last_restore"]["pid"]),
+                             (True, True, None, 6002))
+        self.assertFalse(st["running"])
+
+    def _own_exit(self, rc, state):
+        async def go():
+            await self.both()
+            child = self.seen["procs"][1]
+            child._finish(rc)                       # exits by itself: no avb.stream.stop
+            await self.settle()
+            jack = await self.avb.handle("avb.listen.status", {})
+            st = await self.avb.handle("avb.stream.status", {})
+            sigs = list(child.signals)
+            await self.avb.shutdown()
+            return sigs, jack, st
+        sigs, jack, st = run(go())
+        self.assertEqual(sigs, [])                                  # nobody asked it to stop
+        self.assertEqual((st["running"], st["stream"]["state"]), (False, state))
+        self.assertEqual(self.seen["argv"][2:], [self.jack_argv()])
+        self.assertEqual((jack["running"], jack["listener"]["pid"]), (True, 6002))
+        self.assertEqual(jack["handoff"]["last_restore"]["restored"], True)
+        self.assertEqual(jack["handoff"]["jack_paused"], False)
+
+    def test_stream_childs_own_idle_exit_restores_the_listener(self):
+        """The script's --fifo-idle / --duration exit (rc 0), seen only by _watch_listener."""
+        self._own_exit(0, "finished")
+
+    def test_stream_child_crash_restores_the_listener(self):
+        self._own_exit(1, "failed")
+
+    def test_owner_listen_stop_during_the_stream_cancels_the_restore(self):
+        async def go():
+            await self.both()
+            ls = await self.avb.handle("avb.listen.stop", {})       # owner: jack off
+            stop = await self.avb.handle("avb.stream.stop", {})
+            await self.settle()
+            jack = await self.avb.handle("avb.listen.status", {})
+            await self.avb.shutdown()
+            return ls, stop, jack
+        ls, stop, jack = run(go())
+        self.assertEqual((ls["ok"], ls["stopped"]), (True, False))  # it was already paused
+        self.assertEqual((ls["handoff"]["jack_paused"], ls["handoff"]["restore_pending"]),
+                         (False, False))
+        self.assertEqual(stop["handoff"]["restore_pending"], False)
+        self.assertEqual(len(self.seen["argv"]), 2)                 # not resurrected
+        self.assertFalse(jack["running"])
+        self.assertEqual((jack["handoff"]["last_restore"]["restored"],
+                          jack["handoff"]["last_restore"]["note"]),
+                         (False, "cancelled by avb.listen.stop"))
+
+    def test_owner_listen_stop_inside_the_restore_delay_cancels_it(self):
+        async def go():
+            await self.both()
+            stop = await self.avb.handle("avb.stream.stop", {})
+            ls = await self.avb.handle("avb.listen.stop", {})
+            await self.settle()
+            await self.avb.shutdown()
+            return stop, ls
+        stop, ls = run(go())
+        self.assertTrue(stop["handoff"]["restore_pending"])
+        self.assertEqual((ls["handoff"]["jack_paused"], ls["handoff"]["restore_pending"]),
+                         (False, False))
+        self.assertEqual(len(self.seen["argv"]), 2)
+        self.assertEqual(self.avb.listener.state, "stopped")
+
+    def test_listen_start_is_refused_while_a_stream_is_active(self):
+        async def go():
+            await self.both()
+            ref = await self.avb.handle("avb.listen.start", {"positions": "2"})
+            st = await self.avb.handle("avb.stream.status", {})
+            alone = AvbCoordinator(FakeState(), t1=FakeT1())        # no handoff involved at all
+            alone._spawn_listener, alone._group_signal = (self.avb._spawn_listener,
+                                                          self.avb._group_signal)
+            await alone.handle("avb.stream.start", {})
+            ref2 = await alone.handle("avb.listen.start", {})
+            sigs = list(self.seen["procs"][1].signals)
+            await alone.shutdown()
+            await self.avb.shutdown()
+            return ref, st, ref2, sigs
+        ref, st, ref2, sigs = run(go())
+        for r in (ref, ref2):
+            self.assertEqual((r["ok"], r["refused"], r["stream_active"]), (False, True, True))
+            self.assertIn("avb.stream.stop", r["error"])
+            self.assertNotIn("already_running", r)
+        self.assertEqual(ref["stream"]["pid"], 6001)
+        self.assertEqual(len(self.seen["argv"]), 3)                 # 2 + the second coordinator's
+        self.assertEqual(sigs, [])                                  # the stream was not touched
+        self.assertTrue(st["running"])
+        self.assertEqual((st["handoff"]["jack_paused"], st["handoff"]["positions"]),
+                         (True, [0, 1]))                            # the record is unchanged
+        self.assertEqual(ref2["handoff"]["jack_paused"], False)
+
+    def test_stream_restart_inside_the_delay_leaves_the_jack_paused(self):
+        async def go():
+            await self.both()
+            for _ in range(3):                                      # browser reconnects
+                await self.avb.handle("avb.stream.stop", {})
+                again = await self.avb.handle("avb.stream.start", {})
+            await self.settle()
+            mid = len(self.seen["argv"])
+            h = (await self.avb.handle("avb.listen.status", {}))["handoff"]
+            await self.avb.handle("avb.stream.stop", {})
+            await self.settle()
+            jack = await self.avb.handle("avb.listen.status", {})
+            await self.avb.shutdown()
+            return again, mid, h, jack
+        again, mid, h, jack = run(go())
+        self.assertTrue(again["ok"])
+        self.assertEqual(mid, 5)                    # 1 jack + 4 streams: the jack never flapped
+        self.assertEqual((h["jack_paused"], h["restore_pending"], h["last_restore"]),
+                         (True, False, None))
+        self.assertEqual(self.seen["argv"][5:], [self.jack_argv()])     # restored once, at the end
+        self.assertTrue(jack["running"])
+
+    def test_listen_start_inside_the_delay_supersedes_the_restore(self):
+        async def go():
+            await self.both()
+            await self.avb.handle("avb.stream.stop", {})
+            out = await self.avb.handle("avb.listen.start", {"positions": "2"})
+            await self.settle()
+            jack = await self.avb.handle("avb.listen.status", {})
+            await self.avb.shutdown()
+            return out, jack
+        out, jack = run(go())
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(len(self.seen["argv"]), 3)                 # the owner's start only
+        self.assertEqual(jack["listener"]["positions"], [2])
+        self.assertEqual(jack["handoff"]["last_restore"]["note"],
+                         "superseded by avb.listen.start")
+
+    def test_a_failed_restore_is_reported_in_both_statuses(self):
+        async def go():
+            await self.both()
+            self.next_proc = FakeProc(pid=6600, exit_rc=1, lines=[
+                REAL_BANNER, "[aplay] aplay: main:831: audio open error: Device or resource busy",
+                "[avb_listen] aplay exited rc=1"])
+            await self.avb.handle("avb.stream.stop", {})
+            await self.settle()
+            jack = await self.avb.handle("avb.listen.status", {})
+            st = await self.avb.handle("avb.stream.status", {})
+            await self.settle()
+            n = len(self.seen["argv"])
+            await self.avb.shutdown()
+            return jack, st, n
+        jack, st, n = run(go())
+        self.assertEqual((jack["running"], jack["listener"]["state"], jack["listener"]["pid"]),
+                         (False, "failed", 6600))
+        for h in (jack["handoff"], st["handoff"]):
+            r = h["last_restore"]
+            self.assertEqual((r["restored"], r["ok"], h["jack_paused"], h["restore_pending"]),
+                             (False, False, False, False))
+            self.assertIn("could not be restarted", r["error"])
+            self.assertIn("Device or resource busy", r["error"])
+            self.assertEqual((r["positions"], r["device"]), ([0, 1], "hw:1,0"))
+        self.assertEqual(n, 3)                                      # one attempt, no retry loop
+
+    def test_a_stream_that_cannot_start_gives_the_jack_back(self):
+        async def go():
+            await self.avb.handle("avb.listen.start", dict(JACK_REQ))
+            bad = await self.avb.handle("avb.stream.start", {"positions": "9"})
+            running_after_bad = self.avb.listener.state
+            Path(self.fifo).write_text("not a pipe")
+            out = await self.avb.handle("avb.stream.start", {})
+            await self.settle()
+            jack = await self.avb.handle("avb.listen.status", {})
+            await self.avb.shutdown()
+            return bad, running_after_bad, out, jack
+        bad, running_after_bad, out, jack = run(go())
+        self.assertEqual((bad["ok"], bad["refused"]), (False, True))
+        self.assertEqual(running_after_bad, "running")      # a refused request pauses nothing
+        self.assertFalse(out["ok"])
+        self.assertIn("not a named pipe", out["error"])
+        self.assertEqual((out["handoff"]["jack_paused"], out["handoff"]["restore_pending"]),
+                         (True, True))
+        self.assertEqual(self.seen["argv"], [self.jack_argv()] * 2)
+        self.assertTrue(jack["running"])
+
+    def test_nothing_is_restored_that_the_handoff_did_not_stop(self):
+        async def go():
+            await self.avb.handle("avb.listen.start", dict(JACK_REQ))
+            await self.avb.handle("avb.listen.stop", {})            # owner, before any stream
+            b = await self.avb.handle("avb.stream.start", {})
+            stop = await self.avb.handle("avb.stream.stop", {})
+            await self.settle()
+            jack = await self.avb.handle("avb.listen.status", {})
+            await self.avb.shutdown()
+            return b, stop, jack
+        b, stop, jack = run(go())
+        self.assertEqual((b["handoff"]["jack_paused"], stop["handoff"]["restore_pending"]),
+                         (False, False))
+        self.assertEqual(len(self.seen["argv"]), 2)
+        self.assertEqual((jack["running"], jack["handoff"]["last_restore"]), (False, None))
+
+    def test_shutdown_inside_the_delay_restores_nothing(self):
+        async def go():
+            await self.both()
+            await self.avb.handle("avb.stream.stop", {})
+            await self.avb.shutdown()
+            await self.settle()
+        run(go())
+        self.assertEqual(len(self.seen["argv"]), 2)
+        self.assertEqual(self.avb.listener.state, "stopped")
+
+
 @unittest.skipUnless(os.path.isfile(REAL_LISTEN_SCRIPT),
                      f"listener script not present at {REAL_LISTEN_SCRIPT}")
 class RealScriptTests(unittest.TestCase):
@@ -1000,11 +1406,150 @@ class RealScriptTests(unittest.TestCase):
                 self.assertEqual(a.no_play, not lis.play)
                 self.assertEqual(a.duration, float(lis.bounds["seconds"] or 0))
                 self.assertFalse(a.no_promisc)
+            lis = avb._plan_listen({"positions": "0,1"}, "/run/x/avb_pcm.fifo")
+            with mock.patch.object(sys, "argv", lis.argv[1:]):          # the avb.stream argv
+                a = mod.parse_args()
+            self.assertEqual((a.pcm_fifo, a.fifo_idle, a.no_play, a.positions),
+                             ("/run/x/avb_pcm.fifo", float(avb_mod.STREAM_FIFO_IDLE_S), True,
+                              "0,1"))
             with mock.patch.object(sys, "argv", ["avb_listen.py"]):     # the script's defaults
                 a = mod.parse_args()
             self.assertEqual((a.iface, a.device, a.positions),
                              (t1_mod._subif(avb_mod.LISTEN_VLAN), avb_mod.LISTEN_DEVICE,
                               "0,1,2,3,4,5"))
+            self.assertEqual((a.pcm_fifo, a.fifo_idle), ("", 0.0))      # no second sink
+
+    def _run_main_into_fifo(self, positions, packets):
+        """Run the real script's main() with a fake AF_PACKET socket delivering `packets`
+        (whole Ethernet frames), --no-play --pcm-fifo. -> the PCM bytes a reader got."""
+        import contextlib
+        import io
+        spec = importlib.util.spec_from_file_location("avb_listen_main_test",
+                                                      REAL_LISTEN_SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        queue = list(packets)
+        opened = []
+
+        class FakeSock:
+            def __init__(self, *a):
+                opened.append(a)
+
+            def bind(self, addr): pass
+            def setsockopt(self, *a): pass
+            def settimeout(self, t): pass
+            def close(self): pass
+
+            def recv_into(self, buf):
+                if not queue:
+                    raise mod.socket.timeout()
+                d = queue.pop(0)
+                buf[:len(d)] = d
+                return len(d)
+
+        old = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        with tempfile.TemporaryDirectory() as d:
+            path = str(Path(d) / "pcm.fifo")
+            os.mkfifo(path)
+            rd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            try:
+                argv = ["avb_listen.py", "--iface", "end0.2", "--positions", positions,
+                        "--no-play", "--no-promisc", "--stats", "0", "--duration", "0.2",
+                        "--pcm-fifo", path]
+                with mock.patch.object(sys, "argv", argv), \
+                        mock.patch.object(mod.socket, "socket", FakeSock), \
+                        mock.patch.object(mod.socket, "AF_PACKET", 17, create=True), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    rc = mod.main()
+                got = b""
+                while True:
+                    try:
+                        b = os.read(rd, 65536)
+                    except BlockingIOError:
+                        break
+                    if not b:
+                        break
+                    got += b
+            finally:
+                os.close(rd)
+                for sig, h in old.items():
+                    signal.signal(sig, h)
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(opened), 1)
+        return got
+
+    def test_main_downmix_into_the_fifo_is_the_jack_downmix_with_clamping(self):
+        def frames(p0, p1, p2, p3):
+            return [[p0 + k, p1 - k, p2, p3, 7, 7] for k in range(64)]
+        pkts = [eth(DMAC_AMP, aaf(0, 0, frames(1000, -2000, 0, 0))),
+                eth(DMAC_AMP, aaf(1, 0, frames(20000, -20000, 30000, 30000))),
+                eth(DMAC_AMP, aaf(2, 0, frames(-20000, 20000, -32768, -32768))),
+                eth(DMAC_CRF, crf(0, 0)),                                   # not AAF: ignored
+                eth(DMAC_AMP, aaf(3, 0, silent(), sid=bytes.fromhex("91e0f000fe810002")))]
+        # positions 0,1: L = position 0, R = position 1, nothing else mixed in
+        got = array_h(self._run_main_into_fifo("0,1", pkts))
+        self.assertEqual(len(got), 3 * 64 * 2)              # 3 csm_amp packets, stereo
+        self.assertEqual(got[0:4], [1000, -2000, 1001, -2001])
+        self.assertEqual(got[128:132], [20000, -20000, 20001, -20001])
+        # positions 0..3: 2 and 3 are summed into BOTH channels at half gain, then clamped
+        got = array_h(self._run_main_into_fifo("0,1,2,3", pkts))
+        self.assertEqual(got[0:2], [1000, -2000])
+        self.assertEqual(got[128:132], [32767, 10000, 32767, 9999])     # 20000+15000+15000
+        self.assertEqual(got[256:260], [-32768, -12768, -32768, -12769])  # -20000-16384-16384
+        # position 3 alone: no L/R source, the single channel on both sides at half gain
+        got = array_h(self._run_main_into_fifo("3", pkts))
+        self.assertEqual(got[128:130], [15000, 15000])
+        self.assertEqual(got[0:2], [0, 0])
+
+    def test_fifo_sink_needs_a_reader_never_blocks_and_never_splits_a_chunk(self):
+        spec = importlib.util.spec_from_file_location("avb_listen_fifo_test",
+                                                      REAL_LISTEN_SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as d:
+            path = str(Path(d) / "pcm.fifo")
+            sink = mod.FifoSink(path, 16384, now=100.0)
+            self.assertEqual(sink.poll(100.0), 0.0)             # no pipe at all: stays closed
+            self.assertIsNone(sink.fd)
+            Path(path).write_bytes(b"")                         # a regular file is never used
+            self.assertEqual(sink.poll(101.0), 1.0)
+            self.assertIsNone(sink.fd)
+            os.unlink(path)
+            os.mkfifo(path)
+            sink.poll(101.1)
+            self.assertIsNone(sink.fd)                          # rate limit: not retried yet
+            self.assertEqual(sink.poll(104.0), 4.0)             # a pipe, but nobody reads it
+            self.assertIsNone(sink.fd)
+            sink.write(b"\x01" * 256, 104.0)                    # no reader: discarded, not queued
+            self.assertEqual((sink.bytes, sink.dropped), (0, 0))
+            rd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            try:
+                self.assertEqual(sink.poll(105.0), 0.0)         # reader there: opened
+                self.assertIsNotNone(sink.fd)
+                self.assertEqual(sink.opens, 1)
+                chunk = bytes(range(256))
+                sink.write(chunk, 105.0)
+                self.assertEqual(os.read(rd, 4096), chunk)
+                for _ in range(100_000):                        # reader stalls: fill the pipe
+                    sink.write(chunk, 105.0)
+                    if sink.dropped:
+                        break
+                self.assertEqual(sink.dropped, 1)               # dropped, did not block
+                self.assertEqual(sink.bytes % 256, 0)           # whole chunks only
+                got = 0
+                while True:
+                    try:
+                        b = os.read(rd, 65536)
+                    except BlockingIOError:
+                        break
+                    got += len(b)
+                self.assertEqual(got, sink.bytes - 256)
+            finally:
+                os.close(rd)
+            sink.write(chunk, 110.0)                            # reader gone: EPIPE -> closed
+            self.assertIsNone(sink.fd)
+            self.assertEqual(sink.poll(112.5), 2.5)             # idle clock restarted
+            sink.close()
 
 
 if __name__ == "__main__":

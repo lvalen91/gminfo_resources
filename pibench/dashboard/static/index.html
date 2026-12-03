@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pibench dashboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>pibench</h1>
+  <span id="summary" class="mono">-</span>
+  <span class="right"><label><input type="checkbox" id="auto-refresh" checked> auto-refresh 3s</label>
+  <button data-call="GET /api/status" data-out="ov-out" data-after="renderStatus">refresh</button></span>
+</header>
+
+<main>
+
+<section id="overview">
+  <h2>Status</h2>
+  <div id="dots" class="dots"></div>
+  <div class="row">
+    <button id="en-energize-btn" data-call="POST /api/lifecycle/energize" data-body="energize" data-out="ov-out">energize</button>
+    <label>wake cap s <input id="en-duration" type="number" min="1" step="1" placeholder="40" class="n"></label>
+    <label><input type="checkbox" id="en-wake" checked> wake if needed</label>
+    <button id="en-deenergize-btn" data-call="POST /api/lifecycle/deenergize" data-out="ov-out">deenergize</button>
+    <button data-call="POST /api/lifecycle/ack" data-out="ov-out">ack restart</button>
+    <button data-call="POST /api/radio/wake" data-body="wake" data-out="ov-out">radio wake</button>
+    <button data-call="GET /api/radio/wake" data-out="ov-out">wake status</button>
+  </div>
+  <div class="row">
+    <span>auto-restore:</span>
+    <button data-call="POST /api/lifecycle/auto-restore" data-body="arOn" data-out="ov-out">enable</button>
+    <button data-call="POST /api/lifecycle/auto-restore" data-body="arOff" data-out="ov-out">disable</button>
+    <button data-call="GET /api/lifecycle/auto-restore" data-out="ov-out">status</button>
+    <button data-call="DELETE /api/lifecycle/auto-restore/saved" data-out="ov-out">clear saved</button>
+    <button data-call="GET /api/resources" data-out="ov-out">resources</button>
+    <button data-call="GET /api/decode" data-out="ov-out">decoded signals</button>
+  </div>
+  <pre id="ov-out" class="out"></pre>
+</section>
+
+<section id="power">
+  <h2>Power mode / time / door / CAN</h2>
+  <div class="row">
+    <label>mode <select id="pm-mode"></select></label>
+    <label>period s <input id="pm-period" type="number" min="1" max="3600" placeholder="5" class="n"></label>
+    <button id="pm-start-btn" data-call="POST /api/power/repeat" data-body="powerRepeat" data-out="pw-out">start repeat</button>
+    <button id="pm-stop-btn" data-call="POST /api/power/repeat/stop" data-out="pw-out">stop repeat</button>
+    <button data-call="GET /api/power/repeat" data-out="pw-out">repeat status</button>
+    <button data-call="GET /api/power/modes" data-out="pw-out" data-after="fillModes">modes</button>
+  </div>
+  <div class="row">
+    <label>UTC <input id="ts-utc" placeholder="host time" class="w14"></label>
+    <label>local <input id="ts-local" placeholder="host tz / none" class="w14"></label>
+    <button data-call="POST /api/time/set" data-body="timeSet" data-out="pw-out">time.set</button>
+    <button data-call="GET /api/time" data-out="pw-out">time.status</button>
+    <button data-call="POST /api/time/stop" data-out="pw-out">time.stop</button>
+  </div>
+  <div class="row">
+    <label>door <select id="door-state"><option>open</option><option>closed</option></select></label>
+    <button data-call="POST /api/door" data-body="door" data-out="pw-out">send door</button>
+    <button data-call="GET /api/doors" data-out="pw-out">door states</button>
+    <span class="sep"></span>
+    <label>id <input id="cs-id" placeholder="284" class="w6"></label>
+    <label>data <input id="cs-data" placeholder="000000001000" class="w14"></label>
+    <label><input type="checkbox" id="cs-ext"> ext</label>
+    <button data-call="POST /api/can/cosend" data-body="cosend" data-out="pw-out">co-send</button>
+  </div>
+  <pre id="pw-out" class="out"></pre>
+</section>
+
+<section id="swc">
+  <h2>Steering-wheel buttons (0x526)</h2>
+  <div class="row">
+    <label>dwell s <input id="swc-dwell" type="number" min="0.02" max="1" step="0.01" placeholder="0.05" class="n"></label>
+    <button data-call="POST /api/buttons/mute/press" data-body="press" data-out="swc-out">mute</button>
+    <button data-call="POST /api/buttons/volume_down/press" data-body="press" data-out="swc-out">volume -</button>
+    <button data-call="POST /api/buttons/volume_up/press" data-body="press" data-out="swc-out">volume +</button>
+    <button data-call="POST /api/buttons/favorites_down/press" data-body="press" data-out="swc-out">favorites -</button>
+    <button data-call="POST /api/buttons/favorites_up/press" data-body="press" data-out="swc-out">favorites +</button>
+    <button data-call="POST /api/buttons/push_to_talk/press" data-body="press" data-out="swc-out">push to talk</button>
+    <button data-call="GET /api/buttons" data-out="swc-out">catalog</button>
+  </div>
+  <div class="row danger-row">
+    <label>hold s <input id="swc-hold" type="number" min="11" max="15" step="0.5" placeholder="12" class="n"></label>
+    <span class="danger-wrap" data-label="mute hold 12 s: VIP reset (radio restarts)">
+      <button class="danger" data-call="POST /api/buttons/mute/hold-reset" data-body="holdReset" data-out="swc-out">MUTE HOLD RESET</button>
+    </span>
+  </div>
+  <pre id="swc-out" class="out"></pre>
+</section>
+
+<section id="cal">
+  <h2>Calibration</h2>
+  <div class="row">
+    <input type="file" id="cal-file" accept=".gz,.zip,.bin,.csm">
+    <button id="cal-upload-btn">upload</button>
+    <span class="hint">single slot container (.csm.gz) or a .zip of a package</span>
+  </div>
+  <div class="row">
+    <label>target <select id="cal-target" class="w40"></select></label>
+    <button data-call="GET /api/cal/uploads" data-out="cal-out" data-after="fillUploads">reload list</button>
+    <button id="cal-delete-btn">delete upload</button>
+  </div>
+  <div class="row">
+    <label>or path on Pi <input id="cal-path" placeholder="/path/to/package_dir or file" class="w40"></label>
+    <label><input type="radio" name="cal-path-kind" value="package_dir" checked> dir</label>
+    <label><input type="radio" name="cal-path-kind" value="file"> file</label>
+    <label>slots <input id="cal-slots" placeholder="all" class="w10"></label>
+  </div>
+  <div class="row">
+    <button data-call="POST /api/cal/preview" data-body="calTarget" data-out="cal-out">preview (no bus)</button>
+    <button data-call="POST /api/cal/test" data-out="cal-out">test 613/614 link</button>
+    <button data-call="POST /api/cal/verify" data-body="calTarget" data-out="cal-out">verify F182</button>
+  </div>
+  <div class="row danger-row">
+    <span class="danger-wrap" data-label="persistent calibration flash write">
+      <button class="danger" data-call="POST /api/cal/write" data-body="calTarget" data-out="cal-out">CAL WRITE</button>
+    </span>
+    <span class="danger-wrap" data-label="clears ALL 14 calibration slots (RID 0249)">
+      <button class="danger" data-call="POST /api/cal/erase" data-out="cal-out">CAL ERASE</button>
+    </span>
+  </div>
+  <pre id="cal-out" class="out"></pre>
+</section>
+
+<section id="avb">
+  <h2>AVB / T1 audio</h2>
+  <div id="avb-live" class="mono small"></div>
+  <div id="avb-handoff" class="mono small"></div>
+  <div class="row">
+    <label>positions <input id="al-pos" placeholder="0-5" class="w10"></label>
+    <label>seconds <input id="al-sec" type="number" min="1" placeholder="unbounded" class="n"></label>
+    <label>device <input id="al-dev" placeholder="plughw:CARD=Headphones,DEV=0" class="w20"></label>
+    <button id="al-start-btn" data-call="POST /api/avb/listen/start" data-body="listen" data-out="avb-out">listen start</button>
+    <button id="al-stop-btn" data-call="POST /api/avb/listen/stop" data-out="avb-out">listen stop</button>
+    <button data-call="GET /api/avb/listen" data-out="avb-out" data-after="renderListen">listen status</button>
+  </div>
+  <div id="ab-live" class="mono small"></div>
+  <div class="row">
+    <label>positions <input id="ab-pos" placeholder="0,1" class="w10"></label>
+    <button id="ab-start-btn">browser audio start</button>
+    <button id="ab-stop-btn">browser audio stop</button>
+    <button data-call="GET /api/avb/stream" data-out="avb-out">browser audio status</button>
+    <span class="hint">plays in this browser; the Pi jack pauses while it runs and resumes after</span>
+  </div>
+  <div class="row">
+    <button data-call="GET /api/avb/streams" data-out="avb-out">stream table</button>
+    <label>snapshot s <input id="as-sec" type="number" min="1" max="60" placeholder="5" class="n"></label>
+    <button data-call="POST /api/avb/snapshot" data-body="snapshot" data-out="avb-out">snapshot + decode</button>
+    <label>capture id <input id="aa-cap" placeholder="t1c3" class="w6"></label>
+    <label>buckets <input id="aa-buckets" type="number" min="1" placeholder="0" class="n"></label>
+    <button data-call="POST /api/avb/analyze" data-body="analyze" data-out="avb-out">analyze capture</button>
+  </div>
+  <pre id="avb-out" class="out"></pre>
+</section>
+
+<section id="t1">
+  <h2>T1 link / captures</h2>
+  <div class="row">
+    <button data-call="GET /api/t1/status" data-out="t1-out">t1 status</button>
+    <label>vlan <input id="t1-vlan" type="number" min="1" max="4094" placeholder="5" class="n"></label>
+    <label>addr <input id="t1-addr" placeholder="optional ip/24" class="w10"></label>
+    <button data-call="POST /api/t1/vlan/up" data-body="vlanUp" data-out="t1-out">vlan up</button>
+    <label><input type="checkbox" id="t1-remove"> remove</label>
+    <button data-call="POST /api/t1/vlan/down" data-body="vlanDown" data-out="t1-out">vlan down</button>
+  </div>
+  <div class="row">
+    <label>seconds <input id="cap-sec" type="number" min="1" placeholder="30" class="n"></label>
+    <label>maxpkts <input id="cap-max" type="number" min="1" class="n"></label>
+    <label>vlan <input id="cap-vlan" type="number" min="1" max="4094" placeholder="all" class="n"></label>
+    <label>filter <input id="cap-filter" placeholder="arp or icmp" class="w14"></label>
+    <button data-call="POST /api/t1/capture/start" data-body="capStart" data-out="t1-out">capture start</button>
+    <button data-call="POST /api/t1/capture/stop" data-body="capStopAll" data-out="t1-out">stop all</button>
+    <button data-call="GET /api/t1/captures" data-out="t1-out" data-after="renderCaptures">capture status</button>
+    <button data-call="GET /api/t1/capture-files" data-out="t1-out" data-after="renderCaptureFiles">files on disk</button>
+  </div>
+  <table id="cap-table" class="tbl"></table>
+  <pre id="t1-out" class="out"></pre>
+</section>
+
+<section id="uart">
+  <h2>VIP UART (RX-only)</h2>
+  <div class="row">
+    <label><input type="checkbox" id="uart-poll" checked> poll 1.5s</label>
+    <label><input type="checkbox" id="uart-follow" checked> follow</label>
+    <label>filter <input id="uart-filter" placeholder="substring" class="w14"></label>
+    <button id="uart-clear">clear view</button>
+    <button data-call="GET /api/uart/status" data-out="uart-out">uart status</button>
+    <span id="uart-info" class="mono small"></span>
+  </div>
+  <pre id="uart-log" class="log"></pre>
+  <pre id="uart-out" class="out"></pre>
+</section>
+
+<section id="service">
+  <h2>ELK / ECU / factory reset / adb</h2>
+  <div class="row">
+    <button data-call="GET /api/elk/probe" data-out="svc-out">elk probe</button>
+    <button data-call="POST /api/elk/check" data-out="svc-out">elk check</button>
+    <button data-call="POST /api/factory-reset/test" data-out="svc-out">factory reset dry run</button>
+    <button data-call="GET /api/adb/devices" data-out="svc-out">adb devices</button>
+    <button data-call="POST /api/adb/tcp-enable" data-out="svc-out">adb tcp enable (over T1)</button>
+  </div>
+  <div class="row danger-row">
+    <span class="danger-wrap" data-label="reboots the SoC into ELK">
+      <button class="danger" data-call="POST /api/elk/enter" data-out="svc-out">ELK ENTER</button>
+    </span>
+    <span class="danger-wrap" data-label="UDS ECUReset: VIP reboots, SoC drops">
+      <button class="danger" data-call="POST /api/ecu/reset" data-out="svc-out">ECU RESET</button>
+    </span>
+  </div>
+  <div class="row danger-row irreversible">
+    <span class="danger-wrap" data-label="IRREVERSIBLE: full AAOS user-data wipe (RID 0247)" data-phrase="FACTORY RESET">
+      <button class="danger" data-call="POST /api/factory-reset" data-out="svc-out">FACTORY RESET</button>
+    </span>
+  </div>
+  <pre id="svc-out" class="out"></pre>
+</section>
+
+<section id="plug">
+  <h2>Bench 12V plug</h2>
+  <div class="row">
+    <button data-call="GET /api/plug" data-out="plug-out" data-after="renderPlug">read</button>
+    <button id="plug-on-btn" data-call="POST /api/plug/on" data-out="plug-out">on</button>
+  </div>
+  <div class="row danger-row">
+    <span class="danger-wrap" data-label="hard-cuts 12V to the radio">
+      <button class="danger" data-call="POST /api/plug/off" data-out="plug-out">PLUG OFF</button>
+    </span>
+    <span class="danger-wrap" data-label="may cut 12V">
+      <button class="danger" data-call="POST /api/plug/toggle" data-out="plug-out">PLUG TOGGLE</button>
+    </span>
+    <label>delay s <input id="plug-delay" type="number" min="1" placeholder="5" class="n"></label>
+    <span class="danger-wrap" data-label="off, wait, on">
+      <button class="danger" data-call="POST /api/plug/cycle" data-body="plugCycle" data-out="plug-out">PLUG CYCLE</button>
+    </span>
+  </div>
+  <pre id="plug-out" class="out"></pre>
+</section>
+
+</main>
+<script src="pcm-ring.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -26,12 +26,21 @@ this script as `avb.listen.start` / `avb.listen.status` / `avb.listen.stop`
 (pibench/core/coordinators/avb.py), no sudo. Run by hand, sudo is needed only where the
 calling user lacks the capability or the group.
 
-Exit status: 0 after --duration or SIGINT/SIGTERM; 1 if aplay exited or closed its pipe.
+Second, optional sink (--pcm-fifo PATH): the same stereo S16_LE 48 kHz downmix is also
+written to an existing named pipe for another local process to read (the pibench dashboard
+relays it to a browser; the daemon starts that as `avb.stream.*` with --no-play). Same latency
+bound as the aplay pipe: F_SETPIPE_SZ, non-blocking 256-byte writes (<= PIPE_BUF, so each
+chunk is written whole or not at all), a chunk that does not fit is dropped and counted. The
+pipe is opened only while a reader has it open; when the reader closes, the script goes back
+to waiting for one, and with --fifo-idle N it exits after N seconds without a reader.
+
+Exit status: 0 after --duration, SIGINT/SIGTERM or --fifo-idle; 1 if aplay exited or closed
+its pipe.
 
 Usage:
   [sudo] python3 avb_listen.py [--iface end0.2] [--positions 0,1,2,3,4,5]
        [--device plughw:CARD=Headphones,DEV=0] [--stats 2] [--duration 0]
-       [--no-promisc] [--no-play]
+       [--no-promisc] [--no-play] [--pcm-fifo PATH] [--fifo-idle 0]
 """
 
 import argparse
@@ -40,6 +49,7 @@ import fcntl
 import os
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -77,6 +87,12 @@ def parse_args():
                     help="exit after N seconds (0 = run until signalled)")
     ap.add_argument("--no-play", action="store_true",
                     help="decode and count only, do not start aplay")
+    ap.add_argument("--pcm-fifo", default="",
+                    help="also write the stereo S16_LE 48 kHz downmix to this existing named "
+                         "pipe (non-blocking; chunks are dropped while its reader is slow)")
+    ap.add_argument("--fifo-idle", type=float, default=0.0,
+                    help="with --pcm-fifo: exit after N seconds with no reader on the pipe "
+                         "(0 = never)")
     return ap.parse_args()
 
 
@@ -92,6 +108,61 @@ class Stats:
         self.dropped = 0       # chunks dropped because pipe was full
         self.underruns = 0     # aplay "underrun" reports
         self.peak = None       # per output channel peak |sample| this interval
+
+
+class FifoSink:
+    """Named-pipe PCM sink. Open only while a reader has the pipe open; never blocks."""
+
+    RETRY_S = 0.25              # how often to look for a reader
+
+    def __init__(self, path, pipe_bytes, now):
+        self.path, self.pipe_bytes = path, pipe_bytes
+        self.fd = None
+        self.bytes = 0          # PCM bytes accepted by the pipe
+        self.dropped = 0        # chunks dropped because the pipe was full
+        self.opens = 0          # times a reader appeared
+        self.idle_since = now   # when the pipe last had no reader; None while open
+        self._next_try = now
+
+    def poll(self, now):
+        """Open the pipe if a reader is there (rate-limited). -> seconds without a reader."""
+        if self.fd is None and now >= self._next_try:
+            self._next_try = now + self.RETRY_S
+            try:
+                fd = os.open(self.path, os.O_WRONLY | os.O_NONBLOCK)
+            except OSError:     # ENXIO: no reader; ENOENT: no pipe
+                fd = None
+            if fd is not None and not stat.S_ISFIFO(os.fstat(fd).st_mode):
+                os.close(fd)    # never write PCM into something that is not a pipe
+                fd = None
+            if fd is not None:
+                try:
+                    fcntl.fcntl(fd, F_SETPIPE_SZ, self.pipe_bytes)
+                except OSError:
+                    pass
+                self.fd, self.idle_since = fd, None
+                self.opens += 1
+        return 0.0 if self.idle_since is None else now - self.idle_since
+
+    def write(self, data, now):
+        if self.fd is None:
+            return
+        try:
+            os.write(self.fd, data)     # <= PIPE_BUF: whole chunk or EAGAIN, never partial
+            self.bytes += len(data)
+        except BlockingIOError:
+            self.dropped += 1
+        except OSError:                 # EPIPE: the reader closed
+            self.close(now)
+
+    def close(self, now=None):
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fd = None
+            self.idle_since = now
 
 
 def rss_kb():
@@ -177,12 +248,14 @@ def main():
         threading.Thread(target=drain_err, daemon=True).start()
 
     print(f"[avb_listen] iface={a.iface} tagged={tagged} stream={a.stream_id} "
-          f"positions={positions} device={a.device if aplay else '(none)'}",
+          f"positions={positions} device={a.device if aplay else '(none)'}"
+          + (f" pcm_fifo={a.pcm_fifo}" if a.pcm_fifo else ""),
           file=sys.stderr, flush=True)
 
     t0 = time.monotonic()
     t_last = t0
-    last = dict(rx=0, matched=0, bytes_out=0)
+    last = dict(rx=0, matched=0, bytes_out=0, fifo=0)
+    fifo = FifoSink(a.pcm_fifo, a.pipe_bytes, t0) if a.pcm_fifo else None
     cpu0 = os.times()
     prev_seq = None
     rc = 0
@@ -192,6 +265,10 @@ def main():
     while not stop.is_set():
         now = time.monotonic()
         if a.duration and now - t0 >= a.duration:
+            break
+        if fifo is not None and fifo.poll(now) >= a.fifo_idle > 0:
+            print(f"[avb_listen] no reader on {a.pcm_fifo} for {a.fifo_idle:g}s",
+                  file=sys.stderr, flush=True)
             break
         if a.stats and now - t_last >= a.stats:
             dt = now - t_last
@@ -204,9 +281,13 @@ def main():
                   f"tot_match={st.matched} other={st.other} badlen={st.bad_len} "
                   f"seq_gaps={st.seq_gaps} seq_lost={st.seq_lost} "
                   f"dropped_chunks={st.dropped} underruns={st.underruns} "
-                  f"peak={st.peak} cpu={cpu_pct:4.1f}% rss={rss_kb()}kB",
+                  f"peak={st.peak} cpu={cpu_pct:4.1f}% rss={rss_kb()}kB"
+                  + (f" fifo_B/s={(fifo.bytes - last['fifo']) / dt:8.0f} "
+                     f"fifo_dropped={fifo.dropped} fifo_open={int(fifo.fd is not None)}"
+                     if fifo is not None else ""),
                   file=sys.stderr, flush=True)
-            last = dict(rx=st.rx, matched=st.matched, bytes_out=st.bytes_out)
+            last = dict(rx=st.rx, matched=st.matched, bytes_out=st.bytes_out,
+                        fifo=fifo.bytes if fifo is not None else 0)
             st.peak = [0] * len(positions)
             t_last = now
         if aplay is not None and aplay.poll() is not None:
@@ -270,8 +351,12 @@ def main():
         out[0::2] = array.array("h", left)
         out[1::2] = array.array("h", right)
 
+        if out_fd is None and fifo is None:
+            continue
+        data = out.tobytes()            # 256 B for stereo, < PIPE_BUF -> atomic
+        if fifo is not None:
+            fifo.write(data, now)
         if out_fd is not None:
-            data = out.tobytes()        # 256 B for stereo, < PIPE_BUF -> atomic
             try:
                 os.write(out_fd, data)
                 st.bytes_out += len(data)
@@ -283,6 +368,8 @@ def main():
                 break
 
     sock.close()
+    if fifo is not None:
+        fifo.close()
     if aplay is not None:
         try:
             aplay.stdin.close()
@@ -296,7 +383,8 @@ def main():
     print(f"[avb_listen] exit after {el:.1f}s rx={st.rx} matched={st.matched} "
           f"other={st.other} badlen={st.bad_len} seq_gaps={st.seq_gaps} "
           f"seq_lost={st.seq_lost} bytes_out={st.bytes_out} "
-          f"dropped_chunks={st.dropped} underruns={st.underruns}",
+          f"dropped_chunks={st.dropped} underruns={st.underruns}"
+          + (f" fifo_bytes={fifo.bytes} fifo_dropped={fifo.dropped}" if fifo is not None else ""),
           file=sys.stderr, flush=True)
     return rc
 

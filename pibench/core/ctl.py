@@ -45,6 +45,8 @@
   python -m pibench.core.ctl avb.listen.start positions=0,1 seconds=60 device=plughw:CARD=Headphones,DEV=0   # also vlan=|iface=, stats=, buffer_us=, pipe_bytes=, play=false
   python -m pibench.core.ctl avb.listen.status          # running? + last stats: rates, per-position peaks, underruns, dropped chunks
   python -m pibench.core.ctl avb.listen.stop            # SIGINT, waits for the script and aplay to exit, returns the final totals
+  python -m pibench.core.ctl avb.stream.start positions=0,1   # same script, no aplay: stereo S16_LE 48 kHz downmix into the named pipe in the reply (stream.fifo); the dashboard's browser audio uses this. A running avb.listen is stopped first and restarted when the stream ends (status key handoff)
+  python -m pibench.core.ctl avb.stream.status          # running? + stats (fifo_bytes_per_s, fifo_dropped, fifo_open); avb.stream.stop ends it
   python -m pibench.core.ctl uart.status                # RX-only VIP console reader: device, counters
   python -m pibench.core.ctl uart.tail n=40             # last N captured VIP console lines
   python -m pibench.core.ctl plug.read                  # bench 12V Matter plug: on/off (chip-tool, slow)

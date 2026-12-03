@@ -310,7 +310,8 @@ class Daemon:
         if op.startswith("avb."):
             # IEEE 1722 AVTP decode of T1 VLAN 2 captures. Receive/analyze only: reads pcaps,
             # and avb.snapshot captures through the T1 coordinator above. avb.listen.* supervises
-            # the receive-only avb_listen.py child (csm_amp -> the Pi's 3.5 mm jack).
+            # the receive-only avb_listen.py child (csm_amp -> the Pi's 3.5 mm jack);
+            # avb.stream.* a second one writing the downmix to a local named pipe.
             return await self.coordinators["avb"].handle(op, req)
         # ----- bench 12V plug (Matter / chip-tool). Independent of energized / radio state: it is
         # the recovery for an unresponsive radio, so the destructive ops need ONLY a confirm. ---

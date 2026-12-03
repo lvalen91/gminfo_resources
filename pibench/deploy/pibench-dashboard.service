@@ -1,0 +1,29 @@
+[Unit]
+Description=pibench dashboard (browser UI over the core daemon's IPC; owns no hardware)
+After=pibench-core.service network-online.target
+Wants=pibench-core.service
+# A client of the core like pibench-web: it reports 503 until the core's socket is up, and a
+# dashboard restart never affects can0 ownership. Bound to the LAN (0.0.0.0) by the owner's own
+# choice -- this UI has destructive buttons (factory reset, ECU reset, ELK entry, plug cycle...)
+# and NO authentication, so anyone on the LAN can reach it. Revert PIBENCH_DASHBOARD_HOST to
+# 127.0.0.1 and reach it via `ssh -L 8090:127.0.0.1:8090 <pi>` instead if that stops being OK.
+
+[Service]
+Type=exec
+# __PIBENCH_USER__ is substituted at install time (deploy/install-units.sh --user NAME). It must
+# be the core's user: the core socket is 0750 in /run/pibench, and pcap downloads read the core's
+# 0600 capture files.
+User=__PIBENCH_USER__
+Environment=PYTHONUNBUFFERED=1
+Environment=PIBENCH_SOCKET=/run/pibench/core.sock
+Environment=PIBENCH_DASHBOARD_HOST=0.0.0.0
+Environment=PIBENCH_DASHBOARD_PORT=8090
+# Calibration uploads: <PIBENCH_STATE_DIR>/uploads/<id>/ (override with PIBENCH_UPLOAD_DIR).
+Environment=PIBENCH_STATE_DIR=/var/lib/pibench
+Environment=PYTHONPATH=/opt/pibench/src
+ExecStart=/opt/pibench/venv/bin/python -m pibench.dashboard
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

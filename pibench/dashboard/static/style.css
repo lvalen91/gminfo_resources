@@ -1,0 +1,69 @@
+/* Grayscale only. The ONE accent (--ok) is used solely as a status indicator: .dot.on, and
+   .live on a button whose action already matches the backend's current state (so clicking it
+   again would be a no-op/restart rather than a real change). */
+:root {
+  --bg: #fff; --fg: #111; --mid: #666; --line: #bbb; --soft: #f2f2f2; --pre: #f7f7f7;
+  --ok: #1f9d55;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 13px/1.4 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 14px;
+  border-bottom: 2px solid var(--fg); position: sticky; top: 0; background: var(--bg); z-index: 2; }
+header h1 { font-size: 16px; margin: 0; }
+header .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(560px, 100%), 1fr)); gap: 12px;
+  padding: 12px; }
+section { border: 1px solid var(--line); padding: 8px 10px; min-width: 0; }
+section h2 { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .05em;
+  border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+#uart { grid-column: 1 / -1; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 5px 0; }
+.sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+.mono, pre, input, select { font-family: ui-monospace, Menlo, Consolas, monospace; }
+.small { font-size: 11px; color: var(--mid); }
+.hint { color: var(--mid); font-size: 11px; }
+input, select { font-size: 12px; padding: 2px 4px; border: 1px solid var(--line); background: #fff; color: var(--fg); }
+input.n { width: 6em; } .w6 { width: 6em; } .w10 { width: 10em; } .w14 { width: 14em; }
+.w20 { width: min(20em, 70vw); } .w40 { width: min(32em, 70vw); }
+button { font: inherit; font-size: 12px; padding: 3px 9px; border: 1px solid var(--fg);
+  background: var(--soft); color: var(--fg); cursor: pointer; }
+button:hover:not(:disabled) { background: #ddd; }
+button:disabled { color: #aaa; border-color: #ccc; cursor: not-allowed; }
+button.busy { background: #ddd; font-style: italic; }
+button.live { box-shadow: inset 0 0 0 2px var(--ok); }
+button.live::after { content: " \2713"; color: var(--ok); }
+pre.out { background: var(--pre); border: 1px solid var(--line); padding: 6px; margin: 6px 0 0;
+  max-height: 260px; overflow: auto; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
+pre.out:empty { display: none; }
+pre.out.err { border: 2px solid var(--fg); font-weight: bold; }
+pre.log { background: #111; color: #ddd; height: 380px; overflow: auto; margin: 6px 0 0;
+  padding: 6px; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
+
+/* status dots: grey = off/unknown, hollow = false, accent = good/on */
+.dots { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 8px; }
+.dot { display: inline-flex; align-items: center; gap: 5px; }
+.dot::before { content: ""; width: 10px; height: 10px; border-radius: 50%;
+  border: 1px solid var(--mid); background: transparent; }
+.dot.on::before { background: var(--ok); border-color: var(--ok); }
+.dot.unk::before { background: #ccc; border-color: #ccc; }
+.dot.off { font-weight: bold; }
+.dot .v { color: var(--mid); font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
+
+/* destructive: heavy black border, hatched background, monochrome warning glyph */
+.danger-row { border: 2px dashed var(--fg); padding: 6px; }
+.danger-wrap { display: inline-flex; flex-wrap: wrap; align-items: center; max-width: 100%; gap: 5px; padding: 3px 6px;
+  border: 1px solid var(--fg);
+  background: repeating-linear-gradient(45deg, #fff 0 6px, #eee 6px 12px); }
+.danger-wrap .desc { font-size: 11px; }
+.danger-wrap input.phrase { width: 11em; }
+button.danger { border: 2px solid var(--fg); background: #fff; font-weight: bold; }
+button.danger::before { content: "\26A0  "; }
+button.danger.armed { background: var(--fg); color: #fff; }
+.irreversible { border: 4px double var(--fg); }
+.irreversible .desc { font-weight: bold; text-transform: uppercase; }
+
+table.tbl { border-collapse: collapse; width: 100%; margin-top: 6px; font-size: 11px; }
+table.tbl th, table.tbl td { border: 1px solid var(--line); padding: 2px 5px; text-align: left; }
+table.tbl th { background: var(--soft); }
+a { color: var(--fg); }

@@ -31,6 +31,28 @@ This is a live vehicle network, so everything here is receive / analyze / local 
     (750 packets/s; 21-59 % of one Pi 4 core in bench runs) that
     must not share the event loop / GIL with the can0 keepalive. The interface is guarded by
     the T1 coordinator's _guard_iface(); the argv is exec'd, never a shell, never sudo.
+  * avb.stream.* supervises a second run of the same script with --no-play
+    --pcm-fifo: the stereo downmix goes into a named pipe next to the daemon socket instead of
+    aplay, for the dashboard to relay to a browser. The daemon only creates the pipe (mkfifo)
+    and never opens it: PCM flows child -> pipe -> dashboard, not through this event loop or
+    the IPC socket. The child exits by itself after STREAM_FIFO_IDLE_S without a reader.
+  * The two children are mutually exclusive (each is a full decode loop on the same AVTP
+    traffic; 54 % + 30 % of one Pi 4 core measured with both running). The jack is the
+    default; a PCM stream takes over from it and hands back (the "handoff", see
+    AvbCoordinator._stream_start):
+      - avb.stream.start stops a running jack listener through the avb.listen.stop path and
+        records its start arguments;
+      - when the stream child is gone, however it ended (avb.stream.stop, its own
+        --fifo-idle / --duration exit, a crash, a failed start: all seen by _watch_listener),
+        the jack listener is started again from that record after HANDOFF_RESTORE_DELAY_S.
+        A new avb.stream.start inside that delay keeps the jack paused (no stop/start of
+        aplay per browser reconnect);
+      - only a listener stopped by the handoff is restored. avb.listen.stop drops the record
+        (also while the stream runs or the restore is pending), so does a listener start;
+      - avb.listen.start while a stream runs is refused (stream_active); the stream is never
+        interrupted by a jack request;
+      - the outcome of the last restore (ok / error) is in the `handoff` object of
+        avb.listen.status and avb.stream.status.
   * avb.analyze reads an existing pcap, read-only. A `file=` path must be an existing regular
     .pcap inside the T1 capture directory (symlinks resolved); a `capture=` id is looked up
     in the T1 coordinator's own capture table and must not still be running.
@@ -64,12 +86,25 @@ Ops (all args arrive over IPC, usually as strings from ctl.py key=value):
                      start the csm_amp -> jack listener (default end0.2, positions 0..5, the
                      Headphones card, unbounded). One listener at a time: refused, with the
                      running listener's view, while one is running (as t1.capture.start
-                     refuses at its cap; nothing is restarted implicitly)
+                     refuses at its cap). Refused with stream_active while an avb.stream
+                     runs
   avb.listen.status  running or not + the listener's last periodic stats (rates, totals,
                      per-position peak of the last interval and since start, underruns,
-                     dropped chunks)
+                     dropped chunks); `handoff`: jack paused for a stream / restore pending /
+                     the last restore's result
   avb.listen.stop    SIGINT, wait for the script and its aplay to exit, report the final totals
-                     (ok with running=false when nothing is running)
+                     (ok with running=false when nothing is running). Also cancels a pending
+                     handoff restore: the jack then stays off after the stream ends
+  avb.stream.start   [vlan=<id> | iface=<T1 iface>] [positions=<0-based comma list>]
+                     [seconds=<1..86400>] [stats=<1..60>] [pipe_bytes=<4096..1048576>]
+                     start the csm_amp -> named pipe PCM stream (default end0.2, positions 0,1;
+                     S16_LE 48 kHz stereo, same downmix as the jack listener). The reply's
+                     stream.fifo is the pipe to read. One stream at a time. A running jack
+                     listener is stopped first and restarted with the same arguments when
+                     the stream ends (reply / status key `handoff`)
+  avb.stream.status  as avb.listen.status, for the stream (stats add fifo_bytes_per_s,
+                     fifo_dropped, fifo_open)
+  avb.stream.stop    as avb.listen.stop, for the stream
 """
 from __future__ import annotations
 
@@ -172,6 +207,17 @@ LISTEN_STOP_WAIT_S = 6.0         # SIGINT grace before SIGKILL (script: <= 0.5 s
                                  # + <= 3 s aplay wait)
 LISTEN_DRAIN_S = 1.0             # output still readable after the script exited
 LISTEN_GROUP_WAIT_S = 1.0        # for the rest of the process group (aplay) to be gone
+# ----- avb.stream.* (the same script, PCM into a named pipe instead of aplay) -----------------
+STREAM_POSITIONS = (0, 1)        # default: the media stereo pair
+STREAM_FIFO_IDLE_S = 15          # the child exits after this long with no reader on the pipe
+# ----- jack <-> stream handoff ----------------------------------------------------------------
+# After the stream child is gone, wait this long before the jack listener is started again. A
+# stream that comes back inside the delay (browser reconnect, the dashboard's stop + start of
+# a stale stream) leaves the jack paused, so aplay is not stopped and started per reconnect.
+HANDOFF_RESTORE_DELAY_S = 2.0
+# The avb.listen.start arguments a handoff records (everything _plan_listen reads).
+_LISTEN_ARG_KEYS = ("stream", "vlan", "iface", "positions", "device", "seconds", "stats",
+                    "buffer_us", "pipe_bytes", "play")
 # An ALSA PCM name as ONE argv element of aplay -D: no leading '-', no whitespace / shell
 # metacharacters (the argv is exec'd, so this only keeps junk out of aplay's parser and logs).
 _ALSA_DEV_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_:=,.-]{0,63}$")
@@ -189,10 +235,12 @@ _STAT_KEYS = {"t": "t_s", "rx/s": "rx_per_s", "match/s": "match_per_s",
               "out_B/s": "out_bytes_per_s", "tot_match": "matched", "other": "other",
               "badlen": "bad_len", "seq_gaps": "seq_gaps", "seq_lost": "seq_lost",
               "dropped_chunks": "dropped_chunks", "underruns": "underruns",
-              "cpu": "cpu_pct", "rss": "rss_kb"}
+              "cpu": "cpu_pct", "rss": "rss_kb", "fifo_B/s": "fifo_bytes_per_s",
+              "fifo_dropped": "fifo_dropped", "fifo_open": "fifo_open"}
 _FINAL_KEYS = {"rx": "rx", "matched": "matched", "other": "other", "badlen": "bad_len",
                "seq_gaps": "seq_gaps", "seq_lost": "seq_lost", "bytes_out": "bytes_out",
-               "dropped_chunks": "dropped_chunks", "underruns": "underruns"}
+               "dropped_chunks": "dropped_chunks", "underruns": "underruns",
+               "fifo_bytes": "fifo_bytes", "fifo_dropped": "fifo_dropped"}
 
 
 class PcapError(ValueError):
@@ -707,13 +755,39 @@ def _listen_script() -> str:
     return str(Path(__file__).resolve().parents[3] / "tools" / "bench" / "avb_listen.py")
 
 
+def _stream_fifo() -> str:
+    """The avb.stream named pipe: PIBENCH_AVB_PCM_FIFO, else avb_pcm.fifo next to the daemon
+    socket (the unit's RuntimeDirectory, 0750, service user only)."""
+    env = os.environ.get("PIBENCH_AVB_PCM_FIFO")
+    if env:
+        return env
+    sock = os.environ.get("PIBENCH_SOCKET", "/run/pibench/core.sock")
+    return str(Path(sock).parent / "avb_pcm.fifo")
+
+
+def _ensure_fifo(path: str) -> str | None:
+    """Create the named pipe if it is missing (0600). -> an error string, or None when a pipe
+    is there. Never opens it."""
+    if not os.path.lexists(path):
+        try:
+            os.mkfifo(path, 0o600)
+        except OSError as e:
+            return f"cannot create the PCM pipe {path} ({type(e).__name__}: {e})"
+        return None
+    # is_fifo() follows a symlink; a link is refused outright so the pipe is the path itself
+    if os.path.islink(path) or not Path(path).is_fifo():
+        return f"{path} exists and is not a named pipe"
+    return None
+
+
 class _Listener:
     """One supervised avb_listen.py run and what its output said."""
 
     def __init__(self, iface: str, positions: list[int], device: str, play: bool,
-                 bounds: dict, argv: list[str]):
+                 bounds: dict, argv: list[str], fifo: str | None = None):
         self.iface, self.positions, self.device, self.play = iface, positions, device, play
-        self.bounds, self.argv = bounds, argv
+        self.bounds, self.argv, self.fifo = bounds, argv, fifo
+        self.req: dict = {}                     # the start arguments, as given (for a handoff)
         self.proc = None
         self.pid: int | None = None
         self.started = time.time()
@@ -771,7 +845,14 @@ class _Listener:
                            "peak_max": self.peak_max[i], "label": labels.get(str(p))}
                           for i, p in enumerate(self.positions)],
                 "final": self.final, "group": self.group, "error": self.error,
-                "argv": self.argv, "tail": list(self.tail)[-6:]}
+                "argv": self.argv, "tail": list(self.tail)[-6:],
+                **({"fifo": self.fifo, "format": "S16_LE", "rate": 48000, "channels": 2}
+                   if self.fifo else {})}
+
+
+# slot attribute -> (reply key, op prefix, what an error message calls it)
+_SLOTS = {"listener": ("listener", "avb.listen", "listener"),
+          "streamer": ("stream", "avb.stream", "PCM stream")}
 
 
 class AvbCoordinator(Coordinator):
@@ -781,20 +862,38 @@ class AvbCoordinator(Coordinator):
         super().__init__(state)
         self.t1 = t1            # the T1Coordinator: capture ids + the snapshot capture
         self.listener: _Listener | None = None      # the current / most recent listener
+        self.streamer: _Listener | None = None      # the current / most recent avb.stream run
+        # Jack <-> stream handoff. _handoff is set only by _stream_start, when IT stopped a
+        # running jack listener: {"req": that listener's start arguments, "since", "positions",
+        # "device", "pid"}. It is what gets restored; nothing else ever is.
+        self._handoff: dict | None = None
+        self._restore_task: asyncio.Task | None = None  # the pending (delayed) restore
+        self._last_restore: dict | None = None      # outcome of the last restore / why none
+        self._closing = False
+        # One start / stop / restore at a time: each of them awaits (child exit, start grace),
+        # and the handoff decisions must not interleave with another op's.
+        self._lock = asyncio.Lock()
 
     def describe(self) -> str:
         return ("IEEE 1722 AVTP decode of T1 VLAN 2 captures (avb.streams / avb.analyze / "
                 "avb.snapshot): AAF per-position activity, clock-reference and gPTP timing; "
                 "receive/analyze only, never transmits, captures only through t1.capture.*. "
                 "avb.listen.start / .status / .stop: one supervised receive-only "
-                "avb_listen.py child playing csm_amp out the local 3.5 mm jack")
+                "avb_listen.py child playing csm_amp out the local 3.5 mm jack. "
+                "avb.stream.start / .status / .stop: a second such child writing the stereo "
+                "downmix into a local named pipe (read by the dashboard's browser relay). "
+                "The two are mutually exclusive: a stream pauses a running jack listener and "
+                "the jack is restored when the stream ends")
 
     async def handle(self, op: str, req: dict | None = None) -> dict:
         req = req or {}
         fn = {"avb.streams": self._streams, "avb.analyze": self._analyze,
               "avb.snapshot": self._snapshot, "avb.listen.start": self._listen_start,
               "avb.listen.status": self._listen_status,
-              "avb.listen.stop": self._listen_stop}.get(op)
+              "avb.listen.stop": self._listen_stop,
+              "avb.stream.start": self._stream_start,
+              "avb.stream.status": self._stream_status,
+              "avb.stream.stop": self._stream_stop}.get(op)
         if fn is None:
             return {"ok": False, "error": f"avb has no op {op!r}"}
         try:
@@ -928,11 +1027,17 @@ class AvbCoordinator(Coordinator):
             return True
         return True
 
-    def _plan_listen(self, req: dict) -> _Listener:
-        """Validate an avb.listen.start request. No I/O; raises T1Refused."""
+    def _plan_listen(self, req: dict, fifo: str | None = None) -> _Listener:
+        """Validate an avb.listen.start request (fifo=None) or an avb.stream.start request
+        (fifo = the named pipe: no aplay, PCM into the pipe). No I/O; raises T1Refused."""
+        if fifo is not None:
+            for k in ("device", "play", "buffer_us"):
+                if req.get(k) not in (None, ""):
+                    raise T1Refused(f"avb.stream.start takes no {k}= (it does not play on the "
+                                    "Pi; use avb.listen.start for the jack)")
         stream = self._options({"stream": req.get("stream")})["stream"]
         if stream is not None and stream != LISTEN_STREAM:
-            raise T1Refused(f"avb.listen plays only csm_amp ({LISTEN_STREAM}): the listener "
+            raise T1Refused(f"avb.listen / avb.stream decode only csm_amp ({LISTEN_STREAM}): the listener "
                             f"decodes the {LISTEN_CHANNELS}-position payload")
         vlan = _int_arg(req, "vlan", t1_mod.VLAN_MIN, t1_mod.VLAN_MAX)
         if vlan is not None and req.get("iface"):
@@ -941,7 +1046,7 @@ class AvbCoordinator(Coordinator):
                                     else t1_mod._subif(LISTEN_VLAN if vlan is None else vlan))
         raw = req.get("positions")
         if raw is None or str(raw).strip() == "":
-            positions = list(range(LISTEN_CHANNELS))
+            positions = list(range(LISTEN_CHANNELS)) if fifo is None else list(STREAM_POSITIONS)
         else:
             try:
                 positions = sorted({int(p.strip(), 10) for p in str(raw).split(",")
@@ -961,6 +1066,8 @@ class AvbCoordinator(Coordinator):
         pipe_bytes = _int_arg(req, "pipe_bytes", 4096, 1 << 20)
         play = req.get("play")
         play = True if play is None or str(play).strip() == "" else _truthy(play)
+        if fifo is not None:
+            play = False
         # Each value is its own argv element: no shell, nothing to escape, no sudo.
         argv = [sys.executable, _listen_script(), "--iface", iface,
                 "--stream-id", LISTEN_STREAM,
@@ -974,37 +1081,164 @@ class AvbCoordinator(Coordinator):
             argv += ["--pipe-bytes", str(pipe_bytes)]
         if not play:
             argv.append("--no-play")
-        return _Listener(iface, positions, device, play,
-                         {"seconds": seconds, "stats_s": stats, "buffer_us": buffer_us,
-                          "pipe_bytes": pipe_bytes}, argv)
+        if fifo is not None:
+            argv += ["--pcm-fifo", fifo, "--fifo-idle", str(STREAM_FIFO_IDLE_S)]
+        lis = _Listener(iface, positions, device, play,
+                        {"seconds": seconds, "stats_s": stats, "buffer_us": buffer_us,
+                         "pipe_bytes": pipe_bytes}, argv, fifo)
+        lis.req = {k: req[k] for k in _LISTEN_ARG_KEYS if req.get(k) not in (None, "")}
+        return lis
+
+    # ----- jack <-> stream handoff --------------------------------------------------------
+    def _running(self, slot: str) -> bool:
+        lis = getattr(self, slot)
+        return lis is not None and lis.state == "running"
+
+    def _cancel_restore(self) -> bool:
+        """Cancel a restore that is still waiting out its delay. -> one was pending. (The task
+        clears _restore_task before it starts the listener, so a start is never cancelled.)"""
+        task, self._restore_task = self._restore_task, None
+        if task is None or task.done():
+            return False
+        task.cancel()
+        return True
+
+    def _drop_handoff(self, why: str) -> None:
+        """Forget the paused jack listener: it will not be restored."""
+        pending = self._cancel_restore()
+        if self._handoff is not None or pending:
+            self._last_restore = {"at": time.time(), "restored": False, "ok": True,
+                                  "error": None, "note": why}
+        self._handoff = None
+
+    def _stream_ended(self) -> None:
+        """The stream child is gone (called by _watch_listener for every way it can end, and
+        by _stream_start when it never got as far as a child). Schedules the jack restore if
+        the handoff paused one. Synchronous, idempotent."""
+        if self._closing or self._handoff is None:
+            return
+        if self._restore_task is not None and not self._restore_task.done():
+            return
+        self._restore_task = asyncio.create_task(self._restore_jack())
+
+    async def _restore_jack(self) -> None:
+        await asyncio.sleep(HANDOFF_RESTORE_DELAY_S)    # cancelled here by a returning stream
+        async with self._lock:
+            self._restore_task = None                   # from here on: not cancellable
+            ho = self._handoff
+            if ho is None or self._closing:
+                return
+            if self._running("streamer"):               # a stream took over again: stay paused
+                return
+            self._handoff = None
+            res = {"at": time.time(), "restored": False, "ok": False, "error": None,
+                   "positions": ho["positions"], "device": ho["device"]}
+            if self._running("listener"):
+                res.update(ok=True, note="a jack listener was already running")
+                self._last_restore = res
+                return
+            try:
+                out = await self._start("listener", dict(ho["req"]))
+            except T1Refused as e:
+                out = {"ok": False, "error": str(e)}
+            except Exception as e:   # noqa: BLE001 -- a task: report, never lose the reason
+                out = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            lis = out.get("listener") or {}
+            if out.get("ok") and out.get("running"):
+                res.update(restored=True, ok=True, pid=lis.get("pid"))
+            else:
+                res["error"] = ("the jack listener could not be restarted after the PCM "
+                                "stream ended: "
+                                + str(out.get("error") or f"listener {lis.get('state')}"))
+            self._last_restore = res        # published only once the outcome is known
+
+    def _handoff_view(self) -> dict:
+        ho = self._handoff
+        pending = self._restore_task is not None and not self._restore_task.done()
+        return {"jack_paused": ho is not None, "restore_pending": pending,
+                "since": ho["since"] if ho else None,
+                "positions": ho["positions"] if ho else None,
+                "device": ho["device"] if ho else None,
+                "restore_delay_s": HANDOFF_RESTORE_DELAY_S,
+                "last_restore": self._last_restore}
 
     async def _listen_start(self, req: dict) -> dict:
-        cur = self.listener
+        async with self._lock:
+            st = self.streamer
+            if st is not None and st.state == "running":
+                # Refused rather than stopping the stream: a jack request must not silently
+                # cut off a browser that is playing, and the two decode loops must not both
+                # run. The owner ends the stream first; the handoff record is left as it is.
+                return {"ok": False, "refused": True, "stream_active": True,
+                        "error": f"a PCM stream (browser audio) is active (pid {st.pid}) and "
+                                 "the jack listener is paused while it runs; avb.stream.stop "
+                                 "it first", "stream": st.view(),
+                        "handoff": self._handoff_view()}
+            lis = self._plan_listen(req)                # a bad request changes nothing
+            if not self._running("listener"):
+                # an explicit start replaces whatever the handoff was going to restore
+                self._drop_handoff("superseded by avb.listen.start")
+            return {**await self._start("listener", req, lis),
+                    "handoff": self._handoff_view()}
+
+    async def _stream_start(self, req: dict) -> dict:
+        async with self._lock:
+            if self._running("streamer"):
+                return await self._start("streamer", req)       # the already_running refusal
+            plan = self._plan_listen(req, _stream_fifo())       # a bad request changes nothing
+            # A restore still waiting out its delay is cancelled and the record kept: the jack
+            # simply stays paused across a stream stop + start.
+            self._cancel_restore()
+            jack = self.listener
+            if jack is not None and jack.state == "running":
+                stop = await self._stop("listener")             # the avb.listen.stop path
+                if jack.state == "running":
+                    return {"ok": False, "error": "the running jack listener could not be "
+                            "stopped, so the PCM stream was not started: "
+                            + str(stop.get("error")), "listener": stop.get("listener"),
+                            "handoff": self._handoff_view()}
+                self._handoff = {"req": dict(jack.req), "since": time.time(),
+                                 "positions": jack.positions,
+                                 "device": jack.device if jack.play else None,
+                                 "pid": jack.pid}
+            out = await self._start("streamer", req, plan)
+            if not self._running("streamer"):
+                self._stream_ended()        # never got a child (or it is already gone)
+            return {**out, "handoff": self._handoff_view()}
+
+    async def _start(self, slot: str, req: dict, lis: _Listener | None = None) -> dict:
+        key, op, what = _SLOTS[slot]
+        cur = getattr(self, slot)
         if cur is not None and cur.state == "running":
             return {"ok": False, "refused": True, "already_running": True,
-                    "error": f"a listener is already running (pid {cur.pid}); "
-                             "avb.listen.stop it first", "listener": cur.view()}
-        lis = self._plan_listen(req)
+                    "error": f"a {what} is already running (pid {cur.pid}); "
+                             f"{op}.stop it first", key: cur.view()}
+        if lis is None:
+            lis = self._plan_listen(req, _stream_fifo() if slot == "streamer" else None)
         script = lis.argv[1]
         if not os.path.isfile(script):
             return {"ok": False, "argv": lis.argv,
                     "error": f"listener script not found: {script} (set PIBENCH_AVB_LISTEN, or "
                              "put avb_listen.py next to the PIBENCH_BENCH_CAN_DIR directory)"}
+        if lis.fifo is not None:
+            err = _ensure_fifo(lis.fifo)
+            if err:
+                return {"ok": False, "argv": lis.argv, "error": err}
         try:
             lis.proc = await self._spawn_listener(lis.argv)
         except OSError as e:
             return {"ok": False, "argv": lis.argv,
                     "error": f"cannot start the listener ({type(e).__name__}: {e})"}
         lis.pid = lis.proc.pid
-        self.listener = lis
+        setattr(self, slot, lis)
         lis.task = asyncio.create_task(self._watch_listener(lis))
         # Catch the immediate failures here so the caller gets the reason, not a dead pid.
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(asyncio.shield(lis.task), LISTEN_START_GRACE_S)
         if lis.state == "failed":
             return {"ok": False, "permission": bool(lis.error and LISTEN_PERM_FIX in lis.error),
-                    "error": lis.error, "listener": lis.view()}
-        return {"ok": True, "running": lis.state == "running", "listener": lis.view()}
+                    "error": lis.error, key: lis.view()}
+        return {"ok": True, "running": lis.state == "running", key: lis.view()}
 
     @staticmethod
     async def _read_listener(lis: _Listener) -> None:
@@ -1038,6 +1272,10 @@ class AvbCoordinator(Coordinator):
             lis.error = f"avb_listen.py exited rc {lis.rc}" + (f": {last}" if last else "")
             if _LISTEN_PERM_RE.search(" ".join(lis.tail)):
                 lis.error += f". {LISTEN_PERM_FIX}"
+        if lis.fifo is not None:
+            # Every way a stream child ends passes here: avb.stream.stop, its own --fifo-idle
+            # or --duration exit, a crash, an immediate start failure.
+            self._stream_ended()
 
     async def _reap_group(self, pgid: int) -> dict:
         """After the script exited: is anything of its process group (aplay) still there?
@@ -1071,25 +1309,50 @@ class AvbCoordinator(Coordinator):
         return lis.view()
 
     async def _listen_stop(self, req: dict | None = None) -> dict:
-        lis = self.listener
+        async with self._lock:
+            # The owner wants the jack off: nothing is restored after the stream, whether the
+            # stream still runs or the restore is already waiting out its delay.
+            self._drop_handoff("cancelled by avb.listen.stop")
+            return {**await self._stop("listener"), "handoff": self._handoff_view()}
+
+    async def _stream_stop(self, req: dict | None = None) -> dict:
+        async with self._lock:
+            # _stop waits for _watch_listener, which has scheduled the restore by then.
+            return {**await self._stop("streamer"), "handoff": self._handoff_view()}
+
+    async def _stop(self, slot: str) -> dict:
+        key, _op, what = _SLOTS[slot]
+        lis = getattr(self, slot)
         if lis is None or lis.state != "running":
             return {"ok": True, "running": False, "stopped": False,
-                    "note": "no listener running",
-                    "listener": lis.view() if lis is not None else None}
+                    "note": f"no {what} running",
+                    key: lis.view() if lis is not None else None}
         v = await self._stop_listener(lis)
         clean = v["state"] != "running" and bool(v["group"] and v["group"]["exited"])
         return {"ok": clean, "running": v["running"], "stopped": v["state"] != "running",
-                "final": v["final"], "listener": v,
-                **({} if clean else {"error": "the listener or its aplay did not exit"})}
+                "final": v["final"], key: v,
+                **({} if clean else {"error": f"the {what} or its aplay did not exit"})}
 
     async def _listen_status(self, req: dict | None = None) -> dict:
-        lis = self.listener
+        return {**self._status("listener"), "stream_running": self._running("streamer")}
+
+    async def _stream_status(self, req: dict | None = None) -> dict:
+        return {**self._status("streamer"), "fifo": _stream_fifo()}
+
+    def _status(self, slot: str) -> dict:
+        lis = getattr(self, slot)
         return {"ok": True, "running": bool(lis is not None and lis.state == "running"),
-                "listener": lis.view() if lis is not None else None,
-                "script": _listen_script()}
+                _SLOTS[slot][0]: lis.view() if lis is not None else None,
+                "script": _listen_script(), "handoff": self._handoff_view()}
 
     async def shutdown(self) -> None:
-        """Daemon stop: end a running listener (and its aplay) inside the 5 s step budget."""
-        lis = self.listener
-        if lis is not None and lis.state == "running":
-            await self._stop_listener(lis, wait=2.0, kill_wait=2.0)
+        """Daemon stop: end a running listener (and its aplay) and a running PCM stream inside
+        the 5 s step budget (both are signalled at once). Nothing is restored afterwards."""
+        self._closing = True
+        self._cancel_restore()
+        self._handoff = None
+        live = [x for x in (self.listener, self.streamer)
+                if x is not None and x.state == "running"]
+        if live:
+            await asyncio.gather(*(self._stop_listener(x, wait=2.0, kill_wait=2.0)
+                                   for x in live))

@@ -10,6 +10,8 @@ fastapi>=0.110
 uvicorn[standard]>=0.27
 websockets>=12
 pydantic>=2
+# pibench.dashboard -> the web deps above, plus multipart form parsing for calibration uploads:
+python-multipart>=0.0.9
 #
 # Future coordinator seams (installed only when that coordinator is wired on the Pi):
 #   pyusb>=1.2 + libusb-package>=1.0   (ELK libusb subprocess -- see tools/bench/bench_can)
