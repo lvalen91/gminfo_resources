@@ -596,6 +596,29 @@ token); `plug.read` and `plug.on` need nothing.
   `--storage-directory` when the daemon user is not the commissioning account). Set them in a
   local drop-in, not in the repo.
 
+## Remote screen mirror (`tools/bench/bench_scrcpy.sh`)
+
+A workstation-side (not pibench-core) convenience script that mirrors the radio's screen with
+`scrcpy`, over the radio's **USB** adb session reached through the Pi's real adb server — not
+the T1/0x613-style `adb.tcp.enable` path. One command: `tools/bench/bench_scrcpy.sh [scrcpy
+args...]`.
+
+- `adb forward` (what scrcpy's data channel uses) binds its listening socket on whichever
+  machine runs the adb **server** — the Pi here, not the workstation — so a plain
+  `ANDROID_ADB_SERVER_PORT` tunnel (for `adb devices`/`shell`) is not enough: scrcpy's own
+  video-stream port also needs its own fixed, tunneled port (`--force-adb-forward
+  --tunnel-port=N`), since a random port in scrcpy's default 27183-27199 range can't be
+  pre-tunneled. A direct connection to the Pi's real LAN address instead of a tunnel
+  (`--tunnel-host`) does not work: `adb forward` binds `127.0.0.1` on the server, not its
+  external interface (bench-confirmed: connection refused from off-host).
+- The script also calls `adb.tcp.enable` first (best-effort, non-fatal) so the T1/TCP adb path
+  is live alongside the USB session — this radio's adbd serves both simultaneously
+  (bench-confirmed) — but the scrcpy mirror itself does not depend on that call succeeding.
+- Both SSH tunnels (the adb-server control port and scrcpy's fixed data port) are opened
+  idempotently; a second run reuses them if already up.
+- Env overrides: `PIBENCH_HOST` (ssh alias, default `pibench`), `PIBENCH_ADB_SERVER_PORT`
+  (default 15037), `PIBENCH_SCRCPY_PORT` (default 27183), `PIBENCH_USB_SERIAL`.
+
 ## Run it
 
 **Offline smoke (no Pi, no hardware — virtual bus):**
