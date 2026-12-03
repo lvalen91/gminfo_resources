@@ -230,3 +230,7 @@ Entries are grouped by date, oldest first within each date, newest date at the b
 - Joined 2,574 Y175B keys to the reader audit by CalID. CLI and inspectors display reader evidence and GHS acceptance.
 - Retained the Y175 map and six unverified bench predictions. Removed the redundant CarPlay test-plan note.
 - Preserved evidence when adding an entry. Bundle refresh now preserves custom sets and the reader audit.
+- **docs:** terminology correction — reworded CAN613/614 (VIP ASAM XCP interface) framing
+  across docs and code comments/docstrings from "bypass"/"override path" language to neutral
+  engineering-tool wording (an XCP RAM-write setting the header-verifier's words), per
+  `CLAUDE.md`'s terminology guide. No technical facts, evidence, or test behavior changed.

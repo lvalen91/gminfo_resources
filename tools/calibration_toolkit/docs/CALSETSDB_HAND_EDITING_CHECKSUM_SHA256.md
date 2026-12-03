@@ -45,7 +45,8 @@ method for making the radio accept a modified signed calibration container") is 
 accepted. It does not mean no custom write has succeeded. **Accepted custom CAN/VIP writes** (the
 CAN613/614 scoped-VIP-RAM method — SXM-disable, GMBrand=0, a transient `SCREEN_RESOLUTION` value)
 have been achieved and are documented below and in DTW; none of them involved forging a signature,
-they bypass the signature check by writing through a different, narrower channel. Keep these two
+they go through the XCP interface's own RAM-write channel, which the signature check does not gate
+the same way. Keep these two
 claims distinct when reading §§3e and 6.
 
 ---

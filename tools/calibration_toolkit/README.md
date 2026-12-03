@@ -76,8 +76,8 @@ edited by hand, by an agent, or re-uploaded to the web UI interchangeably.
   **Deliberately not a signer**: `reseal()` recomputes only the one mutable payload
   digest and leaves the RSA header signature byte-identical to whatever template it was
   given, which means that signature is stale relative to any edit. Getting an edited
-  container accepted by real hardware requires the separate CAN613/614 VIP-RAM bypass
-  procedure documented in `DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md` — a live-bench
+  container accepted by real hardware requires the separate CAN613/614 VIP-RAM write
+  procedure (over the VIP's ASAM XCP interface) documented in `DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md` — a live-bench
   action this tool does not and should not automate.
 - **`caltool/caldef.py`** — the CalDef reference database and the safety gate.
   `SAFETY_RESTRICTED_GROUPS` lists CalDef groups this toolkit treats as elevated-caution
@@ -343,7 +343,7 @@ filename; the filename is a bookkeeping label. Values are addressed by CalID.
 **Signature / hardware acceptance** is out of scope, as always: the SHA‑256 digest is a
 plain integrity field, but the RSA signature over the CSM header is the gate, and getting a
 resealed-but-unsigned module accepted on real hardware requires the separate CAN613/614
-VIP‑RAM bypass documented in
+VIP‑RAM write (over the VIP's ASAM XCP interface) documented in
 [`DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`](docs/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md).
 
 **Reference material:**

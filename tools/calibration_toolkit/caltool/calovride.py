@@ -22,7 +22,7 @@ is also how the three easy-to-miss array/map/record types were caught in the fir
 noticing they exist.
 
 Deliberately out of scope here: the signed-container header, the RSA signature, and the
-CAN613/614 VIP-RAM bypass needed to get an edited payload accepted on real hardware. See
+CAN613/614 VIP-RAM write (the VIP's ASAM XCP interface) needed to get an edited payload accepted on real hardware. See
 GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md and DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md for
 those — this module only produces a correctly-formatted payload, nothing more.
 """

@@ -81,6 +81,6 @@
    recomputed correctly; its RSA signature is carried forward unchanged from whatever template you
    gave it, and will be stale relative to any edit — exactly as documented for every real bench trial.
    Getting an edited container accepted by real hardware requires the separate CAN613/614 VIP-RAM
-   bypass procedure in <code>DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md</code>, which is a live-hardware
+   write procedure (over the VIP's ASAM XCP interface) in <code>DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md</code>, which is a live-hardware
    action, not something this tool automates.</p>
 {% endblock %}

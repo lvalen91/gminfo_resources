@@ -29,7 +29,7 @@ mutable integrity field (the payload digest at 0x1e) and leaves the rest of the 
 given. That signature will therefore be stale relative to the new payload, exactly as
 documented for every hand-edited candidate in DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md.
 Getting a resealed-but-unsigned container accepted by real hardware requires the
-separate CAN613/614 VIP-RAM bypass described there -- this module stops at producing a
+separate CAN613/614 VIP-RAM write (over the VIP's ASAM XCP interface) described there -- this module stops at producing a
 correctly-structured, correctly-digested container, nothing more. The applied .cmod form
 carries no signature at all; it is the post-apply storage representation, not a delivery
 payload. Note the inner payload is PLAINTEXT gzipped XML in both forms -- the high-entropy
