@@ -377,6 +377,71 @@ class CoordinatorSeamTests(unittest.TestCase):
         self.addCleanup(lambda: (cal_mod.STOCK_SLOT_SHA.clear(),
                                  cal_mod.STOCK_SLOT_SHA.update(orig)))
 
+    # ----- factory.reset (RID 0x0247): lease-wrapped subprocess, --confirm gates destructive -----
+    def test_factory_reset_argv_has_confirm_and_leases(self):
+        seen = {}
+
+        async def fake_exec(argv, cwd, env, timeout, out_path):
+            seen["argv"], seen["cwd"], seen["env"] = argv, cwd, env
+            return {"ok": True, "rc": 0, "argv": argv,
+                    "result": {"ok": True, "steps": [{"step": "31 01 02 47", "ok": True,
+                                                      "response": "71010247"}],
+                               "note": "owner must visually confirm the wipe"},
+                    "stdout": "", "stderr": ""}
+
+        self.cal._exec_tool = fake_exec
+        out = run(self.cal.factory_reset("can0"))
+        self.assertTrue(out["ok"])                       # genuine 71 01 02 47 -> ok
+        self.assertIs(out["destructive"], True)
+        self.assertTrue(seen["argv"][1].endswith("factory_reset_can0.py"))
+        self.assertIn("--confirm", seen["argv"])          # destructive run sends --confirm
+        self.assertIn("--no-lock", seen["argv"])
+        self.assertEqual(seen["env"]["PIBENCH_CORE_OWNS_CAN"], "1")
+        self.assertEqual(out["steps"][0]["response"], "71010247")
+        self.assertTrue(self.mgr.acquired_then_released())
+        self.assertEqual(self.mgr.max_held, 1)
+
+    def test_factory_reset_test_never_sends_confirm(self):
+        seen = {}
+
+        async def fake_exec(argv, cwd, env, timeout, out_path):
+            seen["argv"] = argv
+            # the script's dry run: session+security opened, destructive step deliberately skipped.
+            return {"ok": False, "rc": 1, "argv": argv,
+                    "result": {"ok": False, "dry_run": True,
+                               "error": "--confirm not given; ... 31 01 02 47 was NOT sent",
+                               "steps": [{"step": "27 02", "ok": True, "response": "6702"}]},
+                    "stdout": "", "stderr": ""}
+
+        self.cal._exec_tool = fake_exec
+        out = run(self.cal.factory_reset_test("can0"))
+        self.assertTrue(out["ok"])                        # dry run reached SecurityAccess -> ok
+        self.assertIs(out["destructive"], False)
+        self.assertIs(out["dry_run"], True)
+        self.assertNotIn("--confirm", seen["argv"])       # NEVER sends --confirm
+        self.assertTrue(seen["argv"][1].endswith("factory_reset_can0.py"))
+        self.assertEqual(out["steps"][0]["response"], "6702")
+        self.assertTrue(self.mgr.acquired_then_released())
+
+    def test_factory_reset_failed_response_is_not_ok(self):
+        async def fake_exec(argv, cwd, env, timeout, out_path):
+            # RID 0247 rejected (e.g. 7F 31 22 conditionsNotCorrect): result ok False, rc 1.
+            return {"ok": False, "rc": 1, "argv": argv,
+                    "result": {"ok": False, "error": "RID 0247 start rejected: 7F3122",
+                               "steps": []}, "stdout": "", "stderr": ""}
+
+        self.cal._exec_tool = fake_exec
+        out = run(self.cal.factory_reset("can0"))
+        self.assertFalse(out["ok"])                       # no genuine 71 01 02 47 -> not ok
+        self.assertIn("rejected", out["error"])
+        self.assertTrue(self.mgr.acquired_then_released())  # lease released despite the failure
+
+    def test_factory_reset_no_manager_takes_no_bus(self):
+        cal = CalCoordinator(self.state, manager=None)
+        out = run(cal.factory_reset("can0"))
+        self.assertFalse(out["ok"])
+        self.assertIs(out["leased"], False)
+
 
 class EcuResetSeamTests(unittest.TestCase):
     """The in-core UDS ECUReset seam (socket/exchange mocked): lease discipline + the exact
@@ -750,6 +815,124 @@ class CalEraseSequenceTests(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertNotIn("31010249", [p.hex() for p in t.sent])   # clear NEVER sent
         self.assertIn("NOT sent", out["error"])
+
+
+class DaemonFactoryResetGateTests(unittest.TestCase):
+    """The confirm + energized + radio-responding gate (in that order) and the post-wipe
+    auto-recovery live in Daemon._factory_reset / Daemon._factory_recovery; drive them with the
+    bound methods. factory.reset.test is NON-destructive and routes straight to the coordinator."""
+
+    def _daemon(self, *, energized, responding=True, factory_result=None,
+                energize_result=None, power_result=None):
+        calls = {}
+
+        class FakeCal:
+            async def factory_reset(self, iface):
+                calls["factory_iface"] = iface
+                return factory_result or {"ok": False}
+
+            async def factory_reset_test(self, iface):
+                calls["factory_test_iface"] = iface
+                return {"ok": True, "destructive": False, "dry_run": True, "steps": []}
+
+        async def fake_energize():
+            calls["energized_called"] = True
+            return energize_result or {"ok": True, "already": True, "via": "already-responding"}
+
+        async def fake_power_repeat(mode, period=None):
+            calls["power_mode"] = mode
+            return power_result or {"ok": True, "mode": mode}
+
+        d = SimpleNamespace(
+            args=SimpleNamespace(iface="can0"),
+            state=FakeState(),
+            coordinators={"cal": FakeCal()},
+            manager=SimpleNamespace(radio_responding=lambda *a, **k: responding),
+            lifecycle=SimpleNamespace(energized=energized, energize=fake_energize,
+                                      power_repeat=fake_power_repeat),
+        )
+        # _factory_reset calls self._factory_recovery(); bind the REAL daemon method to this
+        # namespace so the recovery path is exercised end-to-end (not re-faked).
+        d._factory_recovery = lambda: daemon_mod.Daemon._factory_recovery(d)
+        return d, calls
+
+    def test_refused_without_confirm_no_subprocess_no_recovery(self):
+        d, calls = self._daemon(energized=True)
+        out = run(daemon_mod.Daemon._factory_reset(d, {}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "confirm")
+        self.assertIn("IRREVERSIBLE", out["error"])
+        self.assertNotIn("factory_iface", calls)          # nothing sent
+        self.assertNotIn("energized_called", calls)        # no recovery
+        self.assertNotIn("power_mode", calls)
+
+    def test_refused_when_not_energized(self):
+        d, calls = self._daemon(energized=False)
+        out = run(daemon_mod.Daemon._factory_reset(d, {"confirm": True}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "energized")
+        self.assertNotIn("factory_iface", calls)
+
+    def test_refused_when_radio_not_responding(self):
+        d, calls = self._daemon(energized=True, responding=False)
+        out = run(daemon_mod.Daemon._factory_reset(d, {"confirm": True}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "radio-responding")
+        self.assertNotIn("factory_iface", calls)
+
+    def test_confirm_token_accepted_past_confirm_gate(self):
+        d, _ = self._daemon(energized=True, factory_result={"ok": False})
+        out = run(daemon_mod.Daemon._factory_reset(d, {"token": "abc"}))
+        self.assertNotEqual(out.get("requires"), "confirm")   # token accepted
+
+    def test_successful_wipe_triggers_recovery(self):
+        d, calls = self._daemon(
+            energized=True,
+            factory_result={"ok": True, "destructive": True,
+                            "steps": [{"step": "31 01 02 47", "ok": True, "response": "71010247"}]})
+        out = run(daemon_mod.Daemon._factory_reset(d, {"confirm": "true", "iface": "can0"}))
+        self.assertTrue(out["ok"])
+        self.assertEqual(calls["factory_iface"], "can0")
+        # recovery ran: re-energize THEN assert Run power mode.
+        self.assertTrue(calls["energized_called"])
+        self.assertEqual(calls["power_mode"], "run")
+        self.assertTrue(out["recovery"]["ok"])
+        self.assertTrue(out["recovery"]["energize"]["ok"])
+        self.assertTrue(out["recovery"]["power_mode"]["ok"])
+        self.assertIn("71 01 02 47", out["note"])
+
+    def test_failed_wipe_does_not_trigger_recovery(self):
+        d, calls = self._daemon(energized=True,
+                                factory_result={"ok": False, "destructive": True,
+                                                "error": "RID 0247 start rejected: 7F3122"})
+        out = run(daemon_mod.Daemon._factory_reset(d, {"confirm": True}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(calls["factory_iface"], "can0")   # the attempt ran ...
+        self.assertNotIn("energized_called", calls)        # ... but recovery did NOT
+        self.assertNotIn("power_mode", calls)
+        self.assertNotIn("recovery", out)
+
+    def test_recovery_is_non_fatal_when_power_mode_fails(self):
+        d, calls = self._daemon(
+            energized=True,
+            factory_result={"ok": True, "destructive": True, "steps": []},
+            power_result={"ok": False, "mode": "run", "error": "co-send held"})
+        out = run(daemon_mod.Daemon._factory_reset(d, {"confirm": True}))
+        self.assertTrue(out["ok"])                          # the wipe still succeeded ...
+        self.assertFalse(out["recovery"]["ok"])             # ... recovery reported a problem
+        self.assertFalse(out["recovery"]["power_mode"]["ok"])
+        self.assertIn("held", out["recovery"]["power_mode"]["error"])
+
+    def test_factory_reset_test_routes_without_confirm_or_recovery(self):
+        # factory.reset.test dispatches straight to the coordinator (non-destructive, ungated like
+        # cal.test); verify the daemon dispatch path, not a gate.
+        d, calls = self._daemon(energized=True)
+        out = run(d.coordinators["cal"].factory_reset_test("can0"))
+        self.assertTrue(out["ok"])
+        self.assertIs(out["destructive"], False)
+        self.assertEqual(calls["factory_test_iface"], "can0")
+        self.assertNotIn("energized_called", calls)        # no recovery for the dry run
+        self.assertNotIn("power_mode", calls)
 
 
 if __name__ == "__main__":

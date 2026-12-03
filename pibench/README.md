@@ -323,6 +323,8 @@ Request/response — client writes `{"id":N,"op":"...",...}`, server replies
 | `plug.toggle` | `confirm=true` (or `token`) | **DESTRUCTIVE candidate**: toggle, then a read for the resulting `on` |
 | `plug.cycle` | `confirm=true` (or `token`), `delay?` (s, default 5, 1…60) | **DESTRUCTIVE** recovery: off → wait → on; `{steps:[off,on]}` |
 | `uart.tail` | `n` (default 40), `since` (seq) | last captured VIP console lines (RX-only reader on `PIBENCH_UART_DEV`) |
+| `factory.reset.test` | — | **NON-destructive** dry run: `factory_reset_can0.py` **without** `--confirm` — opens the extended session + level-1 SecurityAccess and stops **before** `31 01 02 47`; `{dry_run:true, steps:[…]}`. Lease-wrapped; no confirm |
+| `factory.reset` | `confirm=true` (or `token`) | **DESTRUCTIVE + IRREVERSIBLE**: RID `0x0247` full AAOS user-data wipe (`factory_reset_can0.py --confirm`) behind the modified-`0x20D` byte4 bits5-7=2 VIP gate; gated confirm + energized + radio-responding. On a genuine `71 01 02 47` the VIP self-reboots, so the op **auto-recovers** (re-energize + Run power mode); reply carries `recovery:{energize, power_mode}`. Routine/gate/sequence: `research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md` |
 
 Event subscription — client writes `{"op":"subscribe","topics":["state","can"]}`; after an ack
 the connection streams `{"event":"can","can":{...frame...}}` and `{"event":"state","state":{...}}`

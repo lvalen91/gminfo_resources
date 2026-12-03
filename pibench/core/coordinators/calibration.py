@@ -41,6 +41,20 @@ Ops:
                gated (confirm + energized + radio-responding + a loadable package). Lease-wrapped
                for the WHOLE write; stays energized afterward.
   cal.verify   non-destructive F182 readback (mode="verify"). Lease-wrapped.
+
+  factory.reset       DESTRUCTIVE + IRREVERSIBLE full AAOS user-data wipe. Runs the bench-proven
+               tools/bench/bench_can/factory_reset_can0.py --confirm off-loop (RID 0x0247
+               RoutineControl start over CAN-UDS: 10 03 / 27 01 / 27 02+DEGENERATE_KEY / 31 01 02
+               47, behind the modified-0x20D byte4 bits5-7=2 VIP gate). Daemon-gated (confirm +
+               energized + radio-responding). Lease-wrapped; a GENUINE 71 01 02 47 then triggers
+               the VIP's own apply-reset/reboot, so the daemon auto-recovers (re-energize + Run
+               power mode). Routine, gate value and UDS sequence trace to
+               research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md (zero-guessing: no byte
+               is restated from memory here).
+  factory.reset.test  NON-destructive dry run: the SAME script WITHOUT --confirm -- it opens the
+               extended session + level-1 SecurityAccess and stops BEFORE the destructive
+               31 01 02 47, reporting the SecurityAccess outcome. Lease-wrapped; no confirm, no
+               recovery.
 """
 from __future__ import annotations
 
@@ -86,6 +100,8 @@ TEST_TIMEOUT_S = 60.0
 WRITE_TIMEOUT_S = 300.0    # the proven package write is ~15-20 s of UDS + bus setup; headroom.
 VERIFY_TIMEOUT_S = 120.0
 ERASE_TIMEOUT_S = 60.0     # a 4-step UDS routine (10 03 / 27 01 / 27 02 / 31 01 02 49); headroom.
+FACTORY_RESET_TIMEOUT_S = 120.0   # full-profile replay admission + settle + 4-step UDS, each
+                                  # step capped at the script's own 8 s UDS timeout; headroom.
 
 GENUINE_PATH = "genuine"
 MODIFIED_PATH = "modified (0x613/0x614 override)"
@@ -203,7 +219,14 @@ class CalCoordinator(Coordinator):
                 "14 slots to base part 70008 -- the radio then boots to NoCalibration(0xE); it is "
                 "lease-wrapped, no reboot here. ecu.reset is a DESTRUCTIVE in-core UDS ECUReset "
                 "(10 03 -> 11 01 to ECU 0x80) that reboots the VIP; with the keepalive then withheld "
-                "the SoC drops and the bench lands at idle")
+                "the SoC drops and the bench lands at idle. factory.reset is a DESTRUCTIVE + "
+                "IRREVERSIBLE full AAOS user-data wipe (RID 0x0247 RoutineControl start via "
+                "factory_reset_can0.py --confirm, behind the modified-0x20D VIP gate); on a genuine "
+                "71 01 02 47 the VIP drives its own apply-reset/reboot, so the daemon auto-recovers "
+                "(re-energize + Run power mode). factory.reset.test is the SAME script WITHOUT "
+                "--confirm -- a non-destructive dry run that stops before 31 01 02 47. Routine, gate "
+                "value and UDS sequence trace to "
+                "research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md")
 
     async def handle(self, op: str) -> dict:
         return {"ok": False, "error": f"cal has no handle op {op!r}"}
@@ -520,6 +543,83 @@ class CalCoordinator(Coordinator):
         return {"ok": r["ok"], "destructive": False, "verify": res, "container": container or None,
                 "leased": r.get("leased"),
                 "error": r.get("error") or (None if r["ok"] else res.get("error")),
+                "stderr": _tail(r.get("stderr")), "argv": r.get("argv")}
+
+    # ----- factory.reset: RID 0x0247 full AAOS user-data wipe (lease-wrapped subprocess) --------
+    # The destructive UDS/CAN framing lives ENTIRELY in factory_reset_can0.py (bench-proven); this
+    # coordinator only runs it under the lease, exactly like write()/erase(). Zero new framing here.
+    def _factory_argv(self, out_path: str, *, iface: str, confirm: bool) -> list[str]:
+        """The factory_reset_can0.py invocation (its own args, NOT the <mode> --package-dir shape):
+        --no-lock (the core already owns can0) --iface <iface> --json-out <tmp>, plus --confirm only
+        for the destructive run. --confirm is what crosses the dry-run/destructive line in the
+        script itself (without it the script stops after SecurityAccess)."""
+        argv = [self._cal_python(),
+                str(Path(self._bench_can_dir()) / "factory_reset_can0.py"),
+                "--no-lock", "--iface", iface, "--json-out", out_path]
+        if confirm:
+            argv.append("--confirm")
+        profile = os.environ.get("PIBENCH_HARNESS_PROFILE")
+        if profile:
+            argv += ["--profile", profile]
+        return argv
+
+    async def _run_factory(self, *, iface: str, confirm: bool, timeout: float) -> dict:
+        """YIELD the exclusive lease to factory_reset_can0.py (keepalive pauses), run it, read its
+        JSON result file, then release the lease (the async CM guarantees release even on
+        error/timeout) -- the same seam as _run_tool. This op issues no lifecycle change here; the
+        daemon decides recovery from the result (a GENUINE 71 01 02 47 triggers the VIP's own
+        apply-reset). `leased` is False only if we could not take the bus (no manager): then no
+        subprocess ran and nothing was sent."""
+        if self.manager is None:
+            return {"ok": False, "error": "cal coordinator has no can0 manager; cannot take the "
+                    "lease", "leased": False, "result": None}
+        fd, out_name = tempfile.mkstemp(prefix="pibench_factory_", suffix=".json")
+        os.close(fd)
+        argv = self._factory_argv(out_name, iface=iface, confirm=confirm)
+        cwd = self._bench_can_dir()
+        env = dict(os.environ, PIBENCH_CORE_OWNS_CAN="1")   # belt-and-suspenders with --no-lock
+        holder = "factory-reset" if confirm else "factory-reset-test"
+        try:
+            async with self.manager.lease(holder):
+                r = await self._exec_tool(argv, cwd, env, timeout, out_name)
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(out_name)
+        return {"ok": bool(r.get("ok") and (r.get("result") or {}).get("ok")),
+                "result": r.get("result"), "argv": argv, "error": r.get("error"),
+                "stderr": r.get("stderr"), "rc": r.get("rc"), "leased": True}
+
+    async def factory_reset(self, iface: str = "can0") -> dict:
+        """DESTRUCTIVE + IRREVERSIBLE full AAOS user-data wipe (the daemon has already enforced
+        confirm + energized + radio-responding). Runs factory_reset_can0.py --confirm off-loop: the
+        bench-proven 10 03 / 27 01 / 27 02+DEGENERATE_KEY / 31 01 02 47 sequence behind the
+        modified-0x20D byte4 bits5-7=2 VIP gate; a positive 71 01 02 47 wipes all AAOS user data on
+        the energized radio. `ok` is True ONLY on that genuine positive response (the daemon keys
+        auto-recovery off it). Lease-wrapped; recovery (re-energize + Run power mode) is the daemon's
+        job after the lease releases. Routine, gate value and UDS sequence trace to
+        research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md -- no byte is restated here."""
+        r = await self._run_factory(iface=iface, confirm=True, timeout=FACTORY_RESET_TIMEOUT_S)
+        res = r.get("result") or {}
+        return {"ok": r["ok"], "destructive": True, "write": res, "steps": res.get("steps"),
+                "note": res.get("note"), "leased": r.get("leased"),
+                "error": r.get("error") or (None if r["ok"] else res.get("error")),
+                "stderr": _tail(r.get("stderr")), "argv": r.get("argv")}
+
+    async def factory_reset_test(self, iface: str = "can0") -> dict:
+        """NON-destructive dry run (mirrors cal.test's framing): the SAME factory_reset_can0.py
+        WITHOUT --confirm. The script opens the extended session + level-1 SecurityAccess and stops
+        BEFORE the destructive 31 01 02 47, returning dry_run=True with the SecurityAccess outcome.
+        `ok` here is whether that dry run reached a successful SecurityAccess (dry_run=True), NOT the
+        script's own ok (which is False by design because the destructive step is deliberately
+        skipped). Lease-wrapped; never sends --confirm, never triggers recovery."""
+        r = await self._run_factory(iface=iface, confirm=False, timeout=FACTORY_RESET_TIMEOUT_S)
+        res = r.get("result") or {}
+        dry_ok = bool(res.get("dry_run"))   # session+seed+key opened, stopped before 31 01 02 47
+        return {"ok": dry_ok, "destructive": False, "dry_run": True, "test": res,
+                "steps": res.get("steps"), "leased": r.get("leased"),
+                "note": res.get("error") if dry_ok else None,   # "--confirm not given; ... NOT sent"
+                "error": None if dry_ok else (r.get("error") or res.get("error")
+                         or "SecurityAccess did not complete; see steps"),
                 "stderr": _tail(r.get("stderr")), "argv": r.get("argv")}
 
     # ----- ecu.reset: in-core UDS ECUReset (the daemon gates + finalizes the lifecycle) --------

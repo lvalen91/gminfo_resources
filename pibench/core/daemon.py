@@ -314,6 +314,13 @@ class Daemon:
             return await self._cal_erase(req)
         if op == "ecu.reset":
             return await self._ecu_reset(req)
+        # ----- factory reset seam (RID 0x0247 full AAOS user-data wipe; daemon yields the lease) --
+        if op == "factory.reset":
+            return await self._factory_reset(req)
+        if op == "factory.reset.test":
+            # NON-destructive dry run (mirrors cal.test): no confirm, no recovery; lease-wrapped.
+            return await self.coordinators["cal"].factory_reset_test(
+                req.get("iface") or self.args.iface)
         raise ValueError(f"unknown op {op!r}")
 
     async def _plug_destructive(self, op: str, req: dict) -> dict:
@@ -439,6 +446,74 @@ class Daemon:
                              "recent frames); the session would time out. Nothing was sent. Check "
                              "the radio is powered/awake, then retry."}
         return await self.coordinators["cal"].erase(req.get("iface") or self.args.iface)
+
+    async def _factory_reset(self, req: dict) -> dict:
+        """DESTRUCTIVE + IRREVERSIBLE full AAOS user-data wipe (RID 0x0247). Gated here, in order,
+        exactly like cal.write / cal.erase / ecu.reset -- confirm + energized + radio-responding --
+        before the lease-wrapped subprocess (factory_reset_can0.py --confirm) runs. No package arg
+        (the routine takes none). On a GENUINE 71 01 02 47 the VIP drives its own coordinated
+        apply-reset/reboot (vip_ipc_ghs 2.5), so the SoC would otherwise sleep/Unmount-Timeout; this
+        op therefore AUTO-RECOVERS afterward (re-energize + Run power mode) -- but only after a real
+        wipe, never after a refused/failed attempt. Routine, gate value and the UDS sequence trace to
+        research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md."""
+        # 1) explicit confirm token: an irreversible full user-data wipe, so never implicit.
+        if not (_truthy(req.get("confirm")) or str(req.get("token") or "").strip()):
+            return {"ok": False, "requires": "confirm", "destructive": True,
+                    "error": "factory.reset runs RID 0x0247 (RoutineControl start) over CAN-UDS -- "
+                             "an IRREVERSIBLE full AAOS user-data wipe of the energized radio. Pass "
+                             "confirm=true (or a token) to proceed. Nothing was sent."}
+        # 2) energized: the keepalive must hold the SoC awake for the session + SecurityAccess.
+        if not (self.lifecycle and self.lifecycle.energized):
+            return {"ok": False, "requires": "energized", "destructive": True,
+                    "error": "factory.reset needs the bench energized (keepalive holding the radio "
+                             "awake for the session + SecurityAccess); run `energize` first. Nothing "
+                             "was sent."}
+        # 3) radio actually answering: energized does NOT guarantee the radio is up -- a no-ACK bus
+        #    keeps the keepalive "running" while nothing replies, and the UDS would just time out.
+        if not self.manager.radio_responding():
+            return {"ok": False, "requires": "radio-responding", "destructive": True,
+                    "error": "the bench is energized but the radio is not answering on can0 (no "
+                             "recent frames); the session would time out. Nothing was sent. Check "
+                             "the radio is powered/awake, then retry."}
+        r = await self.coordinators["cal"].factory_reset(req.get("iface") or self.args.iface)
+        # Auto-recovery ONLY after a genuinely successful wipe (71 01 02 47) and the lease released.
+        # A refused/failed attempt returns ok=False and is left untouched.
+        if r.get("ok"):
+            r["recovery"] = await self._factory_recovery()
+            r["note"] = ("RID 0x0247 accepted (71 01 02 47); the VIP drives its own apply-reset/"
+                         "reboot (vip_ipc_ghs 2.5), so the SoC was re-energized and held in Run "
+                         "power mode to return it through the reboot")
+        return r
+
+    async def _factory_recovery(self) -> dict:
+        """Post-wipe recovery, built into factory.reset: after a GENUINE RID 0x0247 wipe (and the
+        lease released), re-energize (wake if needed) and assert Run power mode so the SoC is held
+        up through the VIP's coordinated apply-reset/reboot -- the manual step the owner otherwise
+        had to do. Non-fatal by construction: every step's outcome is recorded, nothing is raised.
+        Mirrors lifecycle.restore()'s energize -> power_repeat style."""
+        rec: dict = {}
+        # a. re-energize (idempotent: returns `already` if the keepalive is still up; wakes a
+        #    radio that is not responding). A failure here is recorded, not raised.
+        try:
+            e = await self.lifecycle.energize()
+            rec["energize"] = {"ok": bool(e.get("ok")), "via": e.get("via"),
+                               "already": bool(e.get("already")), "error": e.get("error")}
+        except Exception as ex:  # noqa: BLE001 -- recovery is best-effort
+            rec["energize"] = {"ok": False, "error": f"{type(ex).__name__}: {ex}"}
+        # b. assert Run power mode (0x284 repeat) so the SoC stays up through the VIP reboot.
+        try:
+            pm = await self.lifecycle.power_repeat("run")
+            rec["power_mode"] = {"ok": bool(pm.get("ok")), "mode": "run",
+                                 "error": pm.get("error") if not pm.get("ok") else None}
+        except NotEnergized as ex:
+            rec["power_mode"] = {"ok": False, "mode": "run", "requires": "energized",
+                                 "error": str(ex)}
+        except (powermode.PowerModeRefused, ValueError) as ex:
+            rec["power_mode"] = {"ok": False, "mode": "run", "error": str(ex)}
+        except Exception as ex:  # noqa: BLE001 -- recovery is best-effort
+            rec["power_mode"] = {"ok": False, "mode": "run", "error": f"{type(ex).__name__}: {ex}"}
+        rec["ok"] = bool(rec.get("energize", {}).get("ok") and rec.get("power_mode", {}).get("ok"))
+        return rec
 
     async def _time_set(self, req: dict) -> dict:
         """CAN time-sync (time.set): co-send advancing 0x535 (UTC) [+ 0x534 (local)] over the
