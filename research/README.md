@@ -18,9 +18,11 @@ rewrite them — and ship byte-for-byte unchanged apart from the repo-path rewri
 ## Documents
 
 ### Calibration effect map
+
 | Doc | Contents |
 |---|---|
 | [calibration-map/README.md](calibration-map/README.md) | Y175 calibration values (image, overrides, bench) mapped to traced Android effects: every database row classified (2574 rows, 160 with a traced effect, 90 hand-traced rules), Settings UI gates, clock and time-zone service, bench/logging/diagnostics findings; offline predictor. A snapshot is bundled in `tools/calibration_toolkit` as its known-effect lookup |
+| [Y181B CalDef reader audit, section 3.3](eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt) | Y175B bench database against Y181B AAOS and GHS. Per-key evidence, supported domains, reader counts and coverage limits. |
 
 ### GHS hypervisor, boot, update, recovery
 | Doc | Contents |

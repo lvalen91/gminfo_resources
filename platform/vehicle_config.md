@@ -185,7 +185,7 @@ Neighbouring sample keys: `uptime_stability: 4.8_days`, `boot_count: 254`, `bott
 The GM Info 3.7 maintains two distinct calibration systems.
 
 ### CalDef (Android/SoC calibration)
-- Entries stored on the system partition; Android-level configuration and feature flags; part of the OTA-updated system image.
+- The Y181B vendor image supplies the factory database. Applications read values through the calibration service, whose working database is on the calibration partition at `/mnt/vendor/calibration/database/CalSets.db`. [Y181B reader audit, section 3.3](../research/eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt)
 
 | CalDef Key | Type | Value |
 |-----------|------|-------|
@@ -229,5 +229,5 @@ Wire format and service catalog: [`fsa_protocol.md`](fsa_protocol.md). (Owner of
 1. **Gateway `0x45` identity.** Section 7 (VN L476-493 region) calls `0x45` "the gateway" for radio ECU `0x80`; CN/OPR/VN disagree on whether `0x45` is the CGM. Unresolved here; see [`vehicle_network.md`](vehicle_network.md).
 2. **CGM `.107/.112` identity.** Section 7 cites telematics as "CGM `.107/.112`"; VN `.107/.112` identity is a flagged open conflict, while this doc also refers to `.107` as an RTOS partition separate from `.106` IPC. Not settled.
 3. **`hw.conf` Variant 177 vs "Y177".** Relationship undefined (forensic U13); kept as decoder label only.
-4. **Where CalDef lives vs CalSets.db.** Section 8 (FV) says CalDef is stored on the system partition and OTA-updated; CalSets.db was found under `update_cache/bootup_log/vendor/` and `/mnt/vendor/calibration/overrides`. Not reconciled whether CalDef == CalSets.db content; no source states it.
+4. **CalDef storage, resolved for Y181B (2026-12-03).** Section 8 identifies the factory and working databases. The external GIS-646 files provide calibration definitions and declared domains.
 5. **SELinux mode.** tech_specs sample says `selinux: permissive` (cmdline arg, annotated as not runtime); emulator real-kernel reports permissive vs real radio Enforcing. Owned by security.md/emulator.md.

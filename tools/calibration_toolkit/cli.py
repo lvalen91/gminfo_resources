@@ -19,7 +19,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from caltool import caldef, calovride, calsetsdb, container
+from caltool import caldef, calovride, calsetsdb, container, readers
 
 
 # Canonical JSON shape for an Override lives in caltool.calovride (to_jsonable/
@@ -48,8 +48,32 @@ def cmd_ingest(args):
 
 
 def cmd_explain(args):
-    e = caldef.lookup(args.name)
+    e = caldef.lookup_by_id(args.name)
+    if e is None:
+        # UPDATE_INDICATOR exists in CalSets.db without a CalDef.
+        if readers.level(args.name) and not args.group:
+            if args.brief:
+                print(args.name, readers.display(args.name), sep="\n")
+            else:
+                print(json.dumps({"cal_id": args.name, "reader_evidence": readers.lookup(args.name, details=args.sites)}, indent=2))
+            return
+        e = caldef.lookup_in_group(args.name, args.group) if args.group else caldef.lookup(args.name)
+    if args.group and e.group != args.group:
+        raise caldef.CalDefError(f"{args.name!r} does not belong to {args.group!r}")
+    if args.brief:
+        print(e.name)
+        print(readers.display(e.cal_id) or "No bundled Y175B/Y181B audit result.")
+        legacy = caldef.known_effect(e.name, e.group)
+        if legacy:
+            for rule in legacy["rules"][:2]:
+                print(f"Y175 {rule['level']} · {rule['feature']}: {rule['effect']} (when {rule['expr']})")
+            if len(legacy["rules"]) > 2:
+                print(f"{len(legacy['rules']) - 2} additional Y175 rules in the JSON result.")
+            if legacy["value_effect"]:
+                print("Y175 value effect:", legacy["value_effect"])
+        return
     out = asdict(e)
+    out["reader_evidence"] = readers.lookup(e.cal_id, details=args.sites)
     out["safety_restricted"] = caldef.is_safety_restricted(e)
     if out["safety_restricted"]:
         out["safety_warning"] = caldef.SAFETY_WARNING.format(name=e.name, group=e.group)
@@ -64,6 +88,7 @@ def cmd_explain(args):
 def cmd_search(args):
     results = caldef.search(args.substring)
     print(json.dumps([{"name": e.name, "group": e.group, "type": e.type_, "default": e.default_value,
+                        "reader_status": readers.level(e.cal_id),
                         "known_effect_status": caldef.known_effect_summary(e.name, e.group)}
                        for e in results], indent=2))
 
@@ -80,6 +105,7 @@ def cmd_group(args):
     entries = caldef.entries_in_group(args.name)
     print(json.dumps([{"name": e.name, "type": e.type_, "default": e.default_value,
                         "description": e.description,
+                        "reader_status": readers.level(e.cal_id),
                         "known_effect_status": caldef.known_effect_summary(e.name, e.group)}
                        for e in entries], indent=2))
 
@@ -181,7 +207,7 @@ def cmd_calsetsdb(args):
         }
     elif args.calid:
         r = calsetsdb.row(args.db, args.calid)
-        out = None if r is None else _asdict(r)
+        out = None if r is None else {**_asdict(r), "reader_evidence": readers.lookup(args.calid)}
     else:
         out = [_asdict(r) for r in calsetsdb.overrides(args.db, args.slot)]
     print(json.dumps(out, indent=2, default=lambda o: o.decode("latin-1") if isinstance(o, bytes) else str(o)))
@@ -198,8 +224,12 @@ def main():
     s.add_argument("file")
     s.set_defaults(func=cmd_ingest)
 
-    s = sub.add_parser("explain", help="print the CalDef definition for a calibration name", allow_abbrev=False)
+    s = sub.add_parser("explain", help="show definition, readers and effects by name or CalID", allow_abbrev=False)
     s.add_argument("name")
+    s.add_argument("--group", help="CalDef group for an ambiguous name")
+    detail = s.add_mutually_exclusive_group()
+    detail.add_argument("--brief", action="store_true", help="print a short reader and effect summary")
+    detail.add_argument("--sites", action="store_true", help="include read sites, field limits and enum codes")
     s.set_defaults(func=cmd_explain)
 
     s = sub.add_parser("search", help="search CalDef names by substring", allow_abbrev=False)

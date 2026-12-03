@@ -1,4 +1,4 @@
-"""Look up any of the ~215 GM CalDef calibration definitions by name, across every
+"""Look up GM CalDef calibration definitions by name, across every
 group defined on this platform -- not just the ones currently shipped in a slot.
 
 CalDef files (.caldef, XML) are bundled in data/caldefs/, a copy of the GIS-646 CalDef
@@ -28,7 +28,7 @@ class CalDefError(ValueError):
 
 
 class SafetyGateError(ValueError):
-    """Raised when an operation on a never-shipped safety/chime CalDef group is attempted
+    """Raised when an operation on an elevated-caution CalDef group is attempted
     without the explicit acknowledgment this toolkit requires for that category."""
     pass
 
@@ -85,7 +85,7 @@ def is_safety_restricted(entry: "CalDefEntry") -> bool:
 
 def require_safety_ack(entry: "CalDefEntry", acknowledged: bool) -> None:
     """Call before adding/editing any entry. Raises SafetyGateError if the entry is in a
-    never-shipped safety group and `acknowledged` is not True."""
+    restricted group and `acknowledged` is not True."""
     if is_safety_restricted(entry) and not acknowledged:
         raise SafetyGateError(SAFETY_WARNING.format(name=entry.name, group=entry.group))
 
@@ -288,8 +288,7 @@ def _group_key(group: str) -> str:
 def known_effect(name: str, group: str | None = None) -> dict | None:
     """What the calibration-map research records about `name`, or None.
 
-    None is the normal answer: most calibrations have no traced behaviour, and nothing
-    is made up for them. `group` (a CalDefEntry.group) guards names defined in two
+    None means the Y175 map has no bundled finding for this identity. `group` (a CalDefEntry.group) guards names defined in two
     groups: the map keys rows by name, so a row is returned only for the group it
     was recorded under.
 
@@ -297,8 +296,7 @@ def known_effect(name: str, group: str | None = None) -> dict | None:
       status / rules[].level / value_effect  -- from the calibration map: `status` is the
           row's map status verbatim; each rule's `level` is "traced" (code connects the
           setting to the effect) or "observed" (a saved log or owner record shows it)
-      predicted                              -- "predicted, untested": reasoned in one chat
-          session, not part of the map, not run on hardware. None for most entries.
+      predicted                              -- "predicted, untested": an unverified bench hypothesis. None for most entries.
     `image` and `bench` are the values the map recorded, not values from any loaded file.
     """
     doc = _load_known_effects()
@@ -339,8 +337,8 @@ def known_effect_text(ke: dict | None) -> str | None:
     interactive UIs. Every block is labelled with its evidence."""
     if ke is None:
         return None
-    lines = [f"Calibration map ({ke['firmware']}) -- reverse-engineered, not GM's description.",
-             f"Map status: {ke['status']}. Recorded values: image {ke['image']}, bench {ke['bench']}."]
+    lines = [f"Calibration map ({ke['firmware']}) · {ke['status']}",
+             f"Map values: image {ke['image']}, bench {ke['bench']}."]
     if ke["value_effect"]:
         lines.append(f"Value effect: {ke['value_effect']}")
     for r in ke["rules"]:
@@ -348,7 +346,7 @@ def known_effect_text(ke: dict | None) -> str | None:
                      + (f" Note: {r['note']}" if r["note"] else ""))
     p = ke["predicted"]
     if p:
-        lines.append(f"[{p['evidence'].upper()} -- {p['kind']}; not from the calibration map] {p['text']}")
+        lines.append(f"[{p['evidence'].upper()}] {p['text']}")
         lines += [f"  Uncertain: {u}" for u in p["uncertainties"]]
         if p["suggested_test"]:
             lines.append(f"  Suggested test: {p['suggested_test']}")

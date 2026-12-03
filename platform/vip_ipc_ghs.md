@@ -197,6 +197,16 @@ events, not the wire).
 
 ---
 
+### AAOS calibration file checks (Y181B, static, 2026-12-03)
+
+| Component and function | Observed result |
+|---|---|
+| `diagnosticsd` · `CalibrationProgrammer::handleFinalize()` | Hashes the received module with SHA-256 and compares the expected digest. A mismatch reports `Message Digest Failure for Module ID`. Success reaches `addNewAvailableModule()`, which calls `GMCalibrationManager::setNewModuleIDAvailable()`. |
+| `calserviced` · `processZippedModFile()` | A zero header length returns before decompression or a database write. A short header read has a separate error. On success the routine reaches `storeModData()` and `apply_overrides()`. |
+| `DelayedWKSApp.apk`, `classes2.dex` · `Envelop.SignedCalibration.verify()` | When signature checking is active, the Java verifier checks the signed header using SHA256withRSA. On failure it prints `mCalSignedHeader verified failed` and returns false before checking the payload digest. |
+
+The trace records 14 `evCalUpdateStatus` events. It does not identify the Java verifier as their source or as a participant in that transfer. The examined mismatch branches contain no request to the VIP for an XCP verdict. The diagnostic receiver's digest comparison alone does not establish who authenticated the expected digest.
+
 ## 3. VIP-SoC IPC
 
 ### 3.1 Link parameters

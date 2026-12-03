@@ -13,7 +13,7 @@ import io
 import zipfile
 from pathlib import Path
 
-from . import caldef, calovride, container, slotinfo
+from . import caldef, calovride, container, slotinfo, readers
 
 MAX_MEMBER_SIZE = container.MAX_DECOMPRESSED_SIZE
 
@@ -80,6 +80,7 @@ def entry_view(ov: calovride.Override) -> dict:
         "enum_options": enum_options(de),
         "safety_restricted": caldef.is_safety_restricted(de) if de else False,
         # Display only: calibration-map findings, separate from GM's `description`.
+        "reader_summary": readers.display(ov.cal_id),
         "known_effect": known_effect_view(de),
     }
 
@@ -143,6 +144,7 @@ def search_caldefs(query: str, limit: int = 50) -> list[dict]:
         return []
     return [{"name": e.name, "group": e.group, "type": e.type_, "default": e.default_value,
              "description": e.description, "safety_restricted": caldef.is_safety_restricted(e),
+             "reader_status": readers.level(e.cal_id),
              "known_effect_status": caldef.known_effect_summary(e.name, e.group)}
             for e in caldef.search(query)[:limit]]
 
@@ -157,6 +159,7 @@ def caldef_detail(name: str, group: str | None = None) -> dict:
         "enum_options": enum_options(e),
         "safety_restricted": restricted,
         "safety_warning": caldef.SAFETY_WARNING.format(name=e.name, group=e.group) if restricted else None,
+        "reader_summary": readers.display(e.cal_id),
         "known_effect": known_effect_view(e),
     }
 
@@ -197,6 +200,7 @@ def add_entry(module: dict, detail: dict) -> dict:
         "editable": True, "name": detail["name"], "group": detail["group"],
         "description": detail["description"], "enum_options": detail["enum_options"],
         "safety_restricted": detail["safety_restricted"],
+        "known_effect": detail.get("known_effect"), "reader_summary": detail.get("reader_summary"),
     }
     module["entries"].append(entry)
     return entry

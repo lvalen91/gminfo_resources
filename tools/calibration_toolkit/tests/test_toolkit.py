@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "vendor")]
 
-from caltool import caldef, calovride, calsetsdb, container, service  # noqa: E402
+from caltool import caldef, calovride, calsetsdb, container, service, readers  # noqa: E402
 
 SAMPLE = (ROOT / "tests/fixtures/ltz_trim_sample.calovride").read_bytes()
 
@@ -65,7 +65,7 @@ MAP_STATUSES = {"effect traced", "read, effect not traced",
                 "name only", "not found outside bulk lists"}
 PREDICTED = {"GPS_DATA_SOURCE", "GNSS_DR_SRC", "FM_RDS_Clocktime_enabled",
              "BACK_OFFICE_SERVER_ENABLED", "Apple_CarPlay_enableWireless",
-             "AndroidAuto_enableWireless", "Enable_Application_Apple_Carplay"}
+             "AndroidAuto_enableWireless"}
 
 
 def run_cli(*argv):
@@ -143,7 +143,7 @@ class KnownEffects(unittest.TestCase):
         self.assertIsNone(out["known_effect"])
         found = {r["name"]: r["known_effect_status"] for r in run_cli("search", "carplay")}
         self.assertEqual(found["Apple_CarPlay_softKeyboard"], "effect traced")
-        self.assertEqual(found["Enable_Application_Apple_Carplay"], "effect traced + predicted, untested note")
+        self.assertEqual(found["Enable_Application_Apple_Carplay"], "effect traced")
         self.assertIn(None, found.values())
         group = {r["name"]: r["known_effect_status"] for r in run_cli("group", "GNSS_DR")}
         self.assertEqual(group.pop("GNSS_DR_SRC"), "effect traced + predicted, untested note")
@@ -156,11 +156,92 @@ class KnownEffects(unittest.TestCase):
         self.assertLess(len(with_effect), len(m["entries"]))
         e = with_effect[0]
         self.assertEqual(e["description"], caldef.lookup_by_id(e["cal_id"]).description)
-        self.assertIn("not GM's description", e["known_effect"]["text"])
+        self.assertIn("Calibration map", e["known_effect"]["text"])
         self.assertEqual(service.export_module(m["entries"], safety_ack=True), SAMPLE)
         d = service.caldef_detail("GNSS_DR_SRC")
         self.assertEqual(d["known_effect"]["status"], "effect traced")
         self.assertIsNone(service.caldef_detail("SXM_Enabled")["known_effect"])
+
+
+class ReaderAudit(unittest.TestCase):
+    def test_all_ids_and_read_boundaries(self):
+        from collections import Counter
+        catalog = readers._catalog()
+        entries = catalog["entries"]
+        self.assertEqual(len(entries), 2574)
+        self.assertEqual(Counter(e["level"] for e in entries.values()), {
+            "Read traced": 979, "Code reference": 138, "Component table / import": 33,
+            "Key reference only": 18, "No downstream reader resolved": 1406})
+        self.assertEqual(sum(len(e["sites"]) for e in entries.values()), 4069)
+        vip = [e for e in entries.values() if e["boundary"] == "VIP/PAL response only"]
+        self.assertEqual(len(vip), 202)
+        slots = [p["slot"] for e in entries.values() for p in e.get("peers", []) if "slot" in p]
+        self.assertEqual(sorted(slots), sorted(set(range(232)) - {43, 225}))
+        self.assertEqual(sum(readers.lookup(cid, details=True)["site_count"] for cid in entries), 4069)
+
+    def test_domain_reader_and_host_effect(self):
+        out = run_cli("explain", "SCREEN_RESOLUTION", "--sites")["reader_evidence"]
+        host = next(p for p in out["peers"] if "slot" in p)
+        self.assertEqual((host["slot"], host["minimum"], host["maximum"]), (47, "2", "4"))
+        self.assertIn("2400x960", host["effect"])
+        self.assertIn("tearing", out["bench_observation"]["effect"])
+        self.assertTrue(out["sites"] and out["enums"])
+        out = run_cli("explain", "RVS_ON_HYSTERESIS")["reader_evidence"]
+        self.assertEqual(out["maximum"], 1020)
+        self.assertEqual(out["peers"][0]["maximum"], "32")
+        self.assertNotIn("sites", out)
+
+    def test_identity_and_unresolved_keys(self):
+        self.assertEqual(run_cli("explain", "UPDATE_INDICATOR")["reader_evidence"]["level"], "Read traced")
+        name = "VehicleTransmissionType"
+        copies = [e for e in caldef.search(name) if e.name == name]
+        self.assertGreater(len(copies), 1)
+        for e in copies:
+            by_id = run_cli("explain", e.cal_id)
+            self.assertEqual(by_id, run_cli("explain", name, "--group", e.group))
+            self.assertEqual(by_id["reader_evidence"], readers.lookup(e.cal_id))
+        unresolved = run_cli("explain", "THEME1_CHIME_ID_100")["reader_evidence"]
+        self.assertEqual(unresolved["level"], "No downstream reader resolved")
+        self.assertEqual((unresolved["readers"], unresolved["effects"]), ([], []))
+
+    def test_programming_flags_and_vehicle_identity(self):
+        usb = run_cli("explain", "GIS864_USBProgrammingEnabled", "--sites")["reader_evidence"]
+        self.assertIn("DelayedWKSApp", usb["readers"])
+        self.assertTrue(any("before the USB volume event" in s.get("access", "") for s in usb["sites"]))
+        generic = run_cli("explain", "PROGRAMMING_ENABLED", "--group", "GIS658_InfotainmentProgMaster_GlobalA")["reader_evidence"]
+        self.assertFalse(generic["readers"])
+        self.assertIn("different IDs", generic["finding"])
+        model = run_cli("explain", "GMModel")["reader_evidence"]
+        self.assertTrue(any("3/10 Corvette" in effect for effect in model["effects"]))
+
+    def test_refresh_preserves_local_data(self):
+        import sync_bundle
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            owned = [root / "data/reader_evidence.json.gz", root / "data/custom_sets/example.csm.gz"]
+            for path in owned:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"keep")
+            mirror = root / "data/caldefs/retired.caldef"
+            mirror.parent.mkdir()
+            mirror.write_bytes(b"stale")
+            with patch.object(sync_bundle, "HERE", root), patch.object(sync_bundle, "expected_files", return_value={}), \
+                 patch.object(sys, "argv", ["sync_bundle.py", temp]), contextlib.redirect_stdout(io.StringIO()):
+                sync_bundle.main()
+            self.assertFalse(mirror.exists())
+            self.assertTrue(all(p.read_bytes() == b"keep" for p in owned))
+
+    def test_interactive_add_and_search(self):
+        detail = service.caldef_detail("ValetMaskMenu")
+        self.assertIn("GMSettings", detail["reader_summary"])
+        self.assertIn("valet-mode signal availability", detail["reader_summary"])
+        entry = service.add_entry({"entries": []}, detail)
+        self.assertEqual(entry["reader_summary"], detail["reader_summary"])
+        results = service.search_caldefs("ValetMaskMenu")
+        self.assertEqual(results[0]["reader_status"], "Read traced")
+        self.assertIn("GHS accepts 2", service.caldef_detail("SCREEN_RESOLUTION")["reader_summary"])
 
 
 class Backend(unittest.TestCase):
@@ -423,7 +504,8 @@ class Desktop(unittest.TestCase):
         self.assertTrue(shown.startswith(e["description"]))
         self.assertIn("Calibration map", shown)
         _, e = self.pick(lambda e: e["editable"] and e["description"] and not e["known_effect"])
-        self.assertEqual(str(c.about.string()), e["description"])
+        self.assertIn(e["description"], str(c.about.string()))
+        self.assertIn(e["reader_summary"], str(c.about.string()))
 
     def test_add_sheet_and_help(self):
         c = self.load()

@@ -2,6 +2,8 @@
 {% block title %}Help — Slots &amp; Modules{% endblock %}
 {% block content %}
 <h1>Slots, modules, and what's safe to touch</h1>
+<h2>Reader evidence</h2>
+<p>Y181B AAOS has traced reads for 979 of 2,574 Y175B keys. A VIP/PAL response identifies the bytes returned. Its effect in the requester may be unknown. GHS acceptance describes host-side limits. Unresolved keys have no verified downstream reader.</p>
 <p>This is a summary. Full detail, citations, and live-trial evidence live in
    <code>docs/CALIBRATION_SLOT_MAP.md</code> and
    <code>docs/CALIBRATION_CUSTOMIZATION_GUIDE.md</code> in this toolkit —
@@ -50,7 +52,7 @@
   <li>CarPlay/Android Auto disable (slot 0C, added CalIDs) — accepted, UI effect confirmed</li>
   <li>GMBrand 3→0 (slot 04) — accepted, theme change confirmed</li>
   <li>Screen resolution 4→2 (slot 08) — accepted but <b>caused display tearing</b></li>
-  <li>Google app visibility false (slot 04) — accepted but <b>had no effect</b></li>
+  <li>Google visibility flags and navigation off — icons stayed visible. Effective provider values were unverified.</li>
 </ul>
 <p>"Accepted" is not "safe" or "effective" — verify the actual behavior after every write.</p>
 

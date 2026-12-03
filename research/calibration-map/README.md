@@ -1,5 +1,7 @@
 # Calibration effect map
 
+For the **Y181B AAOS reader audit** of the Y175B bench database, see [CalDef analysis, section 3.3](../eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt). The counts and predictor below describe the earlier Y175 image.
+
 Links every row of the gminfo37 calibration database to what the **Y175** Android image does with it, as far as files
 on disk can show. Written 2026-11-28. The passes share one status ladder:
 

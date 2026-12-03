@@ -475,11 +475,11 @@ function renderEntryRow(mod, entryIdx) {
     });
   }
 
-  if (e.known_effect && e.known_effect.text) {
+  for (const finding of [e.reader_summary, e.known_effect?.text].filter(Boolean)) {
     // Calibration-map findings: a separate, labelled block under GM's own description.
     const known = document.createElement("div");
     known.className = "entry-desc entry-known";
-    known.textContent = e.known_effect.text;
+    known.textContent = finding;
     identity.appendChild(known);
     const toggle = document.createElement("button");
     toggle.className = "entry-desc-toggle";
@@ -839,6 +839,12 @@ function buildAddPanelRow(mod, idx, r) {
       ${r.safety_restricted ? safetyBadgeHtml() : ""}
     </div>
   `;
+  if (r.reader_status) {
+    const status = document.createElement("div");
+    status.className = "searchrow-meta";
+    status.textContent = "Y181B · " + r.reader_status;
+    identity.appendChild(status);
+  }
   if (r.description) {
     const desc = document.createElement("div");
     desc.className = "searchrow-desc";
@@ -931,6 +937,7 @@ function insertCalDefEntryIntoModule(mod, idx, e) {
     original_value_raw: undefined, is_new: true,
     editable: true, name: e.name, group: e.group, description: e.description,
     enum_options: e.enum_options || [], safety_restricted: e.safety_restricted,
+    reader_summary: e.reader_summary, known_effect: e.known_effect,
   });
   const entryIdx = mod.entries.length - 1;
   const refs = mod._domRefs;

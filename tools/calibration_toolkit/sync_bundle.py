@@ -72,8 +72,11 @@ def main():
     p.add_argument("--check", action="store_true")
     args = p.parse_args()
     want = expected_files(args.repo.resolve())
-    have = {f.relative_to(HERE) for d in ("data", "docs", "tests/fixtures")
+    # Only these directories are mirrors. Custom sets and the reader audit have
+    # independent sources and refresh commands.
+    have = {f.relative_to(HERE) for d in ("data/caldefs", "docs", "tests/fixtures")
             for f in (HERE / d).rglob("*") if f.is_file() and f.name != ".DS_Store"}
+    have.update(p for p in want if (HERE / p).is_file())
     changed = sorted(r for r, b in want.items() if r not in have or (HERE / r).read_bytes() != b)
     extra = sorted(have - set(want))
     if args.check:

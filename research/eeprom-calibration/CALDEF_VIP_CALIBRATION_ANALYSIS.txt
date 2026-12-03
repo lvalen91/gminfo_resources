@@ -240,6 +240,60 @@ Activated", B1964_00 "USB D(+) Serial Data General Failure", U1961_92
 "Security Peripheral Performance") restate UDS/DTC facts already owned by the
 diagnostics tree — not reproduced here; see `../../diagnostics/`.
 
+3.3 Y181B AAOS readers for the Y175B Silverado bench database (2026-12-03)
+---------------------------------------------------------------------------
+The working CalSets.db contains 2,574 rows. Of the 2,573 factory IDs, 564
+have a different value on the bench. UPDATE_INDICATOR is the extra bench
+row. The full workbook, Y181B_calibration_consumers.xlsx, is in the
+Silverado research volume under docs/research. Filter Calibrations by
+CalID, then use Reader evidence for the component, method and effect.
+Reader evidence has 4,069 records. Enum values has 1,350 entries and Field
+ranges has 4,563 constraints. Peer firmware records host acceptance where
+recovered. The workbook hash is recorded in the repository data under
+source.workbook_sha256. A declared numeric range alone
+does not establish what a particular reader accepts.
+
+Reader evidence across all 2,574 rows:
+    979   Key-specific read traced
+    138   Code reference only
+     33   Component table or import only
+     18   Key reference only
+  1,406   No downstream reader identified
+Thus 1,595 lack a traced read. Of the 564 changed values, 413 have a
+traced read, 51 have weaker evidence and 100 have no identified reader.
+For 202 of the 979 traced keys, the furthest confirmed effect is a VIP/PAL
+response. The requesting component's use remains unknown. Examples with
+no resolved downstream reader include GIS512 ConnectingDeviceOverUSBDriverWorkload,
+SFS22 SECURITY_EVENT_LOGGING_ENABLED and USB USB_1_HUB_MAX_PORTS.
+
+The audit read all 6,135 mounted regular files (6,686,146,351 bytes).
+Reading all files does not establish complete instruction-level analysis
+or execution on this trim. The two Y175B GHS host slots are identical.
+Their embedded HostOS ELF matches release part 85098662. Of 232 GHS receiver descriptors, 230 match keys
+already traced. The other two names are absent from the working DB.
+No unresolved key was identified at the GHS receiver. An unnamed or
+indirect consumer remains possible.
+
+Selected Y181B consumers:
+* DelayedWKSApp USBNotifier caches GIS864_USBProgrammingEnabled. False
+  ignores USB volume events. True allows mount/unmount handling. No direct
+  read of the distinct GIS658 PROGRAMMING_ENABLED was identified. Both
+  values are 1 on the bench. Neither establishes permission to install.
+* PackageManagerService.readCalibrationFeatures registers GM make names
+  as shared libraries and updates persist.sys.cal.brand/model. A changed
+  identity invalidates the package-parser cache. GMAudio maps brand/model
+  3/4 to Chevy and 3/10 to Corvette. GMSettings uses 3/10 for the default
+  drive-mode overlay when no preference exists. These reads affect the
+  running configuration. No calibration-driven build-type change was traced.
+* GMSettings reads the wireless projection flags. Either enabled flag
+  makes its Wi-Fi Services menu unavailable. GMHvac reads the front zone
+  and fan settings, including the bench maximum of 8 versus factory 12.
+
+Repository data: ../../tools/calibration_toolkit/data/reader_evidence.json.gz
+Earlier Y175 effect map: ../calibration-map/README.md
+VIP transfer and AAOS file verification: ../../platform/vip_ipc_ghs.md §2.5
+OS-update signing: ../../platform/ota_update_stack.md (Update Preferences)
+
 ================================================================================
 4. VIP-SIDE CALIBRATIONS (FIRMWARE)
 ================================================================================
@@ -337,9 +391,11 @@ mapping item, not a finished table.
 
 5.3 CRITICAL OBSERVATION
 ----------------------------
-The SoC requests calibration data from VIP via IPC; VIP reads from its
-internal storage and sends it to the SoC. This is a ONE-WAY flow (VIP ->
-SoC) — the SoC cannot write calibration data back to VIP via this channel.
+The SoC requests indexed calibration data and the VIP returns it. This describes
+the boot-time group read. The December 2 programming capture separately shows
+VIP-to-SoC transfer blocks and a finalize response from the SoC. The response
+does not identify a signer verdict. See platform/vip_ipc_ghs.md, section 2.5
+in the gminfo_resources repository (clarified 2026-12-03).
 
 ================================================================================
 6. SECURITY-RELEVANT CALIBRATIONS

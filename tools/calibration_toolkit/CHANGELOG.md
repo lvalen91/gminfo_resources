@@ -224,3 +224,9 @@ Entries are grouped by date, oldest first within each date, newest date at the b
   relationship.
 - `tests/test_toolkit.py`: added `AppliedModuleForm` and `CalSetsDB` classes (synthetic
   fixtures); full suite green (27 tests, 1 Tk skip).
+
+## 2026-12-03 — Y181B reader evidence
+
+- Joined 2,574 Y175B keys to the reader audit by CalID. CLI and inspectors display reader evidence and GHS acceptance.
+- Retained the Y175 map and six unverified bench predictions. Removed the redundant CarPlay test-plan note.
+- Preserved evidence when adding an entry. Bundle refresh now preserves custom sets and the reader audit.

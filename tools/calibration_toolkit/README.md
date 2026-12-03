@@ -1,22 +1,12 @@
 # Calibration Toolkit
 
-> **Owner:** repo owner (solo-maintained — see repo-root `AGENTS.md` for general
-> contribution conventions; no separate review process for this tool).
-> **Status:** living document — describes current behavior and auto-updates with the
-> code. It is not a frozen record.
-> **Review cadence:** re-read and correct this file whenever `caltool/`, `cli.py`, or
-> `web/` changes in a way that affects what's described below; otherwise, treat it as
-> good for 6 months before a deliberate re-check.
-> **History:** [`CHANGELOG.md`](CHANGELOG.md) is the frozen, append-only record of past
-> reviews and fixes. This file never accumulates a growing "past fixes" list — only the
-> current, true-today description of the tool lives here.
-
 ## 1. Introduction
 
-Ingest, edit, repackage, and create GM "CalOvride" calibration modules for the A11
-(gminfo37 CSM) radio platform — usable as a Python library/CLI by agents and scripts,
-and, for human editing, as either a native macOS app or a local web UI.
-The folder is self-contained: copy it anywhere and run it, with nothing to `pip install`.
+Inspect, edit and repackage GM CalOvride modules for the A11 (gminfo37 CSM) radio.
+Use the Python CLI, native macOS app, or local web editor. Runtime dependencies are bundled.
+
+The repo owner maintains this guide. Review it after behavior changes or every six months.
+Dated changes are recorded in the [changelog](CHANGELOG.md).
 
 **Key terms:**
 - **CalOvride** — GM's XML schema for a set of calibration value overrides (see
@@ -26,30 +16,26 @@ The folder is self-contained: copy it anywhere and run it, with nothing to `pip 
 - **CalDef** — GM's reference database of ~3,000 known calibration definitions across
   ~145 groups (name, type, default, description); `caltool/caldef.py` loads the copy
   bundled in `data/caldefs/`.
-- **Known effect** — what a separate research pass over decompiled firmware (the
-  "calibration map", `research/calibration-map` in a `gminfo_resources` checkout) has
-  traced about a calibration's behaviour on the device. A snapshot is bundled in
-  `data/known_effects.json` and shown beside, never in place of, the CalDef text. See
-  [§3](#3-component-descriptions) for its evidence labels.
+- **Reader evidence** — the process that reads a specific CalID, its use of the value, and the strength of the evidence. The audit covers Y175B calibrations on Y181B AAOS.
+- **Known effect** — a Y175 map rule, observed result, or labelled prediction.
 - **Safety gate** — a deliberate friction control (not a security boundary) that
   requires explicit acknowledgment before editing an entry from a CalDef group this
   toolkit treats as elevated-caution. See [§3](#3-component-descriptions).
 
-**Scope:** this README covers the toolkit's own behavior and how to run it. It does
-**not** re-derive vehicle-specific facts — which calibration actually does what, which
-slots are safe to touch, what's been proven on a real bench — that material lives in
-[`CALIBRATION_SLOT_MAP.md`](docs/CALIBRATION_SLOT_MAP.md)
-and
-[`CALIBRATION_CUSTOMIZATION_GUIDE.md`](docs/CALIBRATION_CUSTOMIZATION_GUIDE.md).
-Read both before using this tool's output on anything you intend to write to real
-hardware — this toolkit produces correctly-formatted payloads, it does not tell you
-what a given change actually does.
+### Reader coverage
 
-The bundled known-effect snapshot narrows that gap without closing it. For 168 of the
-~3,000 calibrations a lookup also reports what the calibration map traced, with its
-evidence label; for every other name it reports nothing, because nothing is known. It
-is reference text on the read side only: it never validates, blocks or alters an edit,
-and a traced rule in decompiled code is not a bench result.
+| Y175B keys on Y181B AAOS | Count |
+|---|---:|
+| Traced read | 979 |
+| Code reference | 138 |
+| Component table or import | 33 |
+| Key reference only | 18 |
+| No downstream reader identified | 1,406 |
+| **Total** | **2,574** |
+
+For 202 keys, the trace ends at a VIP/PAL response. The requester’s behavior remains unknown.
+The GHS calibration service accepts 230 mapped keys. Both Y175B host slots match release 85098662.
+No unresolved key maps to a GHS receiver slot. An unresolved key’s trim applicability remains open.
 
 ## 2. System overview
 
@@ -70,7 +56,8 @@ the same in each:
                                  ▼
         calovride.py (XML)   container.py (CSM wrapper)   caldef.py (lookups, gate)
                                                           ├── data/caldefs/
-                                                          └── data/known_effects.json
+                                                          ├── data/known_effects.json
+                                                          └── data/reader_evidence.json.gz
 ```
 
 Every surface reads and writes the same canonical JSON shape for an `Override`
@@ -102,24 +89,8 @@ edited by hand, by an agent, or re-uploaded to the web UI interchangeably.
   anyone editing the JSON by hand can always bypass it, same as the CLI flag can always
   just be passed. Its only job is making sure nobody lands in that territory by
   accident.
-  The same module serves the read-only known-effect lookup:
-  `known_effect(name, group=None)` returns the bundled calibration-map record for a
-  name, or `None` (the usual answer). It is separate from `CalDefEntry` and from the
-  gate. A record keeps three kinds of evidence apart:
-  - **`status`** — the map's own label for the row, copied verbatim: `effect traced`,
-    `read, effect not traced`, `mentioned in decompiled Java, read not established`,
-    `name only`, `not found outside bulk lists`. Only rows with something to show are
-    bundled, so in practice `effect traced`; a row below that status appears only
-    when it carries a prediction (none does at present).
-  - **`rules[].level`** and **`value_effect`** — the map's findings. A rule is `traced`
-    (code connects the setting to the effect) or `observed` (a saved log or owner
-    record shows it); `expr` is the condition, over calibration and runtime-state
-    names, under which `effect` holds. `image` and `bench` are the values the map
-    recorded for firmware Y175 and the bench unit, not values from a file you loaded.
-  - **`predicted`** — `predicted, untested`: reasoning from one code-reading session
-    that is not in the map and has not been run on hardware, with its uncertainties
-    listed. Seven names carry one (`predicted_effects.json`). A prediction never
-    changes a row's `status`.
+  `known_effect` reports the earlier Y175 map. Rules retain their traced or observed evidence level. Six bench hypotheses retain the label `predicted, untested`.
+- **`caltool/readers.py`** — joins the Y181B audit by exact CalID. `reader_evidence` gives the reader, immediate effect, declared domain and available GHS limits. `--sites` adds component, method, artifact, offset, field ranges and enum codes. A null result means the ID is outside the audit.
 - **`build_known_effects.py`, `predicted_effects.json`** — the generator of
   `data/known_effects.json` and its hand-maintained input; see [§7](#7-maintenance-procedures).
 - **`caltool/service.py`** — the shared backend of the two interactive UIs. Put
@@ -173,9 +144,12 @@ python3 run.py cli search carplay
 python3 run.py cli groups
 python3 run.py cli group GIS513_DeviceProjection
 
-# explain adds a "known_effect" object (null when nothing is traced) after the CalDef
-# fields; search and group add a one-line "known_effect_status" per entry
-python3 run.py cli explain Apple_CarPlay_enableWireless
+# Reader evidence, GHS acceptance and output modes
+python3 run.py cli explain SCREEN_RESOLUTION --brief
+
+# Read sites and field limits; --group disambiguates duplicate names
+python3 run.py cli explain ValetMaskMenu --sites
+python3 run.py cli explain VehicleTransmissionType --group GIS658_InfotainmentProgMaster_GlobalA
 
 # Edit an existing entry, or add one that isn't present in the loaded file yet
 python3 run.py cli set slot0c.json SXM_Enabled false
@@ -211,7 +185,7 @@ light or dark appearance:
 - **Inspector:** a switch for booleans, a pop-up for enumerations (with Custom Value…),
   a field for other scalars. Changes apply immediately and are validated; errors appear
   beside the control. Revert restores the loaded value. Structured types are read-only.
-  Below the CalDef description, the known effect (if any) is shown as labelled text.
+  The inspector shows Y181B readers and effects, followed by available Y175 map evidence.
 - **Add Entry** (toolbar or ⇧⌘N) is a sheet that searches the whole CalDef reference.
 - **Export** (toolbar or File menu): container (⌘E), XML (⇧⌘E) or all as zip (⌥⌘E).
 
@@ -233,8 +207,7 @@ python3 run.py web                       # --port N to change it
   one in from the whole CalDef reference, scoped to that module — never a page-level
   search with a hidden target). Download the result as plain XML or a full container
   (borrowing the uploaded file's header; digest recomputed, signature stays stale,
-  exactly like the CLI). An entry with a known effect shows it as a second, bordered
-  block under the CalDef description ("more" expands it).
+  exactly like the CLI). Reader evidence and Y175 effects appear below the CalDef description.
 - **`/help`** — the 14-slot table, the elevated-caution safety-group list, the
   proven-trial summary, and the verified type schema, condensed from
   `CALIBRATION_SLOT_MAP.md` and `CALIBRATION_CUSTOMIZATION_GUIDE.md`. Read those two
@@ -277,7 +250,7 @@ open("custom_container", "wb").write(outer)
 changes. The reference containers and the re-verification method are described in
 `CALIBRATION_CUSTOMIZATION_GUIDE.md` §5.
 
-**Bundled copies:** `data/`, `docs/` and `tests/fixtures/` are generated copies. Edit
+**Bundled copies:** Sync manages CalDefs, the Y175 map, reference docs and test fixtures. Custom sets and the reader audit are maintained separately. Edit
 the originals in a `gminfo_resources` checkout, then refresh (or check for drift):
 
 ```sh
@@ -298,20 +271,21 @@ python3 build_known_effects.py /path/to/gminfo_resources
 python3 build_known_effects.py /path/to/gminfo_resources --check
 ```
 
-Regenerate after the map changes (the snapshot records the SHA-256 of both inputs) or
-after editing `predicted_effects.json`. The generator copies statuses, rule text and
-levels verbatim, bundles a row only if the map attaches a rule or value effect to it or
-a prediction names it, and stops if `map.json` and `rules.py` disagree. Findings belong
-in the calibration map; `predicted_effects.json` is only for reasoning not yet checked
-there or on a bench, and an item should leave it once the map covers it. Update the
-entry count in `tests/test_toolkit.py` and in §1 when the snapshot grows.
+**Reader audit refresh** — requires `openpyxl` for import only. The compressed snapshot runs offline with standard Python.
+
+```sh
+python3 import_reader_evidence.py /path/to/Y181B_calibration_consumers.xlsx
+python3 import_reader_evidence.py /path/to/Y181B_calibration_consumers.xlsx --check
+```
+
+The importer verifies the CalID joins and best evidence levels. Scalar reference values identify the Y175B bench and factory baseline. The inspector labels recorded bench trials separately. For example, resolution code 2 passed the GHS check but caused tearing on the bench panel.
 
 **Tests:** `python3 run.py selftest` runs offline. It uses an unsigned synthetic
 container built around the bundled sample document, so it does not replace the
 real-container round-trip above.
 
 **Known gaps, tracked but not yet fixed** (found by a 2026-11-22 code review — see
-`CHANGELOG.md`'s last entry for the full context of each):
+the 2026-11-22 entries in `CHANGELOG.md`):
 - `BinaryFile` `Length`/`Checksum` fields are never verified on ingest or recomputed on
   edit (`calovride.verify_checksum()` exists but has no caller).
 

@@ -406,19 +406,22 @@ Seven keys in `PersistStore.Key.PREFERENCES`:
 | TestDiagnostic | null | — |
 | WiFiPreferred | "false" | Set |
 | IgnoreBattery | null | — |
-| **AllowDevSignedVIP** | null | **dev-signing bypass flag** |
+| **AllowDevSignedVIP** | null | Development-signing preference for VIP firmware modules |
 
-**AllowDevSignedVIP** — if true, UpdateService accepts developer-signed
-(non-production) firmware. The setter is gated:
-```java
-if (!key.isDebug() || isDebugBuild()) { /* save */ }
-// isDebugBuild() = Build.IS_DEBUGGABLE || !Build.TAGS.startsWith("release")
-// production: ro.debuggable=0, ro.build.tags=release-keys → isDebugBuild()=false → not saveable
-```
-The dependency is circular: setting the flag needs a debug build, and a debug
-build needs `ro.debuggable=1`, which needs root. (`GMSWUpdater.apk` also has
-`changeDebugMode(true)`; `UpdateService.Tx13` returns success but Tx14 NPEs —
-app-layer only, not confirmed to bypass signing at the UpdateService level.)
+**Scope correction (Y181B, 2026-12-03).** In `DelayedWKSApp.apk` (`classes2.dex`), `ModulePart.verify()` first checks the module signature and digest. Its VIP-specific decision covers module IDs 1 (VIP_APP) and 71 (VIP_BOOT). The Global B updater derives debug-build status from Android build properties. No calibration or VIP/XCP decision was traced that authorizes an untrusted AAOS OS image.
+
+The native package verifier has separate production and development CA paths. The Y181B system and Recovery trees both ship the production CA. Neither tree contains the development CA at the expected path. Recovery also ships `releasekey_secure_boot.x509.pem` in its OTA trust store. At boot, GHS checks the selected slot's vbmeta signing key and Android image. A successful installation of a developer-signed AAOS image on production Y181B remains unverified. [Boot verification](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md)
+
+### On-device signing and OS update verification (Y181B, 2026-12-03)
+
+| Binary or component | Direct static evidence | Scope |
+|---|---|---|
+| AAOS `/system/bin/odsign` | `main` calls `computeDigests` and `persistDigests`. The binary contains `KeystoreKey::sign`, a signing failure branch in `persistDigests`, and the output paths `/data/misc/odsign/odsign.info` and `odsign.info.signature`. | Signs the digest record for locally compiled Android Runtime artifacts. [AOSP on-device signing](https://source.android.com/docs/security/features/verifiedboot/on-device-signing-architecture) |
+| AAOS `/vendor/bin/hw/gm_update_engine` | Headless Ghidra and ELF disassembly resolve `SignatureVerifier::init/update/finalize` to `EVP_DigestVerifyInit/Update/Final`, respectively. The final call takes the supplied signature. | Verifies the update signature. |
+| Recovery `/system/bin/recovery` | `sec_CheckSecurity → sig_VerifySignature → check_file_rsa → EVP_DigestVerifyFinal`. Recovery also contains `pkey_rsa_sign → RSA_sign` and `pkey_ec_sign → ECDSA_sign` in its crypto implementation. | The recovered update call chain verifies. The signing primitives alone establish no update-signing caller. |
+| GHS HostOS, release 85098662 | In the `.tee_keymaster.text` component, disassembly references distinct RSA sign and verify input-length errors from `rsa_operation.cpp`. The `.vmm1` boot monitor separately reports Android signature verification failure. The analyzed ELF matches the ELF embedded in the Y175B GHS system partition byte for byte. | Evidence of RSA signing support in the hosted Keymaster service and signature verification in the boot monitor. |
+
+No inspected call chain produces a GM release signature for an update, partition image or vbmeta. On-device ART signing and generic Keymaster capability establish no authority under the GM update or boot trust anchors. No signing operation was exercised on hardware.
 
 ### IInstallRecovery (`gm.IRS.IIRS`) — not in service manager
 

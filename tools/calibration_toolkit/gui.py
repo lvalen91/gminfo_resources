@@ -858,6 +858,8 @@ class Controller(NSObject):
                 f"Originally {labels[old]} ({old})" if old in labels else f"Originally {old}")
             self.revert_button.setTitle_("Remove Entry" if e["is_new"] else "Revert")
         text = e["description"] or "The CalDef database has no description for this entry."
+        if e.get("reader_summary"):
+            text += "\n\n" + e["reader_summary"]
         known = e.get("known_effect")
         if known:
             text += "\n\n" + known["text"]
@@ -1159,7 +1161,8 @@ class AddSheet:
         present, supported = self.is_present(r), service.is_editable(r["type"])
         why = ("Already in this module. " if present else
                "" if supported else f"{r['type']} entries can’t be added here. ")
-        self.note.setStringValue_(why + (r["description"] or "No description."))
+        status = f"Y181B · {r['reader_status']}. " if r.get("reader_status") else ""
+        self.note.setStringValue_(why + status + (r["description"] or "No description."))
         self.add_button.setEnabled_(supported and not present)
 
     def add(self):
