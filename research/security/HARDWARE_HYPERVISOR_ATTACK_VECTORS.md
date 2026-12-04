@@ -279,7 +279,7 @@ same manufacturer security scheme class.
 5. Reverse-engineering the extracted firmware yielded the secret keys used to unlock Secure
    Diagnostic Services on that BCM — i.e. this technique's proven end state is exactly the kind
    of key material this project has been unable to capture for `$27` (the S84.dll/AES-CMAC
-   master key — cross-ref `eeprom/VIP_SEED_SCOPE_ANALYSIS_AUG2026.md`, outside this reorg's
+   master key — cross-ref `eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md`, outside this reorg's
    scope, link kept as-is).
 
 **Applicability to this project's VIP (RH850/TM52176):** `[U]` unconfirmed but plausible — same

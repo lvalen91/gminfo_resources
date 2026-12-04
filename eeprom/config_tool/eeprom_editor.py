@@ -4,7 +4,7 @@ GM IOK (Info 3.7/3.8 CSM) EEPROM Editor — ST M24C64 (8 KB) dumps.
 
 A zero-dependency, single-file local web UI for inspecting and editing
 GM Harman infotainment EEPROM flash dumps. Built from the research in
-EEPROM_Analysis_Report.md, EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS.md and
+GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md, RETIRED_EEPROM_FLAG_ANALYSIS.md and
 research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (§0.15 = the 2026-10-15
 clean-room triple-pass that added the ECU-ID / HW-part-number / F198 / F199 /
 0x1DC0 fields below and corrected 0x14A0 + 0x0680).
@@ -91,9 +91,9 @@ SECURITY_FLAGS = [
              "VIP's seed/key logic is one shared function servicing >=18 security "
              "levels (FUN_ram_000b67d0 @ 0xb67d0, verified). Calibration-programming "
              "impact specifically is a strong hypothesis, not yet confirmed -- see "
-             "eeprom/VIP_SEED_SCOPE_ANALYSIS_AUG2026.md. Storage: CalGroup 0x3b, "
+             "eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md. Storage: CalGroup 0x3b, "
              "cells 0x43a-0x447 (vip_app.bin FUN_ram_00091938) -- see "
-             "eeprom/VIP_EEPROM_FLAG_SCOPE_ANALYSIS_AUG2026.md."},
+             "eeprom/Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md."},
     {"key": "sbi2", "base": 0x0A80, "name": "Backup SBI — mechanism NOT located (Aug26)",
      "conf": "UNCONFIRMED",
      "on": 0xFF, "off": 0x00, "on_label": "Bypass", "off_label": "Lock",
@@ -106,7 +106,7 @@ SECURITY_FLAGS = [
              "neighboring CalGroup 0x9b proves the region isn't generally dead). The "
              "empirical bypass-works observation is NOT in question -- only the "
              "mechanism/claim about how it relates to sbi1 is. See "
-             "eeprom/VIP_EEPROM_FLAG_SCOPE_ANALYSIS_AUG2026.md §5."},
+             "eeprom/Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md §5."},
     {"key": "debug", "base": 0x0B40, "name": "0x0B41 calibration byte — debug meaning unproven",
      "conf": "UNCONFIRMED",
      "on": 0x01, "off": 0x00, "on_label": "0x01", "off_label": "0x00",
@@ -156,7 +156,7 @@ STRING_FIELDS = [
     {"key": "progdate", "base": 0x0580, "maxlen": 16, "name": "Programming Date (manufacture, ASCII)",
      "conf": "PLAUSIBLE"},
     # 2026-10-15: teardown.md reads the same bytes as a CVPPS "Calibration file ID";
-    # EEPROM_Analysis_Report.md keeps "Serial Number". Unresolved -- both shown.
+    # GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md keeps "Serial Number". Unresolved -- both shown.
     {"key": "serial",   "base": 0x05A0, "maxlen": 24, "name": "Serial Number (CVPPS value; teardown: cal-file ID)",
      "conf": "UNCONFIRMED"},
     # 0x04E1 is both a plausible region/plant digit AND the first digit of the MTC (shared
@@ -260,10 +260,10 @@ FEATURE_FLAGS = [
      "note": "Aug26 correction: the 'tertiary security' label was part of the retracted "
              "string-count taxonomy (EEPROM_LAYOUT §0). Full-coverage RH850 RE found no "
              "code reference to 0x1A00 as a security flag. Low-expected-value to test."},
-    # Undocumented candidates (EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS §6) --
+    # Undocumented candidates (EEPROM layout audit §13.3) --
     # CORRECTED Aug26 against real Ghidra decompilation of vip_app.bin/
     # vip_boot.bin, superseding the original string-count-based "N refs"
-    # framing. See eeprom/VIP_EEPROM_FLAG_SCOPE_ANALYSIS_AUG2026.md.
+    # framing. See eeprom/Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md.
     {"base": 0x04A0, "name": "CLOSED — no code reference found (Aug26)", "risk": "low", "options": FF,
      "note": "Aug26: exhaustive instruction scan + full accessor-argument scan found "
              "ZERO code references to this address in vip_app.bin or vip_boot.bin. "

@@ -1,7 +1,12 @@
-# VIP SBI Write Mechanism
+# VIP EEPROM SBI Read Path and Default Restoration
+
+**Field identification (2026-12-04).** The original Y181 VIP reconstruction establishes
+`0x0441` as the stored Manufacturer Enable Counter and `0x0A81` as a separate diagnostic-state
+byte. The SBI and mirror terminology below reflects the earlier CalGroup investigation.
+[EEPROM layout audit §2](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
 
 Records the August 2026 CalGroup accessor and restore-defaults trace following
-`VIP_EEPROM_FLAG_SCOPE_ANALYSIS_AUG2026.md`. The trigger for the observed reset remains open.
+`Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md`. The trigger for the observed reset remains open.
 Traced by
 a dedicated deep firmware RE pass (raw V850 disassembly, `vip_app.bin`/GM part 86331656, Ghidra
 project `vip_app_proj`, Ghidra 12.1.3 — 12.1.2 fails to load the project's V850 language
@@ -96,7 +101,7 @@ including the cells covered by this trace.
 
 **Caller**: `FUN_ram_000c6564` has exactly one caller — `FUN_ram_000a35dc`, a re-initialization
 sequence chaining multiple subsystem-init calls, operating on state at `0xfebe716c` — the same
-`0xfebe71xx` security/NvM state pool already documented in `VIP_SEED_SCOPE_ANALYSIS_AUG2026.md`
+`0xfebe71xx` security/NvM state pool already documented in `VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md`
 (seed state at `0xfebe71e0+`).
 
 **Remaining gap**: `FUN_ram_000a35dc` itself is reached by a computed jump whose dispatch-table
@@ -174,7 +179,7 @@ RH850 share the movhi/movea + branch encodings this pass's raw-byte scans rely o
 branch-target/immediate findings hold regardless). Ghidra 12.1.3 required (12.1.2 fails to load
 `vip_app_proj`'s V850 language version). Decompiler
 fails on these specific functions in this project (same issue noted in
-`VIP_SEED_SCOPE_ANALYSIS_AUG2026.md`) — all analysis here is from raw V850 disassembly, not
+`VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md`) — all analysis here is from raw V850 disassembly, not
 decompiled C. Scripts (not preserved in this repo, scratch): `ScanAddr.java` (V850-aware
 movhi/movea + branch-target scan across raw bytes including undefined regions — the key
 technique that unblocked this, since it doesn't rely on Ghidra's existing function boundaries),

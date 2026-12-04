@@ -307,8 +307,8 @@ full continuously from Y175 (Apr 2024) through Y181 (Jun 2025).
 
 | Pattern | Addresses found | Purpose |
 |---------|-----------------|---------|
-| 0x0440 | 0x248aa, 0x24b26 | Security config (SBI) |
-| 0x0A80 | 0x24b9e | Backup SBI |
+| 0x0440 | 0x248aa, 0x24b26 | Marker address of the MEC record in the Y181 storage map |
+| 0x0A80 | 0x24b9e | Marker address of a separate diagnostic-state record in the Y181 storage map |
 | 0x0B40 | 0x24c22 | CalGroup record base. The Y175 accessor trace identifies `0x0B41` as a member of CalGroup `0xA3`. |
 
 ---
@@ -356,7 +356,7 @@ RH850 INTERNAL FLASH
 └── VIP_APP:  PROTOKEY · J6_CDD · ICUSB · security validation (FULL in all builds)
 
 EXTERNAL M24C64 EEPROM
-  0x0440 Primary SBI · 0x0A80 Backup SBI · 0x0B40 CalGroup 0xA3 · 0x05C0 VIN record
+  0x0440 MEC record · 0x0A80 diagnostic-state record · 0x0B40 CalGroup 0xA3 · 0x05C0 VIN record
   [full map in EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md]
 ```
 

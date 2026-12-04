@@ -482,7 +482,7 @@ the **Corrected** ones have been fixed in-tree. CCPA/CPC200 adapter material was
 | VHAL: HVAC | "standard HVAC IDs ALL ABSENT, GM non-standard" | **standard AOSP HVAC IDs present** (0x15400500/501 fan, 0x15600502/503 temp); CarHvacManager fan/temp works |
 | Networking ports | 9002/9010/9016 @ 192.168.1.100; 7000 ADB **[2026-11-12 CORRECTION: port 7000 is AirPlay/AirTunes per platform/ethernet_networking.md (uid 1001000; `GET /` -> `Server: AirTunes/...`); ADB is 5555 and not listening (platform/security.md); the 'ADB' label is wrong, the listening-state re-confirmation below stands]** | **RE-CONFIRMED to original by live Jun-2026 capture**: guest IP is **192.168.1.100** (eth0/vlan5; no `.1` iface or route in guest), with **9002/9010/9016 + 7000 + 6363 + 49156 all LISTENING**. The earlier "9002/9016 @ .1, 9010 outbound, 7000 gone" correction was a single-dump artifact (state varies by projection session) and is withdrawn. WiFi-AP side: `br0 192.168.5.1/24` serves DNS :53; vlan4 `172.16.4.100`. |
 | CAN tester ID | Req 0x14DA80**F1** / Rsp 0x145AF1**80** | captured DPS session uses **F2** (0x14DA80F2 / 0x145AF280); F1 = generic OBD tester address |
-| EEPROM unlock guide | only 0x441/0xa81 documented | **(corrected 2026-11-12, per `eeprom/README.md`'s 2026-11-11 owner-corroborated recipe, which supersedes an earlier 4-byte claim in this row):** the minimal/sufficient Y181 edit is **0x0441→0xFF and 0x0A81→0xFF only**. `0x1A01` is not an established second SBI mirror, and `0x0B41` writes were tested across the full value range (`0x00`/`0x01`/`0xFF`) with no observed ADB/SELinux effect — neither is required. |
+| Y181 EEPROM fields | Earlier comparison treated two records as one SBI pair | **2026-12-04 correction:** `0x0441` is stored MEC (NvM block `0x18`). `0x0A81` is separate diagnostic state (NvM block `0x15`). [EEPROM layout audit](research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting) |
 | 0x0A00/0x0B00 ref counts | 871/311 stated as fact | flagged: 871 vs 854 / 311 vs 305 across passes; RE-sourced, not dump-reproducible |
 | `boot_chain.md:136` A/B metadata magic | comment said `"AVB0" or similar` | **(2026-09-10)** `\0AB0` — the misc/BCB slot-metadata magic is a **different, distinct magic** from the vbmeta `AVB0` magic used three lines above it in the same doc. Byte-confirmed via `vbmeta.img` (offset 0 = `41 56 42 30` = stock libavb `AVB_MAGIC`; header 100% upstream: RSA2048/SHA256, avbtool 1.2.0, flags=0x00000000 = verification NOT disabled, zero GM-specific fields). Raised by GitHub issue #1 (@DymOK93). |
 | ELK boot target | implied Linux/USB-storage shell in places | **(2026-09-10)** ELK is **Intel Kernelflinger fastboot** (kernelflinger-07.02, titan_gm_my22): flash/erase/getvar + `oem set-storage`; explicitly **"USB storage is unsupported"** (no external USB rootfs path); libavb-linked, AVB ACTIVE in ELK; unlock is device-state-gated. Not a general-purpose shell. |
@@ -501,13 +501,9 @@ the **Corrected** ones have been fixed in-tree. CCPA/CPC200 adapter material was
 - **Security:** Y181 Enforcing at runtime (user build ignores `selinux=permissive` cmdline);
   `untrusted_app` has usb_device ioctl/read/write/getattr but **not open** (plat_sepolicy.cil);
   no carlink/usbmountreceiver rules; AVB locked/green/sha256, oem_unlock=0; ports 6363/49156/9002/9016.
-- **EEPROM:** **(corrected 2026-11-12 — see the "EEPROM unlock guide" row above)** the
-  Y181_stock→modified diff between dumps compared earlier included 4 changed bytes
-  (0x441/0xa81→FF, 0x0B41→01, 0x1A01→FF), but the owner-corroborated 2026-11-11 minimal recipe
-  shows only **0x0441→FF and 0x0A81→FF are required/sufficient**; 0x0B41 and 0x1A01 are not an
-  established second SBI mirror and produced no observed ADB/SELinux effect when tested. CRC
-  words present at 0x16E0/0x19E0/0x1A80/0x1B40/0x1B60/0x1B80 and untouched by redaction;
-  DPS shows `SBI $0000 Bypass Inactive`, all-FF seed; all bins 8192 B.
+- **EEPROM:** The Y181 VIP reconstruction identifies the stored MEC and independent
+  diagnostic-state record. Earlier comparisons recorded dump differences. The EEPROM images are
+  8,192 bytes. Redaction leaves the stored CRC words intact.
 - **Audio:** exactly 8 buses, 6 VolumeGroups, 48 kHz/8 ms period, FAST flag denied to 3P,
   ECNR HAL absent, HalAudioFocus unsupported — all from car_service.txt + POTATO logcat.
 - **Video/display:** OMX.Intel.hw_vd.h264 (HW path) **coexisting with c2.android.* SW video decoders** —

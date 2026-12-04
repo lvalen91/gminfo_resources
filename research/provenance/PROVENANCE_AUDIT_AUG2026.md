@@ -37,7 +37,7 @@ name/section only, never restated).
 
 | # | claim (short) | doc:location | verdict | ground-truth evidence | note |
 |---|---|---|---|---|---|
-|1| EEPROM = ST M24C64, 8192 B | EEPROM_Analysis_Report.md:4-5 | VERIFIED | `eeprom/bins/*.bin` are exactly 8192 bytes | chip id is a hw claim, size confirmed |
+|1| EEPROM = ST M24C64, 8192 B | GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md:4-5 | VERIFIED | `eeprom/bins/*.bin` are exactly 8192 bytes | chip id is a hw claim, size confirmed |
 |2| 0x0440 Primary SBI = `5A FF 5A FF`, data byte 0xFF = ADB bypass | Report:131 / UNDOC:29 | VERIFIED | `xxd -s0x440` both bins → `5aff 5aff` | data byte FF in both variants |
 |3| 0x0A80 Backup SBI = `5A FF 5A FF` | Report:136 | VERIFIED (LTZ) / variant-specific | LTZ bin `5aff5aff`; **HC bin `69ff 69ff`** | marker differs by variant, data byte FF same |
 |4| Bypass is marker-agnostic (only data byte matters; markers CalGroup-assigned at runtime) | UNDOC:§13, T1:137 | VERIFIED | HC vs LTZ differ in frame byte at 0x0A80 (0x69 vs 0x5A) but share data 0xFF; VIP binary has `[CAL] EEPROM Write Failure for CalGroup-%d`, `read eeprom error !, Reinstating the default value` | two-variant diff is real cross-check |
@@ -120,7 +120,7 @@ name/section only, never restated).
 
 | # | claim | doc:location | verdict | evidence | note |
 |---|---|---|---|---|---|
-|44| ORIGINAL Dec-2025 spec block: GPU Intel HD 500 / 6GB RAM / Android 10-12 | EEPROM_Analysis_Report.md §System Specifications (IOK Platform), :71-77 | CONTRADICTED (self-corrected) | doc's own CORRECTION block (:79-84) retires it → HD 505 / 8GB / A12; cites teardown.md + VERIFICATION.md (not re-verified here) | corrected values not independently checked against teardown artifact in this pass |
+|44| ORIGINAL Dec-2025 spec block: GPU Intel HD 500 / 6GB RAM / Android 10-12 | GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md §System Specifications (IOK Platform), :71-77 | CONTRADICTED (self-corrected) | doc's own CORRECTION block (:79-84) retires it → HD 505 / 8GB / A12; cites teardown.md + VERIFICATION.md (not re-verified here) | corrected values not independently checked against teardown artifact in this pass |
 
 ---
 
@@ -192,7 +192,7 @@ Actions taken in response to this audit:
   provenance banner. IOMMU-off downgraded to an unverified research question; driver fixed to
   `igb_avb`; `.1` reframed as guest-client-reachable-but-not-on-wire.
 - **#7 zero-marker-patterns, #9 VIP PN hash** — `⚠CORRECTED` annotations added in
-  `EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS.md` (now a pointer; content in `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` §13.3). Claims retained with the refuting
+  `RETIRED_EEPROM_FLAG_ANALYSIS.md` (now a pointer; content in `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` §13.3). Claims retained with the refuting
   evidence noted, not deleted (preserves the trail).
 - **#19 downgrade block** — upgraded from UNSUPPORTED-as-measured to **OWNER-VERIFIED** via a
   detailed owner bench re-test recorded in `GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt` §2.4

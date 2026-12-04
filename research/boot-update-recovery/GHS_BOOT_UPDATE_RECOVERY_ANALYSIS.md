@@ -3470,6 +3470,13 @@ nonzero manufacturing value cannot replace these distinct checks.
 
 ### 2.3.7 MEC, ADB certificate authentication, root and registration
 
+**Y181 VIP evidence (2026-12-04).** EEPROM offset `0x0441` holds the stored MEC, in NvM
+block `0x18`. The VIP uses its working counter and a separate reporting input to produce
+MEC status for J6. The older chain below inferred the VIP source from the diagnostic DID.
+The reconstructed J6 sender, diagnostic DID observation, and Android certificate decision
+are separate pieces of evidence. The end-to-end connection between the J6 report and the
+Android service remains unverified. [EEPROM layout audit §2](../eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
+
 #### Certificate-authentication chain (original analysis 2026-08-26)
 
 Backward-trace from the guest ADB gate found the exact local conditional that removes the cloud-cert

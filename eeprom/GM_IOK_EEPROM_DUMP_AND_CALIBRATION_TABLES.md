@@ -1,4 +1,4 @@
-# EEPROM Analysis Report
+# GM IOK EEPROM Dump and Calibration Tables
 
 **File Analyzed:** `ADB_enabled.bin`
 **File Size:** 8,192 bytes (8KB)
@@ -86,7 +86,7 @@ one-line entries for the same addresses and are preserved here:
 > **EEPROM doc set (updated 2026-11-21):** this report = raw 8 KB calibration/UI-flag numeric
 > appendix only, plus facts not carried elsewhere (mechanism and address-map narrative now lives in
 > `research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`); `eeprom/README.md` = the hands-on flip procedure
-> (minipro/XGecu); `eeprom/EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS.md` = retired pointer (its raw data and correction
+> (minipro/XGecu); `eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md` = retired pointer (its raw data and correction
 > trail are in ELA §13); `hardware/teardown.md` §EEPROM = consolidated headlines + extra
 > structured-region readings.
 
@@ -133,16 +133,14 @@ Structure: `[FRAME_BYTE] [DATA...] [FRAME_BYTE]`, e.g. `5A FF 5A` = a data byte 
 
 ---
 
-## Security Flags (ADB Bypass) [Pointer — full mechanism in ELA §2]
+## Manufacturer Enable Counter [Pointer]
 
-Both SBI data bytes (`0x0441` primary, `0x0A81` backup) read `0xFF` (bypass) in this dump. See ELA §2
-for the settled marker/data-byte identity, polarity, the confirmed owner-reproducible bench recipe, and
-the SoC-side MEC chain this feeds into.
+The Y181 VIP firmware maps the stored MEC to `0x0441` (NvM block `0x18`). The EEPROM
+at `0x0A81` belongs to a separate diagnostic-state block. See [EEPROM layout audit §2](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting).
 
-**[Kept — not in ELA]** OTA-reset behavior: Android OTA updates have been owner-reported to reset the
-SBI data bytes to `0x00` (re-enabling ADB authentication) — **corrected 2026-11-12: not universal** (a
-2026-11-10 stock calibration write retained ADB access); the actual reset trigger is unidentified. See
-`eeprom/README.md`. This specific OTA-reset-not-universal finding is not currently stated in ELA.
+Owners reported changes in ADB authentication after some Android OTA updates. A stock
+calibration write on 2026-11-10 retained ADB access. The trigger for the reported changes
+remains unverified.
 
 ---
 
@@ -411,11 +409,11 @@ covers without recalculating may cause boot failures or factory-reset behavior.
 | Address | Current | Try | Expected Effect |
 |---------|---------|-----|-----------------|
 | 0x0020 | 0x00 | 0xFF | Enable unknown feature #1 |
-| 0x0B40 | 0x00 | 0xFF | **Corrected 2026-11-12:** operator-tested across the full value range (`0x00`/`0x01`/`0xFF`) with no observed effect — see ELA §5.4 (`0x0B40`/`0x0B41`; originally in the now-retired `eeprom/EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS.md` §"0x0B41"). Not a useful candidate for further testing. |
+| 0x0B40 | 0x00 | 0xFF | **Corrected 2026-11-12:** operator-tested across the full value range (`0x00`/`0x01`/`0xFF`) with no observed effect — see ELA §5.4 (`0x0B40`/`0x0B41`; originally in the now-retired `eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md` §"0x0B41"). Not a useful candidate for further testing. |
 | 0x0BC0 | 0x00 | 0xFF | Unknown feature |
 
 **[Kept — not in ELA]** The `0x0B40` tested-no-effect finding (sourced from
-`EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS.md`, now retired into ELA §5.4/§13) is preserved as-is above.
+`RETIRED_EEPROM_FLAG_ANALYSIS.md`, now retired into ELA §5.4/§13) is preserved as-is above.
 
 ### Calibration Adjustments
 These tables can be modified to change display/audio behavior:

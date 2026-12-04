@@ -63,8 +63,8 @@ verify them (the repo already does this via `[CONFIRMED]`/`[UNVERIFIED]` tags an
   paths were not fully traced, and two companion documents disagree on whether a key indirect-call
   gap was ever closed. See `hardware/module/eeprom.md:118-124` vs `hardware/teardown.md:921,988-996`
   (same evidence, opposite "is this lead still live" conclusion), and
-  `eeprom/VIP_EEPROM_FLAG_SCOPE_ANALYSIS_AUG2026.md:138` vs
-  `eeprom/VIP_SBI_WRITE_MECHANISM_TRACE_AUG2026.md:25,31`.
+  `eeprom/Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md:138` vs
+  `eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md:25,31`.
 - SecurityAccess seed length disagreement (31 vs 32 bytes) between two independent capture docs,
   on a value that should be a fixed firmware property. `research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md:636-650`
   vs `research/mdi2-bench-sessions/MDI2_DPDU_API_PROTOCOL_AUG2026.md` §6.
@@ -86,7 +86,7 @@ verify them (the repo already does this via `[CONFIRMED]`/`[UNVERIFIED]` tags an
 - EEPROM offsets with unresolved function: `0x0B60`, `0x0C01`, `0x0BA0`, `0x0C00`, `0x15C0`,
   `0x1AC0`, plus a CRC algorithm over `0x16E0`/`0x19E0`/`0x1B40` that is explicitly unknown and the
   doc warns not to attempt forging against. `hardware/module/eeprom.md:71-72`,
-  `eeprom/EEPROM_Analysis_Report.md:161-167,400-405,437-507`.
+  `eeprom/GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md:161-167,400-405,437-507`.
 
 ## 4. CAN / audio / video / display
 - Only 17 of 277 application-slot CAN IDs have ever been driven/observed; ~260 untested.

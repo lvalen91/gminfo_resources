@@ -1,4 +1,9 @@
-# VIP EEPROM Flag Scope
+# Y181 VIP EEPROM CalGroup Access and Candidate Flags
+
+**Field identification (2026-12-04).** The original Y181 VIP reconstruction establishes
+`0x0441` as the stored Manufacturer Enable Counter and `0x0A81` as a separate diagnostic-state
+byte. The SBI and mirror terminology below reflects the earlier CalGroup investigation.
+[EEPROM layout audit §2](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
 
 **Date:** 2026-08-24
 **Binary analyzed:** `vip_app.bin` (VIP_APP, GM part 86331656, Y181), Ghidra project
@@ -135,7 +140,7 @@ structurally isolated from other CalGroups at the accessor level, but tracing fo
 buffer FUN_ram_00091938 fills" to "the function(s) that consume it" was not achieved, so a second
 consumer of that same buffer can neither be confirmed nor ruled out directly.
 
-> **UPDATE (2026-08-25, `VIP_SBI_WRITE_MECHANISM_TRACE_AUG2026.md`):** the "unresolved indirect
+> **UPDATE (2026-08-25, `VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`):** the "unresolved indirect
 > call" here was a Ghidra auto-analysis gap, not a real indirect call. `FUN_ram_00091938` is
 > reached by a **plain direct `jarl`** from a 106-entry switch dispatcher (`ram:000b9c5e`, SBI
 > dispatch ordinal `0x45`), in a region Ghidra left as undefined bytes. The resolved path is

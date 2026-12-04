@@ -112,27 +112,12 @@ ECUID (constant): $004B41DC0000160006104145610114AC
 
 All 4 DPS read sessions for Y181 returned identical results — fully deterministic in bench/BSOB mode. The all-0xFF seed maps to VIP function FUN_000b021e which fills the seed buffer at 0xfebe7220 with 0xFF when the SoC is not available.
 
-### EEPROM SBI Bypass
+### EEPROM MEC and diagnostic-state records
 
-| Offset | Stock | Modified | Framing | Role |
-|--------|-------|----------|---------|------|
-| 0x0441 | 00 | FF | Variable (was F0) | Primary SBI flag — **required** |
-| 0x0A81 | 00 | FF | Variable (was C3) | Mirror — **required** |
-| 0x1A01 | 00 | FF | Variable (was F0) | ~~Second mirror~~ — **not an established SBI mirror** (correction 2026-11-20) |
-| 0x0B41 | 00 | 01 | Variable (was 69) | ~~Third location~~ — **not required; no observed ADB/SELinux effect** (correction 2026-11-20) |
-
-- **Correction (2026-11-20, aligns this table with the owner-corroborated 2026-11-11 recipe —
-  see [`../platform/eeprom_i2c_security.md`](../platform/eeprom_i2c_security.md) and
-  [`../VERIFICATION.md`](../VERIFICATION.md) "EEPROM unlock guide"):** the minimal and sufficient
-  Y181 ADB-enable edit is **`0x0441→FF` and `0x0A81→FF` only**. `0x1A01` is **not** an established
-  second SBI mirror, and `0x0B41` was tested across its full value range (`0x00`/`0x01`/`0xFF`) with
-  **no observed ADB/SELinux/UI/log effect** — neither byte is part of the enable recipe. The two
-  extra rows above are retained only to record what the earlier modified dump happened to contain.
-- Framing bytes change per recalibration/reload by VIP/SPS/DPS (NOT constants)
-- Locate by offset, not by framing pattern
-- OTA updates reset to 0x00 (re-locks ADB)
-- Effect: Disables authorized ADB client requirement (shell uid=2000, not root)
-- Last modifiable build: Y181 for RPO IOK
+The Y181 VIP APP stores the Manufacturer Enable Counter at `0x0441` (NvM block `0x18`).
+Offset `0x0A81` belongs to a separate diagnostic-state record in NvM block `0x15`.
+The earlier stock comparison reported marker values of `F0` for the MEC record and `C3` for
+that diagnostic-state record. Markers vary across dumps. [EEPROM layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
 
 #### 0x0B41 — not a debug-mode or SBI-mirror control (settled 2026-11-20)
 

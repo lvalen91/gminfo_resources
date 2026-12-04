@@ -1,14 +1,12 @@
 # M24C64 EEPROM Reference
 
-Scope: the ST M24C64 I2C EEPROM on the VIP MCU bus — physical package/markings, the on-chip
-record-framing protocol, and the full 8KB structured memory map (regions outside the SBI
-security-flag pair). SBI flag offsets, the ADB/MEC bypass mechanism, and their consequences are
-intentionally **not** reproduced here — see §5.
+Scope covers the ST M24C64 on the VIP MCU bus, its physical package, record framing,
+and structured memory map. The EEPROM layout audit owns the MEC and diagnostic-state
+record analysis (§5).
 
 Related: [`identity_bom.md`](identity_bom.md) (BOM entry, board architecture),
 [`vip_mcu.md`](vip_mcu.md) (RH850 VIP MCU that owns the I2C bus to this chip),
-[`../../platform/eeprom_i2c_security.md`](../../platform/eeprom_i2c_security.md) (SBI flag pair,
-CRC posture, I2C DAC permissions), [`../../platform/security.md`](../../platform/security.md)
+[`../../platform/eeprom_i2c_security.md`](../../platform/eeprom_i2c_security.md) (MEC, CRC posture, I2C DAC permissions), [`../../platform/security.md`](../../platform/security.md)
 (ProtoKey/ADB authentication, MEC consumption), [`../teardown.md`](../teardown.md) (index; source
 of the map below).
 
@@ -89,7 +87,7 @@ redacted for this repository; see source dump for provenance.
 | `0x0F00`–`0x12D9` | mixed | 21-point curves | Brightness/audio calibration lookup tables **[FW]** |
 | `0x14A0` | `5A` | `<SHORT_VIN+PLANT_REDACTED>` | Short VIN + plant code **[C]** |
 | `0x15E0` | `69` | boot-counter area | `PLC_BootCounter` region **[FW]** |
-| `0x1A80` | `C3` | `0x0167` (359?) | MEC NVM value — stored value differs from the transmitted value `0xFF`; MEC semantics owned by `../../platform/security.md` §"MEC (Manufacturer Enable Counter)" **[FW]** |
+| `0x1A80` | `C3` | `0x0167` (359?) | Field purpose unverified. The Y181 firmware maps the stored MEC to `0x0441`. **[?]** |
 | `0x1AE0` | `C3` | `0x06` | SecurityAccess unlock bitmask (which levels have been unlocked) **[FW]** |
 | `0x1B60` | `F0` | `0x92` (146), `0x035A` (858) | Two independent reflash/programming counters **[C]** |
 | `0x1F60` | `69` | 97 bytes, high-entropy | Certificate/signed blob (contains `"15-47WYBN"`) **[FW]** |
@@ -135,11 +133,9 @@ most of that framing has since been retracted. Current status:
 
 ## 5. Security-Adjacent Fields — Pointer Only
 
-Several regions above are read by the platform's authentication/security logic (security level
-bitmask `0x0400`/`0x0420`, SecurityAccess unlock bitmask `0x1AE0`, MEC NVM value `0x1A80`,
-reflash counters `0x1B60`). The SBI flag pair itself (`0x0440`/`0x0441` primary,
-`0x0A80`/`0x0A81` backup) and the mechanism by which its state affects ADB authentication are
-**out of scope for this document** — see
+The Y181 APP reads the stored MEC at `0x0441` through NvM block `0x18` and the separate
+state byte at `0x0A81` through block `0x15`. The Ea/NvM map establishes the offset of the
+counter. [EEPROM layout audit](../../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
 
 > The November 22 pass used Y175 APP `85759599` and left its NvM handle-to-offset join
 > unresolved. The December 2 Y181 pass resolved the PLC boot counter at `0x0B60` through
@@ -153,7 +149,7 @@ trail.
 
 - `../teardown.md` — "Deep EEPROM Analysis (Full 8KB Map)" section (framing protocol,
   structured-region table, undocumented-flag cross-reference and its correction history).
-- `../../platform/eeprom_i2c_security.md` — SBI flag pair, I2C bus permissions, CRC posture
+- `../../platform/eeprom_i2c_security.md` — MEC, I2C bus permissions, CRC posture
   (cross-referenced, not duplicated).
 - `../../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` — primary EEPROM layout research; authoritative
   for anything retracted or superseded above.

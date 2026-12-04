@@ -308,7 +308,7 @@ vehicle is GMLAN-only; the legacy probe is DPS being thorough, not a required st
    (responsePending) then `67 02` (unlocked) — `0x78` must be treated as "keep waiting," not a
    failure. The handler is **SHA-256-based** (H0..H7 init constants + a CRC-32 poly-`0xEDB88320`
    table both present in the binary), not an LFSR or small-seed scheme — see
-   `eeprom/VIP_SEED_SCOPE_ANALYSIS_AUG2026.md` for the full disasm writeup and
+   `eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md` for the full disasm writeup and
    `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` (GSK) for the canonical seed/key doc. The actual
    key-derivation algorithm (how the 16-byte key is computed from ECUID+challenge) was **not**
    recovered from this handler — no static secret/salt found in the VIP image — **OPEN**.
@@ -807,5 +807,5 @@ beyond the `PDU START` mechanism in §11.3:
 - `MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md` (MML) — the separate MDI2 Manager stack (GM_MDI_Ident.exe,
   14-port bank, Blowfish-ECB session JSON, log-file pull), now live-validated end to end.
 - `MDI2_RAW_UDS_BYPASS_GUIDE.md` — carried unchanged; raw UDS bypass technique via MDI2.
-- `eeprom/VIP_SEED_SCOPE_ANALYSIS_AUG2026.md` (outside this tree) — full RH850 `$27` handler
+- `eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md` (outside this tree) — full RH850 `$27` handler
   disassembly writeup.

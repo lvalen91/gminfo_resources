@@ -1,4 +1,4 @@
-# EEPROM Undocumented Flags — Retired
+# Retired EEPROM Flag Analysis References
 
 **Status (2026-11-21): retired.** This file's "10 potentially undocumented flags" analysis
 (Jan-Feb 2026, based on a string-proximity firmware-reference count) is superseded. A real Ghidra
@@ -11,9 +11,9 @@ hypotheses are likewise superseded.
 
 **Live conclusions now live in:**
 - [`research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md)
-  §2 (the SBI/ADB-bypass mechanism, settled), §5.2/§5.4 (security-region address table, including
+  §2 (Y181 MEC storage and reporting), §5.2/§5.4 (security-region address table, including
   the retracted candidates), §5.8 (remaining untested offsets), §12 (History)
-- [`VIP_EEPROM_FLAG_SCOPE_ANALYSIS_AUG2026.md`](VIP_EEPROM_FLAG_SCOPE_ANALYSIS_AUG2026.md) — the
+- [`Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md`](Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md) — the
   Ghidra pass that retracted the candidate-flag framing
 
 **Historical appendix:** the marker-rotation raw data (marker transition map, observed marker

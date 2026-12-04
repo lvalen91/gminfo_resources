@@ -1,12 +1,11 @@
-# VIP Seed/Challenge Scope
+# VIP SecurityAccess Seed and Key State Machine
 
-**Question:** Is the VIP's seed-generation logic that the SBI (Seed-Bypass-Indicator, EEPROM
-0x0441/0x0A81 = 0xFF) bypass defeats a separate, ADB-only code path, or is it the same
-underlying seed/challenge function shared by other SecurityAccess levels (calibration,
-diagnostic tiers, other ECU programming)?
+**Question:** Which VIP diagnostic levels share the SecurityAccess seed/key state machine?
 
-**Verdict (medium-high confidence, partially open):** The bypass is **very unlikely to be
-ADB-scoped**. Field evidence (independent of this session's static analysis) already shows the
+The Y181 EEPROM counter at `0x0441` and diagnostic-state byte at `0x0A81` belong to separate
+NvM blocks. The reported MEC is used by Android's ADB certificate policy. [EEPROM layout audit §2](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
+
+**Verdict (medium-high confidence, partially open):** Field evidence (independent of this session's static analysis) already shows the
 VIP hands out the degenerate all-`0xFF` seed for a standard CAN UDS `$27` request, not just the
 ADB/PROTOKEY-over-SoC-IPC path. Static analysis in this session independently confirms the
 VIP's SecurityAccess seed/key logic is architecturally **one shared, level-parameterized state
@@ -131,7 +130,7 @@ Key facts this establishes:
   `DAT_ram_febd3e06 = 0`) that touches `DAT_ram_febd3e06` besides `0xb67d0` itself reading it.
   **Correction: `DAT_ram_febd3e06`
   is a generic "security module initialized" readiness flag (1 = init complete, 0 = reset),
-  not itself the processed SBI/EEPROM value.** The claim in the now-retired EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS.md (history in ELA §13.3)
+  not itself the processed SBI/EEPROM value.** The claim in the now-retired RETIRED_EEPROM_FLAG_ANALYSIS.md (history in ELA §13.3)
   that RAM address "0x3e06" is "the processed EEPROM value loaded during boot, corresponds to
   SBI 0x0440/0x0A80" is **not confirmed** by what this session found — treat that specific claim
   as still unverified/likely mischaracterized, pending someone locating the real EEPROM-read
@@ -220,9 +219,8 @@ This establishes this exact response in that state, not acceptance of any arbitr
 
 ## 5. Security boundaries
 
-The EEPROM data bytes `0x0441` and `0x0A81` are the owner-corroborated ADB recipe; framing
-bytes, `0x1A01`, and `0x0B41` are not required changes. No CRC recomputation was needed
-for the documented minimal edit; that is not a statement about all EEPROM records.
+The stored MEC, outgoing MEC status, and the UDS SecurityAccess state machine
+are separately identified in the Y181 firmware.
 
 ADB opens through **VIP MEC reporting → SoC `gm_adb_auth_init` / `is_secure_mode`**:
 MEC 1–255 bypasses the GM client certificate requirement; zero, query failure, and

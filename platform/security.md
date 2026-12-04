@@ -36,13 +36,9 @@ traces for findings summarized below).
 >   file.
 > - **There is no "4-byte stub."** The VIP `0xb67d0`-class validator is the full ~906-byte
 >   function in all three builds; the stub finding was a fixed-absolute-address misread.
-> - **The EEPROM "security" section as originally written is retracted:** `0x04A0/0x04C0/
->   0x0A40/0x0BE0/0x1A00` are not security flags, and "disasm-confirmed" on `0x0440/0x0A80`
->   is wrong. The real SBI is `0x0441` + `0x0A80` (empirically flips ADB). Memory-map detail
->   now lives in [`eeprom_i2c_security.md`](eeprom_i2c_security.md).
-> - **The ADB unlock is SoC-side and unrelated to SELinux or `0xb67d0`:** EEPROM SBI → VIP
->   transmits MEC=0xFF (DID `0xF1A0`) → `gm_adb_auth_init` sets `is_secure_mode=1` → adb
->   allowed with no cloud cert.
+> - **Y181 EEPROM correction (2026-12-04).** Offset `0x0441` holds the stored Manufacturer Enable
+>   Counter. Offset `0x0A81` belongs to a separate diagnostic-state record. Android applies its ADB
+>   certificate policy using the reported MEC. [EEPROM / I2C Security](eeprom_i2c_security.md)
 
 Every section below reflects this correction; where an earlier claim is quoted it is marked
 retracted in place rather than deleted.
@@ -305,6 +301,9 @@ would need a substantial synthetic external-component/VIP endpoint, not a quick 
 
 ### MEC (Manufacturer Enable Counter)
 
+The VIP stores the counter in EEPROM and derives an outgoing MEC status report from its working
+value. `GMAuthManagerService` supplies MEC to `adbd`, which applies the certificate policy.
+
 The authentication chain, range checks, signed-byte conversion, historical readings, Boolean
 inversion, root/registration limits and distinction from failed-boot counters are maintained
 in [the consolidated MEC source](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#237-mec-adb-certificate-authentication-root-and-registration).
@@ -321,13 +320,9 @@ EEPROM/ADB, UDS, ProtoKey and signing gates must remain separate. Evidence guide
 
 ## EEPROM Security — pointer only
 
-Memory map, framing markers, I2C-bus permission table, and the GPIO/local-hardware rollup
-are owned by [`eeprom_i2c_security.md`](eeprom_i2c_security.md) (and
-[`../eeprom/README.md`](../eeprom/README.md) for the programming workflow), not duplicated
-here. Headline verdict still gates ADB/seed-auth above: the security configuration region
-(EEPROM `0x0400`-`0x045F`) sits outside CRC protection and CRC is not enforced at boot, so a
-flipped SBI persists across reboots until the VIP's bulk restore-to-ROM-defaults routine
-re-locks it.
+The [EEPROM layout and framing reference](eeprom_i2c_security.md) covers the stored counter,
+the separate diagnostic-state record, and I²C access. The trigger for reported changes in
+MEC or ADB certificate enforcement after OTA remains unverified.
 
 ---
 

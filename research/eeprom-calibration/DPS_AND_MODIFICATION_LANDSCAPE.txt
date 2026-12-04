@@ -676,7 +676,7 @@ calibration flashed onto a manual-transmission PCM), and (b) a manually
 "corrected" checksum. Lesson for bench work: verify the target
 calibration matches the actual unit's configuration before writing, and
 do not hand-patch checksums without verifying the checksum algorithm
-first (see eeprom/VIP_SBI_WRITE_MECHANISM_TRACE_AUG2026.md [2026-11-12: corrected from
+first (see eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md [2026-11-12: corrected from
 eeprom/CORRECTIONS_AUG2026.md, which does not exist in this repo or the GM_research tree] and
 CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md for the CalSets checksum scheme already documented in
 this repo).
@@ -838,7 +838,7 @@ docs, but two items are new and load-bearing:
 
 - **The "Security Code" gate is a SEPARATE, legacy mechanism from `$27`
   SecurityAccess / the S84.dll AES-CMAC PROTOKEY path documented in
-  `eeprom/VIP_SEED_SCOPE_ANALYSIS_AUG2026.md`.** Per Appendix E ("Program an ECU
+  `eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md`.** Per Appendix E ("Program an ECU
   that requires a Security Code"): a Utility File's normal logic compares the
   ECU's stored VIN against the VIT (Vehicle Information Table) VIN. If they
   MISMATCH, the utility file's own "Security Code Logic" executes -- this is

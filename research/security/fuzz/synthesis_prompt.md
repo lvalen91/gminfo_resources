@@ -102,7 +102,7 @@ There are **two separate "display parameter" stores**, and conflating them waste
 
 - **Store A — EEPROM `0x0E00`–`0x0FDF` (VIP-side, bit mapping GUESSED).** Scaled-pixel / timing / touch
   values (e.g. `0xE13=900` "display width", `0xE17=600` "height", `0xE1F=200` backlight max, brightness/
-  color LUTs). Per `EEPROM_Analysis_Report.md` these readings are **inferred**, and they look like
+  color LUTs). Per `GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md` these readings are **inferred**, and they look like
   **touch-active-region / backlight / UI-timing** values — **not** application window bounds. Flipping
   these is unlikely to change CarPlay/app bounds. `[I]`
 - **Store B — `CalSets.db` `SCREEN_RESOLUTION` (SoC-side, `$27`-gated).** The `CalType 4` enum in §3b
@@ -165,8 +165,8 @@ arp_table,init_services,gm_update_service,i2c_devices}.txt`; `ghs_attack_surface
 `scratchpad/diagx/` (`bin__diagnosticsd`, `bin__calserviced`, `lib64__libpal_diagnostics.so`,
 `lib64__vendor.gm.diagnostics.ethernet@1.0-impl.so`, `calibrations__CalSets.db`, `etc__init__*.rc`).
 Corroborating: `research/eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt`, `research/UPDATE_PROCESS_ANALYSIS.txt`,
-`research/security/UNTRIED_ATTACK_VECTORS.md`, `eeprom/EEPROM_Analysis_Report.md`,
-`eeprom/EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS.md`, `hardware/teardown.md`.
+`research/security/UNTRIED_ATTACK_VECTORS.md`, `eeprom/GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md`,
+`eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md`, `hardware/teardown.md`.
 
 </artifact>
 

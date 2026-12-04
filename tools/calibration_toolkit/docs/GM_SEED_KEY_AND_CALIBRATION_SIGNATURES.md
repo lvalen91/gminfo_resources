@@ -264,9 +264,9 @@ programming write was attempted.
 | Evidence | Fact and limit | Sources |
 |---|---|---|
 | Degenerate B+ code | Requires 31×FF seed → 12-zero response → `67 02`. A reported 31B submitted key → `7F 27 13` incorrect length. Not arbitrary content/length/level. | `LIVE_DPS_CAPTURE_ECU80_AUG2026.md` |
-| EEPROM B | Minimal data edits `0x0441`/`0x0A81` = FF; framing/markers unchanged. Earlier stock reportedly already has the latter FF; Y181 needs the pair. Successful minimal edit reported without CRC recomputation. Old four-byte recipe/`0x0B41`/marker-gate claims not established as extra gates. Byte-level detail and the marker-vs-data correction owned by `eeprom_i2c_security.md`/`../../eeprom/` — not restated here. | `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`, `../../eeprom/VIP_SBI_WRITE_MECHANISM_TRACE_AUG2026.md` |
-| VIP S/M | Shared parameterized subsystem; 19-bit accumulation (2–20) ≠ 19 EEPROM flags, universal wire-level behavior, or a direct slot/subfunction map. Full body across Y175/Y177/Y181 refutes the Y177 four-byte-stub theory; 906B size does not identify all wire inputs/secret sourcing. | `../../eeprom/VIP_SEED_SCOPE_ANALYSIS_AUG2026.md`, `VIP_FIRMWARE_Y177_Y181_COMPARISON.md` |
-| ADB S/M | Separate MEC → SoC secure-mode/cert gate: 1–255 reads as bypass; zero/invalid/query failure reads as retained. `persist.gm.adb.secure=1` forces enforcement. UDS seed ≠ ADB auth message. **This row's "1–255 = bypass" reading is one side of the unresolved MEC-semantics question — see [Open Conflicts](#open-conflicts) item 1.** | `../../eeprom/EEPROM_Analysis_Report.md` |
+| EEPROM B | The Y181 APP stores MEC at `0x0441` (NvM block `0x18`). Offset `0x0A81` belongs to a separate diagnostic-state block. The outgoing MEC can differ from the stored counter. | `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` §2 |
+| VIP S/M | Shared parameterized subsystem; 19-bit accumulation (2–20) ≠ 19 EEPROM flags, universal wire-level behavior, or a direct slot/subfunction map. Full body across Y175/Y177/Y181 refutes the Y177 four-byte-stub theory; 906B size does not identify all wire inputs/secret sourcing. | `../../../eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md`, `VIP_FIRMWARE_Y177_Y181_COMPARISON.md` |
+| ADB S/M | Separate MEC → SoC secure-mode/cert gate: 1–255 reads as bypass; zero/invalid/query failure reads as retained. `persist.gm.adb.secure=1` forces enforcement. UDS seed ≠ ADB auth message. **This row's "1–255 = bypass" reading is one side of the unresolved MEC-semantics question — see [Open Conflicts](#open-conflicts) item 1.** | `../../../eeprom/GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md` |
 | ProtoKey S | 1B request; 17B response = status + 16B key. Full IPC chain traced below in [§5 ProtoKey](#5-protokey--gm_protokey--libpal_securityso-ipc-chain). No key-content crypto found anywhere in the chain; upstream VIP-side producer not thereby characterized. Lifecycle states ≠ UDS levels. | `ANDROID_SIDE_PROTOKEY_TRACE_AUG2026.md` (absorbed, see §5) |
 | SBAT manual | Rev 1.12 p17: ECU Bypass Ticket for GMLAN/GMUDS; selected deviceID + binary SBAT from the GM Cyber ticket server, independently of DPS. Target eligibility, disabled checks, lifetime, vehicle binding, and edited-cal acceptance unknown. SBAT bypass indicator values cited by one DPS source: `$4444` = bypass inactive (production), `$0080` = bypass active (authorized) `[U]` — unconfirmed against this doc's own live evidence, kept here only as a cited value pair, not a verified gate reading. | `DPS_User_Guide.pdf#page=17` |
 | Other manual functions | p27 Vehicle Key Provisioning = vehicle/gateway message-auth keys; p32 Theft Deterrent Security Code = a separate legacy 4B code; pp34–37 CLI `BYPASS_TKT`/server-results support ≠ ticket/secret recovery. | `DPS_User_Guide.pdf` |
@@ -370,7 +370,7 @@ unconditionally.
 
 This does not by itself prove the EEPROM/SBI bypass forces `status = 1` from the VIP
 (that mechanism is VIP-side, in the still-unresolved `FUN_ram_000b67d0` seed/key state
-machine — see `../../eeprom/VIP_SBI_WRITE_MECHANISM_TRACE_AUG2026.md`), but it does prove
+machine — see `../../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`), but it does prove
 that **if** the VIP can be made to report success for a degenerate/non-genuine key
 (exactly what the SBI-driven CAN `$27` seed evidence in §3/§4 above already suggests),
 **there is no independent SoC-side check that would catch or reject it.** The Android
@@ -672,8 +672,8 @@ pending; not a validated, observed RSA-2048 cal-signer recovery.
 
 ## Related
 
-- `../../eeprom/README.md`, `../../eeprom/VIP_SBI_WRITE_MECHANISM_TRACE_AUG2026.md`,
-  `../../eeprom/VIP_SEED_SCOPE_ANALYSIS_AUG2026.md` — EEPROM SBI mechanism (byte-level map
+- `../../../eeprom/README.md`, `../../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`,
+  `../../../eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md` — EEPROM SBI mechanism (byte-level map
   owner).
 - `eeprom_i2c_security.md` (`../../platform/`) — EEPROM map/I2C permission owner.
 - `VIP_CONTROL_ANALYSIS.txt` — VIP control-scope/CRC/I2C-access owner.
@@ -819,11 +819,11 @@ duplicate paths counted once. Remaining six unique/absence scope below.
 [S21] -- external source, not in this repository.
 [S22]: <#21-tisvcsv4dll--multi-oem-securityaccess-dispatch-architecture> — retired; absorbed into this doc's §2.1 above.
 [S23]: <../../tools/mdi2_client/mdi2/calibration_transaction.py>
-[S24]: <../../eeprom/README.md>
-[S25]: <../../eeprom/VIP_SBI_WRITE_MECHANISM_TRACE_AUG2026.md>
-[S26]: <../../eeprom/VIP_SEED_SCOPE_ANALYSIS_AUG2026.md>
+[S24]: <../../../eeprom/README.md>
+[S25]: <../../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md>
+[S26]: <../../../eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md>
 [S27]: <../boot-update-recovery/VIP_FIRMWARE_Y177_Y181_COMPARISON.md>
-[S28]: <../../eeprom/EEPROM_Analysis_Report.md>
+[S28]: <../../../eeprom/GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md>
 [S29] -- external source, not in this repository.
 [S30]: <../../platform/ota_update_stack.md>
 [S31] -- external source, not in this repository.
@@ -850,8 +850,8 @@ duplicate paths counted once. Remaining six unique/absence scope below.
 [S52]: <../../README.md>
 [S53]: <../../VERIFICATION.md>
 [S54]: <../../analysis/platform_faq.md>
-[S55]: <../../eeprom/EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS.md>
-[S56]: <../../eeprom/VIP_EEPROM_FLAG_SCOPE_ANALYSIS_AUG2026.md>
+[S55]: <../../../eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md>
+[S56]: <../../../eeprom/Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md>
 [S57]: <../../hardware/connectors.md>
 [S58]: <../../hardware/schematics/board_map/README.md> — `hardware/photos/README.md`, relocated; the photo archive README is now this file.
 [S59]: <../../hardware/teardown.md>
