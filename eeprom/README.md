@@ -16,13 +16,11 @@ different stages of the same process.
 
 The two framing bytes surround the payload in each record.
 
-`..` denotes the independent diagnostic-state payload.
-
 ```text
             MEC record          Diagnostic-state record
 EEPROM      0440 0441 0442      0A80 0A81 0A82
-MEC   0       F0   00   F0        C3   ..   C3
-MEC 255       5A   FF   5A        5A   ..   5A
+MEC   0       F0   00   F0        C3   00   C3
+MEC 255       5A   FF   5A        5A   FF   5A
 ```
 
 The [EEPROM layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
