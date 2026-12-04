@@ -197,6 +197,14 @@ events, not the wire).
 
 ---
 
+### VIP calibration checks (Y181 APP, static, 2026-12-03)
+
+The VIP validates the initial calibration header on the RH850 before it authorizes
+SoC initialization. It hashes the calibration payload as blocks arrive and checks the
+digest at transfer exit. The final transfer result also depends on the SoC's reply to
+the VIP finalization request. That reply completes a separate stage from the VIP's
+local validation. The new trace corroborates the direction of the handoff in §2.5.
+
 ### AAOS calibration file checks (Y181B, static, 2026-12-03)
 
 | Component and function | Observed result |
@@ -206,6 +214,24 @@ events, not the wire).
 | `DelayedWKSApp.apk`, `classes2.dex` · `Envelop.SignedCalibration.verify()` | When signature checking is active, the Java verifier checks the signed header using SHA256withRSA. On failure it prints `mCalSignedHeader verified failed` and returns false before checking the payload digest. |
 
 The trace records 14 `evCalUpdateStatus` events. It does not identify the Java verifier as their source or as a participant in that transfer. The examined mismatch branches contain no request to the VIP for an XCP verdict. The diagnostic receiver's digest comparison alone does not establish who authenticated the expected digest.
+
+### Startup calibration status (Y181, static, 2026-12-02)
+
+At startup `calserviced` evaluates the recorded override state of the 14 expected
+module slots and reports it to the VIP. The VIP System State component (`SS_SWC`)
+uses the report to update its calibration-valid flag.
+
+| SoC report | Recorded programming state | VIP flag |
+|---|---|---|
+| `0` (`GREEN_BOX`) | Query succeeds and all 14 slots lack overrides | Clear |
+| `1` (`INVALID`) | Only some slots have overrides, or the query cannot determine the state | Clear |
+| `2` (`VALID`) | Query succeeds and every expected slot has an override | Set |
+
+On the startup-fault path, a clear flag can lead to `SystemState=NoCalibration (0xe)`.
+The VIP can also restore the flag from a checksum-valid saved system-state record.
+The report describes recorded programming completeness. Individual parameter validity
+is a separate check. The [Y175 recovery log](vehicle_config.md#4-calsets-clear--recovery-2026-11-14)
+records the corresponding bench symptom.
 
 ## 3. VIP-SoC IPC
 

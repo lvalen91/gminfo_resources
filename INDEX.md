@@ -32,7 +32,7 @@ Routing page for the whole repository. Paths are the current layout (restructure
 | Security posture (SELinux, FBE, Trusty) | [platform/security.md](platform/security.md) |
 | Trust anchors and verification keys | [research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md](research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md) |
 | GHS hypervisor, downgrade protection, boot/update/recovery | [research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md](research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) |
-| EEPROM layout, flags, SBI | [research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md](research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md) |
+| EEPROM layout, flags, SBI | [EEPROM layout audit](research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md), [Y181 physical layout](evidence/decompiled/vip_y181_eeprom_layout.tsv) |
 | Where are the EEPROM dumps? | [eeprom/bins/](eeprom/bins/) |
 | SecurityAccess seed/key | [diagnostics/diagnosticsd_security_access.md](diagnostics/diagnosticsd_security_access.md), [research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md](research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md) |
 | diagnosticsd protocol, DIDs, routines | [diagnostics/diagnosticsd_protocol.md](diagnostics/diagnosticsd_protocol.md), [diagnostics/diagnosticsd_dids_and_dtc.md](diagnostics/diagnosticsd_dids_and_dtc.md), [diagnostics/diagnosticsd_routines_and_recovery.md](diagnostics/diagnosticsd_routines_and_recovery.md) |

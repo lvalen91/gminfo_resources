@@ -245,15 +245,16 @@ FEATURE_FLAGS = [
     {"base": 0x0020, "name": "Byte 0x0021 — purpose unknown", "risk": "med", "options": FF,
      "conf": "PLAUSIBLE", "static": "Y175: Dispatcher A 0xBA46C → CalGroup 0x01 → FUN_0008FEA8. Read/validate path; semantic consumer unknown.",
      "note": "A real VIP_APP accessor cell, not a recovered boot-mode flag. No semantic action is proven."},
-    {"base": 0x0B80, "name": "Feature enable #1", "risk": "med", "options": FF,
-     "note": "Unknown feature; report suggests 0xFF."},
-    {"base": 0x0BA0, "name": "Feature enable #2", "risk": "med", "options": FF,
-     "note": "Unknown feature."},
+    {"base": 0x0B80, "name": "Language selection", "risk": "med", "options": [],
+     "conf": "CONFIRMED", "note": "Y181: NvM block 0x97, payload at 0x0B81."},
+    {"base": 0x0BA0, "name": "Time-display format", "risk": "med", "options": [],
+     "conf": "CONFIRMED", "note": "Y181: NvM block 0x98, payload at 0x0BA1."},
     {"base": 0x0BC0, "name": "Feature toggle", "risk": "med", "options": FF,
      "note": "Unknown feature; report suggests 0xFF."},
     {"base": 0x0C00, "name": "Extended config (ACTIVE in sample)", "risk": "med", "options": FF,
      "note": "Observed 0x01 in sample dumps."},
-    {"base": 0x1500, "name": "Runtime flag", "risk": "med", "options": FF, "note": "Unknown feature."},
+    {"base": 0x1500, "name": "Persistent diagnostic-reporting state", "risk": "med", "options": [],
+     "conf": "CONFIRMED", "note": "Y181: recovered reader. Originating writer unresolved."},
     {"base": 0x15C0, "name": "Feature enable", "risk": "med", "options": FF, "note": "Unknown feature."},
     {"base": 0x1A00, "name": "CLOSED — no code reference found (Aug26)", "risk": "low", "options": FF,
      "note": "Aug26 correction: the 'tertiary security' label was part of the retracted "
@@ -313,28 +314,25 @@ STATIC_CELL_EVIDENCE = {
     0x0AA0: "Y175: no recovered generic-accessor loader for this cell; trim/theme meaning unproven.",
     0x0AE5: "Y175: no recovered generic-accessor loader for this cell; trim/theme meaning unproven.",
     0x0B41: "Y175: Dispatcher A 0xBA48A → CalGroup 0xA3 → FUN_0009414A. Read/validate path; no debug consumer found.",
-    0x0B81: "Y175: no recovered generic-accessor loader for this cell; semantic action unknown.",
-    0x0BA1: "Y175: no recovered generic-accessor loader for this cell; semantic action unknown.",
     0x0BC1: "Y175: no recovered generic-accessor loader for this cell; semantic action unknown.",
     0x0BE1: "Y175: no recovered generic-accessor loader for this cell; semantic action unknown.",
     0x0C01: "Y175: no recovered generic-accessor loader for this cell; semantic action unknown.",
-    0x1501: "Y175: no recovered generic-accessor loader for this cell; semantic action unknown.",
     0x15C1: "Y175: no recovered generic-accessor loader for this cell; semantic action unknown.",
     0x1A01: "Y175: no recovered generic-accessor loader for this cell; semantic action unknown.",
 }
 
-# UI flags block at 0xE80: [marker][b1 b2 ...]; individual data bytes.
+# Audio and UI settings at 0x0E80. Modes and bitfields use raw hex values.
 UI_FLAGS_BASE = 0x0E80
 UI_FLAGS = [
-    {"off": 0x01, "name": "Display mode / theme selector", "bitfield": True},
-    {"off": 0x02, "name": "Touch input enabled"},
-    {"off": 0x03, "name": "Haptic / vibration feedback"},
+    {"off": 0x01, "name": "Amplifier mode (Y181)", "raw_value": True, "conf": "CONFIRMED"},
+    {"off": 0x02, "name": "Microphone 1 monitoring mode (Y181)", "raw_value": True, "conf": "CONFIRMED"},
+    {"off": 0x03, "name": "Microphone 2 monitoring mode (Y181)", "raw_value": True, "conf": "CONFIRMED"},
     {"off": 0x04, "name": "UI sound effects"},
     {"off": 0x05, "name": "Transition animations"},
     {"off": 0x06, "name": "Auto-brightness / night mode"},
     {"off": 0x07, "name": "Reserved feature #1 (hidden?)"},
     {"off": 0x08, "name": "Reserved feature #2 (hidden?)"},
-    {"off": 0x09, "name": "Feature mask bitfield", "bitfield": True},
+    {"off": 0x09, "name": "Feature mask bitfield", "raw_value": True},
     {"off": 0x0A, "name": "Input mode / gesture control"},
     {"off": 0x0D, "name": "Unknown toggle"},
 ]
@@ -781,7 +779,7 @@ def build_state():
     for f in FEATURE_FLAGS:
         base = f["base"]
         val = d[base + 1]
-        label, css = byte_state(val)
+        label, css = byte_state(val) if f["options"] else (f"0x{val:02X}", "neutral")
         feats.append({"name": f["name"], "base": base, "addr": base,
                       "data_addr": base + 1, "marker": d[base], "value": val,
                       "orig": o[base + 1], "modified": val != o[base + 1],
@@ -798,17 +796,15 @@ def build_state():
     for f in UI_FLAGS:
         a = UI_FLAGS_BASE + f["off"]
         val = d[a]
-        if f.get("bitfield"):
+        if f.get("raw_value"):
             label, css = (f"0x{val:02X}", "warn" if val else "neutral")
-            opts = []  # bitfield: hex input only
+            opts = []
         else:
             label, css = ("ON", "good") if val else ("OFF", "neutral")
             opts = [{"val": 1, "label": "On"}, {"val": 0, "label": "Off"}]
         ui.append({"name": f["name"], "base": a, "addr": a, "data_addr": a,
                    "marker": ui_marker, "value": val, "orig": o[a],
                    "modified": val != o[a], "label": label, "css": css,
-                   # Survey 4: the 0x0E80 block bytes are confirmed but per-bit meanings have
-                   # ZERO firmware-string/xref backing -- every row name here is an unverified gloss.
                    "conf": f.get("conf", "UNCONFIRMED"),
                    "options": opts})
 
@@ -1360,7 +1356,7 @@ function featPanel(){
   p.appendChild(flagRows((S.features||[]).filter(f=>!TRIM_ADDRS.includes(f.data_addr))));return p;}
 
 function uiPanel(){
-  const p=panel('UI flags block @ 0x0E80','Marker '+hx(S.ui_marker)+'. Bitfield rows expose the hex input only. Per-bit names are UNCONFIRMED — the byte block is real but no firmware string/xref backs any individual meaning (survey 4).');
+  const p=panel('Audio and UI settings @ 0x0E80', 'Marker '+hx(S.ui_marker)+'. Mode and bitfield rows display raw hex values. Confidence is shown per field.');
   p.appendChild(flagRows(S.ui));return p;}
 
 function crcPanel(){const p=panel('CRC / integrity','std rows: [marker][00][2-byte version word][2-byte hash][marker] (re-confirmed 2026-10-15). 0x1DC0: [marker][16-byte payload][CRC-16/CCITT-FALSE, LE][marker] — recomputed live. The two u32s in the 0x1DC0 payload are UNIX timestamps, not a ±1 counter pair (survey 5).');

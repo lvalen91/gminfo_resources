@@ -312,6 +312,13 @@ UART channel (§2); it does not identify which channel.
 
 Source: `evidence/enumeration/Y175/Y175_VIP.log` lines 173, 198, 270-271, 298-299.
 
+**Y181 APP static trace, 2026-12-02.** A ROM task descriptor resolves the motion-sensor
+event loop at `0xC1186` in part `86331656`. The task initializes the gyroscope and
+accelerometer once, then dispatches navigation calibration and u-blox work on separate
+event bits. The navigation routine references wheel-tick messages and logs errors when
+writes to the receiver fail. This establishes the VIP-side producer path. The Y175 probe
+above records the physical bench observation.
+
 ### 4.5 SBAT Ticket Validation and ProtoKey Seed-from-BCM
 
 **[C]** SBAT (Secure Boot Anti-Theft) module on the live boot trace:

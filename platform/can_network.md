@@ -490,6 +490,15 @@ The independent loss audit of the original covered only L1-600; L600-2129 is cov
 
 ## Complete RX catalog — every CAN ID VIP_APP is configured to receive
 
+**Y181 reconstruction, 2026-12-02.** The independently mapped APP (`86331656`) confirms
+299 receive records: 282 exact standard IDs, 16 exact extended IDs and one standard-ID
+range. Of those records, 277 reach COM extraction, 20 transport dispatch, one network
+management and one measurement service. The COM tables describe 3,616 fields (1,737
+individual and 1,879 grouped). The configuration establishes what the APP can receive.
+Field use requires additional consumer evidence. See the [time-frame example](../research/datetime/Y181_vip_can_datetime_decode.txt)
+for a descriptor-level comparison with AAOS. The catalog below retains its original
+bench and firmware provenance.
+
 Consolidates the firmware RX table (§Firmware receive/transmit configuration, 299 entries
 total) with every known-meaning decode elsewhere in this doc, into one reference. This is
 the firmware's own configured-acceptance list — **configured does not mean tested**; most

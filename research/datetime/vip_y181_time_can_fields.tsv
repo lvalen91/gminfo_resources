@@ -1,0 +1,38 @@
+can_id	signal_handle	lsb_byte	lsb_bit	width_bits	packing_code	raw_representation	comparison_vhal_signal
+0x26B	0x798	5	3	1	0	bits from low to high	GPST_PPSCldrDy (companion bit)
+0x26B	0x799	5	5	9	5	bits from low to high, descending bytes	GPST_PPSCldrDy
+0x26B	0x79A	5	2	1	0	bits from low to high	GPST_PPSCldrYr (companion bit)
+0x26B	0x79B	4	6	7	5	bits from low to high, descending bytes	GPST_PPSCldrYr
+0x26B	0x79C	5	4	1	0	bits from low to high	""
+0x26B	0x79D	3	5	27	5	bits from low to high, descending bytes	""
+0x4A9	0x3A	7	2	1	0	bits from low to high	AdpLghtRspTypCstAvlFlg1
+0x4A9	0x3B	7	1	1	0	bits from low to high	AdpLghtRspTypCstAvlFlg2
+0x4A9	0x3C	7	0	1	0	bits from low to high	AdpLghtRspTypCstAvlFlg3
+0x4A9	0xCE5	0	0	40	6	bytes in payload order	TmSyncMsg
+0x4A9	0xDFC	6	6	10	5	bits from low to high, descending bytes	WDP_WhlDistPerRevFrtAuth
+0x4A9	0xDFD	7	4	10	5	bits from low to high, descending bytes	WDP_WhlDistPerRevRrAuth
+0x534	0x8F0	3	3	5	0	bits from low to high	LclTmDayVal
+0x534	0x8F1	2	0	1	0	bits from low to high	LclTmDayVal (companion bit)
+0x534	0x8F2	4	5	5	5	bits from low to high, descending bytes	LclTmHrVal
+0x534	0x8F3	3	2	1	0	bits from low to high	LclTmHrVal (companion bit)
+0x534	0x8F4	1	6	1	0	bits from low to high	LclTmMinVal (companion bit)
+0x534	0x8F5	1	0	6	0	bits from low to high	LclTmMinVal
+0x534	0x8F6	4	0	4	0	bits from low to high	LclTmMthVal
+0x534	0x8F7	4	4	1	0	bits from low to high	LclTmMthVal (companion bit)
+0x534	0x8F8	2	7	1	0	bits from low to high	LclTmSecVal (companion bit)
+0x534	0x8F9	2	1	6	0	bits from low to high	LclTmSecVal
+0x534	0x8FA	1	7	8	5	bits from low to high, descending bytes	LclTmYrVal
+0x534	0x8FB	0	7	1	0	bits from low to high	LclTmYrVal (companion bit)
+0x535	0x128	5	7	1	0	bits from low to high	CellNWDateTimeAvl
+0x535	0xD96	2	0	1	0	bits from low to high	UTCDay (companion bit)
+0x535	0xD97	3	3	5	0	bits from low to high	UTCDay
+0x535	0xD98	4	5	5	5	bits from low to high, descending bytes	UTCHrs
+0x535	0xD99	3	2	1	0	bits from low to high	UTCHrs (companion bit)
+0x535	0xD9A	1	0	6	0	bits from low to high	UTCMin
+0x535	0xD9B	1	6	1	0	bits from low to high	UTCMin (companion bit)
+0x535	0xD9C	4	0	4	0	bits from low to high	UTCMth
+0x535	0xD9D	4	4	1	0	bits from low to high	UTCMth (companion bit)
+0x535	0xD9E	2	1	6	0	bits from low to high	UTCSec
+0x535	0xD9F	2	7	1	0	bits from low to high	UTCSec (companion bit)
+0x535	0xDA0	1	7	8	5	bits from low to high, descending bytes	UTCYr
+0x535	0xDA1	0	7	1	0	bits from low to high	UTCYr (companion bit)

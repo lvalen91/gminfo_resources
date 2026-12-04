@@ -100,26 +100,26 @@ either way).
 
 ## Memory Map Overview [Pointer, with exceptions kept]
 
-The full per-range address map (0x0000-0x1FFF) is in ELA §5.1-§5.8. Two items from the original
-box-diagram are **not** currently in ELA and are kept:
+ELA §5 identifies fields. The [Y181 physical layout table](../evidence/decompiled/vip_y181_eeprom_layout.tsv)
+covers every address, including slots whose application use is unknown. The original box diagram
+also proposed these field assignments:
 
 - **[Kept — not in ELA]** `0x12E0-0x13FF` ("Device Capabilities & Communication") and `0x1400-0x15FF`
   ("Runtime Data & Additional Flags") are not individually covered in ELA's §5 tables.
 - **[Kept — not in ELA]** Original box-diagram labels with no individual ELA entry: `0x0398-0x03BF` Module Identification Codes (ELA §5.1 covers the narrower `0x03A0-0x03B1`), `0x0600-0x07FF` Additional Configuration, `0x0800-0x0A7F` Reserved (`0xFF` padding), `0x0EC0-0x0EFF` Calibration Block A. These are original labels; see ELA §5.4 (`0x0A00` is a structure base inside the `0x0800-0x0A7F` "Reserved" span) and §5.6 (`0x0EC0-0x0F7F` display calibration tables) for the more precise per-field entries.
-- **[Kept — conflicts with ELA]** `0x0060-0x0397`: this report previously labeled the range
-  "Reserved/Scratch (zeroed - 824 bytes)". ELA §5.1 instead reports an **822**-byte region that
-  "actually reads a deterministic 9-bit-period 'walking-zero' bit pattern" `[U]`, not flat zero, and
-  flags it as possibly a read glitch vs. an actual EEPROM cell/row fault — unresolved. The byte-count
-  and zeroed-vs-pattern discrepancy between the two readings is not reconciled here.
+- **Boot region corrected 2026-12-03.** `0x0060–0x0397` spans 824 bytes including the
+  two surrounding management bytes. Both BOOT views read the 822-byte payload at
+  `0x0061–0x0396`. Every payload byte is zero in the tracked LTZ dump. ELA §5.1 records
+  the sample difference and the limits of the earlier patterned read.
 
 ---
 
 ## Framing Protocol [Pointer — superseded by ELA §2]
 
-**Corrected 2026-11-21, per ELA §2:** marker bytes are **not** a fixed per-category signature as the
-table below originally implied — they vary by firmware/unit and are CalGroup-assigned at runtime; only
-the data byte at offset+1 is validated. Locate fields by **offset**, not by marker value. The legend is
-kept below for reference to the frame-byte values actually observed in this dump, with that caveat:
+**Corrected 2026-12-03, per ELA §7.** The Y181 Ea reader classifies the leading and
+trailing management bytes as a pair. Different records can share the same marker value.
+Use the physical offset and Ea layout to identify a field. The table describes observed
+values in this dump.
 
 | Frame Byte | Observed in this dump at | Caveat |
 |------------|---------------------------|--------|
@@ -151,23 +151,23 @@ SBI data bytes to `0x00` (re-enabling ADB authentication) — **corrected 2026-1
 ### Identified Toggle Flags
 
 `0x0000`, `0x0020` (boot flags), `0x0440`/`0x0A80` (SBI, see above), `0x0B40`/`0x0B41` (CalGroup `0xA3`
-member, not a debug flag), `0x0B80`, `0x0BC0`, `0x1500` are covered in ELA §5.1/§5.4/§5.8 — **[Pointer]**.
+member, not a debug flag), `0x0BC0`, `0x1500` are covered in ELA §5.1/§5.4/§5.8 — **[Pointer]**.
+The Y181 trace assigns `0x0B80` and `0x0BA0` to the language and time-format records.
+Their payloads are at `0x0B81` and `0x0BA1`, respectively. See ELA §5.4.
 
 **[Kept — not in ELA]** The following toggle-flag addresses from this file's original survey are not
 individually listed in ELA:
 
 | Address | Frame | Current Value | Status | Suspected Purpose |
 |---------|-------|---------------|--------|-------------------|
-| 0x0BA0 | 0xF0 | 0x00 | OFF | Unknown feature |
 | **0x0C00** | 0xF0 | **0x01** | **ON** | Unknown (ACTIVE) |
 | 0x15C0 | 0xF0 | 0x00 | OFF | Unknown feature |
 | 0x1A00 | 0xC3 | 0x00 | OFF | Calibration flag |
 | 0x1AC0 | 0xF0 | 0x00 | OFF | Unknown feature |
 
-All five are untested guesses with no code or empirical confirmation, consistent with ELA §5.8's
-treatment of the sibling addresses it does list.
+The remaining rows are untested guesses with no code or empirical confirmation.
 
-### UI Flags Block (0x0E80-0x0EAF) [Kept — raw byte dump + per-offset breakdown not in ELA]
+### Mixed audio and UI settings (0x0E80-0x0EAF)
 
 ```
 0xE80: 5a 03 01 01 01 01 01 00 00 2c 01 00 00 01 00 00 ...
@@ -175,15 +175,14 @@ treatment of the sibling addresses it does list.
      Frame                   Data                   Frame
 ```
 
-ELA §5.5 reproduces this same raw hex sample and lists untested bit-guesses only for offsets
-`0xE82-0xE88`. The full per-offset table, the `0xE89` feature-mask bit breakdown, and the offsets ELA
-omits (`0xE81`, `0xE89`, `0xE8A`, `0xE8D`) are kept here as they are not reproduced in ELA:
+The Y181 APP trace of 2026-12-02 resolves the first three payload bytes. The remaining
+per-offset interpretations below are hypotheses. See ELA §5.5.
 
 | Offset | Hex | Binary | Status | Likely Purpose |
 |--------|-----|--------|--------|----------------|
-| **0xE81** | 0x03 | 00000011 | 2 bits ON | Display mode / Theme selector |
-| **0xE82** | 0x01 | 00000001 | ON | Touch input enabled |
-| **0xE83** | 0x01 | 00000001 | ON | Haptic/vibration feedback |
+| **0xE81** | 0x03 | 00000011 | Mode 3 | Amplifier mode `[C, static, Y181]` |
+| **0xE82** | 0x01 | 00000001 | Mode 1 | Microphone 1 status monitoring mode `[C, static, Y181]` |
+| **0xE83** | 0x01 | 00000001 | Mode 1 | Microphone 2 status monitoring mode `[C, static, Y181]` |
 | **0xE84** | 0x01 | 00000001 | ON | UI sound effects |
 | **0xE85** | 0x01 | 00000001 | ON | Transition animations |
 | **0xE86** | 0x01 | 00000001 | ON | Auto-brightness / Night mode |
@@ -193,8 +192,7 @@ omits (`0xE81`, `0xE89`, `0xE8A`, `0xE8D`) are kept here as they are not reprodu
 | **0xE8A** | 0x01 | 00000001 | ON | Input mode / gesture control |
 | **0xE8D** | 0x01 | 00000001 | ON | Unknown toggle |
 
-All entries `[I]`/`[U]` (untested bit-guesses), consistent with ELA's own confidence tagging for the
-offsets it does carry.
+Rows without a firmware confirmation retain `[I]`/`[U]` status.
 
 #### Feature Mask Byte (0xE89 = 0x2C) [Kept — not in ELA]
 
@@ -212,7 +210,6 @@ Bit:  7  6  5  4  3  2  1  0
 **Low risk (toggle existing features OFF):**
 | Address | Current | Change To | Expected Effect |
 |---------|---------|-----------|-----------------|
-| 0xE83 | 0x01 | 0x00 | Disable haptic feedback |
 | 0xE84 | 0x01 | 0x00 | Disable UI sounds |
 | 0xE85 | 0x01 | 0x00 | Disable animations (may improve performance) |
 
@@ -226,7 +223,6 @@ Bit:  7  6  5  4  3  2  1  0
 **Higher risk (change behavior):**
 | Address | Current | Change To | Expected Effect |
 |---------|---------|-----------|-----------------|
-| 0xE81 | 0x03 | 0x07/0x0F | May unlock additional display modes |
 
 #### Accessing UI Settings via Software [Kept — not in ELA]
 
@@ -329,7 +325,7 @@ Frequency-response-shaped calibration:
 
 ---
 
-## UI/Display Settings (0x0E00-0x0E7F) [Kept — raw values not reproduced in ELA]
+## Lifecycle and display settings (0x0E00-0x0E7F)
 
 ELA §5.5 describes this as a single ~34-field struct and confirms only the **last 7** fields against
 named VIP_APP firmware constants (`cal_str_min_temp_threshold`, `soc_min_threshold_1-3`,
@@ -347,7 +343,7 @@ solid. All values are 16-bit little-endian.
 | 0xE05 | 60 | Screen timeout B | seconds | Secondary/extended timer |
 | 0xE09 | 35 | Brightness threshold | level | Auto-brightness trigger |
 | 0xE0D | 1 | Step increment | units | Brightness step size |
-| 0xE0F | 10 | Repeat rate | ms | Button/touch repeat |
+| 0xE0F–0xE12 | 10 | Background-sleep timeout | seconds | Confirmed in Y181 APP, 2026-12-02. |
 
 ### Display Parameters
 
@@ -416,9 +412,7 @@ covers without recalculating may cause boot failures or factory-reset behavior.
 |---------|---------|-----|-----------------|
 | 0x0020 | 0x00 | 0xFF | Enable unknown feature #1 |
 | 0x0B40 | 0x00 | 0xFF | **Corrected 2026-11-12:** operator-tested across the full value range (`0x00`/`0x01`/`0xFF`) with no observed effect — see ELA §5.4 (`0x0B40`/`0x0B41`; originally in the now-retired `eeprom/EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS.md` §"0x0B41"). Not a useful candidate for further testing. |
-| 0x0B80 | 0x00 | 0xFF | Unknown feature |
 | 0x0BC0 | 0x00 | 0xFF | Unknown feature |
-| 0x1500 | 0x00 | 0xFF | Unknown feature |
 
 **[Kept — not in ELA]** The `0x0B40` tested-no-effect finding (sourced from
 `EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS.md`, now retired into ELA §5.4/§13) is preserved as-is above.

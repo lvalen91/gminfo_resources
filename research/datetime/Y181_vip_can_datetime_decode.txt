@@ -1,4 +1,9 @@
-VIP_APP date and time: CAN receive frames, hardware RTC and AAOS IPC5
+Y181 VIP_APP date and time: CAN receive frames, hardware RTC and AAOS IPC5
+
+Firmware: Y181 part 86331656, build 25Jun19-2209. The source VIP_APP SHA-256
+is dbdbb9da3dc14f93e37b94c0e1c5a42921c46fc6e89911159872a6e9e0f87acc.
+These are static Y181 addresses. The companion clock document records
+separate Y175 bench observations.
 
 VIP_APP gets the calendar it reports on IPC channel 5 from its RA8900
 hardware clock. Four incoming CAN IDs carry local calendar, UTC calendar,
@@ -121,5 +126,9 @@ AAOS build. Its frame initializers are at ELF VAs 0x403CC (0x534), 0x40470
 (0x535) and 0x3C4A1 (0x4A9). For the calendar status bits, cellular
 availability, wheel fields and lighting flags, a field-specific local VIP
 action remains unresolved. This report covers the four identified incoming
-time-related IDs. The original inventory and decoder are in
-reconstruction/APP/can_receive_fields.tsv and decode_can_receive.py.
+time-related IDs. vip_y181_time_can_fields.tsv contains the corresponding
+37 descriptors. Byte and bit indices are zero-based. For packing codes 3
+and 5, cross-byte fields span toward lower payload indices from lsb_byte.
+Other numeric fields span toward higher indices. Fields labeled "bytes in
+payload order" are byte slices. The comparison VHAL column names signals
+from the other build described above.

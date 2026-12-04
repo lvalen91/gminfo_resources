@@ -1,6 +1,14 @@
 # gminfo-3.7-3.8-ADB-EEPROM
 EEPROM Modification to Enable ADB Access, Disables Authorized Secure ADB Client requirment.
 
+## EEPROM reference
+
+The [EEPROM layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md)
+covers the Y181 VIP application and both boot components. Its
+[physical layout table](../evidence/decompiled/vip_y181_eeprom_layout.tsv) describes all 8,192
+bytes. The external `VIP_co-EEPROM.bin` is byte-identical to
+[`Y181_ADB_enabled_LTZ.bin`](bins/Y181_ADB_enabled_LTZ.bin).
+
 > **⚠️ Redaction notice — the `.bin` dumps here are sanitized.** Vehicle/unit
 > identifiers (VIN, unit serial, repair-shop SN) have been overwritten **in
 > place with the valid VIN character `X`**, preserving exact byte length so no

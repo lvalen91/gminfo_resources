@@ -259,7 +259,7 @@ Frame Bytes:
 | Vector                 | Access   | Risk Level | Reversibility    |
 +------------------------+----------+------------+------------------+
 | EEPROM 0x0440 (ADB)    | I2C/Phys | LOW        | Full (OTA reset) |
-| EEPROM 0x0B40 (Debug?) | I2C/Phys | MEDIUM     | Unknown          |
+| EEPROM 0x0B40 (CalGroup record) | I2C/Phys | MEDIUM | Unknown   |
 | EEPROM Other Flags     | I2C/Phys | MEDIUM     | Test required    |
 | VIP Calibration        | DPS/UDS  | LOW        | DPS can restore  |
 | VIP Flash              | DPS/UDS  | HIGH       | Requires backup  |
@@ -349,7 +349,7 @@ H) VIP JTAG
 |                                                                  |
 |   0x0000-0x1FFF: 8KB                                             |
 |                                                                  |
-|   Security:  0x0440 (ADB), 0x0A80 (backup), 0x0B40 (debug?)      |
+|   Security:  0x0440 (ADB), 0x0A80 (backup)                       |
 |   VIN:       0x5C0-0x5D1                                         |
 |   Config:    Various locations                                   |
 |                                                                  |

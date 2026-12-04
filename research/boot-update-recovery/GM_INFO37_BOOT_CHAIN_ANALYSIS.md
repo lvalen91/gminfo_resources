@@ -192,17 +192,11 @@ confirmed one. SBAT/ProtoKey gate-independence detail: `GM_SEED_KEY_AND_CALIBRAT
 
 ### 4.4 EEPROM Read (M24C64)
 
-VIP reads configuration from external EEPROM via I2C at these addresses (walkthrough-level; the
-canonical map, including the settled 0x0A80-vs-0x0A81 marker/data correction, is
-`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` — read that for authoritative addresses, not this table):
-
-| Address | Size | Content | Purpose |
-|---------|------|---------|---------|
-| 0x0440 | 2 | Primary SBI Flag | Security bypass indicator |
-| 0x0A80 | 2 | Backup SBI Flag | Redundant security flag |
-| 0x0B40 | 1 | Debug Mode Flag | Developer mode |
-| 0x05C0 | 17 | VIN | Vehicle identification |
-| 0x0600+ | Varies | Calibrations | ~30 `cal_*` parameters |
+The Y181 APP, embedded bootloader and updater all have local I²C access to
+the ST M24C64. Both BOOT views read the payload at `0x0061–0x0396`. The APP
+resolves NvM block jobs through Ea. See the
+[EEPROM layout audit](../eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#1-device--reader-facts)
+for the 2026-12-02 trace and the verified field map.
 
 ### 4.5 Security Validation Function (@ 0xb67d0)
 

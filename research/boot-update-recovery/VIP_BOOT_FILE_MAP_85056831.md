@@ -57,6 +57,30 @@ degenerate 1-byte stubs exist (`0x0008ac82`, `0x000d9e00`, `0x00122b36`, `0x0018
 `0x0019b23c`, `0x001bdac2`) — Ghidra function markers in uninitialized/unmapped memory, not real
 code.
 
+The table above describes the earlier flat Ghidra project. The two executable views below
+use independent ROM bases. Translate an address using the mapping for its own view.
+
+## Embedded bootloader and updater
+
+The 2026-12-02 reconstruction split the SHA-256-matched `85056831` container into two
+V850E3V5 views. The new counts refer to recovered, decompiled candidates in each view.
+
+| View | First file offset | ROM base | Reset entry to startup | Build tag | Candidates |
+|---|---:|---:|---|---|---:|
+| UPDATER | `0x586` | `0x28000` | `0x28200` to `0x46426` | `23Jul28-1213blud` | 674 |
+| BOOTLOADER | `0x68586` | `0x00000` | `0x00000` to `0x1E274` | `23Jul28-1212bolo` | 675 |
+
+For either view, `file offset = first file offset + ROM address - ROM base`.
+The [function-body comparison](../../evidence/decompiled/vip_boot_85056831_matches.tsv)
+contains 388 uniquely matched, contiguous bodies of at least 24 bytes. The matches cover
+59,092 bytes in each view. Each pair was verified against the source container.
+
+Startup registers the version-reporting and timeout tasks at priority 4. UPDATER
+registers entry `0x2EE00` at `0x2D7D2`. BOOTLOADER registers entry `0x6C38` at `0x5542`.
+Both views open the RH850 I²C driver and access the 8 KiB external EEPROM. The known
+fixed offsets cover 940 distinct bytes when reads performed by compare-and-update are
+included. See the [EEPROM layout audit](../eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#1-device--reader-facts).
+
 ## Integrity-check routines — located and function-identified
 
 Per `GM_INFO37_BOOT_CHAIN_ANALYSIS.md` §10.1, `VIP_BOOT`'s security layer is listed only as

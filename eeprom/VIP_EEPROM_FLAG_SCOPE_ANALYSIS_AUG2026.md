@@ -139,8 +139,10 @@ consumer of that same buffer can neither be confirmed nor ruled out directly.
 > call" here was a Ghidra auto-analysis gap, not a real indirect call. `FUN_ram_00091938` is
 > reached by a **plain direct `jarl`** from a 106-entry switch dispatcher (`ram:000b9c5e`, SBI
 > dispatch ordinal `0x45`), in a region Ghidra left as undefined bytes. The resolved path is
-> read-only (no per-cell SBI writer exists); the SBI value only changes via a bulk
-> restore-to-ROM-defaults routine (`FUN_ram_000c6564`). See that trace for the full call chain.
+> read-only. The August pass also found a bulk restore of defaults into the
+> CalGroup shadow. The December 2026 Y181 Ea/NvM pass found physical-record
+> consumers outside this accessor path. See the
+> [layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md).
 
 ---
 

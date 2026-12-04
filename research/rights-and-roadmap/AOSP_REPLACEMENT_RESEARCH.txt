@@ -393,12 +393,10 @@ Vehicle Integration:
   /vendor/etc/vhal/
   /mnt/vendor/calibration/
 
-Full partition map (sizes, signing column, all vda1-26) and EEPROM address
-tables (dev/debug flags 0x0B40/0x0020/0x0B80/0x0BC0/0x1500, UI flags
-0xE82-0xE88, boot/reset flags 0x001/0x021): `platform/partitions_storage.md`
-and `platform/eeprom_i2c_security.md` respectively — moved there on
-consolidation (duplicated the Appendix B table from research/
-EEPROM_Analysis_Report.md verbatim; not restated here).
+See platform/partitions_storage.md for the full partition map and
+research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md for EEPROM
+addresses. The December 2026 Y181 trace identifies language and time-format
+records and corrects several older display and debug flag assignments.
 
 ================================================================================
 OPEN CONFLICTS

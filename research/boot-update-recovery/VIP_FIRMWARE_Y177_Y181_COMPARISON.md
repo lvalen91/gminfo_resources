@@ -58,6 +58,15 @@ permissive cmdline alone does not yield a permissive runtime.
 
 **VIP_BOOT (85056831) is byte-identical across all three** (sha256 `2792ac3a4e7d…c27f746b`).
 
+**Y181 reconstruction (2026-12-02).** The matching APP container maps file offset
+`0x586` at ROM address `0x28000`. Reset enters at `0x28200` and branches to
+`0x10DBEC`. Convert its runtime addresses with `file offset = address - 0x28000 + 0x586`.
+The V850E3V5 analysis decompiled 6,261 candidates, 380 of which produced warnings.
+Late ROM task descriptors exposed additional functions that the first direct-flow
+pass missed. Candidate counts are specific to the decoder and discovery method.
+The separate [boot file map](VIP_BOOT_FILE_MAP_85056831.md#embedded-bootloader-and-updater)
+gives the mappings for both BOOT components.
+
 **Live Y181 confirmation (2026-11-12, owner's bench radio `W231E-Y181.3.2-SIHM22B-499.3`):** `/update_cache/update/moduleinfo` lists
 `MODULE_ID_VIP_APP` part **86331656**, DLS CN, `2B.B5.01.01 Build date: 25Jun19-2209 Image name: appl` (matches the Y181 column above: part and build date)
 and `MODULE_ID_VIP_BOOT` part **85056831**, DLS AA, `B2.9C.01.01 Build date: 23Jul28-1212 Image name: bolo` (same Bolo string the Y175 VIP log prints, consistent
@@ -300,7 +309,7 @@ full continuously from Y175 (Apr 2024) through Y181 (Jun 2025).
 |---------|-----------------|---------|
 | 0x0440 | 0x248aa, 0x24b26 | Security config (SBI) |
 | 0x0A80 | 0x24b9e | Backup SBI |
-| 0x0B40 | 0x24c22 | Debug mode flag |
+| 0x0B40 | 0x24c22 | CalGroup record base. The Y175 accessor trace identifies `0x0B41` as a member of CalGroup `0xA3`. |
 
 ---
 
@@ -347,7 +356,7 @@ RH850 INTERNAL FLASH
 └── VIP_APP:  PROTOKEY · J6_CDD · ICUSB · security validation (FULL in all builds)
 
 EXTERNAL M24C64 EEPROM
-  0x0440 Primary SBI · 0x0A80 Backup SBI · 0x0B40 Debug flag · 0x05C0 VIN
+  0x0440 Primary SBI · 0x0A80 Backup SBI · 0x0B40 CalGroup 0xA3 · 0x05C0 VIN record
   [full map in EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md]
 ```
 

@@ -9,9 +9,9 @@ test log including the negatives.
 Provenance markers follow the repo convention: **[C]** directly verified (bench observation or
 firmware disassembly), **[?]** inferred / unresolved. Native addresses are ELF virtual addresses in
 the build named. Source material is in
-[`../research/datetime/`](../research/datetime/): the Y175 VIP CAN-receive decode
-(`Y175_vip_can_datetime_decode.txt`) and the Y181B AAOS-side analysis
-(`Y181B_aaos_datetime_analysis.txt`).
+[`../research/datetime/`](../research/datetime/): the Y181 VIP CAN-receive decode
+(`Y181_vip_can_datetime_decode.txt`, VIP_APP part `86331656`) and the Y181B AAOS-side
+analysis (`Y181B_aaos_datetime_analysis.txt`). The bench observations are from Y175.
 
 ---
 
@@ -224,8 +224,12 @@ completeness (all from `Y181B_aaos_datetime_analysis.txt`):
 The 9-byte **IPC5** RTC report (VIP→AAOS, read path) is a different layer from the CAN frame and uses
 a different year encoding — full year as unsigned **16-bit little-endian** at bytes 0–1, then
 month/day/hour/minute/second as one binary byte each, byte 7 signed offset in 15-minute units, byte
-8 bit0 = 24-hour flag. Example `EA 07 0C 02 0E 25 3A 00 00 = 2026-12-02 14:37:58`. Do not confuse
-this IPC calendar with the CAN `0x535` bit-field calendar (§2.1).
+8 bit0 = 24-hour flag. Y181 APP clears both option bytes before queuing the report.
+Its EEPROM time-display preference travels in a separate status signal.
+Example IPC calendar: `EA 07 0C 02 0E 25 3A 00 00 = 2026-12-02 14:37:58`.
+An isolated Y181 emulation verified these queue bytes. Physical IPC timing was outside
+that check. The Y181 RTC initializer's fallback is `2025-06-19 00:00:00`. The
+`2024-06-27` date above is the Y175 bench observation.
 
 ---
 
@@ -311,8 +315,9 @@ This supersedes the unreliable ADB time-set: no USB, no T1, no UDS. ctl:
 ## 8. Provenance and sources
 
 - **Bench, 2026-12-02** — live injection on the Y175 bench radio; results in §0, §5. Primary [C].
-- [`../research/datetime/Y175_vip_can_datetime_decode.txt`](../research/datetime/Y175_vip_can_datetime_decode.txt)
-  — VIP_APP CAN-receive decode of the four IDs, RA8900/IPC5 path. Ghidra ROM, Y175.
+- [Y181 VIP CAN receive and IPC5 trace](../research/datetime/Y181_vip_can_datetime_decode.txt)
+  — static decode of the four IDs and the RA8900 path. The [37 signal descriptors](../research/datetime/vip_y181_time_can_fields.tsv)
+  retain the extraction layout and comparison VHAL labels.
 - [`../research/datetime/Y181B_aaos_datetime_analysis.txt`](../research/datetime/Y181B_aaos_datetime_analysis.txt)
   — AAOS-side static analysis (build `W231E-Y181.3.2-SIHM22B-499.3`): rtcd, `libpal_tod`,
   `TimeofDayService`, `GmVehicleTimeSource`, `TimeVerifier`, VHAL property IDs, the clock-writer

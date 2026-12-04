@@ -1,7 +1,8 @@
 # VIP SBI Write Mechanism
 
-Resolves the open question left by `VIP_EEPROM_FLAG_SCOPE_ANALYSIS_AUG2026.md`: what actually
-writes the SBI EEPROM flag, and what triggers the observed reset-to-secured behavior. Traced by
+Records the August 2026 CalGroup accessor and restore-defaults trace following
+`VIP_EEPROM_FLAG_SCOPE_ANALYSIS_AUG2026.md`. The trigger for the observed reset remains open.
+Traced by
 a dedicated deep firmware RE pass (raw V850 disassembly, `vip_app.bin`/GM part 86331656, Ghidra
 project `vip_app_proj`, Ghidra 12.1.3 — 12.1.2 fails to load the project's V850 language
 version). Full methodology and scripts referenced at the end.
@@ -47,7 +48,7 @@ scratch buffer, reads a CalGroup **ordinal** (0-105, `zxb r6`), and jumps throug
 reference to `0x91938` in the whole binary. SBI's dispatch **ordinal is `0x45`**, distinct from
 its EEPROM CalGroup ID `0x3b`.
 
-## 2. The resolved SBI path is READ-only — no per-cell writer exists
+## 2. The resolved CalGroup accessor is read-only
 
 `FUN_ram_00091938` calls the generic getter `FUN_ram_000c8db6(cellID, bufPtr)` per cell
 `0x43a-0x447`. Fully disassembled: it looks up per-cell metadata (`0x4fba4 + cellID*0x18`),
@@ -57,9 +58,10 @@ buffer, a pure getter.** Its epilogue checks a per-cell validity byte
 (`0xfebdbf6a + cellOffset == 0x80`) and returns a status.
 
 **A full-image scan for any code loading cell id `0x440` found exactly one hit: this same
-getter call inside `FUN_ram_00091938`.** There is no per-cell SBI *writer* anywhere in the
-firmware. The corresponding write-side accessor (`jmp 0xeef90[r12]` @ `ram:000c7294`) exists as
-a general mechanism but is **never invoked with the SBI cell IDs**.
+getter call inside `FUN_ram_00091938`.** The corresponding CalGroup write-side
+accessor had no call located by this cell-ID search. The December 2026 Y181 Ea/NvM
+trace identified additional physical-record consumers via NvM handles. See the
+[layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#3-vip-readdispatch-pipeline-calgroup--what-static-re-did-and-didnt-find).
 
 ## 3. Full call chain to the SBI accessor
 
@@ -82,15 +84,15 @@ and validates every CalGroup including SBI, and records a validity state in RAM.
 the observed behavioral signature exactly: no `$2E` write, no unsolicited message, purely
 internal.
 
-## 4. What actually writes SBI: bulk restore-to-ROM-defaults
+## 4. Bulk restore-to-ROM-defaults
 
-Since no per-cell SBI writer exists, the value can only change via a bulk operation. Found by
-scanning for stores into the SBI's RAM-shadow bank (`0xfebdaabe`):
+The August pass found a bulk operation by scanning stores into the CalGroup
+RAM-shadow bank (`0xfebdaabe`):
 
 **`FUN_ram_000c6564`** — a "restore ALL calibration defaults into the shadow" loop. Iterates a
 cal-descriptor table (`0x68280`, stride `0x16`), and per entry copies the **factory ROM
 default** over the RAM shadow (`ld.bu <ROM 0x5xxxx>, r16; sst.b r16, [shadow+cellOffset]`) —
-including the SBI cells. This is the only writer of that shadow region in the entire image.
+including the cells covered by this trace.
 
 **Caller**: `FUN_ram_000c6564` has exactly one caller — `FUN_ram_000a35dc`, a re-initialization
 sequence chaining multiple subsystem-init calls, operating on state at `0xfebe716c` — the same
@@ -152,14 +154,13 @@ the SPI layer and then silently revert on the ECU's next boot or calibration cyc
 ## 9. Confidence and remaining open thread
 
 **High, verified by disassembly**: no pointer table exists; `0x91938` reached by direct `jarl`
-from switch-Dispatcher A; the resolved path is read-only through getter `c8db6`; no per-cell SBI
-writer exists anywhere; the only writer of the SBI shadow region is the bulk restore-defaults
-routine `FUN_ram_000c6564`, reachable from re-init handler `FUN_ram_000a35dc`.
+from switch-Dispatcher A. The resolved path uses the read-only getter `c8db6`.
+The bulk restore-defaults routine `FUN_ram_000c6564` is reachable from re-init handler
+`FUN_ram_000a35dc`.
 
 **Medium, inferred**: that the specific reset is produced by a CRC-fail→restore-defaults path
-(strongly implied by AUTOSAR NvM convention + the corroborating strings + restore-defaults being
-the only writer of that memory, but the exact "if CRC bad then call c6564" branch sits in
-unanalyzed bytes and wasn't decompiled).
+(consistent with AUTOSAR NvM behavior and the corroborating strings). The branch
+from a failed CRC to the restore call remains unresolved.
 
 **Open**: `FUN_ram_000a35dc`'s exact entry condition (power-on vs. session/RoutineControl
 transition) — reached via a computed jump whose dispatch-table base wasn't located. This is the

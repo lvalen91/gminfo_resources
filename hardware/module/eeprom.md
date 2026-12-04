@@ -24,18 +24,29 @@ Confidence tags: **[C]** confirmed · **[FW]** firmware evidence · **[?]** open
 | Capacity | 8 KB (64 Kbit), byte-addressable |
 | Bus | I2C, slave address `0x50` |
 | Bus master | RH850 VIP MCU (R7F7015873AFP) — see [`vip_mcu.md`](vip_mcu.md) |
+| Address and page size | Two-byte word address, high byte first. 32-byte pages. |
 
 **[C]** Legible in close-up photography; cross-referenced against the board I2C enumeration in
 `../../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` §8 (I2C table) and the BOM entry in
 [`identity_bom.md`](identity_bom.md) §4.1 ("VIP EEPROM").
 
+The Y181 APP and both `85056831` boot components have local I²C access. The APP resolves
+logical NvM jobs through the Ea layer. The boot components also have fixed-address
+callers. The [layout audit](../../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#1-device--reader-facts)
+records the 2026-12-02 firmware trace.
+
 ## 2. Framing Protocol
 
-Each stored record follows a fixed envelope:
+The Y181 Ea map describes 184 physical slots. Some carry separate NvM check bytes.
+The management bytes bracket the data and optional check bytes.
 
 ```
-[framing byte] [data] [framing byte] [FF padding]
+[leading management byte] [payload] [optional NvM check bytes] [trailing management byte] [slot padding]
 ```
+
+The APP reader classifies the management-byte pair during record selection. Consult the
+[physical layout table](../../evidence/decompiled/vip_y181_eeprom_layout.tsv) for each slot's
+boundaries. All 160 bytes outside the recovered slots are erased in the LTZ snapshot.
 
 Four framing byte values are observed across the map:
 
@@ -68,7 +79,9 @@ redacted for this repository; see source dump for provenance.
 | `0x05C0` | `F0` | `<VIN_REDACTED>` | VIN **[C]** |
 | `0x0680` | `5A` | `"9999988888"` | Placeholder/test data **[?]** |
 | `0x06E0` | `F0` | `0x600202B1` | HW part number, matches VIP log **[C]** |
-| `0x0B60` | `C3` | `0xF70400` | Unknown flag; not altered by the SBI transition documented in `../../platform/eeprom_i2c_security.md` **[?]** |
+| `0x0B60` | `C3` | `791` (LTZ) | PLC boot counter at `0x0B61–0x0B64` **[FW]** |
+| `0x0B80` | `F0` | `0x00` (LTZ) | Language preference at `0x0B81` **[FW]** |
+| `0x0BA0` | `F0` | `0x00` (LTZ) | Time-display format at `0x0BA1` **[FW]** |
 | `0x0C01` | `5A` | `0x01` | Non-zero single-byte flag; function undetermined, value untouched across the observed revisions **[?]** |
 | `0x0E00` | — | 142-byte block | VIP calibration NVM (timeout values, thresholds) **[FW]** |
 | `0x0EC0` | `69` | `0x0186...` (SBAT data) | SBAT state (`keyNBID`, `appNBID`) **[FW]** |
@@ -128,23 +141,9 @@ reflash counters `0x1B60`). The SBI flag pair itself (`0x0440`/`0x0441` primary,
 `0x0A80`/`0x0A81` backup) and the mechanism by which its state affects ADB authentication are
 **out of scope for this document** — see
 
-> **Firmware-trace status of the unknowns (2026-11-22):** a dedicated VIP_APP (85759599)
-> pass attempted to confirm the `0x1AE0` "SecurityAccess unlock bitmask" label and resolve
-> `0x0B60`/`0x0C01`/`0x0680`/the `0x1A80` MEC-vs-CRC conflict **from firmware code**, and
-> could not — not for lack of effort, but for a structural reason worth recording so it is
-> not blindly re-attempted: VIP's NvM addresses blocks by **16-bit block handle**, not by
-> raw EEPROM byte offset, and the handle→offset descriptor table did not resolve cleanly
-> (the `0x73xxx` region is ambiguous between code and descriptor data under Ghidra's broken
-> auto-analysis for this image). None of these byte offsets appears anywhere in the firmware
-> as an immediate, so there is no reader/writer to point at via offset. The `0x1AE0`
-> "unlock bitmask" label therefore remains **dump-inferred, never confirmed by tracing**;
-> whether forging it short-circuits a diagnostic session to "already unlocked" is unknown.
-> Two concrete threads would unblock this: (1) decompile the NvM job-queue consumer (the
-> opcode-`0x10` consumer at `0xFEBE196C`; descriptor base lead `FUN_000de380`'s
-> `param_4*0x28 + 0x73130`, stride `0x28`) to recover the handle→offset map; (2) crack the
-> DIAG/security module's string-ID indirection to reach the `$27` seed/key success handler.
-> Full trace: `../../research/boot-update-recovery/VIP_APP_FILE_MAP_85759599.md` (CAN613/614
-> + calibration-writer sections).
+> The November 22 pass used Y175 APP `85759599` and left its NvM handle-to-offset join
+> unresolved. The December 2 Y181 pass resolved the PLC boot counter at `0x0B60` through
+> the Ea table. The evidence for the other listed fields is discussed in the layout audit.
 [`../../platform/eeprom_i2c_security.md`](../../platform/eeprom_i2c_security.md) and
 [`../../platform/security.md`](../../platform/security.md) (ProtoKey / ADB Authentication, MEC)
 for that analysis, and `../../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` for the primary research
