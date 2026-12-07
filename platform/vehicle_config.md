@@ -12,7 +12,7 @@ Related: [`emulator.md`](emulator.md), [`gmsystemui_app_gating.md`](gmsystemui_a
 **VIN is owner-held and deliberately NOT recorded here** (repo no-credentials/PII rule); the emulator uses a GM-format **placeholder** VIN for `INFO_VIN`. Derived from VIN/RPOs:
 **2024 Chevrolet Silverado 2500HD LTZ**, ICE **6.6L gas V8 (L8T)**, 4WD (F48), Fleetside (E63), GVWR 10,850 lb (JGH), Flint MI plant (CMD). Test vehicle RPO **IOK**; the matching service manual is the 2024 Silverado 2500/3500HD Electrical Body Builder Manual (`24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`).
 
-Per the VIN's factory RPO Code List this truck has **no Head-Up Display** (no UV6/HUD code) and **no rear-seat video**, so radio Ethernet buses **5** (P22F rear-seat video) and **14** (P29 HUD) are not equipped; only buses **2 / 4 / 6** are wired on X11. Present and relevant options: **IOK** radio, **UQA** Bose amp (Bus 6 / T3), **UE1** OnStar (K73 comm path), **UDV** full cluster (P16), **IVN** (cockpit uses radio family). Bus/circuit numbering is shared across the T1XX line, so a 1500 uses the same bus map; no 1500-only deviation is known. (Source: networking L897-904.)
+Per the VIN's factory RPO Code List this truck has **no Head-Up Display** (no UV6/HUD code) and **no rear-seat video**, so radio Ethernet buses **5** (P22F rear-seat video) and **14** (P29 HUD) are not equipped; only buses **2 / 4 / 6** are wired on X11. Present and relevant options: **IOK** radio, **UQA** Bose amp (Bus 6 / T3), **UE1** OnStar (K73 comm path), **UDV** full cluster (P16), **IVN** (cockpit uses radio family). Bus/circuit numbering is shared across the T1XX line, so a 1500 uses the same bus map; no 1500-only deviation is known. (Bus/circuit map: [`vehicle_network.md`](vehicle_network.md) and [`../hardware/connectors.md`](../hardware/connectors.md); equipped options from the VIN RPO code list.)
 
 ### Vehicle identification (live radio)
 
@@ -25,8 +25,6 @@ Per the VIN's factory RPO Code List this truck has **no Head-Up Display** (no UV
 | Build | W231E-Y181.3.2-SIHM22B-499.3 |
 | Hardware SKU | gv221 |
 | Build Fingerprint | gm/full_gminfo37_gb/gminfo37:12/W231E-Y181.3.2-SIHM22B-499.3/231:user/release-keys |
-
-History: GMTrim LTZ was originally an emulator placeholder 15 and the DB held 0=None; set to 16 on 2026-11-12 (emulator.md "RPO-matched calibrations [DONE]").
 
 ## 2. RPO -> feature -> GM calibration / prop
 
@@ -50,15 +48,15 @@ Radio/UI-relevant options (full RPO list retained by owner). Exact enum numbers 
 | KSG / UHY / UFL / UEU / UFG / UKJ / UD5 | Adaptive cruise w/ stop-go, low-speed AEB, lane-departure, FCA, rear cross-traffic, ped detection, front+rear park assist | ADAS safety-indicator cals |
 | UDV | Enhanced full multicolor cluster | IVN=NONE (cluster driven by radio family) - cluster HMI over FSA |
 
-Applied to the emulator (2026-11-12; status owned by `emulator.md`): trailering enabled, GMTrim=16, propulsion=gas (no EV props), identity props set, camera/OnStar/Wi-Fi-Hotspot enables confirmed by UV2 / UE1 / VV4 (not guesses). These converted roughly half of the previously "not-dump-provable" `CalSets.db` overrides into config-confirmed values for this truck.
+Applied to the emulator (status owned by `emulator.md`): trailering enabled, GMTrim=16, propulsion=gas (no EV props), identity props set, camera/OnStar/Wi-Fi-Hotspot enables confirmed by UV2 / UE1 / VV4. These are config-confirmed values for this truck; the `CalSets.db` overrides are otherwise not dump-provable.
 
 ### Identity props: two namespaces
-The real radio publishes `persist.sys.cal.brand=GM_Brand_Chevrolet` + `persist.sys.cal.model=Silverado` (from calserviced); separately the Chevrolet/SystemUI RROs gate on `requiredSystemPropertyName=persist.vendor.gm.brand`. Both namespaces are legitimate (not either/or); the emulator sets both. `persist.vendor.gm.brand/.model` are **absent on the real radio**. Emulator-side handling of the two namespaces: [emulator.md Un-stub roadmap](emulator.md#un-stub-roadmap--using-gms-real-files-verified-vs-the-real-radio-adb-dumps) (emulator.md is still an unconsolidated original).
+The real radio publishes `persist.sys.cal.brand=GM_Brand_Chevrolet` + `persist.sys.cal.model=Silverado` (from calserviced); separately the Chevrolet/SystemUI RROs gate on `requiredSystemPropertyName=persist.vendor.gm.brand`. Both namespaces are legitimate (not either/or); the emulator sets both. `persist.vendor.gm.brand/.model` are **absent on the real radio**. Emulator-side handling of the two namespaces: [emulator.md](emulator.md).
 
 ## 3. CalSets.db
 
 ### Y181B exported baseline (2026-11-12)
-The [recovery export](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#02-y181b-recovery-usb-capture-verified-2026-11-12) contains `update_cache/bootup_log/vendor/CalSets.db`: **2574** `AllCalSets` rows, 982 with nonzero `OverRiden`. This describes the retained exported database, not a query of the running calibration HAL. The second ZIP has a byte-identical database.
+The [recovery export](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#02-y181b-recovery-usb-capture-verified-2026-11-12) contains `update_cache/bootup_log/vendor/CalSets.db`: **2574** `AllCalSets` rows, 982 with nonzero `OverRiden`. This describes the retained exported database, not a query of the running calibration HAL. The second ZIP has a byte-identical database. The packaged vendor default DB (`/Volumes/Y181B_cleanroom/os/vendor/calibrations/CalSets.db`) is a distinct artifact with **2573** rows (`sqlite3` COUNT), same `user_version` 70008.
 
 **Verified 2026-11-12 (`sqlite3` on the exported file):**
 - 2574 rows / 982 nonzero `OverRiden` re-counted exactly; `PRAGMA user_version` = **70008**.
@@ -81,30 +79,30 @@ Baseline values (Y181B vehicle-specific, for emulator comparison):
 | `Enable_Application_Apple_Carplay` | 1 | 0 |
 | `GIS864_USBProgrammingEnabled` | 1 | 0 |
 
-Earlier 2573-row vendor/default databases and `SCREEN_RESOLUTION=2` snapshots remain historical sources, not the current exported radio baseline. A calibration enable does not prove feature operation or acceptance of a custom signed calibration package. The homescreen-removal experiment changes per-user package availability independently of these calibration values.
+The 2573-row vendor/default databases and `SCREEN_RESOLUTION=2` snapshots are not the current exported radio baseline. A calibration enable does not prove feature operation or acceptance of a custom signed calibration package. The homescreen-removal experiment changes per-user package availability independently of these calibration values.
 
 ### Calibration-driven UI (emulator view)
 Base boot renders the GM **base** look (red accent, no widget, GAS-default tiles). The real Silverado look (blue/gold + analog-clock widget) comes from `CalSets.db`:
 - **Theme:** `GMBrand=3` + `GMModel=4` -> `CHEVY_THEME` (blue/gold); factory `GMBrand=2` (Cadillac) gave the red `GMC_THEME`.
-- **Clock/widget panel:** `SCREEN_RESOLUTION=4` (SIZE_2400_BY_960). GMSystemUI builds CardView when its calibration reader returns 4, independently of actual VM display dimensions. The reader defaults to 3, so a 2400x960 VM can lack the panel when the effective calibration is missing/different; the recorded grid narrows to 1133dp. **Correction 2026-11-17:** on the physical radio, changing the global calibration 4->2 caused tearing; restoring stock 4 fixed it. A panel-only inverse should be tested at the SystemUI creation/visibility gate in the VM, not assumed safe through global display calibration.
+- **Clock/widget panel:** `SCREEN_RESOLUTION=4` (SIZE_2400_BY_960). GMSystemUI builds CardView when its calibration reader returns 4, independently of actual VM display dimensions. The reader defaults to 3, so a 2400x960 VM can lack the panel when the effective calibration is missing/different; the recorded grid narrows to 1133dp. On the physical radio, changing the global calibration 4->2 caused display tearing; restoring stock 4 restored normal output. A panel-only inverse should be tested at the SystemUI creation/visibility gate in the VM, not through global display calibration.
 - **Tiles:** `APPLICATION_HOMESCREEN_{AUDIO,PHONE,CAMERA,CLIMATE,SETTINGS,WIFIHOTSPOT}_ENABLED` + ordering; Cameras needs `RVS_PRESENT_STATUS=2`, Wi-Fi Hotspot needs `APPLICATION_HOMESCREEN_ONSTAR_ENABLED=1`; GAS tiles are hidden by disabling their launcher components (not calibration-gated).
 
 CardView gate condition and the code-level app-capability/immersive allow-list: [`gmsystemui_app_gating.md`](gmsystemui_app_gating.md).
 
-## 4. CalSets clear & recovery (2026-11-14)
+## 4. CalSets clear & recovery
 
-Single narrative. Diagnostics may own the detailed record (see ledger); links give the evidence.
+The detailed record may be owned by the diagnostics docs; links give the evidence.
 
 The [Y181 static status trace](vip_ipc_ghs.md#startup-calibration-status-y181-static-2026-12-02)
 identifies how the SoC's override-completeness report feeds the VIP state machine.
 The recovery sequence below was observed on Y175.
 
-1. **Live-state limit.** UID-2000 USB ADB on the running Y175 radio returned `Permission denied` for metadata checks of `/mnt/vendor/calibration/overrides`, `/update_cache/calibrations`, `/update_cache/bootup_log/vendor/CalSets.db`. The exported Y181B row count therefore does not establish the running Y175 override count, loaded module state, or absence of overrides. No override was erased by those checks. Erase/reset paths: [routine inventory](../diagnostics/diagnosticsd_protocol.md#java-handler-inventory-verified-against-the-live-apk-2026-11-14).
+1. **Live-state limit.** UID-2000 USB ADB on the running Y175 radio returned `Permission denied` for metadata checks of `/mnt/vendor/calibration/overrides`, `/update_cache/calibrations`, `/update_cache/bootup_log/vendor/CalSets.db`. The exported Y181B row count therefore does not establish the running Y175 override count, loaded module state, or absence of overrides. No override was erased by those checks. Erase/reset paths: [routine inventory](../diagnostics/diagnosticsd_protocol.md#java-handler-inventory-verified-against-the-live-apk).
 2. **Read-only identity comparison.** Diagnostic DID F182 returned records for all 14 ModuleData IDs in the archive. Thirteen part-number/DLS pairs matched the recorded override identities; module 11 differed. The native F182 handler queries identities from GMCalibrationManager. This corroborates selected module metadata on the running radio, while the live database contents, loaded-row ownership and override package files remained unread, so the archive cannot be assumed to reproduce every current module. This comparison preceded the later explicit clear (step 3). [Details](../diagnostics/diagnosticsd_dids_and_dtc.md#read-only-calibration-identity-comparison-with-the-supplied-archive).
-3. **Explicit clear.** T1 `31 01 02 49` returned `71 01 02 49`; the daemon logged ALL OVERRIDES CLEARED. All 14 F182 module identities (tags 02-0F) changed to part number 70008 / DLS 00; F182 record count stayed 28; MEC stayed FF/255; Android did not reboot. The 982 archived nonzero rows are historical export evidence, not a post-clear count; no live post-clear SQLite count was obtainable. [Completed clear](../diagnostics/diagnosticsd_routines_and_recovery.md#final-calibration-clear-completed-mec-preserved).
+3. **Explicit clear.** T1 `31 01 02 49` returned `71 01 02 49`; the daemon logged ALL OVERRIDES CLEARED. All 14 F182 module identities (tags 02-0F) changed to part number 70008 / DLS 00; F182 record count stayed 28; MEC stayed FF/255; Android did not reboot. The 982 archived nonzero rows are prior export evidence, not a post-clear count; no live post-clear SQLite count was obtainable. [Completed clear](../diagnostics/diagnosticsd_routines_and_recovery.md#final-calibration-clear-completed-mec-preserved).
 4. **Post-clear failure.** A persistent J5 indicator was created. The owner's power-cycle entered RH850 `NoCalibration (0xe)` after a startup fault timeout and showed bad/incomplete calibration on the display. T1 still returned MEC FF and all 14 base identities; USB ADB did not reappear. The base-only state is insufficient for normal startup.
-5. **Direct-T1 restoration attempt.** All 14 stock LTZ containers matched the pinned successful-transfer hashes. Level-01 access succeeded, but `10 02` returned `7F 10 22` and the first stock RequestDownload returned `7F 34 7F`. No calibration bytes transferred; MEC remained FF. [Attempt and access checks](../diagnostics/diagnosticsd_routines_and_recovery.md#direct-t1-stock-ltz-restoration-attempt-and-shell-checks-2026-11-14).
-6. **MDI2 recovery completed.** The same A11 was restored with the pinned stock LTZ package using the main MDI2 client. Recovery accepted only the exact 14-slot base 70008/00 profile through a one-time in-memory classifier and restored the erased VIN from the owner's supplied value before programming. All slots 02-0F and VIN matched post-reset readback; F0F1/F0F2 were `0000`. Later UART boots reported calibration state `2` and reached HMI ready / Accessory; the owner confirmed normal display and radio operation. This supersedes the unresolved state in step 4. It does not establish the old archive's suitability or a post-recovery SQLite row count; ADB and final MEC were not rechecked at that recovery checkpoint. **Follow-up, 2026-11-15:** USB ADB and T1 ADB on radio TCP 9040 were subsequently operational; the final MEC value remains unverified. [Completed recovery](../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear-2026-11-14).
+5. **Direct-T1 restoration attempt.** All 14 stock LTZ containers matched the pinned successful-transfer hashes. Level-01 access succeeded, but `10 02` returned `7F 10 22` and the first stock RequestDownload returned `7F 34 7F`. No calibration bytes transferred; MEC remained FF. [Attempt and access checks](../diagnostics/diagnosticsd_routines_and_recovery.md#direct-t1-stock-ltz-restoration-attempt-and-shell-checks).
+6. **MDI2 recovery completed.** The same A11 was restored with the pinned stock LTZ package using the main MDI2 client. Recovery accepted only the exact 14-slot base 70008/00 profile through a one-time in-memory classifier and restored the erased VIN from the owner's supplied value before programming. All slots 02-0F and VIN matched post-reset readback; F0F1/F0F2 were `0000`. UART boots reported calibration state `2` and reached HMI ready / Accessory; the owner confirmed normal display and radio operation. It does not establish the archive's suitability or a post-recovery SQLite row count; ADB and final MEC were not rechecked at that recovery checkpoint. USB ADB and T1 ADB on radio TCP 9040 are operational; the final MEC value remains unverified. [Completed recovery](../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear).
 
 ## 5. System properties, hw.conf, vehicle ID
 
@@ -121,7 +119,7 @@ The recovery sequence below was observed on Y175.
 | ro.radio.noril | true |
 
 **Verified live 2026-11-12 (Y181 `W231E-Y181.3.2-SIHM22B-499.3`, `adb shell getprop`):** all rows above [read]; `ro.boot.product.hardware.sku=gv221`. The `androidboot.product.hardware.sku` spelling returns empty (only the `ro.boot.` form is populated). `persist.vendor.gm.brand` / `.model` are NOT present. `persist.vendor.harman.hardwareid` is unreadable from the shell uid (empty; `main.log` shows an avc denial on `persist_vendor_harman_hardwareid_prop` for `gm_update_engine`).
-**Addendum 2026-11-12:** the value IS present in the `/cache` gmlogger `props` snapshots (29 of 30 boots): `persist.vendor.harman.hardwareid=MY23DV1` (also `persist.vendor.veh.variant=GB`, `persist.vendor.hw.variant=0xB1020260` in all 30) [read from the dump, not the live shell]. `MY23`-class id agrees with the Marvell module string; that the prop selects the switch driver remains [inferred].
+The value is present in the `/cache` gmlogger `props` snapshots (29 of 30 boots): `persist.vendor.harman.hardwareid=MY23DV1` (also `persist.vendor.veh.variant=GB`, `persist.vendor.hw.variant=0xB1020260` in all 30) [read from the dump, not the live shell]. `MY23`-class id agrees with the Marvell module string; that the prop selects the switch driver remains [inferred].
 Kernel `4.19.305-240125T145315Z-gf1edde901aa7` x86_64, `ro.build.version.security_patch=2025-06-05`.
 
 ### Hardware-variant word (`hw.conf`)
@@ -139,15 +137,13 @@ Kernel `4.19.305-240125T145315Z-gf1edde901aa7` x86_64, `ro.build.version.securit
 
 Source: `recovery/last_log*` line `Value: 0xB1020260  Variant: 177 Global: 0 Region: 0 Project: 2 HD: 0 AMP: 1 SXM: 1 DAB: 0 GPS: 0 ...` and `HW variant is 0xB1020260` [read]. Consistent with the donor truck's U2K (SiriusXM) and UQA (branded amp) RPOs [inferred]. Bit layout (nibble-to-field) is taken from the decoder's printout, not reverse-engineered.
 
-**[ONLINE RESEARCH 2026-11-21] No public documentation found for `persist.vendor.hw.variant` or the value `0xB1020260`** (searches: "Harman hw.variant 0xB1020260", "persist.vendor.hw.variant automotive", "Samsung Harman infotainment hardware variant bitmask"). The recovery-log decoder output above is the only available decode; its field layout comes from Harman/GM internal tooling.
+No public documentation for `persist.vendor.hw.variant` or the value `0xB1020260` was located. The recovery-log decoder output above is the only available decode; its field layout comes from Harman/GM internal tooling.
 
 ### GHS-dependent vs Android-dependent vehicle functions
-- **GHS-dependent (work without Android, at hypervisor/VIP level):** turn-signal chimes, door chimes, seatbelt chimes, reverse backup camera, 360 surround view.
+- **GHS-dependent (triggered/controlled at hypervisor/VIP level, not needing the Android guest):** turn-signal chimes, door chimes, seatbelt chimes, reverse backup camera, 360 surround view. Their audio/video output still routes through the radio's own audio hub and GHS camera compositor, so these functions survive the Android guest being down but not the radio module being removed (section 7).
 - **Android-dependent (need the guest VM):** climate display, steering-wheel button processing, navigation, audio playback/media, CarPlay/Android Auto.
 
-(See section 7 for the measured radio-removal behaviour, which qualifies the chime statement.)
-
-## 6. Android services and VHAL (from tech_specs sample)
+## 6. Android services and VHAL (Y181 `gm_enum` enumeration sample)
 
 ```yaml
 system_services:
@@ -159,7 +155,7 @@ system_services:
 
 android_automotive:
   car_service: active
-  vhal_properties: 156_registered
+  vhal_properties: 188_registered  # count of registered propIds in CarService dumpsys car_service.txt (Y181 gm_enum_20251220); not the VHAL getPropConfigs total (540)
   occupant_zones: driver_only
   ux_restrictions: driving_state_monitoring
   power_policy: system_power_policy_all_on
@@ -178,11 +174,11 @@ Neighbouring sample keys: `uptime_stability: 4.8_days`, `boot_count: 254`, `bott
 - **Cluster gauges and safety info unaffected.** Speedometer, engine data and NHTSA-mandated displays run on the cluster's independent RTOS (IPC `.106` Visteon IPC); only the cards the radio feeds (time/temp, media, nav, calls) go blank. `.106 IPC` and the `.107` RTOS partition are separate nodes. [VEH]; [FW/VEH]
 
 **Not yet observed, expected [INF]/[GM]:**
-- The radio is CAN **ECU `0x80`** (via gateway `0x45`) and Ethernet node `.100` (SOME/IP-SD peer, `172.16.4.100`). On removal, other modules likely log "lost communication with radio / IVI" U-network DTCs and SOME/IP-SD peers lose the node. Driver-visible warning vs silent stored DTC: untested. [INF/GM]
-- Telematics/OnStar (CGM `.107/.112`, EOCM `.12/.13/.15`) and remote features depend on the Ethernet fabric, not the radio, so should survive; any HMI rendered through the radio is gone. [INF]
+- The radio is CAN **ECU `0x80`** (via gateway `0x45`) and Ethernet node `.100` (SOME/IP-SD peer, `172.16.4.100`). On removal, other modules are expected to log "lost communication with radio / IVI" U-network DTCs and SOME/IP-SD peers lose the node [INF]. Driver-visible warning vs silent stored DTC: untested. [INF/GM]
+- Telematics/OnStar (CGM `.107/.112`, EOCM `.12/.13/.15`) and remote features depend on the Ethernet fabric, not the radio, so are expected to survive [INF]; any HMI rendered through the radio is gone. [INF]
 - **SecOC is not a removal risk but is a replacement risk:** critical-control frames are authenticated with OEM-held keys, with no aftermarket provisioning path (Plane 1a). A Pi cannot forge SecOC'd frames; irrelevant if it stays on the Ethernet/FSA plane and never sources those CAN frames (recommended posture). [X->INF]
 
-**Bottom line:** safety-critical function (cluster/RTOS) is independent of the radio; the radio is the camera compositor and whole-vehicle audio hub, riding GHS and AVB-Ethernet that a Pi does not natively reproduce. CAN is not the integration problem; Ethernet/FSA + AVB audio + GHS-hosted camera are. See [`pi_swap_feasibility.md`](pi_swap_feasibility.md), [`vehicle_network.md`](vehicle_network.md).
+Safety-critical function (cluster/RTOS) is independent of the radio; the radio is the camera compositor and whole-vehicle audio hub, riding GHS and AVB-Ethernet that a Pi does not natively reproduce. CAN is not the integration problem; Ethernet/FSA + AVB audio + GHS-hosted camera are. See [`pi_swap_feasibility.md`](pi_swap_feasibility.md), [`vehicle_network.md`](vehicle_network.md).
 
 ## 8. CalDef, VIP calibrations, UDS
 
@@ -201,7 +197,7 @@ The GM Info 3.7 maintains two distinct calibration systems.
 (Related: `GIS864_USBProgrammingEnabled=1` in the CalSets.db baseline above.)
 
 ### VIP calibrations
-- 31 `cal_` values stored in the RH850 VIP MCU firmware; control power management, CAN parameters, timing values; updated independently from Android OTA. VIP-side detail: [`vip_ipc_ghs.md`](vip_ipc_ghs.md).
+- 32 `cal_` values stored in the RH850 VIP MCU firmware (32 distinct `[SS_SWC] cal_<name> = %d` strings in Y181 `VIP_APP`); control power management, CAN parameters, timing values; updated independently from Android OTA. VIP-side detail: [`vip_ipc_ghs.md`](vip_ipc_ghs.md).
 
 ### UDS diagnostic services used by DPS
 
@@ -210,7 +206,7 @@ The GM Info 3.7 maintains two distinct calibration systems.
 | $10 | DiagnosticSessionControl | Session management |
 | $11 | ECUReset | Reset ECU |
 | $22 | ReadDataByID | Read calibration/data |
-| $27 | SecurityAccess | 32-byte seed: ECUID(16B) + random(16B) |
+| $27 | SecurityAccess | 31-byte seed: ECU ID (16 B) + per-request challenge (15 B); key 12 B |
 | $2E | WriteDataByID | Write calibration/data |
 | $31 | RoutineControl | Start/stop/query routines |
 | $34 | RequestDownload | Initiate firmware download |
@@ -233,5 +229,10 @@ Wire format and service catalog: [`fsa_protocol.md`](fsa_protocol.md). (Owner of
 1. **Gateway `0x45` identity.** Section 7 (VN L476-493 region) calls `0x45` "the gateway" for radio ECU `0x80`; CN/OPR/VN disagree on whether `0x45` is the CGM. Unresolved here; see [`vehicle_network.md`](vehicle_network.md).
 2. **CGM `.107/.112` identity.** Section 7 cites telematics as "CGM `.107/.112`"; VN `.107/.112` identity is a flagged open conflict, while this doc also refers to `.107` as an RTOS partition separate from `.106` IPC. Not settled.
 3. **`hw.conf` Variant 177 vs "Y177".** Relationship undefined (forensic U13); kept as decoder label only.
-4. **CalDef storage, resolved for Y181B (2026-12-03).** Section 8 identifies the factory and working databases. The external GIS-646 files provide calibration definitions and declared domains.
+4. **CalDef storage, resolved for Y181B.** Section 8 identifies the factory and working databases. The external GIS-646 files provide calibration definitions and declared domains.
 5. **SELinux mode.** tech_specs sample says `selinux: permissive` (cmdline arg, annotated as not runtime); emulator real-kernel reports permissive vs real radio Enforcing. Owned by security.md/emulator.md.
+
+## Unverified
+
+- VHAL/services sample fields without their own pointer (`occupant_zones`, `ux_restrictions`, `power_policy`, `media_sessions`, the `system_services`/`google_services` lists in section 6) come from a `gm_enum` enumeration snapshot — needs: the retained `gm_enum` capture file. (`vhal_properties: 188_registered` and `audio_output_buses: 12` carry their own in-line pointers.)
+- `audio_zones` count — needs: a `dumpsys car_audio` capture (logical buses do not establish zone count).

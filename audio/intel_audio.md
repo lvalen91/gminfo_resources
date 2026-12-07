@@ -1,394 +1,144 @@
 # Intel Audio Subsystem
 
-**Device:** GM Info 3.7 (gminfo37)
-**Platform:** Intel Apollo Lake (Broxton)
-**Audio Framework:** Intel IAS SmartX + Intel SST
-**Analysis Date:** January 2026
+Scope: Intel audio HAL, IAS SmartX libraries, SST kernel modules, parameter-framework and ALSA config on gminfo37 (broxton), Y181B system image `W231E-Y181.3.2-SIHM22B-499.3`.
 
----
-
-## Overview
-
-GM AAOS uses a **mixed proprietary audio stack** combining:
-- **Intel IAS (Intelligent Audio Subsystem) SmartX** - Audio routing and processing framework
-- **Intel SST (Smart Sound Technology)** - Kernel-level audio drivers
-- **Harman Audio Processing** - Effects and preprocessing
-- **Standard Android AudioFlinger** - Application interface
-
-Unlike Intel Media SDK (video), Intel's audio frameworks have **limited public documentation**.
-
-**Third-Party Access:** NO - Intel IAS SmartX is below the HAL barrier and not accessible to third-party apps. Apps must use standard Android AudioTrack/AudioRecord APIs. See [../analysis/third_party_access.md](../analysis/third_party_access.md) for details.
+`Y181B:` = `/Volumes/Y181B_cleanroom/os/`.
 
 ---
 
 ## Library Inventory
 
-### Intel Audio HAL
+Sizes: `ls -l` in the Y181B image.
 
-| Library | Path | Size | Purpose |
-|---------|------|------|---------|
-| `audio.primary.broxton.so` | `/vendor/lib64/hw/` | 335 KB | Intel Broxton primary audio HAL |
-| `audio.primary.default.so` | `/vendor/lib64/hw/` | - | Fallback audio HAL |
-| `audio.usb.default.so` | `/vendor/lib64/hw/` | - | USB audio support |
-| `audio.r_submix.default.so` | `/vendor/lib64/hw/` | - | Remote submix |
+### Audio HAL (`/vendor/lib64/hw/`)
 
-### Intel IAS (Intelligent Audio Subsystem)
+| Library | Bytes |
+|---------|-------|
+| `audio.primary.broxton.so` | 335,440 |
+| `audio.primary.default.so` | 10,128 |
+| `audio.usb.default.so` | 29,232 |
+| `audio.r_submix.default.so` | 26,120 |
 
-| Library | Path | Size | Purpose |
-|---------|------|------|---------|
-| `libias-audio-smartx.so` | `/vendor/lib64/` | 2.3 MB | **SmartX audio framework** |
-| `libias-audio-common.so` | `/vendor/lib64/` | 656 KB | Common audio utilities |
-| `libias-audio-modules.so` | `/vendor/lib64/audio/plugin/` | 499 KB | Audio processing modules |
-| `libias-media_transport-avb_streamhandler.so` | `/vendor/lib64/` | 1.5 MB | AVB stream handler |
-| `libias-core_libraries-foundation.so` | `/vendor/lib64/` | 137 KB | Core foundation |
-| `libias-core_libraries-base.so` | `/vendor/lib64/` | 12 KB | Base utilities |
-| `libias-core_libraries-test_support.so` | `/vendor/lib64/` | 427 KB | Test support |
-| `libias-android-pthread.so` | `/vendor/lib64/` | 6 KB | Android pthread wrapper |
-| `libias-monitoring_and_lifecycle-watchdog_common_api-stub.so` | `/vendor/lib64/` | 20 KB | Watchdog API |
+### IAS libraries
 
-### Intel Audio Route Manager
+| Library | Path | Bytes |
+|---------|------|-------|
+| `libias-audio-smartx.so` | `/vendor/lib64/` | 2,315,128 |
+| `libias-audio-common.so` | `/vendor/lib64/` | 655,736 |
+| `libias-audio-modules.so` | `/vendor/lib64/audio/plugin/` | 498,696 |
+| `libias-media_transport-avb_streamhandler.so` | `/vendor/lib64/` | 1,473,192 |
+| `libias-core_libraries-foundation.so` | `/vendor/lib64/` | 136,936 |
+| `libias-core_libraries-base.so` | `/vendor/lib64/` | 11,520 |
+| `libias-core_libraries-btm.so` | `/vendor/lib64/` | 7,824 |
+| `libias-core_libraries-test_support.so` | `/vendor/lib64/` | 427,272 |
+| `libias-android-pthread.so` | `/vendor/lib64/` | 6,392 |
+| `libias-monitoring_and_lifecycle-watchdog_common_api-stub.so` | `/vendor/lib64/` | 19,736 |
 
-| Library | Path | Size | Purpose |
-|---------|------|------|---------|
-| `libaudioroutemanager.so` | `/vendor/lib64/` | - | Audio route management |
-| `libaudiohal_parameters.so` | `/vendor/lib64/` | - | HAL parameters |
-| `libaudiofallback.so` | `/vendor/lib64/` | - | Audio fallback |
+### Route manager / HAL support (`/vendor/lib64/`)
 
----
+| Library | Bytes |
+|---------|-------|
+| `libaudioroutemanager.so` | 404,952 |
+| `libaudiohal_parameters.so` | 152,536 |
+| `libaudiofallback.so` | 19,976 |
 
-## Kernel Modules (Intel SST)
+### Harman libraries present (`/vendor/lib64/`)
 
-### Smart Sound Technology Drivers
-
-| Module | Path | Purpose |
-|--------|------|---------|
-| `snd-soc-sst_bxt_tdf8532.ko` | `/vendor/lib/modules/.../sound/soc/intel/boards/` | Broxton + TDF8532 board driver |
-| `snd-soc-sst-dsp.ko` | `/vendor/lib/modules/.../sound/soc/intel/common/` | SST DSP driver |
-| `snd-soc-sst-ipc.ko` | `/vendor/lib/modules/.../sound/soc/intel/common/` | SST IPC driver |
-| `snd-soc-skl.ko` | `/vendor/lib/modules/.../sound/soc/intel/skylake/` | Skylake audio driver |
-| `snd-soc-skl-ipc.ko` | `/vendor/lib/modules/.../sound/soc/intel/skylake/` | Skylake IPC driver |
-
-### Module Load Order
-
-From `/vendor/bin/load_modules.sh`:
-```
-snd-soc-sst-dsp.ko
-snd-soc-sst-ipc.ko
-snd-soc-skl-ipc.ko
-snd-soc-skl.ko
-snd-soc-sst_bxt_tdf8532.ko
-```
+`libharmanaudiocontrol.so`, `libharmanaudiorouter.so`, `libaudioprocessingplugin-sse.so`, `soundfx/libharmanpreprocessing_gm.so`.
 
 ---
 
-## Architecture
+## Kernel Modules (SST)
+
+Path prefix: `Y181B:vendor/lib/modules/4.19.305-240125T145315Z-gf1edde901aa7/kernel/sound/soc/intel/`.
+
+| Module | Subdirectory |
+|--------|--------------|
+| `snd-soc-sst_bxt_tdf8532.ko` | `boards/` |
+| `snd-soc-sst-dsp.ko` | `common/` |
+| `snd-soc-sst-ipc.ko` | `common/` |
+| `snd-soc-skl.ko` | `skylake/` |
+| `snd-soc-skl-ipc.ko` | `skylake/` |
+
+### Load order
+
+`Y181B:vendor/bin/load_modules.sh:62-74` (`load_audio_modules`, run in background):
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    GM AAOS AUDIO ARCHITECTURE                       │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  APPLICATION LAYER                                                  │
-│  ─────────────────                                                  │
-│  ┌───────────────┐  ┌───────────────┐  ┌───────────────┐           │
-│  │   CarPlay     │  │  Android Auto │  │  Android Apps │           │
-│  │  (CINEMO/NME) │  │  (MediaCodec) │  │  (AudioTrack) │           │
-│  └───────┬───────┘  └───────┬───────┘  └───────┬───────┘           │
-│          │                  │                  │                    │
-├──────────┴──────────────────┴──────────────────┴────────────────────┤
-│                                                                     │
-│  ANDROID FRAMEWORK (AOSP)                                           │
-│  ────────────────────────                                           │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │              AudioFlinger + AudioPolicyService               │   │
-│  │              Standard Android Audio Framework                │   │
-│  │                                                              │   │
-│  │  8 CarAudioService Output Buses (bus0-bus7):                 │   │
-│  │  bus0_media_out, bus1_navigation_out, bus2_voice_command_out │   │
-│  │  bus4_call_out, bus6_notification_out, etc.                  │   │
-│  └──────────────────────────┬──────────────────────────────────┘   │
-│                             │                                       │
-├─────────────────────────────┴───────────────────────────────────────┤
-│                                                                     │
-│  INTEL AUDIO HAL                                                    │
-│  ───────────────                                                    │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │              audio.primary.broxton.so (335 KB)               │   │
-│  │              Intel Broxton Primary Audio HAL                 │   │
-│  │                                                              │   │
-│  │  Namespace: intel_audio::                                    │   │
-│  │  • Device management                                         │   │
-│  │  • Stream I/O                                                │   │
-│  │  • Parameter handling                                        │   │
-│  │  • Microphone access                                         │   │
-│  └──────────────────────────┬──────────────────────────────────┘   │
-│                             │                                       │
-├─────────────────────────────┴───────────────────────────────────────┤
-│                                                                     │
-│  INTEL IAS SMARTX FRAMEWORK                                         │
-│  ──────────────────────────                                         │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │              libias-audio-smartx.so (2.3 MB)                 │   │
-│  │              Intel Intelligent Audio Subsystem               │   │
-│  │                                                              │   │
-│  │  Namespace: IasAudio::                                       │   │
-│  │  ┌─────────────────────────────────────────────────────┐    │   │
-│  │  │  IasSmartX                                          │    │   │
-│  │  │  • init() / setup() / start() / stop()             │    │   │
-│  │  │  • processing() - Main processing loop              │    │   │
-│  │  │  • routing() - Audio routing                        │    │   │
-│  │  │  • getNextEvent() - Event handling                  │    │   │
-│  │  └─────────────────────────────────────────────────────┘    │   │
-│  │                                                              │   │
-│  │  Components:                                                 │   │
-│  │  • Routing Zones      • Audio Sink/Source Devices           │   │
-│  │  • Pipelines          • Processing Modules                  │   │
-│  │  • Audio Ports        • AVB Streams                         │   │
-│  └──────────────────────────┬──────────────────────────────────┘   │
-│                             │                                       │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │              libias-audio-modules.so (499 KB)                │   │
-│  │              Audio Processing Modules Plugin                 │   │
-│  └──────────────────────────┬──────────────────────────────────┘   │
-│                             │                                       │
-├─────────────────────────────┴───────────────────────────────────────┤
-│                                                                     │
-│  PULSEAUDIO LAYER                                                   │
-│  ───────────────                                                    │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │              PulseAudio Server                               │   │
-│  │              Audio mixing and routing                        │   │
-│  │                                                              │   │
-│  │  PCM Devices (from asound.conf):                             │   │
-│  │  • pcmMedia_p          - Media playback                      │   │
-│  │  • pcmNavi_p           - Navigation                          │   │
-│  │  • pcmDnlnk_pro_p      - CarPlay downlink (processed)        │   │
-│  │  • pcmBTcall_dl_pro_p  - BT call downlink (processed)        │   │
-│  │  • pcmIntPhnDL_*       - Phone downlink (8k/16k/24k)         │   │
-│  │  • pcmPhn_ul_pro_*     - Phone uplink (8k/16k/24k)           │   │
-│  │  • pcmTTS_p            - Text-to-speech                      │   │
-│  │  • pcmRingtone_p       - Ringtone                            │   │
-│  └──────────────────────────┬──────────────────────────────────┘   │
-│                             │                                       │
-├─────────────────────────────┴───────────────────────────────────────┤
-│                                                                     │
-│  AVB STREAM HANDLER                                                 │
-│  ─────────────────                                                  │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │              libias-media_transport-avb_streamhandler.so     │   │
-│  │              (1.5 MB)                                        │   │
-│  │                                                              │   │
-│  │  Audio Video Bridging (IEEE 802.1 AVB):                      │   │
-│  │  • Ethernet-based real-time audio transport                  │   │
-│  │  • Deterministic latency                                     │   │
-│  │  • Multi-channel support                                     │   │
-│  └──────────────────────────┬──────────────────────────────────┘   │
-│                             │                                       │
-├─────────────────────────────┴───────────────────────────────────────┤
-│                                                                     │
-│  HARMAN AUDIO PROCESSING                                            │
-│  ───────────────────────                                            │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │  libharmanaudiocontrol.so     libharmanaudiorouter.so        │   │
-│  │  libaudioprocessingplugin-sse.so                             │   │
-│  │                                                              │   │
-│  │  • SSE (Serene Sound Engine)                                 │   │
-│  │  • AEC (Acoustic Echo Cancellation)                          │   │
-│  │  • NS (Noise Suppression)                                    │   │
-│  │  • AGC (Automatic Gain Control)                              │   │
-│  │  • CarPlay telephony tuning (SCD files)                      │   │
-│  └──────────────────────────┬──────────────────────────────────┘   │
-│                             │                                       │
-├─────────────────────────────┴───────────────────────────────────────┤
-│                                                                     │
-│  INTEL SST KERNEL DRIVERS                                           │
-│  ────────────────────────                                           │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │              Intel Smart Sound Technology                    │   │
-│  │                                                              │   │
-│  │  snd-soc-sst_bxt_tdf8532.ko - Board driver                  │   │
-│  │  snd-soc-sst-dsp.ko         - DSP driver                    │   │
-│  │  snd-soc-sst-ipc.ko         - IPC driver                    │   │
-│  │  snd-soc-skl.ko             - Skylake driver                │   │
-│  │  snd-soc-skl-ipc.ko         - Skylake IPC                   │   │
-│  │                                                              │   │
-│  │  ALSA Card: broxtontdf8532                                   │   │
-│  │  Sample Rate: 48000 Hz (default)                             │   │
-│  └──────────────────────────┬──────────────────────────────────┘   │
-│                             │                                       │
-├─────────────────────────────┴───────────────────────────────────────┤
-│                                                                     │
-│  HARDWARE                                                           │
-│  ────────                                                           │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │              TDF8532 Audio Codec (NXP)                       │   │
-│  │              Connected via Ethernet AVB                      │   │
-│  │                                                              │   │
-│  │              → External Amplifier                            │   │
-│  │              → Vehicle Speakers                              │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-> **2026-11-12 scope note:** the "CarPlay (CINEMO/NME)" box in the diagram above is the stock GM CarPlay path only. gm_ccpa instead behaves like the
-> "Android Apps (AudioTrack)" box: app-side `c2.android.aac.decoder` -> `AudioTrack` -> AudioFlinger (measured, `main` log 2026-11-12).
-
----
-
-## Intel IAS SmartX API
-
-### Core Class: IasSmartX
-
-From binary analysis of `libias-audio-smartx.so`:
-
-```cpp
-namespace IasAudio {
-
-class IasSmartX {
-public:
-    // Lifecycle
-    static IasSmartX* create();
-    static void destroy(IasSmartX*);
-
-    IasResult init();
-    IasResult setup();
-    IasResult start();
-    IasResult stop();
-
-    // Processing
-    void processing();
-    void routing();
-    void debug();
-
-    // Events
-    IasResult getNextEvent(std::shared_ptr<IasEvent>* event);
-
-    // Version info
-    static const char* getVersion();
-    static int getMajor();
-    static int getMinor();
-    static int getPatch();
-    static bool isAtLeast(int major, int minor, int patch);
-    static bool hasFeature(const std::string& feature);
-
-private:
-    static int mNumberInstances;
-    IasSmartXPriv* mPriv;
-};
-
-} // namespace IasAudio
-```
-
-### Audio Logging
-
-```cpp
-namespace IasAudio {
-
-class IasAudioLogging {
-public:
-    static void registerDltContext(
-        const std::string& contextId,
-        const char* description
-    );
-
-    static void addDltContextItem(
-        const std::string& contextId,
-        DltLogLevelType logLevel,
-        DltTraceStatusType traceStatus
-    );
-};
-
-} // namespace IasAudio
+insmod snd-soc-acpi.ko
+insmod snd-hda-core.ko
+insmod snd-hda-ext-core.ko
+insmod snd-soc-sst-match.ko
+insmod snd-soc-sst-acpi.ko
+insmod snd-soc-sst-dsp.ko
+insmod snd-soc-sst-ipc.ko
+insmod snd-soc-skl-ipc.ko
+insmod snd-soc-skl.ko
+insmod snd-soc-tdf8532.ko
+insmod snd-soc-sst_bxt_tdf8532.ko
+setprop vendor.modules.audio.ready true
 ```
 
 ---
 
-## Intel Audio HAL API
+## Stack Layers
 
-### Namespace: intel_audio
-
-From binary analysis of `audio.primary.broxton.so`:
-
-```cpp
-namespace intel_audio {
-
-// Parameter keys
-extern const char* gKeyDevices;
-extern const char* gKeyMicMute;
-extern const char* gKeyUseCases;
-extern const char* gKeyAndroidMode;
-extern const char* gKeyVoipBandType;
-extern const char* gkeyHmiBusVolume;
-extern const char* gkeyNaviBusVolume;
-extern const char* gkeyMediaBusVolume;
-extern const char* gKeyDeviceAddresses;
-extern const char* gKeyPreProcRequested;
-extern const char* gKeyFlags;
-
-class Device {
-public:
-    bool setMicMute(bool mute);
-    void setParameters(const std::string& params);
-    void getMicrophones(std::vector<audio_microphone_characteristic_t>* mics);
-
-    static std::mutex sGlobalLock;
-};
-
-class SampleSpec {
-public:
-    SampleSpec(uint32_t rate, uint32_t channels, uint32_t format,
-               const std::vector<ChannelsPolicy>& policies);
-};
-
-class KeyValuePairs {
-public:
-    KeyValuePairs(const std::string& pairs);
-    void addLiteral(const std::string& key, const std::string& value);
-    std::string toString();
-};
-
-class CompressedStreamOut {
-public:
-    CompressedStreamOut(Device* device, int id, uint32_t flags,
-                        audio_devices_t devices, const std::string& address);
-};
-
-class Patch {
-public:
-    Patch(int handle, PatchInterface* interface);
-    void addPorts(size_t numSources, const audio_port_config* sources,
-                  size_t numSinks, const audio_port_config* sinks);
-    void release(bool sync);
-    static int nextUniqueHandle();
-};
-
-class RouteManagerInstance {
-public:
-    static StreamInterface* getStreamInterface();
-};
-
-} // namespace intel_audio
-```
+| Layer | Component | Evidence |
+|-------|-----------|----------|
+| Policy / mixer | AudioFlinger, AudioPolicyService; 8 CarAudioService buses bus0-bus7 | `audio_subsystem.md` |
+| HAL | `audio.primary.broxton.so` (namespace `intel_audio`) | symbols below |
+| SmartX | `libias-audio-smartx.so` (namespace `IasAudio`), `libias-audio-modules.so` | symbols below |
+| PulseAudio | `pcm.*` devices `type pulse` | `Y181B:vendor/etc/asound.conf` |
+| AVB | `libias-media_transport-avb_streamhandler.so` | file present; `../platform/avb_audio_transport.md` |
+| Kernel | SST modules; ALSA card `broxtontdf8532`, default rate 48000 | `asound.conf:4-9`; `SstSubsystem-tdf8532.xml` `Mapping="Card:broxtontdf8532"` |
 
 ---
 
-## Parameter Framework Configuration
+## IAS SmartX Symbols (libias-audio-smartx.so)
 
-### SST Subsystem (SstSubsystem-tdf8532.xml)
+Names from exported mangled symbols. Return and parameter types beyond those encoded in the mangling are not established.
+
+| Class | Members |
+|-------|---------|
+| `IasAudio::IasSmartX` | `create`, `destroy`, `init`, `setup`, `start`, `stop`, `processing`, `routing`, `debug`, `getNextEvent`, `getVersion`, `getMajor`, `getMinor`, `getPatch`, `isAtLeast`, `hasFeature`, `mNumberInstances`; ctor `C1Ev`/`C2Ev` |
+| `IasAudio::IasSmartXPriv` | ctor |
+| `IasAudio::IasSmartXClient` | ctor `(std::shared_ptr<IasAudioDeviceParams>)` |
+| `IasAudio::IasAudioLogging` | `registerDltContext`, `addDltContextItem` (also in `libias-audio-common.so`) |
+
+---
+
+## Intel Audio HAL Symbols (audio.primary.broxton.so)
+
+Demangled from exported symbols.
+
+| Class | Members |
+|-------|---------|
+| `intel_audio::Parameters` | `gKeyDevices`, `gKeyMicMute`, `gKeyUseCases`, `gKeyLpalDevice`, `gKeyAndroidMode`, `gKeyVoipBandType`, `gkeyHmiBusVolume`, `gkeyNaviBusVolume`, `gkeyMediaBusVolume`, `gKeyDeviceAddresses`, `gKeyPreProcRequested`, `gKeyFlags`, `gkeyAlwaysListeningRoute{,On,Off}`, `gkeyContextAwarenessRoute{On,Off,Status}` |
+| `intel_audio::Device` | `setMicMute(bool)`, `setParameters(const std::string&)`, `getMicrophones(std::vector<audio_microphone_characteristic_t>*)`, `getPatchUnsafe(const int&)`, `onPortAttached(const int&, const int&)`, `sGlobalLock` |
+| `intel_audio::SampleSpec` | ctor `(unsigned, unsigned, unsigned, const std::vector<ChannelsPolicy>&)`, `setChannelsPolicy`, `setSampleSpecItem`, `isSampleSpecItemEqual` |
+| `intel_audio::KeyValuePairs` | ctor `(const std::string&)`, `add`, `addLiteral(const std::string&, const std::string&)`, `remove`, `toString()`, `mPairDelimiter`, `mPairAssociator` |
+| `intel_audio::CompressedStreamOut` | ctor `(Device*, int, unsigned, audio_devices_t, const std::string&)`, `setParameters`, `set(audio_config&)`, `standby()` |
+| `intel_audio::Patch` | ctor `(int, PatchInterface*)`, `addPort(Port&)`, `addPorts(size_t, const audio_port_config*)`, `addPorts(size_t, const audio_port_config*, size_t, const audio_port_config*)`, `release(bool)`, `nextUniqueHandle()`, `getPatchInterface()` |
+| `intel_audio::RouteManagerInstance` | `getStreamInterface()` |
+| `intel_audio::AudioUtils` | `convertSrcToDstInBytes`, `convertSrcToDstInFrames` |
+
+---
+
+## Parameter Framework
+
+### SstSubsystem-tdf8532.xml (abridged)
+
+Source: `Y181B:vendor/etc/parameter-framework/Structure/Audio/SstSubsystem-tdf8532.xml:19-63`.
 
 ```xml
 <Subsystem Name="sst" Type="ALSA_CUSTOM" Mapping="Card:broxtontdf8532">
     <ComponentLibrary>
-        <!-- BT HFP Band Type -->
         <ComponentType Name="BtHfpBandType">
             <EnumParameter Name="mode" Size="8">
                 <ValuePair Literal="narrow-band" Numerical="0"/>
                 <ValuePair Literal="wide-band" Numerical="1"/>
             </EnumParameter>
         </ComponentType>
-
-        <!-- Main Mixer -->
         <ComponentType Name="MainMixerMatrix">
             <BooleanParameter Name="ihf_switch" Mapping="Control:'Speaker Switch'"/>
             <Component Name="bt_hfp_in" Type="BtHfpBandType"/>
@@ -400,40 +150,42 @@ public:
 </Subsystem>
 ```
 
-### SmartX Subsystem (SmartXSubsystem-eavb-master.xml)
+### SmartXSubsystem-eavb-master.xml
 
-```xml
-<Subsystem Name="smartx" Type="SMARTX">
-    <ComponentLibrary>
-        <xi:include href="eAVB/SmartX/SmartXSubsystem-Definitions.xml"/>
-        <xi:include href="eAVB/SmartX/AudioSourceDevicesLibrary-eavb-master.xml"/>
-        <xi:include href="eAVB/SmartX/AudioSinkDevicesLibrary-eavb-master.xml"/>
-        <xi:include href="eAVB/SmartX/ModulesLibrary.xml"/>
-        <xi:include href="eAVB/SmartX/PipelineLibrary-amp.xml"/>
-        <xi:include href="eAVB/SmartX/RoutingZonesLibrary-eavb-master.xml"/>
-    </ComponentLibrary>
+Source: `Y181B:vendor/etc/parameter-framework/Structure/Audio/SmartXSubsystem-eavb-master.xml` (Subsystem `Name="smartx" Type="SMARTX"`).
 
-    <InstanceDefinition>
-        <Component Name="audio_ports" Type="RoutingZoneAudioPorts"/>
-        <Component Name="audio_sink_ports" Type="AudioSinkPorts"/>
-        <Component Name="audio_source_ports" Type="AudioSourcePorts"/>
-        <Component Name="audio_pins" Type="AudioPins"/>
-        <Component Name="audio_source_devices" Type="AudioSourceDevices"/>
-        <Component Name="audio_sink_devices" Type="AudioSinkDevices"/>
-        <Component Name="avb_audio_source_devices" Type="LocalAudioStreamsFromNetwork"/>
-        <Component Name="avb_audio_sink_devices" Type="LocalAudioStreamsToNetwork"/>
-        <Component Name="pipelines" Type="Pipelines"/>
-        <Component Name="audio_processing_modules" Type="AudioProcessingModules"/>
-        <Component Name="routing_zones" Type="RoutingZones"/>
-    </InstanceDefinition>
-</Subsystem>
-```
+| Line | xi:include |
+|------|------------|
+| 7 | `eAVB/SmartX/SmartXSubsystem-Definitions.xml` |
+| 8 | `eAVB/SmartX/AudioSourceDevicesLibrary-eavb-master.xml` |
+| 9 | `eAVB/SmartX/AudioSinkDevicesLibrary-eavb-master.xml` |
+| 10 | `eAVB/SmartX/ModulesLibrary.xml` |
+| 11 | `eAVB/SmartX/PipelineLibrary-amp.xml` |
+| 12 | `eAVB/SmartX/RoutingZonesLibrary-eavb-master.xml` |
+| 13 | `eAVB/Common/LocalAudioStreams-eavb-master.xml` |
+
+| Line | InstanceDefinition component | Type |
+|------|------------------------------|------|
+| 17 | audio_ports | RoutingZoneAudioPorts |
+| 18 | audio_sink_ports | AudioSinkPorts |
+| 19 | audio_source_ports | AudioSourcePorts |
+| 20 | audio_pins | AudioPins |
+| 21 | audio_source_devices | AudioSourceDevices |
+| 22 | audio_sink_devices | AudioSinkDevices |
+| 23 | avb_audio_source_devices | LocalAudioStreamsFromNetwork |
+| 24 | avb_audio_sink_devices | LocalAudioStreamsToNetwork |
+| 25 | pipelines | Pipelines |
+| 26 | audio_processing_modules | AudioProcessingModules |
+| 27 | audio_processing_in_place_modules | AudioProcessingInPlaceModules |
+| 28 | inner_pipeline_links | InnerPipelineLinks |
+| 29 | routing_zones | RoutingZones |
+| 30 | derived_routing_zones | DerivedRoutingZones |
 
 ---
 
 ## ALSA Configuration (asound.conf)
 
-### Default PCM Device
+Source: `Y181B:vendor/etc/asound.conf:4-103`.
 
 ```
 pcm.!default {
@@ -444,167 +196,47 @@ pcm.!default {
 }
 ```
 
-### CarPlay Audio Streams
+| PCM | type | device |
+|-----|------|--------|
+| `pcmMedia_p` | pulse | combined |
+| `pcmCommNotify_p` | pulse | combined |
+| `pcmNavi_p` | pulse | combined |
+| `pcmDnlnk_pro_p` | pulse | combined |
+| `pcmIntPhnDL_8k_p` | pulse | bridge_8k_1 |
+| `pcmIntPhnDL_16k_p` | pulse | bridge_16k_1 |
+| `pcmIntPhnDL_24k_p` | pulse | bridge_24k_1 |
+| `pcmPhn_ul_pro_8k_p` | pulse | bridge_8k_2 |
+| `pcmPhn_ul_pro_16k_p` | pulse | bridge_16k_2 |
+| `pcmPhn_ul_pro_24k_p` | pulse | bridge_24k_2 |
+| `pcmEcall_p` | pulse | combined |
+| `pcmCue_p` | pulse | combined |
+| `pcmTTS_p` | pulse | combined |
+| `pcmRingtone_p` | pulse | combined |
 
-```
-# CarPlay processed downlink (from SSE)
-pcm.pcmDnlnk_pro_p {
-    type pulse
-    device combined
-}
-
-# Phone downlink at various sample rates
-pcm.pcmIntPhnDL_8k_p {
-    type pulse
-    device bridge_8k_1
-}
-
-pcm.pcmIntPhnDL_16k_p {
-    type pulse
-    device bridge_16k_1
-}
-
-pcm.pcmIntPhnDL_24k_p {
-    type pulse
-    device bridge_24k_1
-}
-
-# Phone uplink (processed)
-pcm.pcmPhn_ul_pro_8k_p {
-    type pulse
-    device bridge_8k_2
-}
-
-pcm.pcmPhn_ul_pro_16k_p {
-    type pulse
-    device bridge_16k_2
-}
-
-pcm.pcmPhn_ul_pro_24k_p {
-    type pulse
-    device bridge_24k_2
-}
-```
-
-### Other Audio Streams
-
-```
-pcm.pcmMedia_p       { type pulse; device combined }
-pcm.pcmNavi_p        { type pulse; device combined }
-pcm.pcmCommNotify_p  { type pulse; device combined }
-pcm.pcmTTS_p         { type pulse; device combined }
-pcm.pcmRingtone_p    { type pulse; device combined }
-pcm.pcmCue_p         { type pulse; device combined }
-pcm.pcmEcall_p       { type pulse; device combined }
-```
+`pcmBTcall_dl_pro_p` is also defined in `asound.conf`.
 
 ---
 
-## Comparison with Intel Media SDK (Video)
+## Input Bus
 
-| Aspect | Intel Media SDK (Video) | Intel IAS SmartX (Audio) |
-|--------|------------------------|-------------------------|
-| **Public API** | Yes (MFX functions) | No |
-| **Documentation** | Extensive (1.4 MB PDF) | None publicly available |
-| **Open Source** | Partial (VA-API) | No |
-| **SDK Download** | Yes (GitHub) | No |
-| **Standard Interface** | OMX IL / MediaCodec | Android Audio HAL |
-| **Configuration** | media_codecs.xml | Parameter Framework XML |
+| Port | Type / address | Rates | Evidence |
+|------|----------------|-------|----------|
+| mic_for_vc | BUS, `Voice_Uplink` | 8000-24000 Hz | `Y181B:vendor/etc/audio_policy_configuration.xml` |
+
+Other input ports: `audio_subsystem.md` § Input Audio Devices.
 
 ---
 
-## Comparison with Standard Android Audio
+## Unverified
 
-| Layer | GM AAOS (Intel) | Standard Android |
-|-------|-----------------|------------------|
-| **Application** | AudioTrack/AudioFlinger | AudioTrack/AudioFlinger |
-| **Policy** | AudioPolicyService | AudioPolicyService |
-| **HAL** | audio.primary.broxton.so (Intel) | audio.primary.*.so (SoC vendor) |
-| **Middleware** | IAS SmartX + PulseAudio | None (direct HAL) |
-| **Kernel** | Intel SST (ALSA) | ALSA or other |
-| **Transport** | AVB (Ethernet) | I2S / TDM / USB |
-
----
-
-## Audio Bus Routing
-
-### Output Buses (to amplifier)
-
-| Bus | Purpose | CarPlay | Android Auto |
-|-----|---------|---------|--------------|
-| bus0_media_out | Media playback | Yes | Yes |
-| bus1_navigation_out | Navigation prompts | Yes | Yes |
-| bus2_voice_command_out | Siri / Google Assistant | Yes | Yes |
-| bus3_call_ring_out | Call ring | Yes | Yes |
-| bus4_call_out | Phone call audio | Yes | Yes |
-| bus5_alarm_out | Alarms | No | No |
-| bus6_notification_out | Notifications | Yes | Yes |
-| bus7_system_sound_out | System sounds | No | No |
-
-### Input Buses (from microphone)
-
-| Bus | Purpose | Sample Rate |
-|-----|---------|-------------|
-| mic_for_vc | Voice commands | 16-48 kHz |
-| mic_for_phone | Phone calls | 8-24 kHz |
-
----
-
-## Usage by Projection Protocol
-
-### CarPlay
-
-```
-iPhone → AirPlay → libNmeCarPlay.so → libNmeAudioAAC.so
-    → AudioFlinger → Intel HAL → IAS SmartX → PulseAudio
-    → AVB → TDF8532 → Amplifier → Speakers
-```
-
-> **2026-11-12 scope note:** the CarPlay path above (AirPlay -> `libNmeCarPlay.so` -> `libNmeAudioAAC.so`) is the **stock GM CarPlay (Cinemo/NME)**
-> path, from static analysis. gm_ccpa (`zeno.gmccpa`, uid 1010123, the CarPlay app on the Y181B bench radio) does not use it: it decodes AAC app-side
-> with `c2.android.aac.decoder` and plays through `AudioTrack` -> AudioFlinger -> the same Intel HAL chain below (measured in `main`; see
-> `carplay_audio_pipeline.md`).
-
-Microphone path:
-```
-Microphone → Intel SST → Harman preprocessing (AEC/NS/AGC)
-    → Intel HAL → AudioFlinger → libNmeCarPlay.so
-    → AirPlay → iPhone
-```
-
-### Android Auto
-
-```
-Phone → AAP → CarAudioService → AudioFlinger
-    → Intel HAL → IAS SmartX → PulseAudio
-    → AVB → TDF8532 → Amplifier → Speakers
-```
-
----
-
-## No Public Documentation
-
-Unlike Intel Media SDK which has:
-- Official API reference PDF
-- Developer's guide
-- GitHub repository
-- Community forum
-
-Intel IAS SmartX has **no publicly available documentation**. The API information in this document was obtained through binary analysis (`strings`, `nm`, `readelf`).
-
-For Intel audio development, the closest public resource is:
-- Intel Audio Development Kit (ADK) - Contact Intel directly
-- ALSA/ASoC kernel documentation for SST
-
----
-
-## Data Sources
-
-**Extracted from GM AAOS:**
-- `/vendor/lib64/hw/audio.primary.broxton.so` - Binary analysis
-- `/vendor/lib64/libias-audio-*.so` - Binary analysis
-- `/vendor/lib/modules/.../sound/soc/intel/` - Kernel modules
-- `/vendor/etc/parameter-framework/` - XML configurations
-- `/vendor/etc/asound.conf` - ALSA configuration
-
-**Source:** an external working directory, not in this repository.
+- IAS SmartX is not reachable by third-party apps (below the HAL) — needs: SELinux/service-access analysis of the SmartX client interfaces.
+- "IAS" = "Intelligent Audio Subsystem"; "SSE" expansion — needs: string or document citation.
+- TDF8532 is a 4-channel class-D amplifier-codec controlled over `i2c-3` — needs: NXP TDF8532 datasheet citation (document, section) and kernel DT/ACPI or i2c probe tying the device to i2c-3.
+- Active output path on this vehicle is Ethernet AVB (bus 6) to the Bose T3 amplifier; local TDF8532 path used on base trim — needs: ALLDATA section citation and AVB capture (see `../platform/avb_audio_transport.md` §7).
+- Per-bus use by CarPlay and Android Auto (bus0-bus4, bus6 yes; bus5, bus7 no) — needs: CarPlay/AA session logs with usage per stream.
+- Stock CarPlay audio path AirPlay -> `libNmeCarPlay.so` -> `libNmeAudioAAC.so` -> AudioFlinger -> Intel HAL -> SmartX -> PulseAudio -> AVB -> amp — needs: runtime trace of a stock CarPlay session.
+- Microphone path Intel SST -> Harman AEC/NS/AGC -> Intel HAL -> AudioFlinger -> `libNmeCarPlay.so` -> AirPlay — needs: runtime trace.
+- Android Auto audio path below `AudioTrack` (AudioFlinger -> HAL -> SmartX -> PulseAudio -> AVB) — needs: AA session log. (App side: MediaCodec AAC + `AudioTrack`, no CINEMO: [README.md](README.md#carplay--android-auto).)
+- gm_ccpa plays through `c2.android.aac.decoder` -> AudioTrack -> AudioFlinger (2026-11-12 `main` log) — needs: the retained `main` log of that session.
+- Intel IAS SmartX has no public API documentation; Intel Media SDK comparison (public API, 1.4 MB PDF, GitHub) — needs: citation of the public sources; not firmware-derived.
+- Ordering of the SmartX layer relative to PulseAudio in the playback path — needs: runtime trace of PCM opens.

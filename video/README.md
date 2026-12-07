@@ -1,156 +1,105 @@
 # Video System Documentation
 
-**Device:** GM Info 3.7 (gminfo37)
-**Platform:** Intel Apollo Lake (Broxton)
-**Android Version:** 12 (API 32)
-**Research Date:** December 2025 - February 2026
+Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.3`, Android 12 (API 32). EV (470, Qualcomm) not covered.
 
----
+## Document index
 
-## Document Index
+| Document | Content |
+|---|---|
+| [video_codecs.md](video_codecs.md) | Runtime-registered video codecs (profiles, ranks, limits, vendor fps tables) |
+| [media_codecs.md](media_codecs.md) | Codec XML declarations and file hashes |
+| [hardware_rendering.md](hardware_rendering.md) | GPU, Mesa/Vulkan libraries, HAL modules, init settings |
+| [software_rendering.md](software_rendering.md) | Codec2 / OMX.google software codecs |
+| [display_subsystem.md](display_subsystem.md) | Panel, display modes, SurfaceFlinger timing |
+| [carplay_video_pipeline.md](carplay_video_pipeline.md) | Native CarPlay (CINEMO/NME) video path |
+| [h264_nal_processing.md](h264_nal_processing.md) | NME H.264 decoder symbols |
+| [cinemo_nme_framework.md](cinemo_nme_framework.md) | `libNme*.so` inventory |
+| [pts_timing_strategies.md](pts_timing_strategies.md) | Adapter PTS design note (not firmware) |
+| [../projection/carplay_vs_android_auto.md](../projection/carplay_vs_android_auto.md) | Projection path comparison |
 
-| Document | Description |
-|----------|-------------|
-| [video_codecs.md](video_codecs.md) | Complete video codec specifications (H.264, H.265, VP8, VP9, AV1, etc.) |
-| [hardware_rendering.md](hardware_rendering.md) | GPU, OpenGL, Vulkan, and hardware rendering pipeline |
-| [software_rendering.md](software_rendering.md) | CPU-based codec and rendering specifications |
-| [display_subsystem.md](display_subsystem.md) | Display panel, SurfaceFlinger, and composition details |
-| **[carplay_video_pipeline.md](carplay_video_pipeline.md)** | **CarPlay/AirPlay video processing pipeline (CINEMO framework)** |
-| **[h264_nal_processing.md](h264_nal_processing.md)** | **H.264 NAL unit processing and frame handling** |
-| **[cinemo_nme_framework.md](cinemo_nme_framework.md)** | **CINEMO/NME multimedia framework architecture** |
-| **[pts_timing_strategies.md](pts_timing_strategies.md)** | **PTS timing: Source extraction vs Synthetic monotonic (pros/cons)** |
-| [../projection/carplay_vs_android_auto.md](../projection/carplay_vs_android_auto.md) | CarPlay vs Android Auto video/audio comparison |
+## Quick reference
 
----
+### Hardware
 
-## Quick Reference
+| Item | Value | Evidence |
+|---|---|---|
+| CPU (guest cpuinfo) | `IoT CPU 1.0`, family 6 model 92 stepping 10, 4 logical CPUs | `evidence/enumeration/Y181/enumeration_report.txt:6750-6756` |
+| GPU name string | `Intel(R) HD Graphics 505 (APL 3)` | `/Volumes/Y181B_cleanroom/os/vendor/lib64/hw/vulkan.broxton.so` strings |
+| Display | 2400x960, 60.001434 Hz, panel `DD134IA-01B` (CMN) | `evidence/enumeration/Y181/jun2026/raw/display_info.txt` |
+| GLES | `ro.opengles.version=196610` (3.2) | `/Volumes/Y181B_cleanroom/os/vendor/build.prop:116` |
+| Mesa | `Mesa 21.1.5 (git-4bdd81676b)` | `/Volumes/Y181B_cleanroom/os/vendor/lib64/dri/gallium_dri.so` strings |
+| Vulkan | feature `android.hardware.vulkan.version` 4198400 (1.1.0) | `/Volumes/Y181B_cleanroom/os/vendor/etc/permissions/android.hardware.vulkan.version.xml:20` |
 
-### Hardware Summary
+CPU SKU and frequency: [hardware/specs.md](../hardware/specs.md).
 
-| Component | Specification |
-|-----------|---------------|
-| CPU | Intel Atom x7-A3960 (CPUID masked "IoT CPU 1.0"), Goldmont/Apollo Lake, 4 cores @ 0.8-2.0 GHz (burst 2.0 GHz; the common 2.4 GHz figure is corrected in hardware/specs.md) |
-| GPU | Intel HD Graphics 505 (Apollo Lake) |
-| Display | 2400x960 @ 60Hz (DD134IA-01B) |
-| OpenGL ES | 3.2 (Mesa 21.1.5) |
-| Vulkan | 1.1.0 (raw 4198400; live Jun-2026) — exists but NOT used at runtime, GLES backend only |
+### Video codec presence (runtime list)
 
-### Video Capabilities at a Glance
+Source: `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gmccpa_probe_20260909_225421/codecs.txt`.
 
-> ⚠ **Unverified capability figures.** The rows below are partly inconsistent and should be treated as unverified: 4K60 HW decode conflicts with the codec's own blocks-per-second ceiling (which only supports 4K**30**); VC-1 has no 4K mode; MPEG-2 appears here but in no codec registry. Codec *presence* is reliable; the *performance points* are not. See the caveat in `video/video_codecs.md`.
+| Function | Hardware (Intel OMX) | Software |
+|---|---|---|
+| H.264 decode | `OMX.Intel.hw_vd.h264` (+`.secure`), ≤3840x2160, ≤40 Mbit/s | `c2.android.avc.decoder` ≤4080x4080, ≤48 Mbit/s |
+| H.265 decode | `OMX.Intel.hw_vd.h265` (+`.secure`), ≤3840x2160, ≤40 Mbit/s | `c2.android.hevc.decoder` ≤4096x4096, ≤10 Mbit/s |
+| VP8 decode | `OMX.Intel.hw_vd.vp8` ≤3840x2160 | `c2.android.vp8.decoder` ≤2048x2048, ≤40 Mbit/s |
+| VP9 decode | `OMX.Intel.hw_vd.vp9` ≤3840x2160 | `c2.android.vp9.decoder` ≤2048x2048, ≤40 Mbit/s |
+| AV1 decode | none | `c2.android.av1.decoder` ≤2048x2048, ≤120 Mbit/s |
+| VC-1 decode | declared in `vendor/etc/media_codecs.xml`, not registered | none |
+| MPEG-2 decode | none | `c2.android.mpeg2.decoder` declared `domain="tv"` (disabled), not registered |
+| H.264 encode | `OMX.Intel.hw_ve.h264` 176x144-3840x2160, ≤40 Mbit/s | `c2.android.avc.encoder` ≤2048x2048, ≤12 Mbit/s |
+| H.265 encode | `OMX.Intel.hw_ve.h265` 64x64-3840x2160, ≤40 Mbit/s | `c2.android.hevc.encoder` ≤512x512, ≤10 Mbit/s |
+| Secure decode | H.264, H.265 (`feature-secure-playback = 1`) | none |
 
-| Capability | Hardware | Software |
-|------------|----------|----------|
-| H.264 Decode | 4K60 @ 40Mbps | 4K @ 48Mbps |
-| H.265 Decode | 4K60 @ 40Mbps | 4K @ 10Mbps |
-| VP8 Decode | 4K60 @ 40Mbps | 2K @ 40Mbps |
-| VP9 Decode | 4K60 @ 40Mbps | 2K @ 40Mbps |
-| AV1 Decode | Not Available | 2K @ 120Mbps |
-| MPEG-2 Decode | Supported | Not Available |
-| H.264 Encode | 4K60 @ 40Mbps | 2K @ 12Mbps |
-| H.265 Encode | 4K60 @ 40Mbps | 512p @ 4Mbps |
-| DRM/Secure | H.264, H.265 | N/A |
+All Intel HW entries declare blocks-per-second 1-972000 and `performance-point-3840x2160` 60; 972000 / 32400 blocks per 3840x2160 frame = 30 frames/s.
 
-### CarPlay Video Pipeline (Native)
-
-**Key Discovery (stock GM CarPlay only; scoped 2026-11-12):** GM Native CarPlay uses the **Cinemo NME software H.264 decoder**, not Intel hardware:
+### CarPlay video pipeline (native)
 
 ```
-Framework: CINEMO (Harman/Samsung NME)
-Protocol: AirPlay 320.17.8
-Decoder: libNmeVideoSW.so (Cinemo NME software H.264)
-Library: libNmeCarPlay.so (1.0 MB)
-Transport: USB NCM + IPv6 (carplay.sh)
+Protocol string:  AirPlay/320.17.8            (libNmeCarPlay.so strings)
+SW H.264 decoder: libNmeVideoSW.so            (NvdecSW, UUID string present)
+Library:          libNmeCarPlay.so 1,060,128 B
+Transport:        usb0 + IPv6 link-local      (/system/bin/carplay.sh)
 ```
 
-See [carplay_video_pipeline.md](carplay_video_pipeline.md) for full analysis. The third-party app gm_ccpa on the same radio decodes HEVC 2400x960 with `OMX.Intel.hw_vd.h265` (retained `main` log, 2026-11-12), so "CarPlay = software decode" holds for the stock path only.
-
-### Android Auto Video Pipeline
-
-**Key Difference:** Android Auto uses **Intel hardware decoder**, not CINEMO:
-
-```
-Framework: Standard Android AOSP
-Protocol: Android Auto Protocol (AAP)
-Decoder: OMX.Intel.hw_vd.h264 (hardware)
-Transport: USB AOA, WiFi
-```
-
-See [../projection/carplay_vs_android_auto.md](../projection/carplay_vs_android_auto.md) for detailed comparison.
+Detail and evidence: [carplay_video_pipeline.md](carplay_video_pipeline.md).
 
 ### Recommended Settings for Third-Party Apps
 
-```
-Codec: H.264 (video/avc)
-Decoder: OMX.Intel.hw_vd.h264
-Resolution: 1920x1080 or 2400x960
-Frame Rate: 30 fps (matches GM CarPlay behavior; 60 supported by HW)
-Bitrate: 5-15 Mbps
-Profile: Main or High (Level 4.0-4.1)
-Color: NV12 (YUV420SemiPlanar)
-```
+No projection or third-party encoder/decoder settings have been tested on the unit. Candidate settings are listed under [Unverified](#unverified).
 
----
+## Android Auto video path (static code)
 
-## Key Findings
+| Item | Value | Evidence |
+|---|---|---|
+| AA receiver process | `com.gm.domain.server.delayed:GALService` (package `/system/priv-app/DelayedWKSApp/DelayedWKSApp.apk`); CarPlay host `:CarplayService` in the same package | `evidence/enumeration/Y181/apr2026/raw/processes.txt:256-257` |
+| GAL protocol library | `GalReceiver` loads `libautoreceiver_jni.so`; NEEDED: libcrypto, libssl, liblog, libc++, libc, libm, libdl (no `libNme*`) | jadx DelayedWKSApp.apk `com.google.android.projection.protocol.GalReceiver` (`System.loadLibrary("autoreceiver_jni")`); `objdump -p /Volumes/Y181B_cleanroom/os/system/priv-app/DelayedWKSApp/lib/x86_64/libautoreceiver_jni.so` |
+| Video decoder creation | `ProjectionRenderer.initializeCodec()`: `MediaCodec.createDecoderByType("video/avc")` when `persist.hw.decoder.aa` is true (default `true`); otherwise or on failure `MediaCodec.createByCodecName("OMX.google.h264.decoder")`; output to a Surface | jadx DelayedWKSApp.apk `com.google.android.projection.sink.video.ProjectionRenderer.initializeCodec` |
+| `persist.hw.decoder.aa` | not set → default `true` path | grep over `/Volumes/Y181B_cleanroom/os/{system/build.prop,vendor/build.prop,product/etc/build.prop}` and `evidence/enumeration/Y181/apr2026/raw/all_properties.txt`: 0 hits |
+| First `video/avc` decoder in static codec list | `OMX.Intel.hw_vd.h264` | `/Volumes/Y181B_cleanroom/os/vendor/etc/media_codecs.xml:91` |
+| CINEMO in GAL code | none: no `com.cinemo` import under `com.gm.server.gal` or `com.google.android.projection`; `com.cinemo.sdk.CinemoJNI` is used by `com.gm.server.carplay.*` | jadx DelayedWKSApp.apk, `grep -rl com.cinemo` |
+| `libNmeVideoGAVD.so` | CINEMO codec component: NDK `AMediaCodec` wrapper (NEEDED `libmediandk.so`; imports `AMediaCodec_*`); only reference is the `libNmeBaseClasses.so` class registry (`NmeCodecGAVD` → `create_dll NmeVideoGAVD`). Its presence does not show use by Android Auto | `objdump -p` / `strings -a /Volumes/Y181B_cleanroom/os/system/lib64/libNmeVideoGAVD.so`; `strings -a .../libNmeBaseClasses.so`; `grep -rl -a libNmeVideoGAVD` over the image: only the file itself |
+| Decoder selected at runtime in an AA session | unknown (no AA session log in evidence roots) | — |
 
-### Strengths
-- Full 4K60 hardware decode/encode for H.264, H.265, VP8, VP9
-- Dedicated Intel VPU for video processing
-- DRM secure playback support
-- Triple-buffered display for smooth rendering
-- OpenGL ES 3.2 with geometry/tessellation shaders
+Android Auto video uses the Java `MediaCodec` path in GALService, not CINEMO (static code, rows above).
 
-### Limitations
-- No AV1 hardware decode (software only)
-- No HDR10/HLG/Dolby Vision support
-- No wide color gamut display
-- Single 60Hz display mode (no VRR)
-- Software decode at 1080p achieves only 11-32 fps
-- Stock native CarPlay uses the software decoder (the AirPlay-timing reason is an inference); a third-party app can use the HW decoder (HEVC observed)
-
-### Recommendations
-1. Always use hardware codecs (`OMX.Intel.*`) for real-time playback
-2. Prefer H.264 for maximum compatibility
-3. Use SurfaceView for video to enable HWC overlay
-4. Target 1080p or native 2400x960; use 30fps for projection (matches GM CarPlay)
-5. Use NV12 color format for hardware decode path
-
----
-
-## System Properties Reference
+## System properties (`/Volumes/Y181B_cleanroom/os/vendor/build.prop:44,101,114-117`)
 
 ```properties
 ro.board.platform=broxton
-ro.hardware.gralloc=broxton
-ro.hardware.hwcomposer=broxton
-# Note: actual HWC is `iahwcomposer` (Intel Automotive HWC 2.1), not generic hwcomposer.broxton
-ro.hardware.vulkan=broxton
-ro.opengles.version=196610
 ro.hardware.type=automotive
+ro.hardware.hwcomposer=broxton
+ro.hardware.gralloc=broxton
+ro.opengles.version=196610
+ro.hardware.vulkan=broxton
 ```
 
----
+`ro.hardware.hwcomposer=broxton` selects `vendor/lib64/hw/hwcomposer.broxton.so`; the HIDL service is `vendor/bin/hw/android.hardware.graphics.composer.intel@2.3-service`.
 
-## Data Sources
+## Unverified
 
-All specifications obtained from GM AAOS research data:
-
-**ADB Enumeration** (external GM_research corpus, not in this repo):
-- `dumpsys SurfaceFlinger`
-- `dumpsys display`
-- `dumpsys media.player`
-- `dumpsys gpu`
-- Process list, service list, logcat
-
-**Extracted Partitions** (external GM_research corpus, not in this repo):
-- `/vendor/etc/media_codecs.xml`
-- `/system/lib64/libNme*.so` - NME libraries (binary analysis)
-- `/system/app/GMCarPlaySrc/GMCarPlay.apk`
-- `/system/bin/carplay.sh`
-
-**Binary Analysis:**
-- `strings`, `readelf`, `nm` on NME libraries
-- APK structure analysis
-
-**Source:** external GM_research corpus (`gm_aaos/`), not in this repo.
+- Android Auto runtime decoder is `OMX.Intel.hw_vd.h264` (code path proven: [Android Auto video path](#android-auto-video-path-static-code)) — needs: an Android Auto session log.
+- Third-party app gm_ccpa decodes HEVC 2400x960 with `OMX.Intel.hw_vd.h265` — needs: the 2026-11-12 retained `main` log (not in the evidence roots; `gmccpa_probe_20260909_225421/logcat_main.txt` has no HEVC decode).
+- Stock CarPlay renders 1416x842 @ 30 fps — needs: capture cited by `hardware/specs.md` §6.
+- Stock CarPlay uses the SW decoder because of AirPlay timing — needs: code path or log showing decoder selection reason.
+- Software decode at 1080p reaches 11-32 fps in practice — needs: on-device decode test; only vendor-declared `measured-frame-rate` ranges exist.
+- Third-party settings: H.264 via `OMX.Intel.hw_vd.h264`, 1920x1080 or 2400x960, 30 fps, 5-15 Mbit/s, Main/High L4.0-4.1, NV12, SurfaceView for HWC overlay — needs: playback tests on the unit.
+- GLES 3.2 geometry/tessellation shader support; triple-buffered display — needs: runtime GL extension dump (`NUM_FRAMEBUFFER_SURFACE_BUFFERS=3` is evidenced in `enumeration_report.txt:6983`).

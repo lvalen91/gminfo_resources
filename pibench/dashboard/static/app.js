@@ -336,6 +336,259 @@ async function deleteUpload() {
   RENDER.fillUploads(await api("GET", "/api/cal/uploads"));
 }
 
+// ----- calibration write: preview -> confirm panel -> live progress ---------------------------
+// Step 1 (armed CAL WRITE ...): run cal.preview (no bus) + read bench state, show what WILL
+// happen. Step 2 (CONFIRM WRITE in that panel): POST /api/cal/write with token = the preview's
+// digest (the core refuses if the package changed since) and prepare=true (the core energizes
+// if needed and waits for the radio -- it never stops T1 / AVB / power repeat, never plug-cycles).
+// Live status comes from the core's `cal_write` state key: /ws/state when it is up, /api/status
+// polling while it is not. Wording rule: a slot is "transfer accepted by VIP", never
+// "calibrated"; nothing here claims the edited values are active.
+const CAL_CONFIRM_TTL_MS = 120000;
+const CAL_TERMINAL = new Set(["done", "failed", "refused"]);
+const CAL_RANK = { preparing: 0, energizing: 1, "waiting-radio": 2, writing: 3, recovering: 4,
+                   done: 5, failed: 5, refused: 5 };
+const CAL_PHASE_TEXT = {
+  preparing: "checking package and bench",
+  energizing: "energizing bench (plain wake, no plug-cycle)",
+  "waiting-radio": "waiting for the radio to answer on can0 (up to 30 s)",
+  writing: "writing (core holds the can0 lease; power repeat pauses until it is released)",
+  recovering: "VIP-reset recovery running (modified write)",
+  done: "finished", failed: "FAILED", refused: "REFUSED -- nothing was sent",
+};
+const CAL = { pending: null, view: null, ws: null, wsOpen: false, backoff: 1000, wsTimer: null,
+              posting: false, confirmTimer: null };
+
+function calActive() {
+  return !!(CAL.view && !CAL_TERMINAL.has(CAL.view.phase));
+}
+
+// Accept a cal_write snapshot only if it is not OLDER than what is shown: a different run must
+// have started later; the same run must not move backwards in phase or slot count, and once a
+// run is terminal it stays terminal. A stale poll right after a WS reconnect is thus ignored.
+function calNewer(next, cur) {
+  if (!next || !next.run_id) return false;
+  if (!cur) return true;
+  if (next.run_id !== cur.run_id) return (next.started_at || 0) >= (cur.started_at || 0);
+  const rn = CAL_RANK[next.phase] ?? -1, rc = CAL_RANK[cur.phase] ?? -1;
+  if (CAL_TERMINAL.has(cur.phase)) return CAL_TERMINAL.has(next.phase) && rn >= rc &&
+    JSON.stringify(next) !== JSON.stringify(cur);
+  if (rn !== rc) return rn > rc;
+  return (next.done || 0) >= (cur.done || 0);
+}
+
+function applyCalState(cw) {
+  if (!calNewer(cw, CAL.view)) return;
+  CAL.view = cw;
+  renderCalRun();
+}
+
+function fmtDur(s) {
+  if (!(s >= 0)) return "";
+  return s < 90 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+}
+
+function renderCalRun() {
+  const v = CAL.view;
+  const box = $("cal-run");
+  if (!v) { box.hidden = true; return; }
+  box.hidden = false;
+  const active = !CAL_TERMINAL.has(v.phase);
+  box.classList.toggle("active", active);
+  $("cal-phase").textContent = (active ? "cal write: " : "last cal write: ") +
+    (CAL_PHASE_TEXT[v.phase] || v.phase);
+  const end = v.finished_at || Date.now() / 1000;
+  const src = CAL.wsOpen ? "live" : "polling (live link down)";
+  $("cal-live").textContent = `run ${v.run_id} | ${v.write_path || "path not resolved yet"} | ` +
+    `${fmtDur(end - (v.started_at || end))}${active ? " | " + src : ""}`;
+  const slots = v.slots || {};
+  const ids = Object.keys(slots).sort();
+  const total = Math.max(v.total || 0, ids.length);
+  const finished = ids.filter((s) => slots[s] === "ok" || slots[s] === "failed").length;
+  const accepted = ids.filter((s) => slots[s] === "ok").length;
+  const pct = total ? Math.round(100 * finished / total) : 0;
+  $("cal-bar-fill").style.width = pct + "%";
+  $("cal-bar").setAttribute("aria-valuemax", String(total));
+  $("cal-bar").setAttribute("aria-valuenow", String(finished));
+  $("cal-bar-text").textContent = total
+    ? `${finished}/${total} slot transfers finished (${accepted} accepted by VIP)` : "no slots yet";
+  const files = v.files || {}, errs = v.slot_errors || {}, att = v.attempts || {};
+  const cur = v.current || null;
+  const rows = ids.map((s) => {
+    const st = slots[s];
+    let detail = st === "ok" ? "transfer accepted by VIP"
+      : st === "failed" ? "transfer failed: " + (errs[s] || "no error text")
+      : st === "writing" ? "transferring" + (cur && cur.slot === s && cur.attempt ? ` (attempt ${cur.attempt})` : "")
+      : "pending";
+    if (st === "writing" && errs[s]) detail += " | previous attempt: " + errs[s];
+    return `<tr><td>${esc(s)}</td><td>${esc(files[s] || (cur && cur.slot === s && cur.file) || "")}</td>` +
+      `<td class="st-${esc(st)}">${esc(st)}</td><td>${att[s] ?? ""}</td><td>${esc(detail)}</td></tr>`;
+  });
+  $("cal-slots-tbl").innerHTML = ids.length
+    ? "<tr><th>slot</th><th>file</th><th>status</th><th>attempts</th><th>detail</th></tr>" + rows.join("")
+    : "";
+  $("cal-verdict").innerHTML = calVerdict(v, accepted, total);
+}
+
+function calVerdict(v, accepted, total) {
+  const p = (t, cls) => `<p${cls ? ` class="${cls}"` : ""}>${esc(t)}</p>`;
+  const prep = (v.prepared || []).map((x) => `${x.step}: ${x.ok ? "ok" : "FAILED"}` +
+    (x.via ? ` (${x.via})` : "") + (x.error ? ` -- ${x.error}` : "")).join("; ");
+  const out = [];
+  if (prep) out.push(p("prepare: " + prep));
+  if (v.phase === "refused") {
+    out.push(p(`refused${v.requires ? " (requires " + v.requires + ")" : ""}: ${v.error || "?"}`, "warn"));
+    return out.join("");
+  }
+  if (v.phase === "recovering") {
+    out.push(p(`${accepted}/${total} slot transfers accepted by VIP. The VIP's own apply-reset ` +
+               "follows a modified write, so VIP-reset recovery is running now; this run is not " +
+               "finished until it returns."));
+  }
+  if (v.phase === "failed") {
+    out.push(p(`write FAILED: ${v.error || "see the slot table"}. ${accepted}/${total} slot ` +
+               "transfers accepted by VIP. No recovery ran after a failed write.", "warn"));
+  }
+  if (v.phase === "done") {
+    out.push(p(`${accepted}/${total} slot transfers accepted by VIP.`));
+    if (v.genuine === false) {
+      const rec = v.recovery || {};
+      out.push(p("modified write: VIP-reset recovery " + (rec.ok ? "ok" : "FAILED") +
+                 (rec.final ? ` (${rec.final})` : "") + ".", rec.ok ? "" : "warn"));
+      out.push(p("Not yet confirmed that the edited values are active. Check visually (scrcpy) " +
+                 "after the radio returns to Run.", "warn"));
+    } else {
+      out.push(p("recovery: None. Genuine/stock write: no auto-recovery ran (an apply-reset after " +
+                 "a genuine write has not been bench-captured either way). " +
+                 (v.recovery_note || ""), "warn"));
+      out.push(p("Not yet confirmed that the written calibration is active. Check visually " +
+                 "(scrcpy) once the radio is back in Run."));
+    }
+  }
+  return out.join("");
+}
+
+// ----- step 1: preview + bench state -> confirmation panel ----------------------------------
+function calCancel(why) {
+  clearTimeout(CAL.confirmTimer);
+  CAL.pending = null;
+  const box = $("cal-confirm");
+  box.hidden = true;
+  box.innerHTML = "";
+  if (why) show("cal-out", { ok: false, error: why });
+}
+
+async function calReview() {
+  const wrap = $("cal-write-btn").closest(".danger-wrap");
+  if (!isArmed(wrap)) return;
+  disarm(wrap);
+  calCancel();
+  if (calActive()) {
+    show("cal-out", { ok: false, error: `a cal write (run ${CAL.view.run_id}) is still in progress` });
+    return;
+  }
+  const body = BODIES.calTarget();
+  $("cal-out").textContent = "previewing (no bus) ...";
+  $("cal-out").classList.remove("err");
+  const [pv, st] = await Promise.all([api("POST", "/api/cal/preview", body), api("GET", "/api/status")]);
+  show("cal-out", pv);
+  const r = pv && pv.ok === true ? pv.result || {} : null;
+  if (!r || r.ok !== true || !r.digest) {
+    calCancel("preview failed; nothing to write: " + ((r && r.error) || (pv && pv.error) || "no loadable container"));
+    return;
+  }
+  const lc = st && st.ok ? (st.result || {}).lifecycle || {} : null;
+  const energized = lc ? lc.state === "energized" : null;
+  const responding = lc ? !!lc.radio_responding : null;
+  const steps = [];
+  if (energized === null) steps.push("bench state unknown (status failed): the core decides at write time");
+  else if (!energized) steps.push("bench is NOT energized: the core will energize it (plain wake, no plug-cycle), then wait up to 30 s for the radio");
+  else if (!responding) steps.push("bench energized but the radio is not answering: the core will wait up to 30 s for it");
+  else steps.push("bench energized and the radio is answering: no lifecycle action needed");
+  steps.push("if that does not succeed, the core refuses the write; nothing is sent");
+  steps.push("T1 captures, AVB listen and power repeat are NOT stopped (power repeat pauses only while the write holds can0)");
+  const members = (r.members || []).filter((m) => m.present);
+  const li = (t) => `<li>${esc(t)}</li>`;
+  const modified = r.genuine === false;
+  const box = $("cal-confirm");
+  box.innerHTML =
+    `<h3>confirm calibration write</h3>` +
+    `<div>${esc(modified ? "MODIFIED / custom package" : "genuine / stock package")} | path: ${esc(r.write_path || "?")}</div>` +
+    `<ul>${members.map((m) => li(`slot ${m.slot}: file ${m.file || "?"}` +
+        (m.genuine === false ? " (modified)" : m.genuine ? " (stock)" : ""))).join("")}</ul>` +
+    (r.note ? `<div class="${modified ? "warn" : ""}">${esc(r.note)}</div>` : "") +
+    (modified ? `<div>after an accepted modified write the VIP resets itself and the core runs VIP-reset recovery</div>`
+              : `<div class="warn">genuine write: the core runs NO auto-recovery afterwards (recovery: None)</div>`) +
+    `<div><b>bench</b>: energized=${energized ?? "?"}, radio responding=${responding ?? "?"}</div>` +
+    `<ul>${steps.map(li).join("")}</ul>` +
+    `<div class="small">bound to preview digest ${esc(r.digest.slice(0, 16))}... -- if the package changes, the core refuses</div>` +
+    `<div class="row"><button class="danger armed" id="cal-confirm-btn">CONFIRM WRITE</button>` +
+    `<button id="cal-cancel-btn">cancel</button></div>`;
+  box.hidden = false;
+  CAL.pending = { body, digest: r.digest };
+  $("cal-confirm-btn").addEventListener("click", calConfirm);
+  $("cal-cancel-btn").addEventListener("click", () => calCancel());
+  CAL.confirmTimer = setTimeout(() => calCancel("confirmation expired; run CAL WRITE ... again"), CAL_CONFIRM_TTL_MS);
+}
+
+// ----- step 2: the actual write ---------------------------------------------------------------
+async function calConfirm() {
+  const pend = CAL.pending;
+  if (!pend || CAL.posting) return;
+  calCancel();
+  CAL.posting = true;
+  $("cal-write-btn").classList.add("busy");
+  $("cal-out").textContent = "cal write sent; live status above ...";
+  $("cal-out").classList.remove("err");
+  const data = await api("POST", "/api/cal/write", { ...pend.body, token: pend.digest, prepare: true });
+  CAL.posting = false;
+  $("cal-write-btn").classList.remove("busy");
+  if (data && data.ok === false && /no reply from the core/.test(data.error || "")) {   // 504
+    show("cal-out", { ok: false, error: "the dashboard stopped waiting for the reply, but the write " +
+                      "may still be running in the core; the live status above stays authoritative" });
+  } else {
+    show("cal-out", data);
+  }
+  calPollOnce();          // pick up the terminal state even if the live link missed it
+}
+
+// ----- live link: /ws/state with backoff; /api/status polling while it is down ------------------
+function calWsConnect() {
+  if (!window.WebSocket) return;
+  clearTimeout(CAL.wsTimer);
+  let ws;
+  try {
+    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/state");
+  } catch (e) { calWsRetry(); return; }
+  CAL.ws = ws;
+  ws.onopen = () => { CAL.wsOpen = true; CAL.backoff = 1000; renderCalRun(); };
+  ws.onmessage = (e) => {
+    let m = null;
+    try { m = JSON.parse(e.data); } catch (err) { return; }
+    if (m && m.type === "state" && m.state) applyCalState(m.state.cal_write);
+  };
+  ws.onclose = () => {
+    CAL.ws = null;
+    CAL.wsOpen = false;
+    renderCalRun();
+    calWsRetry();
+  };
+}
+function calWsRetry() {
+  clearTimeout(CAL.wsTimer);
+  CAL.wsTimer = setTimeout(calWsConnect, CAL.backoff);
+  CAL.backoff = Math.min(CAL.backoff * 2, 15000);
+}
+async function calPollOnce() {
+  const d = await api("GET", "/api/status");
+  if (d && d.ok === true) applyCalState(((d.result || {}).state || {}).cal_write);
+}
+function calPollTick() {
+  // The page's own 3 s auto-refresh also feeds applyCalState; this only adds a faster poll
+  // while a write is in flight and the live link is down.
+  if (!CAL.wsOpen && (calActive() || CAL.posting)) calPollOnce();
+}
+
 // ----- UART log (polling; the core has no UART push topic) ----------------------------------
 const UART_MAX_LINES = 5000;
 let uartSeq = 0, uartBusy = false;
@@ -503,7 +756,9 @@ async function browserAudioStart() {
 async function refreshStatus() {
   if (!$("auto-refresh").checked) return;
   RENDER.renderListen(await api("GET", "/api/avb/listen"));
-  RENDER.renderStatus(await api("GET", "/api/status"));
+  const st = await api("GET", "/api/status");
+  RENDER.renderStatus(st);
+  if (st && st.ok === true) applyCalState(((st.result || {}).state || {}).cal_write);
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -511,14 +766,23 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.querySelectorAll("button[data-call]").forEach((b) => b.addEventListener("click", () => runButton(b)));
   $("cal-upload-btn").addEventListener("click", uploadCal);
   $("cal-delete-btn").addEventListener("click", deleteUpload);
+  $("cal-write-btn").addEventListener("click", calReview);
+  // any change to the write target invalidates an open confirmation panel
+  ["cal-target", "cal-path", "cal-slots"].forEach((id) =>
+    $(id).addEventListener("input", () => { if (CAL.pending) calCancel("target changed; preview again"); }));
+  document.querySelectorAll("input[name=cal-path-kind]").forEach((r) =>
+    r.addEventListener("change", () => { if (CAL.pending) calCancel("target changed; preview again"); }));
   $("uart-clear").addEventListener("click", () => { $("uart-log").textContent = ""; });
   $("ab-start-btn").addEventListener("click", browserAudioStart);
   $("ab-stop-btn").addEventListener("click", () => browserAudioStop("stopped here"));
   renderBrowserAudio();
   RENDER.fillModes(await api("GET", "/api/power/modes"));
   RENDER.fillUploads(await api("GET", "/api/cal/uploads"));
+  calWsConnect();
+  await calPollOnce();          // show the last/in-flight run even with auto-refresh off
   await refreshStatus();
   pollUart();
+  setInterval(calPollTick, 1500);
   setInterval(refreshStatus, 3000);
   setInterval(pollUart, 1500);
 });

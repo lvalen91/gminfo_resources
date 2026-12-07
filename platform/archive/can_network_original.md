@@ -1,5 +1,9 @@
 # CAN network message reference
 
+> ARCHIVED — superseded by ../can_network.md and ../can_bench_experiments.md; retained for ranges L476-514, L1046-1091.
+>
+> This file preserves the original research document verbatim, including its dated/sequential wording. It is a historical record and is not held to the live technical-only documentation convention; the current, de-narrativized facts (with evidence pointers and `## Unverified`/`## Open conflicts` sections) live in the two superseding docs.
+
 Initial inventory 2026-11-15; signal dictionary updated 2026-11-16.
 The original A11/OPU bench baseline contains **72 standard
 11-bit data IDs**: **32 confirmed harness IDs** and **40 confirmed radio IDs**.
@@ -21,7 +25,7 @@ the remaining configured fields are unresolved.
 
 This document owns the message dictionary and public-source comparison.
 [Vehicle network](../vehicle_network.md) owns topology and diagnostic transport;
-[bench setup](../../hardware/bench_setup.md) owns wiring and adapter configuration.
+[bench setup](../../hardware/bench/bench_setup.md) owns wiring and adapter configuration.
 The fixed bench loop is not a complete vehicle CAN model. In-vehicle research
 can describe signals the emulator never exercises. Absence from this bench does
 not disprove those findings or validate their application here.
@@ -47,7 +51,7 @@ NRC22; do not relabel that response as a successful cleanup acknowledgment.
 This is not an Engineering09 grant effect, a valid SBA-ticket load, or proof
 that ordinary profile01 accepts unsigned data. No calibration clear, EEPROM
 change or flash patch was used. The
-[owning success record](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-successful-custom-sxm-calibration-through-can613614)
+[owning success record](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#successful-custom-sxm-calibration-through-can613614)
 contains the candidate hash, firmware trace, temporary-state restoration,
 protocol acknowledgments and verification limits.
 
@@ -63,7 +67,7 @@ PEC0000 and unchanged F182 metadata. Both temporary words were restored and
 verified. **The owner confirmed both projection features disappeared from the
 radio UI.** No home-screen-only flag was edited. Attached-phone behavior and
 cold-cycle retention of this newer candidate remain untested. The
-[projection record](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-carplay-and-android-auto-custom-calibration-accepted)
+[projection record](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#carplay-and-android-auto-custom-calibration-accepted)
 owns IDs, versions, candidate hash, exact scope and cleanup limits. Later
 settled readback showed all fourteen slot statuses00 and F0F1/F0F2=0000;
 DTC logging/default session were accepted, while communication enable still
@@ -72,7 +76,7 @@ returned NRC22.
 **Process-state clarification (2026-11-16):** later ADB checks found SXM and
 CarPlay processes/services still running and SXM/CarPlay/Android Auto packages
 still installed with default enabled state. UI disappearance is not evidence
-of process shutdown or resource savings. The [process-state verification](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-process-state-verification--ui-disappearance-is-not-process-shutdown)
+of process shutdown or resource savings. The [process-state verification](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#process-state-verification--ui-disappearance-is-not-process-shutdown)
 records the distinction and the Google visibility-only findings.
 
 ### Brand-zero follow-up accepted — 2026-11-16
@@ -90,7 +94,7 @@ had a separate physical cold-cycle persistence test. See the [theme trial](../..
 All14 pinned LTZ containers (slots02–0F,46162 bytes) were successfully written
 through CAN. All14 F182 identities matched, module statuses00 and F0F1/F0F2=0000.
 Verifier RAM words remained zero. This supersedes the custom calibration set
-from the feature experiments. See [restoration evidence](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-17-full-stock-ltz-restoration-after-feature-trials).
+from the feature experiments. See [restoration evidence](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#full-stock-ltz-restoration-after-feature-trials).
 
 ### Subsequent1280×768 calibration trial — 2026-11-17
 
@@ -99,7 +103,7 @@ only SCREEN_RESOLUTION4→2. Download, both blocks and exit were accepted, PEC00
 F182 unchanged, temporary verifier words restored. Other slots remain stock LTZ.
 The owner observed display tearing. Stock slot08 was restored successfully
 (both blocks and exit, PEC0000), returning the set to stock LTZ; the owner confirmed normal display output
-after rollback. See the [display trial](../../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#screen_resolution-1280x768-can-trial--2026-11-17).
+after rollback. See the [display trial](../../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#screen_resolution-1280x768-can-trial).
 
 ### Google, recorder and porch-view follow-ups — 2026-11-17
 
@@ -109,7 +113,7 @@ but no recorder entry appeared. RVS_PRESENT_STATUS already equals2 in source
 slot08; it was not rewritten. An explicit Porch_View_Enabled=true override was
 subsequently accepted with clean settled calibration statuses; UI effect is
 unverified. The launcher also gates porch view by display size. See the
-[trial evidence](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-17-google-visibility-and-recorder-follow-ups)
+[trial evidence](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#google-visibility-and-recorder-follow-ups)
 for exact scope and limits. Transfer acceptance alone is not UI verification.
 
 ### Direct-CAN factory-reset attempt — 2026-11-17
@@ -402,7 +406,7 @@ genuine slot0C container was restored in the same session (`76 01`, `76 02`,
 `77`). Subsequent restart reached calibration state2/HMI ready/Propulsion;
 independent readback matched all fourteen HC identities and the supplied VIN,
 all module statuses00 and F0F1/F0F2=`0000`. No calibration clear was used.
-The [custom-calibration workflow](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-direct-can5-repeat-and-header-signature-rejection-confirmed)
+The [custom-calibration workflow](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#direct-can5-repeat-and-header-signature-rejection-confirmed)
 owns the exact edit, candidate hash and rejection limits. Follow-up now
 **confirms header-signature verification failure**: a one-bit signature-only
 mutation with unchanged stock XML/digest/length was also rejected at block01;
@@ -419,7 +423,7 @@ profile09 granted but denied021E with `7F 31 33`, before any download. No new
 restart/visual verification was performed. Communication re-enable returned
 NRC22 despite fresh extended-session entry; DTC logging enable and default
 session were accepted. Do not claim fully confirmed cleanup. The
-[additional-profile record](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-additional-can-security-profile-trials)
+[additional-profile record](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#additional-can-security-profile-trials)
 owns the candidate hash, exact outcomes and limits. Those profile-only attempts failed. The later CAN613/614 temporary-RAM
 experiment accepted the custom slot and the owner confirmed SXM removal;
 see the success record above. No general persistent development-mode selector
@@ -1355,7 +1359,7 @@ transport participation is not application decoding, and other addresses/inputs 
 untested. No EEPROM, reset, security or programming request was used. After the probe,
 all application TX stopped; ACK-enabled receive recording continued. The later
 owner-reported working launcher and X5 pin 3 signal-ground configuration are
-recorded in the [bench baseline](../../hardware/bench_setup.md#harness-replacement-candidate).
+recorded in the [bench baseline](../../hardware/bench/bench_setup.md#harness-replacement-candidate).
 That early probe did not establish long-duration keep-alive; later isolated
 `529` hold tests, including an almost-12-hour result, are documented below.
 
@@ -1805,7 +1809,7 @@ The smart outlet is now connected to the bench supply. Its toggle-only Shortcut
 was validated, the starting Off state established, and subsequent transitions
 tracked. At least **10 seconds after each completed toggle** separates commands.
 Fresh UART confirms power-on, with application TX stopped before power-off;
-see [bench power control](../../hardware/bench_setup.md#controlled-physical-power-cycling).
+see [bench setup](../../hardware/bench/bench_setup.md).
 
 The two-pair fresh-cycle test sent exactly **four additional frames** after the
 eight-frame startup. After observation ADB remained authorized with
@@ -2101,7 +2105,7 @@ observed. NRC `31` does not distinguish an unsupported routine from an invalid
 domain/parameter or another unmet prerequisite. This rejects the reported layout
 in the tested default, extended and level-1-granted extended contexts; other
 security levels, payloads or OEM ADB-control mechanisms remain untested on CAN5.
-See [SecurityAccess validation](../../diagnostics/diagnosticsd_security_access.md#live-direct-can5-securityaccess-validation-2026-11-15)
+See [SecurityAccess validation](../../diagnostics/diagnosticsd_security_access.md#live-direct-can5-securityaccess-validation)
 for the separately scoped transport grant.
 See [the owning diagnostic guide](../../research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md)
 for earlier candidate provenance and the separate T1 tests.

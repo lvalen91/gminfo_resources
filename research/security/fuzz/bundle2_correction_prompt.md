@@ -337,7 +337,7 @@ Actual={len(payload)}"))
 def check_device_permissions(device_path: str):
     """
     [C] Artifact notes DAC is rw-rw-rw- on the node (HARDWARE_HYPERVISOR_AT
-(HARDWARE_HYPERVISOR_ATTACK_VECTORS.md:178).
+(HARDWARE_HYPERVISOR_ATTACK_VECTORS.md#devghs-interface-observed).
     However, SELinux domain is the real gate.
     """
     try:

@@ -1,59 +1,29 @@
 # Y181 VIP EEPROM CalGroup Access and Candidate Flags
 
-**Field identification (2026-12-04).** The original Y181 VIP reconstruction establishes
-`0x0441` as the stored Manufacturer Enable Counter and `0x0A81` as a separate diagnostic-state
-byte. The SBI and mirror terminology below reflects the earlier CalGroup investigation.
+`0x0441` is the stored Manufacturer Enable Counter; `0x0A81` is a separate diagnostic-state byte.
 [EEPROM layout audit §2](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
 
-**Date:** 2026-08-24
-**Binary analyzed:** `vip_app.bin` (VIP_APP, GM part 86331656, Y181), Ghidra project
-`vip_app_proj`, in an external Ghidra project directory, not in this repo.
-Also checked `vip_boot.bin` (`vip_boot_proj`) where noted.
-**Method:** headless Ghidra 12.1.3 (`analyzeHeadless ... -noanalysis`, i.e. relying on the
-project's pre-existing analysis, no re-analysis performed), Java `GhidraScript`s that (a) scan
-every instruction in the program for scalar/immediate operands matching candidate EEPROM
-offsets, and (b) batch-decompile functions of interest with `DecompInterface` to plain C
-pseudocode, searched textually. Raw scripts are not preserved in this repo (scratch); the
-addresses and decompiled snippets below are quoted directly from that tooling's output.
-**Confidence markers:** `[C]` = confirmed from decompiled code/disassembly quoted here, `[I]`
-= inferred from structural/naming evidence, `[O]` = open, not resolved by this pass.
+**Binary:** `vip_app.bin` (VIP_APP, GM part 86331656, Y181), Ghidra project `vip_app_proj`
+(external, not in this repo); `vip_boot.bin` (`vip_boot_proj`) where noted.
+**Method:** headless Ghidra 12.1.3, `-noanalysis` (project's pre-existing analysis). Scripts scan
+every instruction operand for candidate EEPROM offsets and batch-decompile functions of interest.
+
+**Address note (D1-023):** function addresses from `vip_app_proj` are `0x27c` below the true
+offsets in the dbdbb9da VIP_APP image (`FUN_ram_00091938` = `0x91bb4`; `0x91f82` = `0x921fe`;
+`0x93e42` = `0x940be`; `0xc8db6` = `0xc9032`). Cell IDs, CalGroup IDs and RAM constants match
+between projects. SecurityAccess/IPC addresses (`0xb67d0`, `0xecd84`) are identical in both.
+Verified: Ghidra/radare2 decompile at the true offsets (ledger D1-002/003/004/005).
+
+`[C]` = confirmed from decompiled code/disassembly quoted here; `[O]` = open (not resolved).
 
 ---
 
-## 0. Headline verdict
+## 1. EEPROM access mechanism: generic "CalGroup cell" accessor
 
-**The SBI bypass (`0x0441`/`0x0A81` → `0xFF`) is backed by a real, dedicated 14-byte EEPROM
-field-group at `0x043A–0x0447` that is architecturally *private* to that one field-group
-handler function — no code path was found in `vip_app.bin` where that same handler, or the
-same underlying generic EEPROM-cell accessor call for cell `0x440`/`0x441`, feeds any *other*
-CalGroup or security decision. `[C]` for the block's existence and isolation; `[O]` for what
-consumes the block's output, because the handler's caller is reached only through an unresolved
-indirect/table call (see §2).**
-
-**Separately, and just as important: none of the four undocumented candidate offsets
-(`0x04A0`, `0x04C0`, `0x0A40`, `0x0BE0`) nor the "backup SBI" pair (`0x0A80`/`0x0A81`) could be
-shown to be read by *any* code in `vip_app.bin` via the one confirmed EEPROM-cell access
-mechanism, and none of the eight target addresses appear as a literal instruction operand
-anywhere in `vip_app.bin` or `vip_boot.bin` except for one of the four (`0x04C0`, confirmed
-real — see §3) and two clear false positives (see §4). This is a solidly reproducible negative
-result, not a guess: it comes from an exhaustive scan of every instruction's immediate operands
-in both binaries, cross-checked against a second, independent discovery path (every literal
-argument ever passed to the one proven EEPROM-cell accessor function, 1,050 distinct calls).**
-
-**On the core question — does flipping `0x0441`/`0x0A81` open doors beyond ADB — this
-pass did not find evidence that it does, but it also could not fully close the question, because
-the caller of the SBI's own field-group handler (what actually *consumes* the SBI data byte) is
-reached only via an indirect call this static pass did not resolve. See §6 for the unresolved gap.**
-
----
-
-## 1. Architecture discovered: EEPROM access is a generic "CalGroup cell" accessor, not raw I²C reads in-line
-
-The single most useful structural finding: `vip_app.bin` does **not** read EEPROM offsets with
-inline I²C calls scattered through the code. Instead there is one generic dispatcher:
+`vip_app.bin` reads EEPROM through one generic dispatcher, not inline I²C calls:
 
 ```
-FUN_ram_000c8db6 @ ram:000c8db6
+FUN_ram_000c8db6 @ ram:000c8db6   (true 0xc9032)
 void FUN_ram_000c8db6(uint param_1)
 {
   (*(code *)((uint)*(byte *)((param_1 & 0xffff) * 0x18 + 0x4fbae) * 4 + 0xf0ae2))();
@@ -61,35 +31,29 @@ void FUN_ram_000c8db6(uint param_1)
 }
 ```
 
-`param_1` is a 16-bit **cell ID**. The function looks up a type/handler byte from a metadata
-table at RAM `0x4fbae` (stride `0x18` = 24 bytes per cell) and jumps through a second table at
-`0xf0ae2` (stride 4) into a type-specific accessor. This is a classic auto-generated
-signal/parameter table (Vector-CDD-style codegen), and it is used **everywhere**: across the
-whole binary there are **1,301 call sites** to this one function, spread across **170 distinct
-caller functions**, using **1,050 distinct literal cell-ID values** ranging from `0x1e` to
-`0xe20`.
+`param_1` is a 16-bit cell ID. The function reads a type/handler byte from a metadata table at
+`0x4fbae` (stride `0x18`) and jumps through a second table at `0xf0ae2` (stride 4) into a
+type-specific accessor. Call sites: **1,302**, across **170 distinct caller functions**, using
+**1,050 distinct literal cell-ID values** (`0x1e`–`0xe20`). `[C]`
 
-A paired function, `FUN_ram_000c8f10(uint calGroupId)`, is called at the top of essentially every
-caller — it checks `DAT_ram_febd3db8` (a "programming session active" flag) and, if set, calls a
-non-returning trap. This is a **CalGroup-ID guard**: each of the 170 caller functions represents
-one "CalGroup" — a fixed, compile-time-unrolled sequence of `FUN_ram_000c8db6(cellID, bufOffset)`
-calls that pack/unpack one CalGroup's EEPROM fields into/out of a small local buffer. This
-directly matches the corpus's own "CalGroup" terminology (`[CAL] EEPROM Write Failure for
-CalGroup-%d` strings, 15 instances, confirmed present).
+`FUN_ram_000c8f10(uint calGroupId)` is called at the top of each caller: it checks
+`DAT_ram_febd3db8` (programming-session-active flag) and calls a non-returning trap if set. Each
+of the 170 callers is one CalGroup — a compile-time-unrolled sequence of `FUN_ram_000c8db6`
+calls packing/unpacking one CalGroup's EEPROM fields into/out of a local buffer. Corpus string
+`[CAL] EEPROM Write Failure for CalGroup-%d` (15 instances) present. `[C]`
 
-**Working hypothesis, evidence-backed:** cell ID numerically equals the EEPROM byte offset. This
-is supported by the SBI block below, whose cell-ID range (`0x43a`–`0x447`) exactly straddles the
-well-established real EEPROM address `0x0440`/`0x0441`.
+Cell ID equals the EEPROM byte offset: the MEC block (§2) cell-ID range `0x43a`–`0x447`
+straddles EEPROM `0x0440`/`0x0441`. `[C]`
 
 ---
 
-## 2. The Primary SBI block — confirmed, isolated, caller not resolved
+## 2. MEC block — CalGroup 0x3b, cells 0x43a–0x447
 
 ```
-FUN_ram_00091938 @ ram:00091938
+FUN_ram_00091938 @ ram:00091938   (true 0x91bb4)
 char FUN_ram_00091938(int param_1)
 {
-  thunk_FUN_ram_000edd96();              // disable IRQ (critical section enter)
+  thunk_FUN_ram_000edd96();              // disable IRQ
   FUN_ram_000c8f10(0x3b);                // CalGroup guard, group ID 0x3b (59)
   FUN_ram_000c8db6(0x43a,param_1);
   FUN_ram_000c8db6(0x43b,param_1 + 1);
@@ -97,9 +61,9 @@ char FUN_ram_00091938(int param_1)
   FUN_ram_000c8db6(0x43d,param_1 + 4);
   FUN_ram_000c8db6(0x43e,param_1 + 6);
   FUN_ram_000c8db6(0x43f,param_1 + 7);
-  FUN_ram_000c8db6(0x440,param_1 + 8);   // <-- Primary SBI marker/data byte
+  FUN_ram_000c8db6(0x440,param_1 + 8);   // MEC marker/data byte
   FUN_ram_000c8db6(0x443,param_1 + 9);
-  FUN_ram_000c8db6(0x441,param_1 + 10);  // <-- Primary SBI data byte (confirmed real offset)
+  FUN_ram_000c8db6(0x441,param_1 + 10);  // MEC data byte
   FUN_ram_000c8db6(0x442,param_1 + 0xb);
   FUN_ram_000c8db6(0x444,param_1 + 0xc);
   FUN_ram_000c8db6(0x445,param_1 + 0xd);
@@ -107,58 +71,37 @@ char FUN_ram_00091938(int param_1)
   FUN_ram_000c8db6(0x447,param_1 + 0xf);
   if ((DAT_ram_febd3b8b & 0x20) == 0) { DAT_ram_febd3b8b = DAT_ram_febd3b8b & 0xef; }
   else { DAT_ram_febd3b8b = DAT_ram_febd3b8b | 0x10; }
-  thunk_FUN_ram_000eddb6();              // re-enable IRQ (critical section exit)
+  thunk_FUN_ram_000eddb6();              // re-enable IRQ
   return ((DAT_ram_febd3b00 & 4) != 0) * '@';
 }
 ```
 
-Findings `[C]`:
-- CellIDs `0x43a`–`0x447` are a contiguous 14-byte block = **CalGroup `0x3b` (59)**, and this is
-  the *only* function in the entire binary that touches cell `0x440` or `0x441` (confirmed by
-  the exhaustive literal-operand scan across all instructions, and independently by grepping all
-  1,301 accessor call sites for these exact values — one hit each, both inside this one
-  function).
-- The byte ordering into the local buffer is **not** sequential with the EEPROM offsets
-  (`0x440`→buf+8, `0x441`→buf+10, `0x442`→buf+0xb, `0x443`→buf+9 — deliberately interleaved).
-  This is consistent with the corpus's existing observation that the 4-byte marker pattern
-  around the SBI is "CalGroup-assigned at runtime" — the marker/data bytes are scrambled between
-  RAM-buffer layout and EEPROM layout, presumably to make raw EEPROM diffing harder to interpret
-  without exactly this table.
-- The function is a pure pack/unpack routine — it does not itself branch on the SBI value. It
-  returns a bit derived from an unrelated status byte (`DAT_ram_febd3b00 & 4`), which looks like
-  a generic "cal-write-ok" status shared by the CalGroup framework, not something specific to
-  security.
+`[C]`:
+- Cells `0x43a`–`0x447` = CalGroup `0x3b` (59). This is the only function touching cell `0x440`
+  or `0x441` (exhaustive literal-operand scan; grep of all 1,302 accessor call sites — one hit
+  each, both inside this function).
+- Buffer ordering is not sequential with EEPROM offsets (`0x440`→buf+8, `0x441`→buf+10,
+  `0x442`→buf+0xb, `0x443`→buf+9; interleaved).
+- The function packs/unpacks; it does not branch on the MEC value. It returns a bit from status
+  byte `DAT_ram_febd3b00 & 4`.
 
-**Gap `[O]`:** `FUN_ram_00091938` has **zero statically-resolved callers** (Ghidra's call graph
-shows none). Given the architecture (170 handler functions, almost certainly invoked from one
-generic "dispatch CalGroup N" routine via a jump/pointer table keyed by the same small integer
-ID seen passed to `FUN_ram_000c8f10`, e.g. `0x3b` here), the actual caller — and therefore the
-code that reads the packed buffer back out and decides what to do with the SBI data byte
-(presumably the PROTOKEY/seed logic) — was **not reached by this static pass**. This is the
-single biggest unresolved link in the whole investigation: the SBI's storage is shown to be
-structurally isolated from other CalGroups at the accessor level, but tracing forward from "the
-buffer FUN_ram_00091938 fills" to "the function(s) that consume it" was not achieved, so a second
-consumer of that same buffer can neither be confirmed nor ruled out directly.
-
-> **UPDATE (2026-08-25, `VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`):** the "unresolved indirect
-> call" here was a Ghidra auto-analysis gap, not a real indirect call. `FUN_ram_00091938` is
-> reached by a **plain direct `jarl`** from a 106-entry switch dispatcher (`ram:000b9c5e`, SBI
-> dispatch ordinal `0x45`), in a region Ghidra left as undefined bytes. The resolved path is
-> read-only. The August pass also found a bulk restore of defaults into the
-> CalGroup shadow. The December 2026 Y181 Ea/NvM pass found physical-record
-> consumers outside this accessor path. See the
-> [layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md).
+`FUN_ram_00091938` is reached by a direct `jarl` from a 106-entry switch dispatcher
+(`ram:000b9c5e`, SBI dispatch ordinal `0x45`), in a region Ghidra's default analysis left as
+undefined bytes (`VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`). The resolved read path is
+read-only. Physical-record consumers outside this accessor path are identified via NvM handles in
+the [layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md). The code
+consuming the packed MEC buffer was not located by this static pass. `[O]`
 
 ---
 
-## 3. `0x04C0` is real and independently confirmed — but its consumer is equally unresolved
+## 3. 0x04C0 — CalGroup 0x44, cells 0x4b8–0x4c5
 
 ```
-FUN_ram_00091f82 @ ram:00091f82
+FUN_ram_00091f82 @ ram:00091f82   (true 0x921fe)
 char FUN_ram_00091f82(int param_1)
 {
   thunk_FUN_ram_000edd96();
-  FUN_ram_000c8f10(0x44);                // CalGroup guard, group ID 0x44 (68) -- DIFFERENT group than SBI's 0x3b
+  FUN_ram_000c8f10(0x44);                // CalGroup guard, group ID 0x44 (68)
   FUN_ram_000c8db6(0x4b8,param_1);
   FUN_ram_000c8db6(0x4b9,param_1 + 1);
   FUN_ram_000c8db6(0x4ba,param_1 + 2);
@@ -168,7 +111,7 @@ char FUN_ram_00091f82(int param_1)
   FUN_ram_000c8db6(0x4be,param_1 + 8);
   FUN_ram_000c8db6(0x4c1,param_1 + 9);
   FUN_ram_000c8db6(0x4bf,param_1 + 10);
-  FUN_ram_000c8db6(0x4c0,param_1 + 0xb); // <-- one of the 4 undocumented candidates, CONFIRMED REAL
+  FUN_ram_000c8db6(0x4c0,param_1 + 0xb); // candidate 0x04C0
   FUN_ram_000c8db6(0x4c2,param_1 + 0xc);
   FUN_ram_000c8db6(0x4c3,param_1 + 0xd);
   FUN_ram_000c8db6(0x4c4,param_1 + 0xe);
@@ -180,82 +123,53 @@ char FUN_ram_00091f82(int param_1)
 }
 ```
 
-Findings `[C]`:
-- `0x04C0` is genuinely referenced by code, structurally identical in form to the SBI block
-  (same 14-byte marker/data pattern, same interleaved buffer layout, same critical-section
-  wrapper) but under a **different CalGroup ID (`0x44` vs `0x3b`)** and a **different status byte**
-  (`DAT_ram_febd3b8d`/`DAT_ram_febd3b01` vs `DAT_ram_febd3b8b`/`DAT_ram_febd3b00`). This is strong
-  evidence `0x04C0` is a distinct, independently-administered flag/CalGroup from the SBI, not an
-  alias or shared structure.
-- Like the SBI handler, this function also has **zero statically-resolved callers** — same gap.
-  What `0x04C0` gates is not established by this pass. The corpus's "near `[IPC_S]` strings"
-  framing for this address appears unrelated to what was actually found: the `[IPC_S]` strings
-  (HDLC/serial IPC transport logging — dozens of them, all confirmed present) live in a
-  completely different part of the binary (`ram:0001adfe`–`0001be06`) from the CalGroup `0x44`
-  handler (`ram:00091f82`); no code link between them was found. Given the prior provenance
-  audit already flagged the `[IPC_S]`-proximity "ref count" claims for this region as
-  UNSUPPORTED, the semantic link to `[IPC_S]` should be treated as unconfirmed/likely coincidental
-  string-address proximity, not a functional one.
-
-**Verdict for `0x04C0`: real and confirmed distinct from SBI `[C]`; what it controls: unknown
-`[O]`.**
+`[C]`:
+- `0x04C0` is referenced by code, same 14-byte marker/data form and interleaved layout as the MEC
+  block, under a different CalGroup ID (`0x44` vs `0x3b`) and different status bytes
+  (`DAT_ram_febd3b8d`/`DAT_ram_febd3b01` vs `DAT_ram_febd3b8b`/`DAT_ram_febd3b00`). Distinct
+  CalGroup from the MEC.
+- No statically-resolved callers. What `0x04C0` gates: `[O]`. The `[IPC_S]` strings
+  (`ram:0001adfe`–`0001be06`) are in a different region from this handler (`ram:00091f82`); no
+  code link found.
 
 ---
 
-## 4. `0x04A0` — the one apparent hit is a false positive
+## 4. 0x04A0 — no genuine reference
 
-The exhaustive full-instruction scalar scan found exactly one hit for `0x4a0` as an absolute
-address, plus one more inside a large unrelated function as a struct-relative store offset:
+Exhaustive scalar scan: one hit for `0x4a0` as an absolute address, plus one as a struct-relative
+store offset:
 
 ```
 ram:00074ec2  ld.hu 0x4a0[r10],r0     ; inside FUN_ram_00074d56
-ram:000e2030  st.b r10,0x4a0[r29]     ; inside FUN_ram_000ba2ec (large function, offset is a
-                                        local-struct field, not an absolute address — r29 is a
-                                        frame/struct-base register here, confirmed by the
-                                        companion hit `st.b r12,0x440[r29]` in the same function,
-                                        which is NOT the SBI either, same reasoning)
+ram:000e2030  st.b r10,0x4a0[r29]     ; inside FUN_ram_000ba2ec (r29 = frame/struct base;
+                                        companion hit st.b r12,0x440[r29] in same function)
 ```
 
-`FUN_ram_00074d56` was decompiled in full. Its first parameter byte is checked against a small
-set `{0,1,2,0x2f}` and the function goes on to build/dispatch what looks like a UDS-style
-service-record structure (fixed 8-byte header copied from a per-caller constant, then
-type/ID/length fields) — it is a **message/service dispatcher unrelated to EEPROM addressing**;
-`0x4a0[r10]` is a load from an offset *within that local record*, not the absolute EEPROM
-address `0x04A0`. One traced caller, `FUN_ram_000755a8`, builds a 14-byte local record containing
-bytes `0x80`/`0x81` (not `0xA80`/`0xA81` — different, smaller values, most likely a 16-bit UDS
-DID or similar), which is circumstantially close to "0xA80/0xA81" in digits but is not those
-EEPROM addresses; this is flagged explicitly because it would be an easy false lead to repeat.
-
-**Verdict for `0x04A0`: no genuine EEPROM-offset reference found anywhere in `vip_app.bin`; the
-one candidate hit is a false positive from an unrelated struct-relative addressing mode `[C]`.**
+`FUN_ram_00074d56` is a message/service dispatcher (first param byte checked against `{0,1,2,0x2f}`,
+builds a fixed 8-byte-header service record); `0x4a0[r10]` is an offset within that local record,
+not EEPROM `0x04A0`. Caller `FUN_ram_000755a8` builds a 14-byte local record containing bytes
+`0x80`/`0x81` (not `0xA80`/`0xA81`). `[C]` negative: no genuine EEPROM-offset reference to `0x04A0`.
 
 ---
 
-## 5. `0x0A40`, `0x0A80`/`0x0A81` (backup SBI), `0x0BE0` — none found, with real neighboring blocks as cross-check
+## 5. 0x0A40, 0x0A80/0x0A81, 0x0BE0 — no code reference
 
-Two independent search methods were used and agree:
+Two methods agree:
+1. Exhaustive instruction operand scan of `vip_app.bin` and `vip_boot.bin` for `0x0A40`, `0x0A80`,
+   `0x0A81`, `0x0BE0`: zero hits in either binary.
+2. Every literal cell-ID passed to `FUN_ram_000c8db6` (1,302 sites / 1,050 distinct, `0x1e`–`0xe20`):
+   none of the four values appear.
 
-1. **Exhaustive instruction scan** (every operand of every instruction in `vip_app.bin`, and
-   separately in `vip_boot.bin`) for the literal values `0x0A40`, `0x0A80`, `0x0A81`, `0x0BE0`:
-   **zero hits** in either binary.
-2. **Every literal cell-ID ever passed to the confirmed generic accessor** `FUN_ram_000c8db6`
-   (1,301 call sites / 1,050 distinct values, spanning `0x1e`–`0xe20`): **none of the four values
-   appear.**
+Real CalGroup blocks flanking each gap:
 
-To make sure this isn't just "the 0xa00–0xc00 region is unused," here are the **real, confirmed**
-CalGroup blocks found flanking each gap — proving the surrounding EEPROM space *is* actively used
-by code, just never at exactly these four offsets:
-
-| Region | Real cell IDs found (CalGroup) | Gap to target |
+| Region | Real cell IDs (CalGroup) | Gap to target |
 |---|---|---|
-| below `0x0A40` | `0xa26` (single-byte CalGroup, `FUN_ram_00093cd0`) | next real cell after this is `0xa5e` — `0xa40` sits in an unused gap between them |
-| around `0x0A80`/`0x0A81` | `0xa5e` (single-byte) ... `0xabd–0xac1` (5-byte block, **CalGroup `0x9b`**, `FUN_ram_00093e42`) | `0xa80`/`0xa81` fall in the gap between `0xa5e` and `0xabd` — not part of either block |
-| around `0x0BE0` | `0xaf7–0xb00`, `0xb40–0xb44`, `0xb5c`, `0xb71–0xb74`, `0xbdd` (several small blocks) | `0xbe0` is 3 bytes past the last real cell (`0xbdd`) with nothing after it up to `0xc00` |
-
-Example of one of these real, confirmed neighboring blocks (for cross-check reproducibility):
+| below `0x0A40` | `0xa26` (`FUN_ram_00093cd0`) | next real cell `0xa5e`; `0xa40` in the gap |
+| around `0x0A80`/`0x0A81` | `0xa5e` … `0xabd–0xac1` (CalGroup `0x9b`, `FUN_ram_00093e42`) | `0xa80`/`0xa81` in the gap |
+| around `0x0BE0` | `0xaf7–0xb00`, `0xb40–0xb44`, `0xb5c`, `0xb71–0xb74`, `0xbdd` | `0xbe0` past last real cell `0xbdd` |
 
 ```
-FUN_ram_00093e42 @ ram:00093e42
+FUN_ram_00093e42 @ ram:00093e42   (true 0x940be)
 char FUN_ram_00093e42(int param_1)
 {
   thunk_FUN_ram_000edd96();
@@ -269,24 +183,17 @@ char FUN_ram_00093e42(int param_1)
 }
 ```
 
-**Verdict: in `vip_app.bin` as analyzed, `0x0A40`, `0x0A80`, `0x0A81`, and `0x0BE0` are not read
-or written by any code reachable through the one confirmed EEPROM-cell access mechanism, and do
-not appear as literal addresses anywhere else in the instruction stream of either `vip_app.bin`
-or `vip_boot.bin` `[C]`.** This directly contradicts treating `0x0A80`/`0x0A81` as an
-app-firmware-checked "backup SBI" in *this* build via *this* mechanism. Possible explanations,
-none confirmed by this pass: (a) the backup SBI is validated by a different, non-code-generated
-mechanism this scan can't see (e.g. a bulk/page I²C read into a RAM shadow struct with a
-runtime-computed, not literal, offset — plausible but not found); (b) it's checked by a firmware
-component not analyzed here (e.g. a different VIP module, or an entirely separate ASIC/CDD not
-in `vip_app.bin`/`vip_boot.bin`); (c) it is genuinely dead/unused in this specific build. I did
-not have evidence to pick between these `[O]`.
+`[C]` negative: `0x0A40`, `0x0A80`, `0x0A81`, `0x0BE0` are not read or written through the
+confirmed EEPROM-cell mechanism and do not appear as literal addresses in either binary.
+Not established whether the diagnostic-state record is validated by a non-code-generated
+mechanism (bulk/page read with runtime-computed offset), by a component outside these binaries,
+or is unused in this build. `[O]`
 
 ---
 
-## 6. Seed/PROTOKEY subsystem — real evidence of a *multi-slot* seed cache, but no code-level link established to the SBI
+## 6. PROTOKEY/seed strings
 
-`strings` on the raw firmware part (`86331656`, matching `vip_app.bin`) turned up a rich, explicit
-PROTOKEY/seed vocabulary `[C]` (all present verbatim):
+`strings` on part `86331656` (matching `vip_app.bin`), all present verbatim `[C]`:
 
 ```
 [PROTOKEY] No Seed %d received or cached
@@ -307,52 +214,31 @@ PROTOKEY/seed vocabulary `[C]` (all present verbatim):
 [J6_CDD]  unknown security Access request received, hence not processed
 ```
 
-The **`%d` seed-number parameter** on nearly every one of these strings (`GetSeed for Seed %d`,
-`seed %d update`, `Cache Seed %d`, `Bis_Seed_Cache_Lock ... for seed %d`) is real, direct evidence
-`[C]` that the PROTOKEY GetSeed/seed-cache mechanism is **explicitly parameterized by a numeric
-seed/slot ID** — i.e. this is a multi-slot cache serving more than one seed context, not a single
-hardcoded ADB-only seed. This is consistent with (and independently corroborates, at the
-strings level) the corpus's separate claim that VIP/Ethernet/Notification SecurityAccess tiers
-share a `$27` seed/key mechanism.
+The `%d` seed-number parameter indicates the PROTOKEY GetSeed/seed-cache is parameterized by a
+numeric seed/slot ID (multi-slot cache). `[C]`
 
-**Not resolved:** tracing this to actual code. `getReferencesTo()` on each of these string
-addresses returned **zero** cross-references, and a fallback scan of every instruction's resolved
-operand references also found zero. This is not itself suspicious — the one function traced fully
-end-to-end (`FUN_ram_000ecb08`/`FUN_ram_000ecb30`, §7 below) shows this firmware's
-logger is **ID-indexed, not string-pointer-indexed** (`thunk_FUN_ram_000f2406(0xd8, ...)` — a
-small integer, not the string's address, is what's passed at the call site; the string is looked
-up later from that integer ID in a separate table not reversed in this pass). That means pivoting from
-these PROTOKEY/Seed strings to their call sites requires reversing that log-ID table, which this
-pass did not do. **So: the "multiple seed slots" finding is real and directly evidenced at the
-strings level, but I have no decompiled code linking the SBI CalGroup (`0x3b`) to the seed-cache
-mechanism, in either direction. This is the single most important open item for follow-up
-work.**
+`getReferencesTo()` on each string address returns zero cross-references; an operand scan also
+finds zero. The traced function `FUN_ram_000ecb08`/`FUN_ram_000ecb30` (§7) shows the logger is
+ID-indexed, not string-pointer-indexed (`thunk_FUN_ram_000f2406(0xd8, ...)` passes an integer ID,
+not the string address). No decompiled code links the SBI CalGroup (`0x3b`) to the seed-cache
+mechanism. `[O]`
 
 ---
 
-## 7. Correction to prior corpus: `0xecd84` is a generic RTOS mutex primitive, not a security-validation function
-
-The task brief flagged `0xecd84` as the one address the provenance audit considered
-independently verified, with an existing decompile at
-`eeprom/config_tool/firmware_re/out_vip_app/f_000ecd84_FUN_000ecd84.c`:
+## 7. 0xecd84 — generic RTOS mutex primitive
 
 ```c
 uint FUN_000ecd84(undefined4 param_1)
 {
-  uint uVar1;
-  undefined4 local_24 [6];
+  uint uVar1; undefined4 local_24 [6];
   uVar1 = FUN_000f5cb8();
-  if (uVar1 != 0) {
-    local_24[0] = param_1;
-    thunk_FUN_000f2682(0xd8,uVar1,local_24);
-  }
+  if (uVar1 != 0) { local_24[0] = param_1; thunk_FUN_000f2682(0xd8,uVar1,local_24); }
   return uVar1 & 0xff;
 }
 ```
 
-The **exact same pattern** was found, same constant `0xd8`, at a second address in the current
-`vip_app.bin` build (`FUN_ram_000ecb08`), and its paired counterpart using constant `0xd9`
-(`FUN_ram_000ecb30`), called as an acquire/release pair around a critical section:
+Same pattern, constant `0xd8`, at `FUN_ram_000ecb08`; paired counterpart `FUN_ram_000ecb30`
+(constant `0xd9`), called as an acquire/release pair around a critical section:
 
 ```c
 FUN_ram_000ecb08(uint param_1)  // acquire; logs 0xd8 on failure
@@ -362,91 +248,48 @@ FUN_ram_000ecb30(uint param_1)  // release; logs 0xd9 on failure
 { uVar1 = FUN_ram_000f5bae(); if (uVar1 != 0) thunk_FUN_ram_000f2406(0xd9,uVar1,local_24); return uVar1 & 0xff; }
 ```
 
-Both take a small integer (`0x10` in the caller below, `0x12` elsewhere) that looks like a
-**mutex/semaphore ID**, not a seed or ECU ID. The concrete caller I traced,
-`FUN_ram_000a6524`, uses this lock/unlock pair to guard a completely unrelated subsystem — an
-**audio amplifier MUTE-event state machine** (called from `FUN_ram_000543fc`, whose sibling
-string constant is literally `s__EXT_DID__Amp_manager_MUTE_Event`):
+Both take a small integer (mutex/semaphore ID; `0x10`, `0x12`). Caller `FUN_ram_000a6524` uses the
+pair to guard an amplifier MUTE-event state machine (called from `FUN_ram_000543fc`, sibling string
+`s__EXT_DID__Amp_manager_MUTE_Event`):
 
 ```c
 FUN_ram_000a6524(uint param_1, byte param_2)
-{
-  ...
+{ ...
   FUN_ram_000ecb08(0x10);   // lock mutex 0x10
-  ... /* mutate amp-mute state flags */ ...
+  ... /* amp-mute state flags */ ...
   FUN_ram_000ecb30(0x10);   // unlock mutex 0x10
-  ...
-}
+  ... }
 ```
 
-**Correction: `0xecd84` (and its sibling instances) is a generic RTOS mutex acquire wrapper,
-reused across unrelated subsystems (confirmed used by audio-amp-mute logic here) — it is not
-part of a seed/PROTOKEY/security validation chain by itself `[C]`.** Its prior appearance next
-to a supposed "VIP security validation chain" in the corpus is best explained by it simply being
-a common utility function that many things call, including — plausibly, but *unconfirmed here* —
-security code elsewhere. The actual PROTOKEY/seed function(s) that call it were not found, and the search
-was not attempted beyond this pass's budget. No re-derivation or verification of `0xb67d0`/`0xb6652`/`0xaee28` was attempted here;
-per the provenance audit's own finding, treat those as still unverified — nothing in
-this pass changes that.
+`[C]`: `0xecd84` (and sibling instances) is a generic RTOS mutex acquire wrapper, reused across
+subsystems (confirmed in audio-amp-mute logic); not part of a seed/PROTOKEY/security validation
+chain. Call sites: 411 (`0xecd84`), 428 (`0xecdac`); Ghidra get_function_xrefs on VIP_APP sha256
+dbdbb9da.
 
 ---
 
-## 8. `vip_boot.bin` check
+## 8. vip_boot.bin
 
-Ran the same exhaustive instruction scan against `vip_boot_proj` / `vip_boot.bin` for all 8
-target addresses: only 2 raw hits, both `st.w r2,0x440[ep]` — an element-pointer-relative local
-variable store (a stack/frame offset, same false-positive pattern as §4), not an EEPROM
-reference. No `SEED`/`PROTOKEY`/`ICUSB`/`SBI`-related strings were found as Ghidra-typed data in
-this project either. **No evidence any of the 8 target addresses, or the seed/SBI logic
-generally, live in `vip_boot.bin` `[C]` (for the negative instruction-scan result) — consistent
-with the SBI/PROTOKEY logic being entirely an app-side (not bootloader-side) concern, though this
-is not a strong claim since `vip_boot.bin` is a much smaller image and boot-time code may use
-different addressing/compilation that this scan handles less well.**
+Instruction scan of `vip_boot_proj`/`vip_boot.bin` for all 8 target addresses: 2 raw hits, both
+`st.w r2,0x440[ep]` (element-pointer-relative local store, same false-positive pattern as §4). No
+`SEED`/`PROTOKEY`/`ICUSB`/`SBI` strings as Ghidra-typed data. `[C]` negative: none of the 8 target
+addresses, nor the seed/MEC logic, appear in `vip_boot.bin` via the instruction scan.
 
 ---
 
 ## 9. Summary map
 
-| EEPROM offset | Real code reference found? | What it maps to | Confidence |
+| EEPROM offset | Code reference | Mapping | Status |
 |---|---|---|---|
-| `0x0440` (Primary SBI marker) | Yes — Y175 `FUN_00091AEC`, CalGroup `0x3b`, cells `0x43a–0x447` | Direct Dispatcher-A read/validate case at `0xBA316`; marker framing only | `[C]` |
-| `0x0441` (Primary SBI data byte) | Yes — same function/block as `0x0440` | Direct Dispatcher-A read/validate case; `0xFF` is empirically known to yield non-zero MEC and permit ADB without the GM client | `[C]` |
-| `0x04A0` | No genuine hit; one false positive (struct-relative offset in an unrelated UDS-like dispatcher) | Not established | `[C]` negative |
-| `0x04C0` | Yes — Y175 `FUN_00092136`, CalGroup `0x44`, cells `0x4b8–0x4c5`, structurally parallel to but administratively separate from the SBI block | Direct Dispatcher-A read/validate case at `0xBA05E`; semantic meaning unknown | `[C]` real / `[O]` meaning |
-| `0x0A40` | No hit in either binary; real neighboring blocks (`0xa26`, `0xa5e`) confirm the region isn't dead in general | Not established | `[C]` negative |
-| `0x0A80` (Backup SBI marker) | No hit in either binary; real neighboring block `0xabd–0xac1` (CalGroup `0x9b`) confirms the region isn't dead in general | Not established via this mechanism | `[C]` negative |
-| `0x0A81` (Backup SBI data byte) | No hit in either binary | Not established via this mechanism | `[C]` negative |
-| `0x0BE0` | No hit in either binary; real neighboring blocks (`0xaf7–0xb00`, `0xb40–0xb44`, `0xb5c`, `0xb71–0xb74`, `0xbdd`) confirm the region isn't dead in general | Not established | `[C]` negative |
+| `0x0440` (MEC marker) | CalGroup `0x3b`, cells `0x43a–0x447`; Y175 `FUN_00091AEC` (file `85759599` @ `0xBA316`) | Dispatcher-A read/validate; marker framing | `[C]` |
+| `0x0441` (MEC data) | same block | Dispatcher-A read/validate; `0xFF` yields non-zero MEC and permits ADB without the GM client | `[C]` |
+| `0x04A0` | one false positive (struct-relative offset) | Not established | `[C]` negative |
+| `0x04C0` | CalGroup `0x44`, cells `0x4b8–0x4c5`; Y175 `FUN_00092136` (file `85759599` @ `0xBA05E`) | Dispatcher-A read/validate; meaning unknown | `[C]` real / `[O]` meaning |
+| `0x0A40` | none | Not established | `[C]` negative |
+| `0x0A80` (diag-state marker) | none | Not established via this mechanism | `[C]` negative |
+| `0x0A81` (diag-state data) | none | Not established via this mechanism | `[C]` negative |
+| `0x0BE0` | none | Not established | `[C]` negative |
 
----
-
-## 10. Answer to the core question
-
-**Is the SBI bypass ADB-only, or does it open other doors?**
-
-This pass did **not find evidence that it opens other doors**, but it also could **not fully
-rule that out**. The reasons are specific; the result should not be rounded to "probably fine":
-
-- The Primary SBI's own storage is structurally **isolated** at the CalGroup/accessor level —
-  no other CalGroup shares cells `0x43a–0x447`, and no other code in the binary references
-  cell `0x440`/`0x441` `[C]`. That's real evidence *against* a shared-storage mechanism linking
-  SBI to something else.
-- The CalGroup read path is now resolved: raw Y175 RH850 disassembly shows direct Dispatcher-A
-  calls to the SBI and `0x04C0` accessors. That dispatcher only loads and validates the group
-  scratch buffers; it does not identify the semantic consumer of `0x04C0` or link it to a
-  diagnostic privilege tier.
-- Separately, strings-level evidence **does** show the PROTOKEY seed-cache is a **multi-slot,
-  numbered mechanism** (`Seed %d`, `Bis_Seed_Cache_Lock ... for seed %d`), which is exactly the
-  shape you'd expect if one seed-generation code path served multiple SecurityAccess levels —
-  but I have no code-level link between that mechanism and the SBI CalGroup, so this is
-  suggestive, not proof.
-- The specific worry that a *different*, undocumented EEPROM flag (`0x04A0`/`0x04C0`/`0x0A40`/
-  `0x0BE0`) governs the calibration/diagnostic `$27` gate the way `0x0440` governs ADB is **not
-  supported** by this pass for three of the four candidates (no code reference found at all), and
-  for the fourth (`0x04C0`) is real but administratively separate from the SBI's CalGroup, with
-  its actual function unknown.
-
-**Practical recommendation:** the dispatcher question is closed. The remaining
-high-value work is semantic dataflow from the `0x04C0` group scratch buffer, plus passive I2C
-observation across normal, diagnostic, and calibration modes. Do not infer a privilege function
-from its structural similarity to the SBI group.
+The MEC storage is isolated at the CalGroup/accessor level: no other CalGroup shares cells
+`0x43a–0x447`, and no other code references cell `0x440`/`0x441`. The code consuming the MEC buffer
+was not reached by this static pass; a second consumer is neither confirmed nor ruled out. `[O]`

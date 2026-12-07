@@ -8,19 +8,16 @@ bypass-technique analysis (→ `../../platform/security.md`), or the VIP/ELK tri
 (→ GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) — those sections restated other docs and are pointers
 only, see "Analytical sections" below.
 
-**Total size at last count: 6.3GB**, of which 211MB was `ct5_extracted/` (2026 Cadillac CT5 /
-Qualcomm SA8195AU — wrong platform, not gminfo37; omitted from this manifest per the reader report that flagged it mis-filed.
-The directory is unchanged on disk; it belongs in a CT5/Cadillac-platform inventory, which
-does not exist in this tree).
+**Total size at last count: 6.3GB**, of which 211MB is `ct5_extracted/` (2026 Cadillac CT5 /
+Qualcomm SA8195AU — different platform, not gminfo37; omitted from this manifest).
 
 ## firmware_carved/ — 5.7GB
 Carved/decompressed firmware from OTA modules
 
 | File | Source | Description |
 |------|--------|-------------|
-<!-- corrected 2026-11-21: "stripped" and "x86" were both wrong per GHS_FILE_MAP_85098662.md and GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md -->
-| `ghs_integrity.elf` | Y181/85098662 | GHS INTEGRITY hypervisor (14.93 MB; ELF32/EM_386 container but **x86-64 code** — disassemble as `x86:LE:64`, not i386; **not stripped**: 18,035 kernel-AS symbols in section 66, server address spaces have no symbols; `current_android_key` name string at ELF offset `0xe3ca7c`, 256 B RSA modulus at `0xe3ca90` — corrected 2026-11-23, byte-verified in [BOOT_TRUST_ANCHOR_AND_KEYS.md §6](../boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md#6-current_android_key--the-trust-anchor-embedded-in-the-ghs-image); this row previously read `0xe3ca20`/`0xe3ca34`, stale since the 2026-11-20 resolution noted at line 134 below was never backported here) |
-| `elk.bin` | extracted from SOC_ABL OBBP partition | Intel kernelflinger-07.02 with Harman ipk wrapper (1.06MB). **Correction (2026-09-10):** this is a `fastboot`-class Intel Kernelflinger bootloader with AVB active, **not** a Linux shell/USB-rootfs environment — that trait belongs to the GWMv2 sibling platform only (GitHub issue #1, @DymOK93), not to GM. |
+| `ghs_integrity.elf` | Y181/85098662 | GHS INTEGRITY hypervisor (14.93 MB; ELF32/EM_386 container, x86-64 code — disassemble as `x86:LE:64`; not stripped: 18,035 kernel-AS symbols in section 66; `current_android_key` name string at ELF offset `0xe3ca7c`, 256 B RSA modulus at `0xe3ca90`; byte-verified in [BOOT_TRUST_ANCHOR_AND_KEYS.md §6](../boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md#6-current_android_key--the-trust-anchor-embedded-in-the-ghs-image)) |
+| `elk.bin` | extracted from SOC_ABL OBBP partition | Intel kernelflinger-07.02 with Harman ipk wrapper (1.06MB); `fastboot`-class Intel Kernelflinger bootloader with AVB active (not a Linux shell/USB-rootfs environment). |
 | `elk_inner.elf` | elk.bin offset 0x22C | Inner ELF: kernelflinger + libavb + BoringSSL + .oemkeys RSA-4096 |
 | `vip_boot.bin` | Y181/85056831 stripped | Renesas RH850 VIP bootloader (1.93MB, contains Harman SBAT pubkey @ 0x29f1) |
 | `vip_app.bin` | Y181/86331656 stripped | Renesas RH850 VIP application (1.93MB, AUTOSAR Classic; OS kernel unidentified) |
@@ -62,14 +59,13 @@ All Ghidra reverse-engineering projects
 
 | Project | Target |
 |---------|--------|
-<!-- corrected 2026-11-21: GHS code is x86-64 in an ELF32 container (corrected 2026-08-26 per COMPREHENSIVE_ANALYSIS); ghs_proj and ghs32 descriptions were both misleading -->
-| `ghs_proj/` | GHS hypervisor (initial pass — tried pure x86-64 ELF; ELF32 container confused Ghidra) |
-| `ghs32/` | GHS hypervisor (second pass — ELF32 loaded as i386, **also wrong**: real code is x86-64; use `x86:LE:64:default` language; image base 0x00200000; superseded by the 9,424-function `x86:LE:64` project in GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md) |
+| `ghs_proj/` | GHS hypervisor (initial pass) |
+| `ghs32/` | GHS hypervisor (ELF32-as-i386 pass; real code is x86-64 — use `x86:LE:64:default`, image base 0x00200000; the current 9,424-function `x86:LE:64` project is in GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md) |
 | `sa015bcr_proj/` | sa015bcr.dll Security Access level 0x15 |
 | `ivcspsa_proj/` | ivcspsa.dll GlobalB cloud client |
 | `vip_boot_proj/` | VIP_BOOT (Renesas RH850 — use the `RH850:LE:32` SLEIGH module; V850 was only an approximation) |
 | `vip_app_proj/` | VIP_APP (Renesas RH850) |
-| `86331656_ghidra/` | Original existing VIP_APP project (V850 approximation — superseded by the fresh `RH850:LE:32` projects) |
+| `86331656_ghidra/` | VIP_APP project, V850 approximation (current projects use `RH850:LE:32`) |
 | `ghidra_protokey/` | gm_protokey + gm_protokey_recovery |
 | `ghidra_elk/` | ELK kernelflinger |
 | `ghidra_proj/DPS/` | Combined DPS toolchain (dpsvcs + dps.exe) |
@@ -130,17 +126,20 @@ Four analytical sections that restated findings owned elsewhere were replaced wi
   `FUN_000641c2`@0x64208) → see GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md, which owns the
   live-tested ELK-trigger fact.
 
-## Definitive blockers for software-only trust replacement
-- ISSI SPI replacement won't bypass AVB (`current_android_key` hardcoded in GHS — **confirmed 2026-11-20**: embedded in the GHS IPK payload, ghs_isys_a name @`0xe3ca7c`/modulus @`0xe3ca90`, byte-identical to the active vbmeta key; see [BOOT_TRUST_ANCHOR_AND_KEYS.md §6](../boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md#6-current_android_key--the-trust-anchor-embedded-in-the-ghs-image)). **UPDATED 2026-11-20:** GHS-image authentication **is** demonstrated — the GHS IPK carries an appended RSA-2048/SHA-256 signature (sig @`0xe3cc00`) over `image[0:0xe3cb98]`, and the signing OEM "OS Kernel" key is rooted in the Boot-Guard-covered SPI OBB/ELK (@`0x114000`) + CSE Key Manifest (@`0x60354`), **not** in mutable eMMC. A `ghs_isys` write that passes the recomputable Gate-1 self-integrity (§9) still fails this OBB-rooted signature — so the key/verifier **cannot** be silently altered without the OEM private key or an OBB verify-routine bug. Enforcement is **empirically demonstrated** — a one-byte sig-corrupt A/B boot test boots AAOS from stock but is rejected to fastboot when a single signature byte is flipped. What is still open is only *locating* the verify instruction (upstream/uncaptured CSE-BootGuard-OBB) —
-  see `evidence/session-logs/RESEARCH_STATE_MAP_JUN2026.md:201`.
-- All trust roots sit in BG-locked binaries (Harman/Intel/GM HSM keys required).
-- Modifying any partition triggers a downstream signature/hash check.
-- A software-only path requires either HSM key compromise or a parse-bug exploit chain
-  (volatile per-boot).
-
-## Mempalace reference
-Wing `gminfo37` contains ~22 drawers across rooms `architecture`, `security`,
-`attack-surface`, `tooling`, `references` with full project record.
+## Trust-replacement blockers (facts)
+- `current_android_key` is embedded in the GHS IPK payload (ghs_isys_a name @`0xe3ca7c`, modulus
+  @`0xe3ca90`), byte-identical to the active vbmeta key; see
+  [BOOT_TRUST_ANCHOR_AND_KEYS.md §6](../boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md#6-current_android_key--the-trust-anchor-embedded-in-the-ghs-image).
+  An ISSI SPI replacement does not bypass AVB.
+- The GHS IPK carries an appended RSA-2048/SHA-256 signature (sig @`0xe3cc00`) over
+  `image[0:0xe3cb98]`; the signing OEM "OS Kernel" key is rooted in the Boot-Guard-covered SPI OBB/ELK
+  (@`0x114000`) + CSE Key Manifest (@`0x60354`), not in mutable eMMC. A `ghs_isys` write passing the
+  recomputable Gate-1 self-integrity (§9) still fails this OBB-rooted signature.
+- Enforcement empirically demonstrated: a one-byte signature-corrupt A/B boot test boots AAOS from
+  stock but is rejected to fastboot when a signature byte is flipped
+  (`evidence/session-logs/RESEARCH_STATE_MAP_JUN2026.md`).
+- Trust roots sit in Boot-Guard-locked binaries (Harman/Intel/GM HSM keys required). Modifying any
+  partition triggers a downstream signature/hash check.
 
 ---
 
@@ -164,8 +163,10 @@ Location: ~/Downloads/github/
 
 ---
 
+## Unverified
+- Location of the OBB-rooted GHS signature-verify instruction — needs: CSE/Boot-Guard-OBB trace
+  (upstream/uncaptured).
+
 **Related:** GM_INFO37_BOOT_CHAIN_ANALYSIS.md, `../../platform/vip_ipc_ghs.md`,
 EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md, `../../platform/security.md`,
 GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md.
-
-Last updated: 2026-09-10

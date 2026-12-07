@@ -36,9 +36,15 @@ REAL_BENCH_CAN = str(Path(cal_mod.__file__).resolve().parents[3] / "tools" / "be
 class FakeState:
     def __init__(self):
         self.updates = []
+        self.data = {}
+
+    def set(self, section, value):
+        self.updates.append((section, dict(value)))
+        self.data[section] = dict(value)
 
     def update(self, section, **kw):
         self.updates.append((section, kw))
+        self.data[section] = {**self.data.get(section, {}), **kw}
 
 
 class FakeManager:
@@ -558,10 +564,12 @@ class DaemonGateTests(unittest.TestCase):
                 return preview or {"ok": True, "genuine": True, "write_path": "genuine",
                                    "slots": ["02"], "modified_slots": [], "note": "ok"}
 
-            async def write(self, package_dir, slots=None, container=None):
+            async def write(self, package_dir, slots=None, container=None, on_progress=None):
                 calls["write_dir"] = package_dir
                 calls["write_slots"] = slots
                 calls["write_container"] = container
+                if on_progress is not None:
+                    on_progress({"total": 1, "done": 1, "current": None, "slots": {}})
                 return write_result or {"ok": True, "destructive": True, "write_path": "genuine"}
 
         async def fake_deenergize():
@@ -678,10 +686,23 @@ class DaemonGateTests(unittest.TestCase):
         self.assertFalse(out["recovery"]["ok"])
         self.assertIn("NOT recovered", out["recovery_note"])
 
-    def test_confirm_token_accepts_string(self):
-        d, _ = self._daemon(energized=True, write_result={"ok": False})
+    def test_confirm_token_must_match_preview_digest(self):
+        # A token is a confirm bypass bound to cal.preview's digest, not a free pass: a mismatched
+        # (e.g. stale, or copy-pasted from a different package) token is refused for "confirm" ...
+        d, calls = self._daemon(energized=True, write_result={"ok": False})
         out = run(daemon_mod.Daemon._cal_write(d, {"token": "abc", "package_dir": "/pkg"}))
-        self.assertNotEqual(out.get("requires"), "confirm")   # token accepted past the confirm gate
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["requires"], "confirm")
+        self.assertNotIn("write_dir", calls)          # ... and the write never runs
+        # ... while a token that DOES equal the digest cal.preview just reported is accepted.
+        d2, calls2 = self._daemon(
+            energized=True,
+            preview={"ok": True, "genuine": True, "write_path": "genuine", "slots": ["02"],
+                    "modified_slots": [], "note": "ok", "digest": "sha-of-pkg"},
+            write_result={"ok": False})
+        out2 = run(daemon_mod.Daemon._cal_write(d2, {"token": "sha-of-pkg", "package_dir": "/pkg"}))
+        self.assertNotEqual(out2.get("requires"), "confirm")
+        self.assertIn("write_dir", calls2)            # token accepted past the confirm gate
 
     def test_single_file_threads_container_through_gate(self):
         d, calls = self._daemon(energized=True,
@@ -997,6 +1018,326 @@ class DaemonFactoryResetGateTests(unittest.TestCase):
         self.assertEqual(calls["factory_test_iface"], "can0")
         self.assertNotIn("recovery", calls)                # no recovery for the dry run
 
+
+
+class WriteProgressTests(unittest.TestCase):
+    """write(on_progress=...): the @@calprog stream drives a live per-slot map, and the --json-out
+    result overrides it after exit (the final authority)."""
+
+    def _cal(self, lines, result, ok=True):
+        cal = CalCoordinator(FakeState(), manager=FakeManager())
+        cal._classify = lambda package_dir, only=None: {
+            "ok": True, "genuine": True, "slots": ["02", "03", "04"], "modified_slots": [],
+            "members": [], "write_path": cal_mod.GENUINE_PATH, "package_dir": package_dir,
+            "exists": True, "error": None}
+
+        async def fake_run_tool(mode, *, iface, package_dir, timeout, modified=False, slots=None,
+                                on_line=None):
+            for ln in lines:
+                on_line(ln)
+            return {"ok": ok, "result": result, "argv": [], "error": None if ok else "rc 1",
+                    "stderr": None, "rc": 0 if ok else 1, "leased": True}
+
+        cal._run_tool = fake_run_tool
+        return cal
+
+    @staticmethod
+    def _ev(ev, **kw):
+        return "@@calprog " + json.dumps({"ev": ev, **kw})
+
+    def test_stream_then_json_authority(self):
+        lines = [
+            "noise line, not progress",
+            self._ev("slot_fail", slot="04", file=None, attempt=0, error="no container"),
+            self._ev("session_open", slots=["02", "03"], total=2),
+            self._ev("slot_start", slot="02", file="a.bin", attempt=1, retries=1),
+            self._ev("slot_ok", slot="02", file="a.bin", attempts=1),
+            self._ev("slot_start", slot="03", file="b.bin", attempt=1, retries=1),
+            "@@calprog {not json",
+            self._ev("slot_fail", slot="03", file="b.bin", attempt=1, error="NRC 72",
+                     pec_at_failure="62f0f1aa", final=True),
+            self._ev("session_close"),
+        ]
+        result = {"ok": False, "results": [
+            {"ok": False, "slot": "04", "error": "no container with this header slot in package"},
+            {"ok": True, "slot": "02", "attempts": 1},
+            {"ok": False, "slot": "03", "error": "NRC 72", "pec_at_failure": "62f0f1aa"}]}
+        cal = self._cal(lines, result, ok=False)
+        snaps = []
+        out = run(cal.write("/pkg", on_progress=snaps.append))
+        live = snaps[-2]                                   # last stream-derived snapshot
+        self.assertEqual(live["slots"], {"04": "failed", "02": "ok", "03": "failed"})
+        self.assertEqual(live["total"], 3)                 # missing slot still counts
+        self.assertEqual(live["done"], 3)                  # final failures count as finished
+        self.assertIn("PEC 62f0f1aa", live["slot_errors"]["03"])
+        final = out["progress"]
+        self.assertEqual(final["slots"], {"04": "failed", "02": "ok", "03": "failed"})
+        self.assertIsNone(final["current"])
+        # every snapshot is a defensive copy, not the live dict
+        self.assertIsNot(snaps[0]["slots"], snaps[-1]["slots"])
+
+    def test_json_overrides_stream_and_marks_unconfirmed(self):
+        # stream says 02 is still writing and 03 pending; the run failed (e.g. replay died) and the
+        # result is wrapped under write_result -> both must end failed, never "writing".
+        lines = [self._ev("session_open", slots=["02", "03"], total=2),
+                 self._ev("slot_start", slot="02", file="a.bin", attempt=1, retries=1)]
+        result = {"ok": False, "error": "replay failed: X",
+                  "write_result": {"ok": True, "results": [{"ok": True, "slot": "02"}]}}
+        cal = self._cal(lines, result, ok=False)
+        out = run(cal.write("/pkg", on_progress=lambda p: None))
+        self.assertEqual(out["progress"]["slots"], {"02": "ok", "03": "failed"})
+        self.assertIn("not confirmed", out["progress"]["slot_errors"]["03"])
+
+    def test_raising_progress_callback_does_not_break_write(self):
+        lines = [self._ev("session_open", slots=["02"], total=1),
+                 self._ev("slot_ok", slot="02", file="a.bin", attempts=1)]
+        cal = self._cal(lines, {"ok": True, "results": [{"ok": True, "slot": "02"}]})
+
+        def boom(_p):
+            raise RuntimeError("ui bug")
+
+        out = run(cal.write("/pkg", on_progress=boom))
+        self.assertTrue(out["ok"])
+
+
+class ExecToolStreamingTests(unittest.TestCase):
+    """_exec_tool against a REAL child python process (no CAN): lines arrive while it runs, a
+    raising callback cannot stall the drain, an over-long line is survived, and a timeout or an
+    external cancellation kills the child."""
+
+    def setUp(self):
+        self.cal = CalCoordinator(FakeState(), manager=FakeManager())
+        self.tmp = tempfile.mkdtemp(prefix="pibench_exec_test_")
+        self.out = str(Path(self.tmp) / "out.json")
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _argv(self, body):
+        return [os.sys.executable, "-c", body]
+
+    def test_streams_lines_and_reads_json_result(self):
+        body = ("import json,sys,time\n"
+                "print('@@calprog '+json.dumps({'ev':'session_open','slots':['02'],'total':1}))\n"
+                "print('x'*(3<<20))\n"                  # longer than the 1 MiB stream limit
+                "print('@@calprog '+json.dumps({'ev':'session_close'}))\n"
+                "sys.stderr.write('err text')\n"
+                f"open({self.out!r},'w').write(json.dumps({{'ok': True}}))\n")
+        seen = []
+
+        def on_line(line):
+            seen.append(line[:40])
+            if len(seen) == 1:
+                raise ValueError("parser bug")         # must not stall the drain
+
+        r = run(self.cal._exec_tool(self._argv(body), self.tmp, dict(os.environ), 20.0, self.out,
+                                    on_line=on_line))
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["result"], {"ok": True})
+        self.assertIn("err text", r["stderr"])
+        self.assertTrue(any(s.startswith("@@calprog") and "session_close" in s for s in seen))
+
+    def test_timeout_kills_child(self):
+        body = "import time\nprint('start', flush=True)\ntime.sleep(60)\n"
+        import time as _t
+        start = _t.monotonic()
+        r = run(self.cal._exec_tool(self._argv(body), self.tmp, dict(os.environ), 1.0, self.out))
+        self.assertFalse(r["ok"])
+        self.assertIn("timeout", r["error"])
+        self.assertLess(_t.monotonic() - start, 10)
+
+    def test_external_cancel_kills_child(self):
+        pidfile = str(Path(self.tmp) / "pid")
+        body = (f"import os,time\nopen({pidfile!r},'w').write(str(os.getpid()))\n"
+                "print('up', flush=True)\ntime.sleep(60)\n")
+
+        async def go():
+            started = asyncio.Event()
+            task = asyncio.ensure_future(self.cal._exec_tool(
+                self._argv(body), self.tmp, dict(os.environ), 60.0, self.out,
+                on_line=lambda _l: started.set()))
+            await asyncio.wait_for(started.wait(), 10)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        run(go())
+        pid = int(Path(pidfile).read_text())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)                             # the child is gone (killed + reaped)
+
+
+class DaemonPrepareAndGuardTests(unittest.TestCase):
+    """cal.write prepare=true / token binding / in-flight guard / cal_write state lifecycle."""
+
+    DIGEST = "d" * 64
+
+    def _daemon(self, *, energized, responding=True, energize_ok=True, responds_after_energize=True,
+                preview=None, write_result=None, genuine=True):
+        calls = {"order": []}
+        st = {"energized": energized, "responding": responding}
+        pv = preview or {"ok": True, "genuine": genuine,
+                         "write_path": "genuine" if genuine else cal_mod.MODIFIED_PATH,
+                         "slots": ["02"], "modified_slots": [] if genuine else ["02"],
+                         "members": [{"slot": "02", "file": "87863250.bin", "present": True}],
+                         "note": "n", "digest": self.DIGEST}
+
+        class FakeCal:
+            async def preview(self, package_dir, slots=None, container=None):
+                calls["order"].append("preview")
+                return dict(pv)
+
+            async def write(self, package_dir, slots=None, container=None, on_progress=None):
+                calls["order"].append("write")
+                if on_progress:
+                    on_progress({"total": 1, "done": 0, "current": {"slot": "02"},
+                                 "slots": {"02": "writing"}, "slot_errors": {}, "attempts": {}})
+                    on_progress({"total": 1, "done": 1, "current": None,
+                                 "slots": {"02": "ok"}, "slot_errors": {}, "attempts": {}})
+                return dict(write_result or {"ok": True, "destructive": True})
+
+        async def energize(**kw):
+            calls["order"].append(("energize", kw))
+            if energize_ok:
+                st["energized"] = True
+                st["responding"] = responds_after_energize
+                return {"ok": True, "via": "woke"}
+            return {"ok": False, "error": "no profile"}
+
+        state = FakeState()
+
+        async def recovery(trigger):
+            calls["order"].append("recovery")
+            calls["phase_during_recovery"] = state.data["cal_write"]["phase"]
+            return {"ok": True, "final": "recovered on the first attempt"}
+
+        d = SimpleNamespace(
+            args=SimpleNamespace(iface="can0"), state=state, coordinators={"cal": FakeCal()},
+            manager=SimpleNamespace(radio_responding=lambda *a, **k: st["responding"]),
+            lifecycle=None, _vip_reset_recovery=recovery, _destructive_lock=None)
+
+        class LC:   # energized is live: flips when the fake energize succeeds
+            energized = property(lambda self_: st["energized"])
+
+            async def energize(self_, **kw):
+                return await energize(**kw)
+
+        d.lifecycle = LC()
+        return d, calls, state
+
+    def test_prepare_energizes_then_writes(self):
+        d, calls, state = self._daemon(energized=False, responding=False)
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "prepare": True,
+                                                   "package_dir": "/pkg"}))
+        self.assertTrue(out["ok"])
+        kinds = [c if isinstance(c, str) else c[0] for c in calls["order"]]
+        self.assertEqual(kinds, ["preview", "energize", "preview", "write"])
+        self.assertEqual(calls["order"][1][1], {"wake": True})   # plain energize, no force_wake
+        self.assertEqual(out["prepared"][0]["via"], "woke")
+        self.assertEqual(state.data["cal_write"]["phase"], "done")
+        self.assertEqual(state.data["cal_write"]["files"], {"02": "87863250.bin"})
+        self.assertIsNone(d._destructive_lock)
+
+    def test_without_prepare_never_energizes(self):
+        d, calls, state = self._daemon(energized=False)
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "package_dir": "/pkg"}))
+        self.assertEqual(out["requires"], "energized")
+        self.assertEqual(calls["order"], [])               # no preview, no energize, no write
+        self.assertEqual(state.data["cal_write"]["phase"], "refused")
+
+    def test_prepare_failed_energize_refuses_at_normal_gate_without_waiting(self):
+        d, calls, _ = self._daemon(energized=False, responding=False, energize_ok=False)
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "prepare": True,
+                                                   "package_dir": "/pkg"}))
+        self.assertEqual(out["requires"], "energized")
+        self.assertNotIn("write", calls["order"])
+        self.assertEqual([p["step"] for p in out["prepared"]], ["energize"])  # no radio wait
+
+    def test_prepare_radio_never_answers_refuses(self):
+        orig = daemon_mod.PREPARE_RADIO_WAIT_S
+        daemon_mod.PREPARE_RADIO_WAIT_S = 0.6
+        try:
+            d, calls, _ = self._daemon(energized=True, responding=False)
+            out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "prepare": True,
+                                                       "package_dir": "/pkg"}))
+        finally:
+            daemon_mod.PREPARE_RADIO_WAIT_S = orig
+        self.assertEqual(out["requires"], "radio-responding")
+        self.assertNotIn("write", calls["order"])
+        self.assertFalse(out["prepared"][-1]["ok"])
+
+    def test_prepare_with_unloadable_package_refuses_before_waking(self):
+        d, calls, _ = self._daemon(energized=False, preview={"ok": False, "error": "nope"})
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "prepare": True,
+                                                   "package_dir": "/bad"}))
+        self.assertEqual(out["requires"], "package")
+        self.assertEqual(calls["order"], ["preview"])       # never energized
+
+    def test_mismatched_token_refuses_before_waking(self):
+        d, calls, _ = self._daemon(energized=False)
+        out = run(daemon_mod.Daemon._cal_write(d, {"token": "stale", "prepare": True,
+                                                   "package_dir": "/pkg"}))
+        self.assertEqual(out["requires"], "confirm")
+        self.assertEqual(calls["order"], ["preview"])       # never energized
+
+    def test_matching_token_with_prepare_writes(self):
+        d, calls, _ = self._daemon(energized=False, responding=False)
+        out = run(daemon_mod.Daemon._cal_write(d, {"token": self.DIGEST, "prepare": True,
+                                                   "package_dir": "/pkg"}))
+        self.assertTrue(out["ok"])
+        self.assertIn("write", calls["order"])
+
+    def test_busy_guard_refuses_second_op_and_leaves_state(self):
+        d, calls, state = self._daemon(energized=True)
+        d._destructive_lock = "cal.write:abc"
+        state.data["cal_write"] = {"run_id": "abc", "phase": "writing"}
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "package_dir": "/pkg"}))
+        self.assertTrue(out["busy"])
+        self.assertEqual(calls["order"], [])
+        self.assertEqual(state.data["cal_write"], {"run_id": "abc", "phase": "writing"})
+        self.assertEqual(d._destructive_lock, "cal.write:abc")   # not cleared by the refusal
+
+    def test_modified_done_only_after_recovery(self):
+        d, calls, state = self._daemon(energized=True, genuine=False)
+        out = run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "package_dir": "/pkg"}))
+        self.assertTrue(out["ok"])
+        self.assertEqual(calls["order"][-1], "recovery")
+        self.assertEqual(calls["phase_during_recovery"], "recovering")
+        self.assertEqual(state.data["cal_write"]["phase"], "done")
+        self.assertTrue(state.data["cal_write"]["recovery"]["ok"])
+
+    def test_exception_marks_failed_and_releases_lock(self):
+        d, _, state = self._daemon(energized=True)
+
+        async def boom(*a, **k):
+            raise RuntimeError("subprocess seam exploded")
+
+        d.coordinators["cal"].write = boom
+        with self.assertRaises(RuntimeError):
+            run(daemon_mod.Daemon._cal_write(d, {"confirm": True, "package_dir": "/pkg"}))
+        self.assertEqual(state.data["cal_write"]["phase"], "failed")
+        self.assertIn("exploded", state.data["cal_write"]["error"])
+        self.assertIsNone(d._destructive_lock)
+
+
+class StateStoreLatestWinsTests(unittest.TestCase):
+    def test_full_queue_keeps_newest(self):
+        from pibench.core.state import StateStore
+
+        async def go():
+            s = StateStore()
+            q = s.subscribe()
+            for i in range(200):
+                s.update("cal_write", n=i)
+            items = []
+            while not q.empty():
+                items.append(q.get_nowait())
+            return items
+
+        items = run(go())
+        self.assertLessEqual(len(items), 64)
+        self.assertEqual(items[-1]["cal_write"]["n"], 199)
 
 if __name__ == "__main__":
     unittest.main()

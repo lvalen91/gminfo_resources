@@ -2,14 +2,18 @@
 
 Custom source for the owner's bench RAM-boot Linux image used to drive the display/GPU and
 probe the VIP/ABL/GHS boot chain directly on the bench Harman Info 3.7 unit (see
-[y175-ghs-loader-model work](../GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) and the Y175 custom-loader
-findings for context). Pulled from the build workstation (`macpro`) on 2026-11-23.
+[GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md](../GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) for the boot-chain
+context).
 
 **Scope — only the custom/project code, not the base kernel.** The actual build also pulls and
-extracts pristine Linux kernel source (4.19.283, 7.3.5) and BusyBox 1.37.0 tarballs; that vanilla
-upstream source is intentionally **not** checked in here — it's freely available from
-kernel.org / busybox.net at the versions pinned in the scripts below. Build artifacts, boot
-images, firmware blobs, and raw research dumps from the same workstation are likewise excluded.
+extracts Linux kernel source (version strings `4.19.283` and `7.3.5`) and a BusyBox 1.37.0 tarball;
+that source is **not** checked in here. `4.19.283` is a kernel.org 4.19 LTS point release and
+BusyBox 1.37.0 is from busybox.net. `linux-7.3.5.tar.xz` is the kernel.org 7.3.5 stable release:
+its archive SHA-256 `8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990` matches the
+`linux-7.3.5.tar.xz` entry in `https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc`
+(fetched 2026-12-06; PGP signature on that file not verified). The build scripts carry no fetch URL
+(`stable735/build-kernel.sh`: `cd "$root/linux-7.3.5"`). Build artifacts, boot images, firmware blobs, and raw research dumps from the same
+workstation are excluded.
 
 ## Layout
 
@@ -32,9 +36,17 @@ images, firmware blobs, and raw research dumps from the same workstation are lik
 - `slim-loader/` — the custom IAS/`ipk.` loader shim and tooling built to test direct GHS-slot
   boot control: `boot.S`/`boot_min.S` + `linker.ld` (the shim itself, 64-bit long-mode entry per
   the loader-handoff finding), `pack_ipk.py` (ELF → `ipk.` container packer, CRC32C header/body),
-  `verify_ipk.py` (replays the ABL loader's acceptance gates). See the Y175 memory notes for the
-  milestone history (control-transfer proven, GHS RSA-2048/SHA-256 signature enforcement
-  confirmed by controlled A/B experiment).
+  `verify_ipk.py` (replays the ABL loader's acceptance gates). The GHS image carries an appended
+  RSA-2048/SHA-256 signature whose cryptographic validity is verified
+  ([BOOT_TRUST_ANCHOR_AND_KEYS.md §8](../BOOT_TRUST_ANCHOR_AND_KEYS.md)); runtime enforcement by the
+  controlled A/B boot experiment is unverified (see Unverified).
 - `stable735/`, `upstream/` — the per-kernel-version build driver scripts and init variants for
   the two kernel lines tested (Linux 7.3.5 "stable735" and Linux 4.19.283 "upstream"); the
   matching kernel source trees themselves are not included (see Scope above).
+
+## Unverified
+
+- Runtime enforcement of the GHS RSA-2048/SHA-256 signature via the controlled A/B boot experiment
+  (`slim-loader/`) — needs: preserved `runA`/`runB` USB-enum/ioreg captures or a cold-boot UART of a
+  flipped-signature-byte GHS flash (ledger D2a-008). Signature cryptographic validity itself is
+  verified (BOOT_TRUST §8).

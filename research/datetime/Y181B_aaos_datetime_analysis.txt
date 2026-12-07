@@ -16,8 +16,8 @@ verifies a calibrated UTC source, corrects Android time, and writes trusted
 time back to the VIP. Several components can therefore change wall time after
 boot. The calibrated source in the packaged database is ExternalOnStarGPS.
 
-Android's service named network_time_update_service has a particularly
-important GM modification. It can write the wall clock directly, but its
+Android's service named network_time_update_service has a GM
+modification. It can write the wall clock directly, but its
 trusted-time factory returns GMTrustedTime. That object reads GM's TimeofDay
 Binder service even when given a Network. An available default network can
 trigger a refresh without supplying the time. Wi-Fi connectivity alone does
@@ -383,3 +383,8 @@ observed boot sequence, VIP-side implementation, upstream ECU bus capture,
 active customer calibration, or per-user state. In particular it cannot
 identify which writer last set a particular radio, prove a T1/UDS origin for
 vehicle UTC, or identify the physical connection of rtc0 to the remote RTC.
+
+Unverified: behavioral/timing claims (TimeVerifier 120000 ms interval, settimeofday
+paths, GMTrustedTime factory) are read from static code structure; the source artifacts
+are SHA-256-authentic but these behaviors were not re-derived by disassembly of rtcd /
+libpal_tod.so / CriticalWKSApp (services.jar DEX) — needs: targeted disasm.

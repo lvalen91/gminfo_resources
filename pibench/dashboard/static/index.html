@@ -113,14 +113,24 @@
     <button data-call="POST /api/cal/preview" data-body="calTarget" data-out="cal-out">preview (no bus)</button>
     <button data-call="POST /api/cal/test" data-out="cal-out">test 613/614 link</button>
     <button data-call="POST /api/cal/verify" data-body="calTarget" data-out="cal-out">verify F182</button>
+    <span class="hint">F182 = header part/alpha/version only, not the override values</span>
   </div>
   <div class="row danger-row">
-    <span class="danger-wrap" data-label="persistent calibration flash write">
-      <button class="danger" data-call="POST /api/cal/write" data-body="calTarget" data-out="cal-out">CAL WRITE</button>
+    <span class="danger-wrap" data-label="persistent calibration flash write: previews first, then asks again">
+      <button class="danger" id="cal-write-btn">CAL WRITE ...</button>
     </span>
     <span class="danger-wrap" data-label="clears ALL 14 calibration slots (RID 0249)">
       <button class="danger" data-call="POST /api/cal/erase" data-out="cal-out">CAL ERASE</button>
     </span>
+  </div>
+  <div id="cal-confirm" class="cal-confirm" hidden></div>
+  <div id="cal-run" class="cal-run" hidden>
+    <div class="cal-head"><span id="cal-phase" class="cal-phase"></span>
+      <span id="cal-live" class="small"></span></div>
+    <div class="bar" role="progressbar" aria-valuemin="0" id="cal-bar"><div id="cal-bar-fill"></div>
+      <span id="cal-bar-text"></span></div>
+    <table class="tbl" id="cal-slots-tbl"></table>
+    <div id="cal-verdict" class="cal-verdict"></div>
   </div>
   <pre id="cal-out" class="out"></pre>
 </section>

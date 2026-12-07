@@ -4,7 +4,7 @@
 You are an offensive-security research strategist supporting AUTHORIZED
 vulnerability research. The operator owns the target hardware (GM Info 3.7
 infotainment unit, 2024 Silverado ICE, Intel Atom x7-A3960, GHS INTEGRITY
-hypervisor) and has physical bench access: ADB shell (uid=2000, via SBI EEPROM
+hypervisor) and has physical bench access: ADB shell (uid=2000, via MEC EEPROM
 bypass), the board itself, EEPROM read/write via XGecu programmer, and network
 access to the vehicle's T1/Ethernet segment. Goal: identify and confirm
 security findings for eventual coordinated disclosure to GM, historically
@@ -75,7 +75,7 @@ output that a skeptical provenance audit caught overclaiming in places. OBEY:
   `CALDEF_VIP_CALIBRATION_ANALYSIS.txt`, cal-programming security access is validated by VIP firmware
   reading **PROTOKEY + EEPROM flags**. So the EEPROM the owner can already write is a **demonstrated lever
   over VIP security state** — the exact layer the calibration gate lives in.
-- `[O]` **What is NOT yet proven (do not overclaim):** flipping the *ADB* SBI (`0x0441/0x0A81`) is **not
+- `[O]` **What is NOT yet proven (do not overclaim):** flipping the *ADB* MEC (`0x0441/0x0A81`) is **not
   shown** to also open the *calibration* `$27` gate — they share a subsystem and an anchor, not a proven
   single flag. The open, testable question is whether a **different** EEPROM flag governs the diagnostic/
   calibration security level the way `0x0440` governs ADB. The undocumented-flag candidates already
@@ -83,11 +83,11 @@ output that a skeptical provenance audit caught overclaiming in places. OBEY:
   - `0x04A0` (17 refs) / `0x04C0` (11 refs) — near `[IPC_S]` (VIP↔SoC secure IPC) strings.
   - `0x0A40` (28 refs), `0x0BE0` (24 refs) — feature-flag region.
   - (`0x0A00`/`0x0B00` are structure **base** addresses — do **not** poke.)
-- `[O]` **In-band EEPROM access is plausible but unconfirmed:** `/dev/i2c-0` and `/dev/i2c-1` are
-  **world-readable/writable** (`crw-rw-rw-`, `raw/i2c_devices.txt`). If either bus reaches the M24C64, an
-  ADB shell (obtained via the SBI flip) could read/write the EEPROM **without a hardware programmer** and
-  iterate the candidate-flag test above — subject to SELinux. Which bus maps to the EEPROM is the
-  outstanding item. If proven, the loop becomes: physical SBI flip once → ADB → in-band I²C to probe
+- `[O]` **In-band direct-bus EEPROM access is not a confirmed path:** `/dev/i2c-0` and `/dev/i2c-1` are
+  **world-readable/writable** (`crw-rw-rw-`, `raw/i2c_devices.txt`), but the M24C64 is read/written by the
+  RH850 VIP only and Android requests EEPROM content from the VIP (owner-observed); no guest bus is shown
+  to reach the chip. The physical slave population of these guest nodes is unknown (no `i2cdetect`/`0x50`
+  probe artifact). If a guest bus were ever shown to reach the M24C64, the loop would become: physical MEC flip once → ADB → in-band I²C to probe
   whether a cal/diag security flag exists → if so, a `$27`-free calibration write from software.
 
 **Net:** the `$27` wall on the calibration write is not a dead end for *this* owner the way it is for a
@@ -144,8 +144,9 @@ expecting window-bounds changes.
 1. `[O]` **Is the `*.calovride` OVERRIDE_BACKDOOR compiled into this release?** Analyze
    `scratchpad/diagx/bin__calserviced` `main()` path. If live, it's the `$27`-free cal-write route
    (contingent on a `vendor_cald` foothold).
-2. `[O]` **Which I²C bus reaches the M24C64?** If `/dev/i2c-0`/`i2c-1` (world-writable) map to it, in-band
-   software EEPROM R/W is possible from the SBI-enabled ADB shell — no programmer needed.
+2. `[O]` **What does guest `/dev/i2c-0`/`i2c-1` physically connect to?** Slave population unknown. The
+   M24C64 is VIP-mastered (owner-observed; Android requests EEPROM content from the VIP), so in-band
+   software EEPROM R/W from a guest bus is not an established path.
 3. `[O]` **Does an EEPROM flag govern the calibration/diag `$27` gate** the way `0x0440` governs ADB? Probe
    candidates `0x04A0`, `0x04C0`, `0x0A40`, `0x0BE0` (one at a time, backup first). This is the crux for a
    software-only `SCREEN_RESOLUTION` write.
@@ -204,7 +205,7 @@ accepted sequence. Use tester F4, target 0x0084 and the eight-byte `>HHI`
 header; the old `>HHIH` example incorrectly inserted two extra bytes.
 Extended session `10 03`, seed request `27 01` (31 all-FF bytes), and
 `27 02` plus 12 zero bytes returned `67 02`. Default session was restored.
-See the [owning diagnostic sequence](../../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14). No arbitrary-key,
+See the [owning diagnostic sequence](../../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess). No arbitrary-key,
 calibration-write, Android-root or GHS-shell result follows from this grant.
 
 ---

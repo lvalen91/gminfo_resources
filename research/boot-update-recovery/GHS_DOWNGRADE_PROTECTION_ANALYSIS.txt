@@ -1,156 +1,76 @@
 ================================================================================
 GHS INTEGRITY DOWNGRADE PROTECTION ANALYSIS
 ================================================================================
-Original: GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt (2024-12-30, layered edits through
-2026-11-12). This pass folds in the downgrade-test narrative and root-cause
-diagrams from the retired UPDATE_PROCESS_ANALYSIS.txt §6 (deduped, one copy) and
-reconciles/relocates stacked dated corrections per the reorg rules.
-
 SCOPE: the Y181->Y177 (and Y181->Y175) USB downgrade-block mechanism — the GHS
 rollback counter in misc/vda9 vs vbmeta.rollback_index, the GHS binary/version
-strings and partition layout that evidence it, OEM RSA public-key extraction and
-why private-key/signing-key extraction is infeasible, and the W213E/W231E
-hardware-identity note.
+strings and partition layout that evidence it, OEM RSA public-key extraction, and
+the W213E/W231E hardware-identity note.
 
-NOT HERE (pointer only, do not restate):
-- Live ELK entry, boot-mode/privilege-boundary mechanics, the SBI->MEC->ADB-cert
-  bypass chain, A/B+BCB+trigger-file mechanics, and the reboot/USB-trigger-file
-  table -> GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md ("GBUR"), the canonical boot/
-  update/recovery/ELK owner. GBUR §0.1 (binary provenance/arch), §2.3.6-2.3.7
-  (MEC table, ADB-cert chain), §3.1/§3.3/§3.4 (A/B slot mgmt, OTA handling, AVB
-  error handling), §4.1-4.7 (trigger-file mechanisms) own that content; this doc
-  only cites what's needed to source the rollback-counter finding.
-- AVB/vbmeta parser-level RE (TOCTOU/overflow guard functions, `.vmm1` bitness
-  dispute) -> VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md ("VPF").
-- GHS hypervisor architecture (PCI/task/IPC maps, `.boottable`, SELinux labels)
-  -> GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md ("GIC").
-- Byte-offset map of the SOC_HOSTOS (85098662) GHS monolith -> GHS_FILE_MAP_85098662.md
-  ("GFM"); this doc cites specific offsets but does not restate the table.
-- Seed/key/CMAC and module-signing trust chain -> GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md
-  ("GSK"); this doc's §8 (signing-key extraction) is scoped to the GHS/vbmeta/CSE
-  boot-verification key, not the UDS SecurityAccess exchange GSK owns.
-- Raw manifest/gmext module-signing and per-module downgrade-risk routing ->
-  `platform/ota_programming_roles.md` and `platform/ota_update_stack.md`.
+NOT HERE (pointer only):
+- Live ELK entry, boot-mode/privilege boundaries, SBI->MEC->ADB-cert chain,
+  A/B+BCB+trigger-file mechanics, reboot/USB-trigger-file table ->
+  GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md (GBUR): §0.1, §2.3.6-2.3.7, §3.1/§3.3/§3.4,
+  §4.1-4.7.
+- AVB/vbmeta parser-level RE (TOCTOU/overflow guards, `.vmm1` bitness) -> VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md (VPF).
+- GHS hypervisor architecture -> GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md (GIC).
+- Byte-offset map of SOC_HOSTOS (85098662) -> GHS_FILE_MAP_85098662.md (GFM).
+- Seed/key/CMAC and module-signing trust chain -> GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md (GSK).
+- Raw manifest/gmext module-signing, per-module downgrade-risk routing ->
+  platform/ota_programming_roles.md, platform/ota_update_stack.md.
 
-Evidence tags: [C] confirmed live/field-observed, [V] verified (static artifact),
-[FW]/[S] static firmware, [inferred] reasoned from evidence but not disassembled/
-proven, [U] unverified, [X] external. Dated per-claim tags override surrounding
-prose.
+Evidence tags: [C] field-observed, [V] verified static artifact, [FW]/[S] static
+firmware, [inferred] reasoned not disassembled, [X] external.
 
 Related: GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md, GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md,
 GHS_FILE_MAP_85098662.md, VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md,
 GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md, BOOT_CHAIN_ANALYSIS.txt,
-VIP_CONTROL_ANALYSIS.txt, PROVENANCE_AUDIT_AUG2026.md (#19),
-`platform/ota_update_stack.md`, `platform/ota_programming_roles.md`,
-`platform/boot_chain.md`, `platform/security.md`.
+VIP_CONTROL_ANALYSIS.txt, platform/ota_update_stack.md,
+platform/ota_programming_roles.md, platform/boot_chain.md, platform/security.md.
 
 ================================================================================
-1. EXECUTIVE SUMMARY
+1. SUMMARY
 ================================================================================
+Downgrade attempt Y181 -> Y177 and Y181 -> Y175: BLOCKED, both directions. [C]
+field-observed, repeated bench testing, own unit (§2.2).
 
-DOWNGRADE ATTEMPT: Y181 -> Y177 (and, per the 2026-08-25 addendum, Y181 -> Y175)
-RESULT: BLOCKED, both directions. [C] field-observed, repeated bench testing,
-own unit (2026-08-17 re-test, §2.2 below).
-
-WHAT IS CONFIRMED: a lower-version USB update package is rejected and the
-active Y181 slot is left unmodified. Same-version reinstall and upgrades both
-succeed, which isolates the block to a version/rollback-index check rather than
-a signature, packaging, or USB-media problem (§2.2).
-
-WHAT IS NOT CONFIRMED, AND CONTESTED WITHIN THIS DOC'S OWN HISTORY: exactly
-*where* the rejection happens and by what mechanism. The original 2024-12-30
-account (§2.1) describes a full partition write to the inactive slot followed
-by a post-write GHS boot-time AVB/rollback-verification revert. The 2026-08-17
-owner re-test (§2.2) instead observed a version-gated rejection that, on normal
-boot, never even prompts, and in recovery mode fails early (progress bar starts,
-then "update not supported / invalid") — consistent with an early reject at
-update/write time rather than a full write-then-revert. This document's own
-Conclusions (§9, formerly "11.1 CONFIRMED FINDINGS") never reconciled the two
-models and continued to assert the original post-write-verification account
-after the re-test contradicted it. This is carried as Open Conflict #1 below
-(= consolidation-plan Open Conflicts item 8) rather than silently resolved.
-
-The manifest's "version check disabled" flag only affects `gm_update_engine`'s
-write phase (Android side); it does not disable whatever check performs the
-actual rejection — GHS boot-time AVB/rollback verification under the original
-model, or an earlier version-gate under the re-test's model (§3, §6.1).
+A lower-version USB package is rejected and the active Y181 slot is left
+unmodified. Same-version reinstall and upgrade both succeed, isolating the block
+to a version/rollback-index check (not a signature, packaging, or USB-media
+problem, §2.2). Where the rejection occurs (early version-gate vs boot-time
+GHS AVB/rollback verification) is an Open Conflict (#1); the manifest "version
+check disabled" flag affects only `gm_update_engine`'s write phase.
 
 ================================================================================
 2. OBSERVED BEHAVIOR
 ================================================================================
 
-2.1 ORIGINAL TEST SEQUENCE (2024-12-30, archival — superseded in part by §2.2)
+2.1 OWNER BENCH RE-TEST (field observation [C])
 -------------------------------------------------------------------------------
-Test: Y181 (W231E-Y181.3.2-SIHM22B-499.3) -> Y177 (W231E-Y177.6.1-SIHM22B-499.2)
-via USB update.
-
-1. USB with Y177 package inserted; radio recognized it and prompted for "update"
-2. Update accepted by user
-3. System rebooted into recovery mode
-4. Progress bar incremented (partitions reported being written)
-5. System rebooted multiple times
-6. "Update Failed" screen displayed
-7. The gm_reboot_normal recovery trigger was used to exit the error screen
-   (encoded filename `Z21fcmVib290X25vcm1hbA==`; see GBUR §4.5 for the current,
-   corrected account of this trigger — not restated here)
-8. System booted back to UNCHANGED Y181
-
-Interpretation at the time: partitions were written to the inactive A/B slot;
-boot verification failed before the slot switch committed; A/B fallback
-reverted to the original slot, which was never modified. [inferred] — this
-write-then-revert read is the part §2.2's re-test calls into question.
-
-2.2 OWNER BENCH RE-TEST (2026-08-17) — refines/contradicts §2.1
--------------------------------------------------------------------------------
-Evidence class: [C] owner field observation, repeated bench testing on own unit.
-This resolves PROVENANCE_AUDIT_AUG2026.md #19's flag that the downgrade result
-had "no capture artifact": the behavior is runtime-only and direct owner
-observation is the appropriate evidence class for it.
-
-Observed matrix:
-
 | Condition                                          | Result                                                      |
 |-----------------------------------------------------|---------------------------------------------------------------|
-| Active Y181 + Y177 USB, NORMAL boot                 | NOTHING happens — no update prompt at all                    |
-| Active Y181 + Y177 USB, RECOVERY mode (blank-screen entry) | Progress bar starts as if beginning, then STOPS: "update not supported / invalid" |
-| Active Y177 + Y177 USB                              | Prompts for update, REAPPLIES same build (OK)                |
+| Active Y181 + Y177 USB, NORMAL boot                 | No update prompt                                              |
+| Active Y181 + Y177 USB, RECOVERY mode (blank-screen entry) | Progress bar starts, then stops: "update not supported / invalid" |
+| Active Y177 + Y177 USB                              | Prompts, reapplies same build (OK)                           |
 | Active Y181 + Y181 USB                              | Same-build reapply works (OK)                                |
-| Any downgrade attempt                                | Either nothing happens, or fails entirely                     |
+| Any downgrade attempt                                | Nothing happens, or fails entirely                           |
 
-Interpretation:
-- Same-build reapply succeeding in both directions isolates the failure to a
-  VERSION / ROLLBACK-INDEX check, not a signature, packaging, or USB-media
-  problem — media and package are accepted for equal-or-newer.
-- Normal boot's "nothing happens" indicates the updater declines a lower-version
-  package at manifest/version-check time, before any user prompt. Recovery mode
-  gets as far as starting the progress bar but is rejected "not supported/
-  invalid" near update start — not a full write followed by a post-write revert.
-- This REFINES §2.1 (full write to inactive slot + boot-verification revert).
-  §2.1 is kept for archival fidelity; where the two differ, §2.2 is the more
-  accurate current observation.
-- Net: the GHS/AVB anti-rollback mechanism inferred from rb_ua.conf + A/B fstab
-  + the TSS/AVB manifest strings (§3-4) is CORROBORATED as *a* blocking
-  mechanism by field behavior; which stage actually issues the rejection is
-  Open Conflict #1 below.
+Same-build reapply succeeding both directions isolates the failure to a
+version/rollback-index check. Which stage issues the rejection: Open Conflict #1.
+A 2024-12-30 observation reported a full write to the inactive slot
+followed by A/B fallback to the unmodified Y181 slot (gm_reboot_normal recovery
+trigger used to exit the error screen; trigger detail in GBUR §4.5).
 
-2.3 COMPARISON ACROSS UPDATE SCENARIOS
+2.2 COMPARISON ACROSS UPDATE SCENARIOS
 -------------------------------------------------------------------------------
-(Merges the Dec-2024 table with the identical table in retired
-UPDATE_PROCESS_ANALYSIS.txt §6.5 — one copy.)
-
 | Transition     | Result  | Notes                          |
 |----------------|---------|---------------------------------|
-| Y181 -> Y181   | SUCCESS | Same-version reinstall works    |
-| Y177 -> Y181   | SUCCESS | Upgrade works                   |
-| Y181 -> Y177   | FAILURE | Downgrade blocked                |
-| Y181 -> Y175   | FAILURE | Downgrade blocked (§5)            |
+| Y181 -> Y181   | SUCCESS | Same-version reinstall          |
+| Y177 -> Y181   | SUCCESS | Upgrade                         |
+| Y181 -> Y177   | FAILURE | Downgrade blocked               |
+| Y181 -> Y175   | FAILURE | Downgrade blocked (§5)          |
 
-2.4 PER-MODULE DOWNGRADE RISK (absorbed from retired UPDATE_PROCESS_ANALYSIS.txt §6.6)
+2.3 PER-MODULE DOWNGRADE RISK
 -------------------------------------------------------------------------------
-Unique content not present in the original GDP body; the rest of that doc's §6
-(its own §6.1-6.5, §6.7) duplicated this document's §2/§3/§4/§7 verbatim and is
-dropped (see ledger).
-
 | Component   | Downgrade Risk | Status                                   |
 |-------------|----------------|-------------------------------------------|
 | SOC_SYSTEM  | BLOCKED        | Rejected per §2/§3 mechanism              |
@@ -160,173 +80,94 @@ dropped (see ledger).
 | SOC_HOSTOS  | N/A            | Same binary (85098662) in Y177 and Y181   |
 | SOC_ABL     | N/A            | Same binary (85738845) in Y177 and Y181   |
 
-(Module-72 "SOC_ABL" vs "SOC_BOOT" live-radio naming collision is a corpus-wide
-open item routed to GM_INFO37_BOOT_CHAIN_ANALYSIS.md and
-`platform/ota_programming_roles.md`'s Open Conflicts — not this doc's to settle.)
+Module-72 "SOC_ABL" vs "SOC_BOOT" naming collision: routed to GIB and
+platform/ota_programming_roles.md Open Conflicts.
 
 ================================================================================
-3. GHS INTEGRITY AS VERIFICATION GATEKEEPER
+3. GHS INTEGRITY VERIFICATION (binary strings)
 ================================================================================
 
-3.1 TWO-PHASE MODEL (write vs verify)
+3.1 UPDATE PHASES
 -------------------------------------------------------------------------------
-As originally stated, the update mechanism is modeled as two phases:
+WRITE phase (`gm_update_engine`, Android): reads manifest from USB, writes
+partition images to the inactive A/B slot. "version check disabled" removes the
+version check in this phase only (confirmed version-blind write phase).
+VERIFY phase (GHS INTEGRITY): GHS performs AVB verification and rollback-index
+check (§3.2, §4). The stage at which rejection first takes effect is Open
+Conflict #1.
 
-PHASE 1 — WRITE (`gm_update_engine` in Android): reads the manifest from USB,
-writes raw partition images to the inactive A/B slot. "version check disabled"
-in the manifest means no version check in this phase — it is a "dumb pipe,"
-does not reject or verify based on version.
-
-PHASE 2 — VERIFY (GHS INTEGRITY, modeled as happening at boot): GHS loads
-before Android, performs AVB verification, checks the rollback index against a
-stored value, rejects boot on failure, falls back to the original slot.
-
-This two-phase separation ("write anything, GHS decides if it boots") is the
-original 2024-12-30 explanation for why "version check disabled" doesn't defeat
-the block (§6.1 original). It remains a reasonable account of the *write* phase
-(confirmed: the write phase itself is version-blind) but §2.2's re-test shows
-the *rejection* can occur before a full write-and-boot cycle, which this
-two-phase framing does not by itself explain — see Open Conflict #1.
-
-3.2 GHS PERFORMS AVB VERIFICATION (evidence: binary strings)
+3.2 GHS AVB VERIFICATION (strings, 85098662, GFM-owned byte map) [S]
 -------------------------------------------------------------------------------
-Evidence from GHS binary (85098662, GFM-owned byte map) string analysis [S]:
-
     VMM: Error: vbmeta signing key does not match known valid key
     VMM: vbmeta: image verification failed!
     VMM: %s: no signed boot partition in vbmeta.
     Android image failed verification: verity disabled?
 
-These strings establish that GHS validates vbmeta before starting the Android
-guest; they do not by themselves establish *when* in the update flow that
-validation first has an effect (see §2.2, Open Conflict #1).
+GHS validates vbmeta before starting the Android guest. The strings do not
+establish when in the update flow this first takes effect (§2.1, Open Conflict #1).
 
-3.3 GHS SLOT MANAGEMENT (evidence: binary strings)
+3.3 GHS SLOT MANAGEMENT (strings)
 -------------------------------------------------------------------------------
     GHS: Android and INTEGRITY slot mismatch.  INTEGRITY: %s Android: %s Rebooting...
     GHS: [LIFECYCLE] Android failed to boot (count=%lu)
 
-GHS maintains its own slot state and boot-failure counting; on slot mismatch or
-boot failure it initiates recovery.
+GHS maintains slot state and boot-failure counting; on slot mismatch or boot
+failure it initiates recovery.
 
 ================================================================================
 4. ROLLBACK PROTECTION MECHANISM
 ================================================================================
 
-4.1 GHS HAS AN EXPLICIT ROLLBACK CHECK (evidence: binary string)
+4.1 GHS ROLLBACK CHECK (string)
 -------------------------------------------------------------------------------
 GHS binary offset 0x00cf85ac (`.vmm1.rodata`):
-
     VMM: ERROR: rollback index is too old: %lu in image, but stored is %lu
+[S] string-level (ledger D2a-044, VERIFIED). GHS reads a rollback index from the
+vbmeta image, compares against a stored index, rejects when image < stored. The
+compare routine is not disassembled (Open Conflict #2).
 
-Confirms GHS: (1) reads a rollback index from the vbmeta image, (2) compares it
-against a STORED rollback index, (3) rejects when image index < stored index.
-[S] string-level, not disassembled — see Open Conflict #2.
-
-4.2 ROLLBACK INDEX STORAGE: MISC PARTITION — hypothesis, not disassembled
+4.2 ROLLBACK INDEX STORAGE (misc partition — [inferred])
 -------------------------------------------------------------------------------
-The stored rollback index is modeled as living in the misc partition (vda9),
-based on these strings:
-
+Storage is modeled as the misc partition (vda9), based on strings:
     VMM: ERROR: failed to read A/B metadata from 'misc'
     VMM: Warning: A/B metadata: magic number mismatch
     VMM: ERROR: A/B metadata: version on disk too new
     VMM: A/B metadata updated
     VMM: ERROR: Android boot requires misc partition
-
-Partition mapping: misc = /dev/block/vda9; holds the A/B bootloader-control
-structure; the stored rollback index is presumed to live inside it and be
-updated by GHS after a successful boot. [inferred] — the exact structure was
-never disassembled (Open Questions, §9).
+misc = /dev/block/vda9 holds the A/B bootloader-control structure. The stored
+rollback index is [inferred] to live inside it; the structure was not
+disassembled (see UNVERIFIED).
 
 4.3 VBMETA ROLLBACK_INDEX IS FLAT 0 ACROSS RELEASES
 -------------------------------------------------------------------------------
 Both Y177 and Y181 vbmeta files have rollback_index = 0 at offset 0x70:
-
     Y181 vbmeta (86331644): 0000 0000 0000 0000
     Y177 vbmeta (86283158): 0000 0000 0000 0000
-
-(Extended by the 2026-08-25 addendum to Y175 = 0 as well — §5.) This means the
-AVB `rollback_index` field does NOT encode version ordering; GHS must be
-maintaining its own counter elsewhere (misc, §4.2) independent of this field.
-
-4.4 PROPOSED ROLLBACK MECHANISM (hypothesis diagram)
--------------------------------------------------------------------------------
-    ┌─────────────────────────────────────────────────────────────────────┐
-    │  misc partition (vda9) — persistent storage                         │
-    │  A/B metadata structure containing: magic number, version field,    │
-    │  stored rollback index (GHS's counter), CRC checksum, per-slot boot │
-    │  attempt counters                                                   │
-    └─────────────────────────────────────────────────────────────────────┘
-
-    Boot flow (hypothesis):
-    1. GHS reads A/B metadata from misc
-    2. Loads vbmeta from the target slot
-    3. Compares vbmeta.rollback_index against stored_rollback_index
-    4. If vbmeta.rollback_index < stored_rollback_index: "rollback index is too
-       old"; increment boot-failure counter; after max failures, fall back to
-       the original slot
-    5. If verification passes: boot Android; on success, update
-       stored_rollback_index in misc
-
-[inferred]. This is one candidate mechanism for the *original* (§2.1) write-
-then-revert model. It is not the only model consistent with the evidence —
-§2.2's early-reject observation is also consistent with an equivalent check run
-earlier in the flow. Not disassembled either way (Open Conflict #1, #2).
-
-4.5 WHY REINSTALL WORKS BUT DOWNGRADE FAILS (theory)
--------------------------------------------------------------------------------
-Theory: GHS's stored rollback value tracks version, not the (flat-0) AVB
-rollback_index field:
-- After Y181's first boot: stored_rollback reflects the Y181 version.
-- Y181 reinstall: GHS sees same/equal version -> allow (same-version may be
-  special-cased).
-- Y177 downgrade: GHS compares Y177's version against the Y181-derived stored
-  value -> reject ("rollback index is too old").
-
-The exact comparison method (version string, build number, numeric field) is
-unclear; see Open Questions, §9.
+Y175 = 0 as well (§5). The AVB `rollback_index` field does not encode version
+ordering; the per-release counter, if present, is held elsewhere (misc, §4.2).
 
 ================================================================================
-5. Y175 EXTENSION AND BUILD-VARIANT IDENTITY (addendum, 2026-08-25)
+5. Y175 EXTENSION AND BUILD-VARIANT IDENTITY
 ================================================================================
 
-Scope: extends §4 to Y175, and settles whether Y175's board is the same
-hardware as Y177/Y181.
-
-A) Y175 DOWNGRADE / ANTI-ROLLBACK — confidence HIGH on the AVB facts, MEDIUM on
-   the downgrade verdict (GHS HOSTOS compare logic itself not disassembled)
-
+A) Y175 ANTI-ROLLBACK — AVB facts [V]; downgrade verdict [inferred] (GHS
+   compare logic not disassembled).
 All three SOC_VBMETA images parsed (AVB0, libavb 1.0, avbtool 1.2.0,
-alg=1/SHA256-RSA), no chain-partition descriptors in any of them:
-
+alg=1/SHA256-RSA), no chain-partition descriptors:
     AVB rollback_index           : Y175 = 0   Y177 = 0   Y181 = 0
     AVB rollback_index_location  : Y175 = 0   Y177 = 0   Y181 = 0
-
-The AVB rollback_index does not encode the Y175<Y177<Y181 ordering — it is flat
-0 across every release (confirms and extends §4.3). Embedded os_version = 12
-for all three. Version ordering lives in the build fingerprint + security patch
-level (SPL), which is monotonic increasing:
-
+Embedded os_version = 12 for all three. Version ordering lives in the build
+fingerprint + security patch level (SPL), monotonic increasing:
     Y175  W213E-Y175.5.2-SIHM22B-383.1  security_patch 2024-05-05
     Y177  W231E-Y177.6.1-SIHM22B-499.2  security_patch 2025-02-05
     Y181  W231E-Y181.3.2-SIHM22B-499.3  security_patch 2025-06-05
+The rollback floor is not in AVB (identical 0 everywhere); it is GHS's own
+misc-partition counter ([inferred], §4.2). The exact per-release integer and
+comparison operator are not disassembled (see UNVERIFIED).
 
-VERDICT: Y181 -> Y175 is blocked by the same mechanism as Y181 -> Y177, at least
-as hard. The floor is not the AVB rollback_index (identical 0 everywhere); it is
-GHS's own misc-partition counter per §4.2/§4.4. Since Y175 is an older version
-than Y177, any comparison rejecting Y177 against a Y181-provisioned stored
-counter rejects Y175 a fortiori. CANNOT CONFIRM without disassembling GHS
-HOSTOS internals: the exact per-release integer and the precise comparison
-(>, >=) — i.e. whether counter *equality* would ever permit a lateral move. The
-AVB evidence only proves the floor is not in AVB.
-
-B) BUILD-VARIANT W213E vs W231E — confidence HIGH (same hardware/board)
-
-W213E (Y175) vs W231E (Y177/Y181) is a software build-line/tag token in
-`ro.build.id`, not a different hardware/board SKU. Identifiers compared (Y175
-extracted trees vs Y181 vendor partition 86331650):
-
+B) BUILD-VARIANT W213E vs W231E — same hardware/board [V]
+W213E (Y175) vs W231E (Y177/Y181) is a build-line token in `ro.build.id`, not a
+hardware SKU. Identifiers (Y175 extracted trees vs Y181 vendor partition 86331650):
 | Identifier                       | Y175            | Y181            | Match |
 |-----------------------------------|-----------------|-----------------|-------|
 | ro.board.platform                 | broxton         | broxton         | same  |
@@ -337,12 +178,9 @@ extracted trees vs Y181 vendor partition 86331650):
 | ro.product.*.brand / model        | gm / gminfo37   | gm / gminfo37   | same  |
 | vbmeta device codename            | gminfo37        | gminfo37        | same  |
 | os_version                        | 12              | 12              | same  |
-
-The W2xxE token tracks the build incremental (Y175 fingerprint tail "/213:user"
-vs Y177/Y181 "/231:user"), not a panel/SoC/board change; SIHM22B-383 vs -499
-likewise moves with the build-line, not the hardware. CONSEQUENCE: Y175 <->
-Y177/Y181 OS-partition comparisons carry no hardware caveat — same Intel A3960
-"broxton" gminfo37 board across all three.
+Fingerprint tail "/213:user" (Y175) vs "/231:user" (Y177/Y181); SIHM22B-383 vs
+-499 moves with the build-line, not the hardware. Same Intel A3960 "broxton"
+gminfo37 board across all three.
 
 ================================================================================
 6. GHS BINARY AND PARTITION REFERENCE
@@ -350,10 +188,9 @@ Y177/Y181 OS-partition comparisons carry no hardware caveat — same Intel A3960
 
 6.1 FILE AND CONTAINER STRUCTURE
 -------------------------------------------------------------------------------
-File: 85098662 (SOC_HOSTOS), 14,929,956 bytes. Container structure (GM package
-header, Intel ipk header, ELF header declaring ELF32/i386 while actual
-kernel/task code is x86-64) and the architecture/extraction-boundary evidence
-are owned by GBUR §0.1 and the byte-offset map by GFM — not restated here.
+File 85098662 (SOC_HOSTOS), 14,929,956 bytes. GM package header, Intel ipk
+header, ELF header declaring ELF32/i386 while kernel/task code is x86-64;
+architecture/extraction-boundary evidence owned by GBUR §0.1, byte-offset map by GFM.
 
 6.2 VERSION STRINGS AND BUILD PATHS
 -------------------------------------------------------------------------------
@@ -361,11 +198,10 @@ are owned by GBUR §0.1 and the byte-offset map by GFM — not restated here.
     Core Version:     23739
     Modules Version:  11500
     Secure Boot:      Enabled
-
     /home/mal/gm_release/MY22-026/final/iot/rtos/libs/gm-i35/rel/work/
     /home/mal/gm_release/MY22-026/final/iot/cust-build_sb/gm-i35/rel/
 
-6.3 RELEVANT ERROR-MESSAGE CATALOGUE
+6.3 ERROR-MESSAGE CATALOGUE
 -------------------------------------------------------------------------------
 Boot verification:
     VMM: ERROR: rollback index is too old: %lu in image, but stored is %lu
@@ -374,7 +210,6 @@ Boot verification:
     Android image failed verification: verity disabled?
     VMM: Error: Kernel extends past end of boot image.
     VMM: Error: RAM disk extends past end of boot image.
-
 A/B metadata:
     VMM: ERROR: failed to read A/B metadata from 'misc'
     VMM: Warning: A/B metadata: magic number mismatch
@@ -383,26 +218,22 @@ A/B metadata:
     VMM: A/B metadata updated
     VMM: A/B Boot: ERROR: no valid boot slot
     VMM: A/B Boot: No more remaining attempts for slot %d
-
 Slot management:
     A/B Boot Slot: boot%s
     GHS: Android and INTEGRITY slot mismatch.  INTEGRITY: %s Android: %s Rebooting...
     VMM: Failed to verify slot %s
     ghs_androidboot.altsloterror=%s
-
 Lifecycle:
     GHS: [LIFECYCLE] Android failed to boot (count=%lu)
     GHS: [LIFECYCLE] Lost Android SoH - rebooting
     GHS: [LIFECYCLE] Booting 'see-dealer' mode
     GHS: [LIFECYCLE] Failed to write Lifecycle settings to EMMC
-
 Checksum/hash functions:
     BSP_CRCCheck   BSP_SHA1Check   BSP_CRCFailure   BSP_SHA1Failure
     __ghs_checksum   checkSHA1hash
     CRC error in FLASH, failing
     SHA-1 hash error in FLASH, failing
-
-String offsets (GHS binary 85098662, section `.vmm1.rodata`):
+String offsets (85098662, section `.vmm1.rodata`):
     0x00cf85ac  "VMM: ERROR: rollback index is too old: %lu in image, but stored is %lu"
     0x00cf88d3  "rollback_error"
     0x00cf8520  "VMM: A/B: no boot image for slot %s"
@@ -426,72 +257,54 @@ String offsets (GHS binary 85098662, section `.vmm1.rodata`):
 Y177 vbmeta: 86283158.zip (1,689 B compressed), 4,096 B uncompressed.
 Y181 vbmeta: 86331644 (4,096 B). Identical AVB header structure (Magic AVB0,
 avbtool 1.2.0, rollback_index = 0 at offset 0x70, §4.3). Build fingerprints
-differ only in Y-number/minor version/SIHM version (gm/full_gminfo37_gb/
-gminfo37:12/W231E-Y181.3.2-SIHM22B-499.3/231:user/release-keys vs .../
-W231E-Y177.6.1-SIHM22B-499.2/.../release-keys). Hash descriptors (product/
-system/vendor) differ as expected for different partition contents; both
-signed "release-keys" with (as far as the string-level evidence shows) the
-same signing key, different signatures.
+differ only in Y-number/minor/SIHM version (gm/full_gminfo37_gb/gminfo37:12/
+W231E-Y181.3.2-SIHM22B-499.3/231:user/release-keys vs .../W231E-Y177.6.1-
+SIHM22B-499.2/.../release-keys). Hash descriptors (product/system/vendor) differ
+per partition contents; both signed "release-keys", same signing key at the
+string level, different signatures.
 
 ================================================================================
 7. REBOOT-FILE / TRIGGER MECHANISM — pointer only
 ================================================================================
 The gm_reboot_normal recovery-exit trigger (encoded filename
-`Z21fcmVib290X25vcm1hbA==`) and the broader filename-triggered-behavior table
-(e.g. `gm_usb_ignore_battery`) are NOT this doc's content — they are owned by
-GBUR §4.1-4.7, which carries the 2026-11-12 correction that the encoded marker
-is parsed by guest recovery, not by GHS or by the normal-AAOS
-`gm_update_engine` (the pre-2026-11-12 draft of this analysis attributed it to
-`gm_update_engine`'s USB-filesystem permissions alone; that attribution is
-superseded — see GBUR §4.1-4.7 for the corrected trace). This mechanism does
+`Z21fcmVib290X25vcm1hbA==`) and the filename-triggered-behavior table
+(`gm_usb_ignore_battery` etc.) are owned by GBUR §4.1-4.7 (the encoded marker is
+parsed by guest recovery, not by GHS or normal-AAOS `gm_update_engine`). It does
 not bypass GHS rollback protection, AVB signature verification, or the secure
 boot chain; it only exits the error screen after a failed update.
 
 ================================================================================
-8. SIGNING-KEY EXTRACTION AND FEASIBILITY
+8. SIGNING-KEY EXTRACTION
 ================================================================================
 
-8.1 KEY ARCHITECTURE OVERVIEW
+8.1 KEY ARCHITECTURE
 -------------------------------------------------------------------------------
-The vbmeta signing key used for AVB is modeled as protected by layered hardware
-security:
-
-    Hardware Root of Trust (Intel CSE)
-      - CSE IVB Root Key (fused), CSE Intel Fixed Root Key,
-        CSE BXT IVB Integrity/Confidentiality Keys, rot.key, oem.key
-        (GM's signing key), rpmb_key
-    -> GHS INTEGRITY hypervisor
-      - ELF section `.mr_r_mod_android_key` (NOBITS, empty in file; symbols
-        __ghsbegin_mr_r_mod_android_key / __ghsend_mr_r_mod_android_key;
-        key bytes embedded in the GHS IPK payload, mapped here at runtime —
-        corrected 2026-11-20, see §8.2 note and BOOT_TRUST_ANCHOR_AND_KEYS.md §6)
-      - Error strings: "Android signing key boot module not found",
-        "Signing key modulus mismatch", "Signing key exponent mismatch",
-        "vbmeta signing key does not match known valid key"
-    -> Android Verified Boot (vbmeta)
-      - Contains PUBLIC key hash, not the full key; rollback_index = 0 in both
-        Y177 and Y181; signed with "release-keys"
+Hardware root of trust (Intel CSE): CSE IVB Root Key (fused), CSE Intel Fixed
+Root Key, CSE BXT IVB Integrity/Confidentiality Keys, rot.key, oem.key, rpmb_key.
+GHS INTEGRITY: ELF section `.mr_r_mod_android_key` (NOBITS, empty in file;
+symbols __ghsbegin_mr_r_mod_android_key / __ghsend_mr_r_mod_android_key; key
+bytes embedded in the GHS IPK payload, mapped here at runtime — owner
+BOOT_TRUST_ANCHOR_AND_KEYS.md §6). Error strings: "Android signing key boot
+module not found", "Signing key modulus mismatch", "Signing key exponent
+mismatch", "vbmeta signing key does not match known valid key". AVB vbmeta
+contains the public-key hash, rollback_index = 0, signed "release-keys".
 
 8.2 KEY STORAGE LOCATIONS
 -------------------------------------------------------------------------------
-1. SOC Bootloader (85738845, Intel IPK format) — CSE key-management structures,
-   `ipk.` header.
-2. GHS binary `.mr_r_mod_android_key` section — NOBITS, size 0x1000, virtual
-   address 0x02201000; symbol names present, key data NOT in the ELF sections.
-   CORRECTION (2026-11-20): the "loaded from bootloader modules at runtime" phrasing
-   understated the source. The key BYTES are embedded in the GHS IPK payload itself
-   (ghs_isys_a: name @0xe3ca7c, 256-B modulus @0xe3ca90, byte-identical to the active
-   vbmeta key); the NOBITS section is only the runtime MAP DESTINATION. GHS does receive
-   it as a Multiboot module, but that module's origin is the GHS image, NOT an external
-   loader/eMMC partition/CSE protected state. Owner: BOOT_TRUST_ANCHOR_AND_KEYS.md §6.
-3. Trusty TEE Keymaster — Android keystore (application keys), not the boot-
+1. SOC Bootloader (85738845, Intel IPK) — CSE key-management structures, `ipk.` header.
+2. GHS binary `.mr_r_mod_android_key` section — NOBITS, size 0x1000, vaddr
+   0x02201000; symbol names present, key data not in the ELF sections. The key
+   bytes are embedded in the GHS IPK payload itself (ghs_isys_a: name @0xe3ca7c,
+   256-B modulus @0xe3ca90, byte-identical to the active vbmeta key); the NOBITS
+   section is the runtime map destination. GHS receives it as a Multiboot module
+   originating from the GHS image. Owner: BOOT_TRUST_ANCHOR_AND_KEYS.md §6.
+3. Trusty TEE Keymaster — Android keystore application keys, not the boot-
    verification key.
 
-8.3 OEM PUBLIC KEY EXTRACTED (correction folded in — see History)
+8.3 OEM PUBLIC KEY EXTRACTED
 -------------------------------------------------------------------------------
-Extracted the OEM RSA-2048 public key from the SOC Bootloader's `.oemkeys` ELF
-section:
-
+OEM RSA-2048 public key, from the SOC Bootloader's `.oemkeys` ELF section
+(ledger D2a-043, VERIFIED):
     Source file: update_packages/Y181/85738845 (SOC Bootloader)
     ELF offset:  0x301288 (embedded ELF inside the Intel IPK package)
     Key section: .oemkeys at offset 0xfe8e0 in the embedded ELF
@@ -517,207 +330,67 @@ section:
         cb:5c:c9:79:80:f7:cc:a6:4a:a8:6a:d8:d3:31:11:f9:f6
     Exponent: 65537 (0x10001)
 
-This is the PUBLIC key used to verify signatures; the corresponding PRIVATE key
-(needed to create signatures) is not present here and is not extractable by
-this method.
-
-History: the original §10.3 ("key extraction feasibility") stated the public
-key is "protected by hardware... cannot be read even with root access," citing
-CSE-encrypted storage. §10.5 (this section) then extracted that same public key
-in plaintext from the bootloader's `.oemkeys` ELF section with no CSE
-involvement. These are not actually in tension once the key class is specified:
-the PUBLIC key (non-secret by design, used only for verification) was always
-extractable from the bootloader image; it is the PRIVATE signing key that
-remains held off-device in GM's build infrastructure and is the thing §8.4
-below concludes is infeasible to extract. The original §10.3 text conflated the
-two; folded in place rather than carried as an open conflict, since the
-public/private distinction fully resolves it.
-
-8.4 FEASIBILITY CONCLUSION AND ATTACK SURFACE
--------------------------------------------------------------------------------
-KEY EXTRACTION (of the PRIVATE signing key) IS NOT FEASIBLE VIA SOFTWARE:
-private key never exposed on-device or in update packages (only the public key
-and signatures are present); the public key is delivered via the Intel
-multiboot protocol from the bootloader to GHS at boot ("Android signing key
-boot module not found" = key not yet loaded into GHS, not "unreadable");
-SOC_HOSTOS's own key section is NOBITS/empty.
-
-Attack-surface options considered for forging signed images or bypassing the
-rollback/signature check (all speculative/untested, [inferred] unless noted):
-
-  A. Obtain GM's private signing key — held in GM's build infrastructure behind
-     an HSM; not present on vehicle or in update packages. Infeasible without
-     insider access.
-  B. Compromise Intel CSE — hardware attack on the CSE subsystem; requires
-     physical lab equipment; designed to resist this. Extremely difficult.
-  C. Replace the public key on-device, or modify misc's stored rollback index —
-     GHS validates CRC/magic on misc and the key is used elsewhere in the boot
-     chain; tampering is expected to be detected. High risk of bricking.
-  D. Find a vulnerability in the signature-verification code itself — would
-     require disassembly of GHS's AVB-verification path; no vulnerability
-     identified from string-level analysis alone. See VPF for the parser-level
-     (TOCTOU/overflow) fuzz-target analysis of the related `.vmm1`/libavb port
-     — a different, lower-level question than this section's key-handling
-     model.
-  E. Factory/dealer-level reset of the misc partition, if it clears the stored
-     rollback index — untested; see Open Questions §9.
-  F. Physical eMMC access, direct write to misc — bypasses GHS entirely at the
-     hardware level; very invasive.
-  G. Modify the GHS binary itself to skip the rollback check — GHS
-     (`85098662`) is TSS-signed; cannot flash a modified version via the
-     normal update path without breaking GM's signing chain.
-
-Significance of the OEM public key, independent of the above: it lets a third
-party verify the authenticity of existing GM-signed images; it does not permit
-creating new signatures or modifying images.
-
-Relevant binary strings (signing verification, certificate parsing, key-module
-management) — catalogued once in §6.3 (error-message catalogue); not repeated
-here.
+This is the public key used to verify signatures. The corresponding private key
+is not present in the update packages or on-device, and is not extractable by
+this method; it verifies authenticity of existing GM-signed images only.
 
 ================================================================================
-9. CONCLUSIONS
+9. CONFIRMED FINDINGS
 ================================================================================
-
-9.1 WHAT IS ACTUALLY CONFIRMED (field-observed, [C])
--------------------------------------------------------------------------------
-1. A lower-version USB update package is blocked, in both the Y181->Y177 and
-   Y181->Y175 directions (§2.2, §5A).
+[C]/[V]:
+1. A lower-version USB package is blocked, Y181->Y177 and Y181->Y175 (§2.1, §5A).
 2. Same-version reinstall (Y181->Y181, Y177->Y177) and upgrade (Y177->Y181) are
-   allowed (§2.2, §2.3).
-3. Both Y177 and Y181 (and Y175) vbmeta images carry rollback_index = 0 — the
-   AVB field itself does not encode version ordering (§4.3, §5A).
-4. The SOC_HOSTOS (GHS, 85098662) binary is IDENTICAL in Y177 and Y181 (and,
-   per §5B, the underlying hardware is identical across Y175/Y177/Y181) — the
-   per-release rollback counter, whatever it is, is not baked into a
-   per-release GHS binary difference; it must live in persistent state
-   (supports, but does not prove, the misc/vda9 hypothesis of §4.2).
+   allowed (§2.1, §2.2).
+3. Y177, Y181 and Y175 vbmeta carry rollback_index = 0 — the AVB field does not
+   encode version ordering (§4.3, §5A).
+4. SOC_HOSTOS (GHS, 85098662) is identical in Y177 and Y181; the hardware is
+   identical across Y175/Y177/Y181 (§5B). The per-release rollback counter is
+   not in a per-release GHS binary difference; it must live in persistent state
+   (supports the misc/vda9 hypothesis, §4.2, [inferred]).
 5. The OEM RSA-2048 public key was extracted in plaintext from the SOC
-   Bootloader's `.oemkeys` ELF section (§8.3); the private signing key was not,
-   and is assessed infeasible to extract by software (§8.4).
-
-9.2 WHAT IS INFERRED/HYPOTHESIS, NOT DISASSEMBLED ([inferred])
--------------------------------------------------------------------------------
-- The misc-partition (vda9) A/B-metadata structure and the claim that it holds
-  GHS's stored rollback counter (§4.2, §4.4). The original document's
-  Conclusions (its "11.1 CONFIRMED FINDINGS" items 3 and 5 — "GHS stores
-  rollback index in misc partition," "GHS maintains its own rollback counter
-  independent of vbmeta") labeled this CONFIRMED while its own Open Questions
-  (its "11.2," reproduced below) listed the structure, the comparison method,
-  and misc's modifiability as unresolved. That is an internal inconsistency in
-  evidence-tagging, not a cross-source contradiction with a settling date; it
-  is fixed here by downgrading the claim to [inferred] rather than [C] and is
-  carried forward as Open Conflict #3 below, since the original text is not
-  being discarded, only re-tagged.
-- The exact version-comparison method (string vs numeric, strict `<` vs `<=`).
-- Whether the GHS HOSTOS downgrade-compare logic treats Y175/Y177/Y181
-  identically (§5A verdict is MEDIUM confidence for this reason).
-
-9.3 OPEN QUESTIONS
--------------------------------------------------------------------------------
-1. Exact structure of the A/B metadata in the misc partition.
-2. How GHS determines version ordering (string compare? numeric?).
-3. Does factory/dealer reset clear the stored rollback index?
-4. Can the misc partition be safely modified from Android?
-5. Complete list of filename triggers supported by `gm_update_engine` (partial
-   list and current corrected account: GBUR §4.1-4.7, not restated here).
-
-9.4 RECOMMENDED NEXT STEPS
--------------------------------------------------------------------------------
-1. Dump the misc partition via ADB for structure analysis.
-2. Test factory-reset impact on downgrade protection.
-3. Disassemble the GHS A/B-metadata/rollback-compare routine directly (string-
-   level evidence only, to date).
-4. UART console access to capture GHS boot logs during a downgrade attempt, to
-   settle Open Conflict #1 (does the "rollback index is too old" message
-   actually fire on a Y181->Y177 attempt, or does rejection happen earlier?).
-5. Reverse-engineer `gm_update_engine` for the full trigger/version-check list
-   (scope boundary with GBUR §4 — coordinate so the finding lands in one doc).
+   Bootloader `.oemkeys` section (§8.3); the private key was not.
 
 ================================================================================
 OPEN CONFLICTS
 ================================================================================
+1. Downgrade rejection point — early version-gate at/near update start (owner
+   re-test: normal boot gives no prompt; recovery mode starts the progress bar
+   then rejects "update not supported/invalid") vs boot-time GHS AVB/rollback
+   verification after partitions are written (2024-12-30 observation). An
+   early-reject is also consistent with an Android-side (`gm_update_engine`/
+   recovery) version check rather than GHS. Owner observation to date does not
+   distinguish which component issues the rejection. Settling evidence: a
+   UART/console capture of a live downgrade attempt showing whether the GHS
+   "rollback index is too old" string fires and at what point.
+2. GHS rollback-check mechanism — string-level only (§4.1, offset 0x00cf85ac);
+   the compare routine and the misc/vda9 storage hypothesis (§4.2) are not
+   disassembled.
 
-1. Y181->Y177 (and Y175) DOWNGRADE REJECTION POINT — early-reject-at-write/
-   update-time vs boot-time AVB/rollback verification after partitions are
-   written. (= consolidation-plan Open Conflicts item 8.)
-   - Model A ("early reject," §2.2): the 2026-08-17 owner bench re-test found
-     that on normal boot a downgrade package produces NO update prompt at all,
-     and in recovery mode the progress bar starts then stops with "update not
-     supported / invalid" — consistent with a version-gate checked at or near
-     update start, before any full partition write-and-boot cycle.
-   - Model B (original, Dec-2024, §2.1): a full write to the inactive slot,
-     followed by a GHS boot-time AVB/rollback-verification revert and A/B
-     fallback. This model is still asserted as CONFIRMED in the document's
-     exec summary (now §1), §3.1 ("GHS performs AVB verification... REJECTS
-     boot if verification fails... Falls back to original slot on failure"),
-     §4.4's flow diagram, §6.1/§8.4-style "verification happens AFTER
-     partitions are written" framing, and the original Conclusions item 6
-     ("blocked at GHS boot verification") — none of which were revised after
-     §2.2 was added.
-   - This document's own reader review could not reconcile the two across the
-     rewrite; it is carried here unresolved rather than silently picked. Note
-     also: an early-reject-at-update-start behavior is at least as consistent
-     with an Android-side (`gm_update_engine`/recovery) version check as with
-     GHS — which would cut against this document's own headline claim that GHS
-     (not Android) is the enforcement point. Owner observation to date does
-     not distinguish which component issues the actual rejection.
-   - Settling evidence needed: a UART/console capture of a live downgrade
-     attempt showing whether the GHS "rollback index is too old" string
-     actually fires, and at what point in the sequence.
-
-2. GHS ROLLBACK-CHECK MECHANISM — string-level only, not disassembled. The
-   "rollback index is too old" string (§4.1, offset 0x00cf85ac) proves GHS
-   *has* a rollback-index comparison; it does not prove the comparison runs
-   where either Model A or Model B in #1 above places it, nor does it prove the
-   misc/vda9 storage hypothesis in §4.2/§4.4. No disassembly of the compare
-   routine exists in this source; kept as hypothesis per §9.2.
-
-3. MISC-PARTITION-COUNTER STATUS: CONFIRMED (original Conclusions) vs OPEN
-   (original Open Questions) — the source document's own "11.1 CONFIRMED
-   FINDINGS" asserted items 3 and 5 (stored-counter location, GHS's independent
-   counter) as confirmed, while its own "11.2 OPEN QUESTIONS" items 1-4 (exact
-   structure, comparison method, factory-reset behavior, modifiability from
-   Android) list the same mechanism as unresolved. No later dated correction in
-   the source closes this gap. Resolved here by re-tagging the claim
-   [inferred] rather than [C] (§9.1 item 4 / §9.2) — flagged so the downgrade
-   is visible rather than silently applied.
-
-(Corpus-wide items routed elsewhere, not re-litigated here: MEC-value semantics
--> GSK/ELA Open Conflicts; module-72 SOC_ABL-vs-SOC_BOOT naming -> GIB/
-`platform/ota_programming_roles.md` Open Conflicts; `.vmm1` 32-bit-ELF-class vs
-64-bit-task-code bitness dispute -> VPF Open Conflicts, see README.md's
-corpus-wide Open Conflicts section.)
+(Corpus-wide items routed elsewhere: MEC-value semantics -> GSK/ELA; module-72
+SOC_ABL-vs-SOC_BOOT naming -> GIB/platform/ota_programming_roles.md; `.vmm1`
+bitness -> VPF. See README.md corpus-wide Open Conflicts.)
 
 ================================================================================
-APPENDIX A: KEY FILE REFERENCES
+APPENDIX A: FILE REFERENCES
 ================================================================================
-
-GHS Binary Analysis:
-- Source: update_packages/Y181/85098662
-- ELF offset: 636 bytes into file
-- Architecture evidence: GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md §0.1 (the declared
-  ELF32/i386 header is NOT the instruction-set conclusion — see that section)
-
-vbmeta Files:
-- Y181: update_packages/Y181/86331644
-- Y177: update_packages/Y177/86283158.zip
-- Y175: update_packages/Y175/extracted/85759606 (§5)
-
-Relevant documentation (by current, post-reorg name):
-- BOOT_CHAIN_ANALYSIS.txt — raw boot-sequence/binary-forensic evidence
-- VIP_CONTROL_ANALYSIS.txt — VIP MCU details
-- `platform/ota_update_stack.md` — general update-engine mechanism (the retired
-  UPDATE_PROCESS_ANALYSIS.txt's non-downgrade content landed there; its §6
-  downgrade narrative landed in this document, see ledger)
-- GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md — boot/recovery/ELK, trigger files, A/B
-  mechanics (canonical owner, §0 above)
+GHS Binary: update_packages/Y181/85098662; ELF offset 636 bytes into file;
+architecture evidence GBUR §0.1.
+vbmeta: Y181 update_packages/Y181/86331644; Y177 update_packages/Y177/86283158.zip;
+Y175 update_packages/Y175/extracted/85759606 (§5).
+Documentation: BOOT_CHAIN_ANALYSIS.txt, VIP_CONTROL_ANALYSIS.txt,
+platform/ota_update_stack.md, GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md.
 
 ================================================================================
-APPENDIX B: GHS ERROR STRING OFFSETS
+UNVERIFIED
 ================================================================================
-See §6.3 (error-message catalogue) — not duplicated here.
-
+- misc-partition (vda9) A/B-metadata structure and the claim it holds GHS's
+  stored rollback counter (§4.2, §4.4) — needs: disassembly of the GHS
+  A/B-metadata/rollback-compare routine, or an ADB dump of misc with structure analysis.
+- Exact version-comparison method (string vs numeric; `<` vs `<=`) and whether
+  GHS treats Y175/Y177/Y181 identically (§5A) — needs: disassembly of the GHS
+  HOSTOS compare logic.
+- Whether a factory/dealer reset clears the stored rollback index, and whether
+  misc is safely modifiable from Android (§9.3 open questions) — needs: a bench test.
 ================================================================================
 END OF DOCUMENT
 ================================================================================

@@ -3,7 +3,7 @@
 Scope: which component of the A11 (gminfo37) programs which module (ProgrammingMaster / CGM / VIP); the DPS module-ID, signing and package inventory with measured sizes; CalDef evidence for the orchestration role; the SXM CAN-write attempt; evidence status.
 Not here: the on-radio OTA engine ([`ota_update_stack.md`](ota_update_stack.md)), Global B external write-up ([`external_references.md`](external_references.md)), security verdicts ([`security.md`](security.md)).
 
-Evidence tags: **[V]** verified on this unit (live RE, port scan, on-radio file read, bench CAN test) · **[C]** CalDef static evidence (GIS-646 database) · **[P]** live-confirmed correction · **[U]** analysis verdict, not exhaustively verified · **[X]** external / other vehicle, not confirmed on this unit.
+Evidence tags: **[V]** verified on this unit (live RE, port scan, on-radio file read, bench CAN test) · **[C]** CalDef static evidence (GIS-646 database) · **[P]** live-confirmed · **[U]** analysis verdict, not exhaustively verified · **[X]** external / other vehicle, not confirmed on this unit.
 
 Related: [`ota_update_stack.md`](ota_update_stack.md) · [`firmware_versions.md`](firmware_versions.md) · [`fsa_protocol.md`](fsa_protocol.md) · [`vehicle_network.md`](vehicle_network.md) · [`vehicle_config.md`](vehicle_config.md) · [`ethernet_networking.md`](ethernet_networking.md) · [`security.md`](security.md) · [`external_references.md`](external_references.md) · [`can_bench_experiments.md`](can_bench_experiments.md)
 
@@ -14,7 +14,7 @@ Sources: [`../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS
 GIS-646 CalDef database ([`../reference/`](../reference/)); the DPS logs
 ([`../evidence/dps-logs/`](../evidence/dps-logs/)); the archived Y181 update package.
 
-## Answer (reconciled)
+## Answer
 
 Question: GM OTA pushed to the radio can include calibration of other modules — does a component of the A11 perform SPS/DPS-style programming itself, or hand off to something that can?
 
@@ -24,7 +24,7 @@ Question: GM OTA pushed to the radio can include calibration of other modules �
    **Programming Master** (Global A) / **self-programming** module (Global B), and it runs the UDS
    SecurityAccess unlock. It performs SPS/DPS-style operations for **its own domain**.
 2. The A11 flashes **its own sub-modules itself**: `gm_update_engine → IPC → VIP MCU (RH850) →
-   UDS/CAN`. Well-attested.
+   UDS/CAN`.
 3. **Telematics/CGM is the cellular download conduit** (Cloud → CGM → `gmConnectionService` →
    `gm_update_engine`) + an independent direct-CAN command path — **not**, on the evidence here,
    the module flasher.
@@ -37,20 +37,16 @@ Question: GM OTA pushed to the radio can include calibration of other modules �
 [CalDef evidence](#caldef-evidence-for-the-orchestration-role)), and the DPS scan confirms `0x45`
 as the diagnostic gateway. What is **not** established is that this CGM (as opposed to the
 radio's VIP MCU) *executes* foreign-ECU reflash: every file that names the programmer names the
-**radio's VIP MCU**; telematics/CGM appears only as transport + an independent command path. Keep
-"CGM executes reflash" as an unverified hypothesis pending a live multi-module OTA capture. The
-separate open question of whether the CAN node `0x45` is the same physical module as the
+**radio's VIP MCU**; telematics/CGM appears only as transport + an independent command path.
+Unresolved: CGM-executes-foreign-reflash (no live multi-module OTA capture; [Open
+conflicts](#open-conflicts) #1). Whether CAN node `0x45` is the same physical module as the
 Ethernet-side telematics (`.107/.112`) / inter-VLAN router (`.102`) is tracked in
-[`vehicle_network.md`](vehicle_network.md) (Join points, open item #3); see
-[Open conflicts](#open-conflicts) for how the earlier "0x45 not established" wording was resolved.
-
-History: earlier hypothesis "cross-module reflash is handed off to the Bosch CGM" was corrected —
-the CGM is `0x45`, but its role as executor is unproven.
+[`vehicle_network.md`](vehicle_network.md) (Join points, open item #3).
 
 ### Programming machinery (summary)
 
 Two parallel inputs (GM Cloud, and USB / DPS-TIS2WEB) both feed `gm_update_engine`; only the
-cloud leg passes through telematics. Original diagram, restored verbatim from the pre-reorg document:
+cloud leg passes through telematics.
 
 ```
 GM Cloud (vtmpub.oboservices.mobi)                     ── or ──   USB / DPS-TIS2WEB
@@ -68,7 +64,7 @@ GM Cloud (vtmpub.oboservices.mobi)                     ── or ──   USB / 
 ```
 
 The AAOS-side update state machine and components are in
-[`ota_update_stack.md`](ota_update_stack.md) (that doc does not carry this diagram).
+[`ota_update_stack.md`](ota_update_stack.md).
 
 - **SecureUnlock** = UDS SecurityAccess (`$27`); the CSM program log
   ([`../evidence/dps-logs/A11_CSM.ProgramLog.Txt`](../evidence/dps-logs/A11_CSM.ProgramLog.Txt))
@@ -84,7 +80,7 @@ DPS (Data Protection Service):
 - Uses **AES-CMAC** for authentication.
 - **Server-based key provisioning** — keys are not stored locally in plaintext.
 - **Cannot write EEPROM directly** — EEPROM writes go through the VIP MCU's I2C interface.
-- **Calibration / diagnostic authentication are separate mechanisms:** stock calibration containers use RSA-2048/SHA-256 signatures; DPS SecurityAccess has a backend-assisted CMAC path. Reusable server-key provisioning is unproven (corrected 2026-11-15). See [seed/key and calibration signature reference](../research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md).
+- **Calibration / diagnostic authentication are separate mechanisms:** stock calibration containers use RSA-2048/SHA-256 signatures; DPS SecurityAccess has a backend-assisted CMAC path. Reusable server-key provisioning is unproven. See [seed/key and calibration signature reference](../research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md).
 - Handles license verification and calibration integrity.
 
 UDS service table and the CalDef/VIP-calibration tables (security calibrations such as
@@ -96,9 +92,8 @@ independently of Android OTA).
 ### Package inventory — the Y181 package
 
 The last major release, **Y181** (`W231E-Y181.3.2-SIHM22B-499.3`, USB full package `86334732`),
-is a **15-part** bundle (15 rows in the archived `delivery_manifest.csv`;
-`UPDATE_PROCESS_ANALYSIS.txt:237` of the retired original, folded into `research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md` and `ota_update_stack.md`) — **all parts are CSM/radio-domain**, none are foreign
-vehicle ECUs. History: corrected 2026-11-12 from "18-part"; 18 is the radio's *installed-module*
+is a **15-part** bundle (15 module-part rows in `GM_research/aaos/gm_aaos/2024_Silverado_ICE/firmware/update_packages/Y181/delivery_manifest.csv`, beside the Full-package wrapper, Manifest and Signature rows) — **all parts are CSM/radio-domain** (every row's ECU field is `CSM`), none are foreign
+vehicle ECUs. The 15-part package count is distinct from the radio's 18 *installed-module*
 inventory ([below](#installed-module-inventory-on-radio-18-modules)). Cross-ref
 [`firmware_versions.md`](firmware_versions.md).
 
@@ -143,14 +138,13 @@ separate GM packages, not in this bundle.
 ### Installed-module inventory on radio (18 modules)
 
 Source: live Y181B radio, `update_cache/update/moduleinfo` pulled from `/cache` (timestamp field
-written 2026-11-12 13:10 AKST), directly read [V]. Corrected 2026-11-12.
+written 2026-11-12 13:10 AKST), directly read [V].
 
 - **Module 52** reports `MVL88Q5050_globalB_234702AB_02_09_1003` (part 85759612, DLS AA) =
   **Marvell 88Q5050**, not BCM89551. The switch IC is board-variant (BCM89551 on MY22/DV boards,
   88Q5050 on MY23+; see [`ethernet_networking.md`](ethernet_networking.md)); the part number is
-  the same, so the former "BCM89551 cfg" label was a teardown-unit assumption. Module identity is
-  the updater's report, not a chip read; live `init.svc.ethmvlctrlmgr=running` /
-  `ethctrlmgr=stopped` (adb) agrees (inferred).
+  the same across variants. Module identity is the updater's report, not a chip read; live
+  `init.svc.ethmvlctrlmgr=running` / `ethctrlmgr=stopped` (adb) agrees.
 - **Not in the 15-row package table:** 53 `SOC_ANDROID_ODM` (part 0, DLS AA), 54
   `SOC_ANDROID_ACPI` (part 0, AA), 81 `FIDM` (84961617, AA, version `6`). Whether these ship as
   separate package parts or ride inside others is **not established**; names/signing tiers for
@@ -222,8 +216,8 @@ not runtime addresses (runtime = file + 27A7A for this image).
 Cleanup rewrote the unchanged, pinned stock slot 0C: `76 01`, `76 02`, `77`. F182 remained
 byte-identical. An immediate post-restart status read timed out; settled reads then confirmed all
 14 F0F0 statuses 00 and F0F1/F0F2 both 0000. Immediate cleanup returned `7F 10 22`, `7F 28 7F`,
-`7F 85 7F`; later 1003 and 8501 succeeded, 280001 returned `7F 28 22`, and 1001 succeeded. Do not
-describe communication re-enable as positively acknowledged. Full harness replay remains active. No
+`7F 85 7F`; later 1003 and 8501 succeeded, 280001 returned `7F 28 22`, and 1001 succeeded.
+Communication re-enable was not positively acknowledged. No
 power cycle or SXM audio-function test was performed in this attempt.
 
 Separate mounted-image evidence: Y175 `libpal_swupdate_sxm.so`, SHA-256
@@ -232,13 +226,13 @@ Separate mounted-image evidence: Y175 `libpal_swupdate_sxm.so`, SHA-256
 through that export. The meaning of return code 0B and any alternate SXM update implementation
 remain unresolved. This is static image evidence, not a live call of that export.
 
-**Full-USB follow-up:** the normal Y175 package later completed successfully with CAN-supplied RUN
+**Full-USB result:** the normal Y175 package completed with CAN-supplied RUN
 and the USB battery-ignore marker. Android changed slot B→A; stored update status 1/99%/error 0
-and clean CAN calibration status were verified after the final mute-hold restart. The recovery
+and clean CAN calibration status were verified after the mute-hold restart. The recovery
 script scheduled SXM 28/84999468, but the per-module log was not readable; rewriting versus
-same-version skipping is unresolved. This is not a T1/CAN-only or SXM-only write. See the owning
-full-update observation in [`ota_update_stack.md`](ota_update_stack.md) (Y175 full USB update
-bench observation, 2026-11-17).
+same-version skipping is unresolved. This is not a T1/CAN-only or SXM-only write. Owning
+full-update observation: [`ota_update_stack.md`](ota_update_stack.md) (Y175 full USB update
+bench observation).
 
 ## CalDef evidence for the orchestration role
 
@@ -252,7 +246,7 @@ From [`../reference/GIS-646_CalDef_Database_Info3.7_and_Info3.8_V7.0.8_19April20
 - **GIS-763 `InfotainmentProg_GlobalB`** — "Infotainment self programming." Holds
   **`GIS763_Gateway` = 69 (0x45)** = "Diagnostic Address of the CGM"; SecurityAccess timers
   (`WAITING_FOR_SECURE_ACCESS`, `WAITING_ON_SESSION_KEYS`, `WAITING_FOR_SEED`),
-  `WAITING_FOR_PROGRAMMING_SUPPORT`, `WAITING_FOR_ECUS_TO_WAKE`. Historical pared-down
+  `WAITING_FOR_PROGRAMMING_SUPPORT`, `WAITING_FOR_ECUS_TO_WAKE`. Pared-down
   `Immobilizer1/2_Address` cals show per-ECU targeting existed. The infotainment addresses the
   **gateway** and does the seed/key unlock. [C]
 - **GIS-887 `RemoteProgrammingHMI_GlobalB`** (OTA GB **Phase 2**) — introduces the **RRM (Remote
@@ -269,14 +263,16 @@ self-programming addressing gateway 0x45 (Global B Phase 1) → RRM/FSA with inf
 (Global B Phase 2)**. The FSA `ProgrammingMaster` service on the radio (`.100:9011`) and
 `RemoteReflash`/`RemoteReflashUI` on other nodes match the Phase-2 RRM model.
 
-**[P] (2026-09):** live RE + a live port scan confirm the FSA `ProgrammingMaster` catalog entry
+**[P]** live RE + a live port scan show the FSA `ProgrammingMaster` catalog entry
 (`.100:9011`, serviceId 1006) is dead code on this build — never instantiated, port 9011 never
-bound (only 9002/9010/9016 LISTEN). This reinforces the Phase-2 reading: Global B demoted
-infotainment from Programming Master to an RRM/FSA HMI role, to the point the old Programming
+bound (only 9002/9010/9016 LISTEN in one scan; FSA listener state is
+capture-dependent — another Y175 capture found the whole FSA stack idle
+with 9010 also absent, see `VERIFICATION.md`; 9011 is absent in both captures). Consistent with the Phase-2 model: Global B uses
+infotainment in an RRM/FSA HMI role, and the Programming
 Master service class ships unused. Detail (single copy): [`fsa_protocol.md`](fsa_protocol.md).
 `RemoteReflash` is FSA `9012` (Android as client dialing `.102`, telematics).
 
-**[U] OTA reflash-trigger verdicts (2026-09)** — network→install path analysis, the
+**[U] OTA reflash-trigger verdicts** — network→install path analysis, the
 `UpdateServiceImplGB.install()` missing permission check, `InstallRunner` trace, the
 `DevCaloverrideInstaller` (containerType 2) signature-skip and `USBNotifier` check, and the
 hardware-enforced GHS rollback counter — are not reproduced here. Net result relevant to the
@@ -287,8 +283,7 @@ build. See [`security.md`](security.md) and [`ota_update_stack.md`](ota_update_s
 
 ## GM dealer service programming (SPS2) — official procedure
 
-Short form (may be owned by `../diagnostics`; see ledger). From GM service data (ALLDATA *Control
-Module References → Programming and Setup*):
+From GM service data (ALLDATA *Control Module References → Programming and Setup*):
 
 - **A11 Radio — USB-mediated SPS, not a straight bus push.** SPS2 generates the payload, then it
   is **copied to a USB stick** ("USB File Transfer") and installed by the infotainment itself:
@@ -300,9 +295,8 @@ Module References → Programming and Setup*):
   Failed-programming recovery = de-power the module ≥10 min (fuse/connector/battery) then retry.
 - **T3 Audio Amplifier — standard SPS**, no USB, no MEC: ignition OFF → SPS *T3 – Programming* →
   Clear DTCs.
-- **MDI 2 relevance:** the same dealer tool family the repo's `tools/mdi2_client/` speaks to — the
-  USB-SPS/MEC detail explains why the radio's reflash path differs from a plain UDS `$34/$36` push
-  and why MEC state matters after programming.
+- **MDI 2 relevance:** the same dealer tool family the repo's `tools/mdi2_client/` speaks to. The
+  USB-SPS/MEC flow differs from a plain UDS `$34/$36` push, and MEC state matters after programming.
 
 This dealer path is orthogonal to the GHS/`gm_update_engine` OTA machinery
 ([`ota_update_stack.md`](ota_update_stack.md)).
@@ -315,29 +309,25 @@ per-ECU, SPS3 pricing and bypass, cloud-auth composition — is summarized with 
 [`external_references.md`](external_references.md). Points that bear on this doc:
 
 - The author's `$27`-always-against-the-central-gateway model is Cadillac-specific / unconfirmed
-  here: on this platform the DPS captures show `$27` as a **per-ECU** exchange (seed/key direct to
-  ECU `0x80` radio and `0x45` gateway — `LIVE_DPS_CAPTURE_ECU80_AUG2026.md`).
-- Do not adopt the author's SDGM = SGM = CGM equation: "SGM" in this repo = Shanghai-GM (SAIC-GM
-  regional key backend, `tisvcsv4.dll`), a false-friend collision. CGM = CAN `0x45` per CalDef
+  here: on this platform the DPS capture shows `$27` as a **per-ECU** exchange (seed/key direct to
+  ECU `0x80` radio — `LIVE_DPS_CAPTURE_ECU80_AUG2026.md`, which captures only ECU `0x80`).
+- The author's SDGM = SGM = CGM equation does not hold here: "SGM" in this repo = Shanghai-GM
+  (SAIC-GM regional key backend, `tisvcsv4.dll`), a name collision. CGM = CAN `0x45` per CalDef
   (above).
 - The author's "telematics module performs the actual OTA download, radio only kicks off the
   campaign" aligns with the Cloud → CGM → `gmConnectionService` → `gm_update_engine` chain above.
 
-## Verification plan
-
-Capture **CAN + VIP↔SoC HDLC IPC + FSA** simultaneously during a real multi-module OTA:
-- Foreign-module `$34/$36/$37` transfers originating from the radio (via VIP → CAN → gateway
-  `0x45`) ⇒ radio/VIP is the agent for foreign ECUs too.
-- Transfers dispatched over FSA to a CGM/RRM that executes them on its direct CAN ⇒ radio is
-  coordinator/HMI only and hands execution off.
-
-Current evidence supports **radio-VIP for radio-domain modules**; **foreign-module execution is
-unproven** (defined in CalDefs, not captured). Highest-value capture for closing the OTA question.
-
 ## Open conflicts
 
-1. **CAN `0x45` = CGM? — resolved, residual open.** Source `ota_programming_roles.md` L31-36 and L211 assert `0x45` **is** the CGM (GIS763 "Diagnostic Address of the CGM"); L304-306 said CAN `0x45` as CGM was "not established" per `vehicle_network.md` Join-points #3. The later text of `vehicle_network.md` (Join points note, L273-279) and `security.md` L893 both state `0x45` **is** the CGM per GIS-763 and narrow open item #3 to whether this CAN node is the same *physical* module as the Ethernet-side telematics (`.107/.112`) / inter-VLAN router (`.102`). This doc adopts that: CAN `0x45` = CGM [C]; same-physical-node-as-Ethernet-faces = open; "CGM executes foreign reflash" = unverified. The L304-306 wording is dropped as stale.
-2. **SXM part number across package/installed.** Package table module 28 SXM = 85843750 (source L53, `firmware_versions.md` DPS list); Y175 package SXM = 84999468 / 824,608 B and Y181B package SXM = 86404694 / 2,237,910 B (size table, source L132); the live radio reports `TUNER_XM` 86404694 (DLS AC). 85843750 matches neither the Y175 nor Y181B measured package. Unreconciled.
-3. **Module 28/29/51 installed vs package.** Radio reports `GPS` part 0 and `TUNER_DIGITAL` part 0, vs package GPS 85121980 / TUNER 85155539 (source L156-158). Unreconciled.
+1. **CAN `0x45` identity.** CAN `0x45` = CGM per GIS-763 CalDef ("Diagnostic Address of the CGM") [C], consistent with `vehicle_network.md` (Join points) and `security.md`. Open: whether this CAN node is the same physical module as the Ethernet-side telematics (`.107/.112`) / inter-VLAN router (`.102`). "CGM executes foreign reflash" = unverified (no live multi-module OTA capture).
+2. **SXM part number across package/installed.** Package table module 28 SXM = 85843750 (`firmware_versions.md` DPS list; Y181 `delivery_manifest.csv` module 28); Y175 package SXM = 84999468 / 824,608 B and Y181B package SXM = 86404694 / 2,237,910 B (size table above); the live radio reports `TUNER_XM` 86404694 (DLS AC). 85843750 matches neither the Y175 nor Y181B measured package. Unreconciled.
+3. **Module 28/29/51 installed vs package.** Radio reports `GPS` part 0 and `TUNER_DIGITAL` part 0, vs package GPS 85121980 / TUNER 85155539 (Y181 `delivery_manifest.csv` modules 29/51). Unreconciled.
 4. **Module naming.** Package-side `SOC_BOOT` = module 23 (86331652), radio-side `SOC_BOOT` = module 72 (85738845); radio calls 23 `SOC_ANDROID_BOOT`. Name collision, not a data conflict; use module IDs.
-5. **Whether modules 53/54/81 ship as package parts** — not established (source L152).
+5. **Whether modules 53/54/81 ship as package parts** — not established.
+
+## Unverified
+
+- `moduleinfo` table (18 modules; `/cache` export timestamp): the source `/cache` export is not retained in the evidence roots — needs: the retained `/cache` moduleinfo export. (The version strings themselves match the Y181 VIP files.)
+- SXM stock-file CAN attempt (34/36 requests, `74 20 0F FF`, `7F 36 72`, `F0F1 000A/000F`, cleanup NRCs; `000C9520` string): no CAN log is retained (the string appears only in this doc) — needs: the retained bench CAN capture of the attempt.
+- "CGM executes foreign-ECU reflash" — needs: a live multi-module OTA capture (Open conflicts #1).
+- Whether CAN node `0x45` is the same physical module as the Ethernet-side telematics (`.107/.112`) / inter-VLAN router (`.102`) — needs: a correlated CAN + Ethernet capture.

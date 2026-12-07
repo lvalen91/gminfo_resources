@@ -1,240 +1,123 @@
-# Media Codec Specifications
+# Media Codec Declarations (XML)
 
-**Device Platform:** Intel-based Android Automotive
-**Research Date:** December 7, 2025
-**Source:** `/system/etc/media_codecs.xml`, `/system/etc/media_codecs_google_video.xml`, `/system/etc/media_codecs_google_audio.xml`
+Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.3`. EV (470, Qualcomm) not covered.
 
----
+Scope: what the codec XML files in the Y181B image declare. Codecs registered at runtime (profile/level, rank, owner) are in [video_codecs.md](video_codecs.md). Audio codec detail is canonical in [audio/audio_codecs.md](../audio/audio_codecs.md).
 
-> ⚠ **Some capability rows are unverified.** `OMX.Intel.hw_vd.vc1 @ 3840x2160@60` and other 4K60 HW rows are inconsistent with the parts' real limits (VC-1 has no 4K mode; Gen9 AVC HW decode is 4K30, not 4K60) and with the codecs' own blocks-per-second ceilings. Codec *presence* is from the XML and reliable; the resolution/fps *performance points* are not verified.
+## Source files
 
-> **SUPERSEDED / ARCHIVAL** — consolidated into [`video/video_codecs.md`](../video/video_codecs.md)
-> (the canonical codec registry). Body retained UNCHANGED as history. Its unique items were
-> migrated first (verified): the **HW-encoder fps benchmarks** (`OMX.Intel.hw_ve.h264`/`.h265`),
-> the **OMX.google mpeg4/h263 SW encoders**, the **vendor "ProfileBaseline:Level51" copy-paste-error
-> note**, the G.711/AV1 notes, and the codec source-file provenance are now in `video_codecs.md`.
-> The Codec2 **HEVC SW-decode fps** table and the `max-video-encoder-input-buffers=9` Setting are
-> preserved in [`video/software_rendering.md`](../video/software_rendering.md) (not video_codecs.md).
-> Its **audio** codec tables (this file's lines ~86–109) live in [`audio/audio_codecs.md`](../audio/audio_codecs.md)
-> — never video-codec content; treat audio_codecs.md as canonical for audio. NOTE: a few audio-ENCODER
-> values here disagree with audio_codecs.md (this file: AAC enc 8–960 Kbps, Opus enc 0.5–512 Kbps
-> complexity 0–10; audio_codecs.md: AAC 8–512, Opus 6–510) — those audio_codecs.md figures are the
-> canonical ones; this file's are retained below as the original capture. Live ground truth (Jun-2026):
-> both OMX.Intel HW video decoders AND the c2.android SW video decoders are present; the HW video
-> decoder set is `OMX.Intel.hw_vd.{h264,h265,vp8,vp9}` (+`.secure`).
+Image root `/Volumes/Y181B_cleanroom/os`.
 
----
+| File | SHA-256 |
+|---|---|
+| `vendor/etc/media_codecs.xml` | `2eb3ea5c641f240631496a05387539d2bb44fd85e3aa8ecd9cc0b8892abe1e28` |
+| `vendor/etc/media_codecs_google_video.xml` | `868db9a1f663c38c01d3525c13903f606aa0420faddd5f7cadccf13ed0c18cf7` |
+| `vendor/etc/media_codecs_performance.xml` | `7a390e839eecbbf0044f001dc67286e1d2e8a8237ed31b5a59af9a99de20866b` |
+| `vendor/etc/media_profiles_1080p.xml` | `fd24c3d7f690353a4e0548eb1743d5eef44b33875486304dcabe7be52ec7c910` |
+| `apex/com.android.media.swcodec/etc/media_codecs.xml` | `8bf34f4300ebf9b4f405f77255e275cbba65b62be2864fe498c203e561690d37` |
 
-## Overview
+`vendor/etc/media_codecs.xml:178-179` includes `media_codecs_google_video.xml` and `media_codecs_google_audio.xml`. No `media_codecs*.xml` under `system/etc/`.
 
-This document details the media rendering capabilities of the GM infotainment unit. The device features Intel hardware-accelerated video codecs with full 4K60 support, complemented by Google software codecs for broader format compatibility.
+## Intel HW decoders (`vendor/etc/media_codecs.xml:79-153`)
 
----
+| Codec | MIME | Size | Profile comment in XML |
+|---|---|---|---|
+| `OMX.Intel.hw_vd.vc1` | video/x-ms-wmv | 64x64-3840x2160 | `ProfileBaseline : Level51` (:80) |
+| `OMX.Intel.hw_vd.h264` | video/avc | 64x64-3840x2160 | `ProfileBaseline : Level51` (:92) |
+| `OMX.Intel.hw_vd.h264.secure` | video/avc | 64x64-3840x2160 | `ProfileBaseline : Level51` (:103) |
+| `OMX.Intel.hw_vd.vp8` | video/x-vnd.on2.vp8 | 64x64-3840x2160 | none |
+| `OMX.Intel.hw_vd.vp9` | video/x-vnd.on2.vp9 | 64x64-3840x2160 | none |
+| `OMX.Intel.hw_vd.h265` | video/hevc | 64x64-3840x2160 | none |
+| `OMX.Intel.hw_vd.h265.secure` | video/hevc | 64x64-3840x2160 | none |
 
-## Video Codecs
+Limits common to all seven entries: alignment 2x2, block-size 16x16, blocks-per-second 1-972000, bitrate 1-40000000, `performance-point-3840x2160` value 60, Feature `adaptive-playback`. `.secure` entries add Feature `secure-playback required="true"`.
 
-### Hardware Decoders (Intel OMX)
+Arithmetic on these limits: 3840x2160 = 32400 16x16 blocks; 972000 / 32400 = 30 frames/s. The declared `performance-point-3840x2160` of 60 exceeds the declared blocks-per-second ceiling.
 
-These are hardware-accelerated decoders providing optimal performance and power efficiency.
+`OMX.Intel.hw_vd.vc1` is declared but absent from the runtime codec list (see [video_codecs.md](video_codecs.md#vc-1)).
 
-| Codec Name | MIME Type | Min Resolution | Max Resolution | Max Bitrate | Features |
-|------------|-----------|----------------|----------------|-------------|----------|
-| `OMX.Intel.hw_vd.h264` | `video/avc` | 64x64 | 3840x2160 | 40 Mbps | Adaptive playback, 60fps @ 4K |
-| `OMX.Intel.hw_vd.h264.secure` | `video/avc` | 64x64 | 3840x2160 | 40 Mbps | Adaptive playback, Secure playback (DRM) |
-| `OMX.Intel.hw_vd.h265` | `video/hevc` | 64x64 | 3840x2160 | 40 Mbps | Adaptive playback, 60fps @ 4K |
-| `OMX.Intel.hw_vd.h265.secure` | `video/hevc` | 64x64 | 3840x2160 | 40 Mbps | Adaptive playback, Secure playback (DRM) |
-| `OMX.Intel.hw_vd.vp8` | `video/x-vnd.on2.vp8` | 64x64 | 3840x2160 | 40 Mbps | Adaptive playback, 60fps @ 4K |
-| `OMX.Intel.hw_vd.vp9` | `video/x-vnd.on2.vp9` | 64x64 | 3840x2160 | 40 Mbps | Adaptive playback, 60fps @ 4K |
-| `OMX.Intel.hw_vd.vc1` | `video/x-ms-wmv` | 64x64 | 3840x2160 | 40 Mbps | Adaptive playback, 60fps @ 4K |
+## Intel HW encoders (`vendor/etc/media_codecs.xml:157-177`)
 
-**Common Hardware Decoder Specifications:**
-- Block size: 16x16 macroblocks
-- Alignment: 2x2 pixels
-- Blocks per second: 1 - 972,000
-- Performance point: 3840x2160 @ 60fps
+| Codec | MIME | Size | Bitrate |
+|---|---|---|---|
+| `OMX.Intel.hw_ve.h264` | video/avc | 176x144-3840x2160 | 1-40000000 |
+| `OMX.Intel.hw_ve.h265` | video/hevc | 64x64-3840x2160 | 1-40000000 |
 
-### Hardware Encoders (Intel OMX)
+Both: block-size 16x16, blocks-per-second 1-972000, `performance-point-3840x2160` 60.
 
-| Codec Name | MIME Type | Min Resolution | Max Resolution | Max Bitrate |
-|------------|-----------|----------------|----------------|-------------|
-| `OMX.Intel.hw_ve.h264` | `video/avc` | 176x144 | 3840x2160 | 40 Mbps |
-| `OMX.Intel.hw_ve.h265` | `video/hevc` | 64x64 | 3840x2160 | 40 Mbps |
+## OMX.google video (`vendor/etc/media_codecs_google_video.xml`)
 
-### Software Decoders (Google OMX)
+| Codec | Size | Bitrate | Profile comment | Line |
+|---|---|---|---|---|
+| `OMX.google.mpeg4.decoder` | 2x2-2048x2048 | 1-384000 | `ProfileSimple : Level3` | 19-27 |
+| `OMX.google.h263.decoder` | 2x2-352x288 | 1-384000 | `ProfileBaseline : Level30/Level45`, `ProfileISWV2 : Level30/Level45` | 28-35 |
+| `OMX.google.h264.decoder` | 2x2-4080x4080 | 1-48000000 | `ProfileHigh : Level52`; block-count 1-32768 | 36-45 |
+| `OMX.google.hevc.decoder` | 2x2-4096x4096 | 1-10000000 | `ProfileMain : MainTierLevel51`; block-size 8x8 | 46-55 |
+| `OMX.google.vp8.decoder` | 2x2-2048x2048 | 1-40000000 | none | 56-64 |
+| `OMX.google.vp9.decoder` | 2x2-2048x2048 | 1-40000000 | none | 65-73 |
+| `OMX.google.h263.encoder` | 176x144 only | 1-128000 | `ProfileBaseline : Level45` | 77-82 |
+| `OMX.google.h264.encoder` | 16x16-2048x2048 | 1-12000000 | `ProfileBaseline : Level41`; Feature intra-refresh | 83-92 |
+| `OMX.google.mpeg4.encoder` | 16x16-176x144 | 1-64000 | `ProfileCore : Level2` | 93-100 |
+| `OMX.google.vp8.encoder` | 2x2-2048x2048 | 1-40000000 | bitrate-modes VBR,CBR | 101-110 |
+| `OMX.google.vp9.encoder` | 2x2-2048x2048, block-count 1-3600 | 1-40000000 | bitrate-modes VBR,CBR | 111-120 |
 
-Fallback software decoders for compatibility:
+## Codec2 video (`apex/com.android.media.swcodec/etc/media_codecs.xml`)
 
-| Codec Name | MIME Type | Max Resolution | Max Bitrate | Profile/Level |
-|------------|-----------|----------------|-------------|---------------|
-| `OMX.google.h264.decoder` | `video/avc` | 4080x4080 | 48 Mbps | ProfileHigh : Level52 |
-| `OMX.google.hevc.decoder` | `video/hevc` | 4096x4096 | 10 Mbps | ProfileMain : MainTierLevel51 |
-| `OMX.google.vp8.decoder` | `video/x-vnd.on2.vp8` | 2048x2048 | 40 Mbps | - |
-| `OMX.google.vp9.decoder` | `video/x-vnd.on2.vp9` | 2048x2048 | 40 Mbps | - |
-| `OMX.google.mpeg4.decoder` | `video/mp4v-es` | 2048x2048 | 384 Kbps | ProfileSimple : Level3 |
-| `OMX.google.h263.decoder` | `video/3gpp` | 352x288 | 384 Kbps | ProfileBaseline : Level30/45 |
-| `c2.android.av1.decoder` | `video/av01` | 2048x2048 | 120 Mbps | Software only (!slow-cpu variant) |
+Settings block: Domain `telephony` disabled, Domain `tv` disabled, Variant `slow-cpu` disabled; the `!slow-cpu` variant limits apply.
 
-### Software Encoders (Google OMX)
+| Codec | Size (`!slow-cpu`) | Bitrate (`!slow-cpu`) | Line |
+|---|---|---|---|
+| `c2.android.mpeg4.decoder` | 2x2-2048x2048 | 1-384000 | 91-100 |
+| `c2.android.h263.decoder` | 2x2-352x288 | 1-384000 | 101-109 |
+| `c2.android.avc.decoder` | 2x2-4080x4080 | 1-48000000 | 110-129 |
+| `c2.android.hevc.decoder` | 2x2-4096x4096 | 1-10000000 | 130-149 |
+| `c2.android.vp8.decoder` | 2x2-2048x2048 | 1-40000000 | 150-166 |
+| `c2.android.vp9.decoder` | 2x2-2048x2048 | 1-40000000 | 167-184 |
+| `c2.android.av1.decoder` (`variant="!slow-cpu"`) | 2x2-2048x2048 | 1-120000000 | 185-193 |
+| `c2.android.mpeg2.decoder` (`domain="tv"`) | 16x16-1920x1088 | 1-20000000 | 194-203 |
+| `c2.android.h263.encoder` | 176x144 only | 1-128000 | 242-248 |
+| `c2.android.mpeg4.encoder` | 16x16-176x144 | 1-64000 | 249-257 |
+| `c2.android.avc.encoder` | 16x16-2048x2048 | 1-12000000 | 258-280 |
+| `c2.android.vp8.encoder` | 2x2-2048x2048 | 1-40000000 | 281-299 |
+| `c2.android.hevc.encoder` (`variant="!slow-cpu"`) | 2x2-512x512 | 1-10000000 | 300-312 |
+| `c2.android.vp9.encoder` (`variant="!slow-cpu"`) | 2x2-2048x2048, block-count 1-3600 | 1-40000000 | 313-323 |
 
-| Codec Name | MIME Type | Max Resolution | Max Bitrate | Features |
-|------------|-----------|----------------|-------------|----------|
-| `OMX.google.h264.encoder` | `video/avc` | 2048x2048 | 12 Mbps | Intra-refresh |
-| `OMX.google.vp8.encoder` | `video/x-vnd.on2.vp8` | 2048x2048 | 40 Mbps | VBR, CBR |
-| `OMX.google.vp9.encoder` | `video/x-vnd.on2.vp9` | 2048x2048 | 40 Mbps | VBR, CBR |
-| `OMX.google.mpeg4.encoder` | `video/mp4v-es` | 176x144 | 64 Kbps | ProfileCore : Level2 |
-| `OMX.google.h263.encoder` | `video/3gpp` | 176x144 | 128 Kbps | ProfileBaseline : Level45 |
+No MPEG-2 entry exists in `vendor/etc/media_codecs.xml`. `c2.android.mpeg2.decoder` is in the disabled `tv` domain and is absent from the runtime list.
 
----
+## Audio (OMX.google, `vendor/etc/media_codecs_google_audio.xml`; Codec2 encoders from apex XML)
 
-## Audio Codecs
+| Codec | Max ch | Sample rates (Hz) | Bitrate (bit/s) |
+|---|---|---|---|
+| `OMX.google.mp3.decoder` | 2 | 8000-48000 (9 rates) | 8000-320000 |
+| `OMX.google.amrnb.decoder` | 1 | 8000 | 4750-12200 |
+| `OMX.google.amrwb.decoder` | 1 | 16000 | 6600-23850 |
+| `OMX.google.aac.decoder` | 8 | 7350-48000 (10 rates) | 8000-960000 |
+| `OMX.google.g711.alaw.decoder` | 1 | 8000-48000 | 64000 |
+| `OMX.google.g711.mlaw.decoder` | 1 | 8000-48000 | 64000 |
+| `OMX.google.vorbis.decoder` | 8 | 8000-96000 | 32000-500000 |
+| `OMX.google.opus.decoder` | 8 | 48000 | 6000-510000 |
+| `OMX.google.raw.decoder` | 8 | 8000-192000 | 1-10000000 |
+| `OMX.google.flac.decoder` | 8 | 1-655350 | 1-21000000 |
+| `OMX.google.aac.encoder` | 6 | 8000-48000 (9 rates) | 8000-960000 |
+| `OMX.google.amrnb.encoder` | 1 | 8000 | 4750-12200, CBR |
+| `OMX.google.amrwb.encoder` | 1 | 16000 | 6600-23850, CBR |
+| `OMX.google.flac.encoder` | 2 | 1-655350 | 1-21000000, CQ, complexity 0-8 default 5 |
+| `c2.android.opus.encoder` | 2 | 8000,12000,16000,24000,48000 | 500-512000, CBR/VBR, complexity 0-10 default 5 |
 
-### Audio Decoders
+Runtime: `c2.android.g711.alaw.decoder` / `.mlaw.decoder` max-channel-count 6; `OMX.google.g711.*` max-channel-count 1 (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gmccpa_probe_20260909_225421/codecs.txt` entries at :119, :154).
 
-| Codec Name | MIME Type | Max Channels | Sample Rates (Hz) | Bitrate Range |
-|------------|-----------|--------------|-------------------|---------------|
-| `OMX.google.aac.decoder` | `audio/mp4a-latm` | 8 | 7350, 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000 | 8-960 Kbps |
-| `OMX.google.mp3.decoder` | `audio/mpeg` | 2 | 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000 | 8-320 Kbps |
-| `OMX.google.opus.decoder` | `audio/opus` | 8 | 48000 | 6-510 Kbps |
-| `OMX.google.vorbis.decoder` | `audio/vorbis` | 8 | 8000-96000 | 32-500 Kbps |
-| `OMX.google.flac.decoder` | `audio/flac` | 8 | 1-655350 | 1-21000 Kbps |
-| `OMX.google.amrnb.decoder` | `audio/3gpp` | 1 | 8000 | 4.75-12.2 Kbps |
-| `OMX.google.amrwb.decoder` | `audio/amr-wb` | 1 | 16000 | 6.6-23.85 Kbps |
-| `OMX.google.g711.alaw.decoder` | `audio/g711-alaw` | 1 | 8000-48000 | 64 Kbps |
-| `OMX.google.g711.mlaw.decoder` | `audio/g711-mlaw` | 1 | 8000-48000 | 64 Kbps |
-| `c2.android.g711.alaw.decoder` | `audio/g711-alaw` | 6 | 8000-48000 | 64 Kbps |
-| `c2.android.g711.mlaw.decoder` | `audio/g711-mlaw` | 6 | 8000-48000 | 64 Kbps |
-| `OMX.google.raw.decoder` | `audio/raw` | 8 | 8000-192000 | 1-10000 Kbps |
-
-### Audio Encoders
-
-| Codec Name | MIME Type | Max Channels | Sample Rates (Hz) | Bitrate Range | Modes |
-|------------|-----------|--------------|-------------------|---------------|-------|
-| `OMX.google.aac.encoder` | `audio/mp4a-latm` | 6 | 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000 | 8-960 Kbps | - |
-| `c2.android.opus.encoder` | `audio/opus` | 2 | 8000, 12000, 16000, 24000, 48000 | 0.5-512 Kbps | CBR, VBR (complexity 0-10) |
-| `OMX.google.amrnb.encoder` | `audio/3gpp` | 1 | 8000 | 4.75-12.2 Kbps | CBR |
-| `OMX.google.amrwb.encoder` | `audio/amr-wb` | 1 | 16000 | 6.6-23.85 Kbps | CBR |
-| `OMX.google.flac.encoder` | `audio/flac` | 2 | 1-655350 | 1-21000 Kbps | CQ (complexity 0-8, default 5) |
-
----
-
-## Key Specifications Summary
-
-### Video Rendering Capabilities
-
-| Capability | Specification |
-|------------|---------------|
-| Maximum Resolution | 3840x2160 (4K UHD) |
-| Maximum Frame Rate | 60 fps @ 4K |
-| Maximum Bitrate | 40 Mbps |
-| Hardware Decode Formats | H.264, H.265/HEVC, VP8, VP9, VC1/WMV |
-| Hardware Encode Formats | H.264, H.265/HEVC |
-| DRM Support | Secure playback for H.264 and H.265 |
-| Adaptive Streaming | Supported on all hardware decoders |
-
-### Audio Rendering Capabilities
-
-| Capability | Specification |
-|------------|---------------|
-| Maximum Channels | 8 (7.1 surround) |
-| Maximum Sample Rate | 192 kHz (PCM), 96 kHz (Vorbis) |
-| Supported Formats | AAC, MP3, Opus, Vorbis, FLAC, AMR-NB/WB, G.711, PCM |
-| Encoding Formats | AAC, Opus, AMR-NB/WB, FLAC |
-
----
-
-## Codec Priority Order
-
-The Android MediaCodec framework will prioritize hardware codecs over software codecs when available:
-
-1. **Intel Hardware Codecs** (OMX.Intel.*) - Preferred for performance
-2. **Codec2 Software Codecs** (c2.android.*) - Android 12 Codec2 framework implementations
-3. **Google OMX Software Codecs** (OMX.google.*) - Legacy fallback for compatibility
-
----
-
-## CarPlay/Android Auto Compatibility
-
-For CarPlay and Android Auto video projection:
-
-| Protocol | Recommended Codec | Configuration |
-|----------|-------------------|---------------|
-| CarPlay | H.264 (video/avc) | Hardware decode via `OMX.Intel.hw_vd.h264` |
-| Android Auto | H.264 (video/avc) | Hardware decode via `OMX.Intel.hw_vd.h264` |
-
-**Optimal Settings for Projection:**
-- Codec: H.264/AVC
-- Max Resolution: 1920x1080 (1080p) or 1280x720 (720p)
-- Frame Rate: 30-60 fps
-- Bitrate: 5-15 Mbps
-- Profile: Baseline or Main
-
----
-
-## System Settings
+## Settings
 
 ```xml
-<Settings>
-    <Setting name="max-video-encoder-input-buffers" value="9" />
-</Settings>
+<Setting name="max-video-encoder-input-buffers" value="9" />
 ```
 
----
+`vendor/etc/media_codecs.xml:181`.
 
-## Codec2 Software Decoder Performance
+## Measured-frame-rate tables
 
-Measured frame rates for Codec2 software decoders on the Atom x7-A3960. These are CPU-only (no HW acceleration) and are relevant when the HW decoder is unavailable or for formats without HW support (e.g., AV1).
+`vendor/etc/media_codecs_performance.xml` carries `measured-frame-rate-WxH` ranges for every video codec. The values are listed per codec in [video_codecs.md](video_codecs.md) and [software_rendering.md](software_rendering.md). The XML does not record how the ranges were produced.
 
-**c2.android.avc.decoder (H.264 SW):**
+## Unverified
 
-| Resolution | FPS Range |
-|------------|-----------|
-| 320x240 | 150-180 |
-| 720x480 | 60-80 |
-| 1280x720 | 25-30 |
-| 1920x1080 | 11-13 |
-
-**c2.android.hevc.decoder (H.265 SW):**
-
-| Resolution | FPS Range |
-|------------|-----------|
-| 352x288 | 170-200 |
-| 640x360 | 95-115 |
-| 1280x720 | 43-53 |
-| 1920x1080 | 27-32 |
-
----
-
-## Hardware Encoder Performance
-
-Measured frame rates for Intel hardware encoders.
-
-**OMX.Intel.hw_ve.h264:**
-
-| Resolution | FPS Range |
-|------------|-----------|
-| 320x240 | 260-300 |
-| 720x480 | 140-160 |
-| 1280x720 | 75-110 |
-| 1920x1080 | 50-55 |
-
-**OMX.Intel.hw_ve.h265:**
-
-| Resolution | FPS Range |
-|------------|-----------|
-| 320x240 | 100-180 |
-| 720x480 | 120-160 |
-| 1280x720 | 70-90 |
-| 1920x1080 | 35-45 |
-| 3840x2160 | 10-14 |
-
----
-
-## Notes
-
-1. All hardware decoders support **adaptive playback**, enabling seamless resolution switching during streaming
-2. **Secure playback** variants (`.secure` suffix) are available for DRM-protected content (H.264 and H.265)
-3. The Intel hardware platform provides excellent 4K performance with dedicated video encode/decode engines
-4. Software codecs provide broader format support but with higher CPU usage and power consumption
-5. G.711 codecs (A-law and u-law) are available for telephony audio applications — OMX implementations support 1 channel only; Codec2 (`c2.android`) variants support up to 6 channels
-6. All Intel HW decoder entries in the vendor `media_codecs.xml` use the comment "ProfileBaseline : Level51" even for H.265/VC-1 decoders — this is a copy-paste error in the vendor config and does not reflect actual profile/level support
-7. AV1 software decoding (`c2.android.av1.decoder`) is available but impractical above 720p on this CPU — expect less than 30fps at 1080p
+- AV1 SW decode below 30 fps at 1080p — needs: a timed `c2.android.av1.decoder` decode run on the unit; `media_codecs_performance.xml` has no AV1 entry.

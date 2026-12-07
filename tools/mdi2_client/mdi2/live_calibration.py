@@ -361,7 +361,7 @@ def write_ltz_calibration(folder: Path, serial: int, expected_vin: bytes,
 
     ``security`` (an ``mdi2.security_cmac.GMSecurityAccess`` or None) is threaded
     into both the optional pre-reset unlock and ``program``. With None (the
-    default, and the SBI-flipped state of this radio) the degenerate all-FF
+    default, and the MEC-flipped state of this radio) the degenerate all-FF
     unlock path runs; a real non-degenerate seed with no key aborts cleanly.
 
     Finally read back post-reboot F182 and compare every slot. Never retries;

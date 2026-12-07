@@ -11,34 +11,38 @@ Confidence tags: **[C]** confirmed (schematic, label or legible marking) · **[I
 
 ## 1. Listening Ports
 
-Enumerated via ADB.
+Ports, addresses and LISTEN state from `evidence/enumeration/Y175/raw/open_ports.txt` (netstat,
+PID column `-`); service identities as noted per row.
 
 | Port | Address | Service |
 |------|---------|---------------|
 | 53 | 127.0.0.1, 192.168.5.1, ::1, fe80:: | DNS (br0 WiFi-AP side) |
-| 7000 | 0.0.0.0, [::] | phone-projection (AirPlay/CarPlay), on br0 — LISTENING |
-| 6363 | 0.0.0.0 | AVB audio daemon (UID 1041, local IPC) |
-| 49156 | 0.0.0.0 | **diagnosticsd** — GM Ethernet UDS-over-TCP bridge, root, on vlan4 (see [`../../diagnostics/ethernet_uds_diagnosticsd.md`](../../diagnostics/ethernet_uds_diagnosticsd.md)) |
-| 9016 | ::ffff:192.168.1.1 | NetworkAccessManager — VM↔host IPC |
-| 9002 | ::ffff:192.168.1.1 | RemoteModuleHMI — VM↔host IPC |
+| 7000 | 0.0.0.0, [::] | phone-projection (AirPlay/CarPlay), on br0 — LISTEN |
+| 6363 | 0.0.0.0 | AVB audio daemon `avb_streamhandler_app` (audioserver) — `evidence/enumeration/Y175/enumeration_report.txt:7636` |
+| 49156 | 0.0.0.0 | **diagnosticsd** — GM Ethernet UDS-over-TCP bridge, root (see [`../../diagnostics/ethernet_uds_diagnosticsd.md`](../../diagnostics/ethernet_uds_diagnosticsd.md)) |
+| 9016 | ::ffff:192.168.1.1 | VM↔host IPC (service name — see Unverified) |
+| 9002 | ::ffff:192.168.1.1 | VM↔host IPC (service name — see Unverified) |
 
-Guest's own service listeners (9002/9010/9016 etc.) also bind the guest IP **192.168.1.100**
-(eth0/vlan5); the `::ffff:192.168.1.1` binds above are the VM↔host IPC endpoint, not a networked
-hypervisor bridge.
+Ports 9002/9010/9016 LISTEN on `::ffff:192.168.1.1` (`evidence/enumeration/Y175/raw/open_ports.txt`).
+The guest IP `192.168.1.100` (vlan5) appears in the same capture only as a client/foreign address
+(ESTABLISHED/SYN_SENT), not as a LISTEN bind.
 
 ## 2. Internal Networks
 
-| Network | Role |
-|---------|------|
-| 192.168.1.100 | Guest (Android) IP on eth0/vlan5 (driver `igb_avb`) |
-| 192.168.1.1 | VM↔host IPC endpoint |
-| 192.168.5.x | WiFi AP/hotspot (br0 192.168.5.1/24) |
+| Network | Role | Evidence |
+|---------|------|----------|
+| 192.168.1.100 | Guest (Android) IP on `vlan5@eth0` | `evidence/enumeration/Y175/raw/network_interfaces.txt` (vlan5 `inet 192.168.1.100/24`) |
+| 192.168.1.1 | VM↔host IPC endpoint (LISTEN 9002/9010/9016) | `evidence/enumeration/Y175/raw/open_ports.txt` |
+| 192.168.5.1/24 | WiFi AP/hotspot (br0) | `evidence/enumeration/Y175/raw/open_ports.txt` (53 LISTEN on 192.168.5.1) |
+
+eth0 driver `igb_avb` (custom AVB): `evidence/enumeration/Y181/apr2026/raw/kernel_modules.txt`;
+`hardware/specs.md:41`.
 
 ## 3. UART Interfaces
 
 | Device | Permissions | Notes |
 |--------|------------|-------|
-| /dev/ttyACM1 | crw-rw-rw- (world) | MCP2200 USB-UART — SXM-associated serial, not a generic debug console (corrected 2026-11-17) |
+| /dev/ttyACM1 | crw-rw-rw- (world) | MCP2200 USB-UART — SXM-associated serial, not a generic debug console |
 | /dev/ttyS0 | crw-rw---- bluetooth | Bluetooth HCI |
 | /dev/ttyS1 | crw------- root | [C] VIP IPC (HDLC) — live-confirmed as `ipc_serial_device` in [`../../platform/vip_ipc_ghs.md`](../../platform/vip_ipc_ghs.md) |
 | /dev/ttyS2 | crw------- root | [C] Console (`serial_device`) — live-confirmed in [`../../platform/vip_ipc_ghs.md`](../../platform/vip_ipc_ghs.md) |
@@ -46,25 +50,39 @@ hypervisor bridge.
 
 ## 4. I2C Buses
 
-11 buses (i2c-0 through i2c-10), consistent across Y175/Y181.
+11 buses (i2c-0 through i2c-10); identical owner/mode in `evidence/enumeration/Y175/raw/i2c_devices.txt`
+and `evidence/enumeration/Y181/raw/i2c_devices.txt`.
 
-| Bus | Owner | Notes |
-|-----|-------|-------|
-| i2c-0 | root:root | World-readable |
-| i2c-1 | root:root | World-readable |
-| i2c-2 | system:system | — |
-| i2c-3 | audioserver:audioserver | SAF7751 / TDF8532 control |
-| i2c-4 | root | Root-only |
-| i2c-5 | root | Root-only |
-| i2c-6 | root | Root-only |
-| i2c-7 | system:system | — |
-| i2c-8 | root | Root-only |
-| i2c-9 | root | Root-only |
-| i2c-10 | root | Root-only |
+| Bus | Owner | Mode | Notes |
+|-----|-------|------|-------|
+| i2c-0 | root:root | `crw-rw-rw-` | world read/write |
+| i2c-1 | root:root | `crw-rw-rw-` | world read/write |
+| i2c-2 | system:system | `crw-rw-rw-` | world read/write |
+| i2c-3 | audioserver:audioserver | `crw-rw-rw-` | world read/write; audio-chip control (see Unverified) |
+| i2c-4 | root:root | `crw-------` | root-only |
+| i2c-5 | root:root | `crw-------` | root-only |
+| i2c-6 | root:root | `crw-------` | root-only |
+| i2c-7 | system:system | `crw-rw----` | group read/write (system) |
+| i2c-8 | root:root | `crw-------` | root-only |
+| i2c-9 | root:root | `crw-------` | root-only |
+| i2c-10 | root:root | `crw-------` | root-only |
+
+Modes from `evidence/enumeration/Y175/raw/i2c_devices.txt`.
 
 ## 5. Sources
 
-- ADB enumeration of the live device (listening ports, UART device permissions, I2C bus ownership), Y175/Y181.
-- [`../teardown.md`](../teardown.md), "Network Topology (from ADB Enumeration)" section.
+- `evidence/enumeration/Y175/raw/open_ports.txt`, `.../i2c_devices.txt`, `.../network_interfaces.txt`
+  (and the Y181 equivalents) — ADB enumeration of the live device.
+- `evidence/enumeration/Y175/enumeration_report.txt` — process list (port→process mapping).
+- [`../teardown.md`](../teardown.md) (index entry for this doc; "### Network Architecture").
 - [`../../diagnostics/ethernet_uds_diagnosticsd.md`](../../diagnostics/ethernet_uds_diagnosticsd.md) — port 49156 detail.
 - [`../../platform/vip_ipc_ghs.md`](../../platform/vip_ipc_ghs.md) — UART device role confirmation.
+
+## Unverified
+
+- Service names for ports 9016/9002 ("NetworkAccessManager"/"RemoteModuleHMI") — needs: a
+  process→port map (netstat PID column is `-`; names come from analysis docs, not the capture).
+- i2c-3 attribution to SAF7751/TDF8532 control — needs: a driver/ACPI/devicetree pointer (owner
+  `audioserver` is confirmed from `i2c_devices.txt`; the specific chip binding is not).
+- /dev/ttyS1/ttyS2/ttyS3 roles — confirmed via SELinux device labels in
+  [`../../platform/vip_ipc_ghs.md`](../../platform/vip_ipc_ghs.md); raw evidence file named there.

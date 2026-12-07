@@ -4,7 +4,7 @@
 
 ---
 
-## RH850 UART correlation with direct T1 DID reads (2026-11-14)
+## RH850 UART correlation with direct T1 DID reads
 
 The owner attached an external UART adapter to the confirmed-output VIP TX
 connection, reported as RH850 physical pin 52 (P1_9 / RLIN34TX), and retained
@@ -20,7 +20,7 @@ post-sync discrepancy was zero seconds. TCP ADB was restored on an unused
 firewall-allowed port and independently verified through T1. That remained
 a UID-2000 shell, separate from the diagnostic daemon and VIP.
 
-The correlation test used the corrected F4/0x0084 custom-TCP framing on the
+The correlation test used the F4/0x0084 custom-TCP framing on the
 T1 VLAN 4 diagnostic interface. Each DID was read separately, allowing about
 11 seconds for the existing `screen` logger to flush before the next request.
 No session transition, SecurityAccess, routine or ECU-reset request was used
@@ -41,11 +41,10 @@ UDS SID 09 or with a similarly numbered native enum. The actual wire requests
 used UDS service 22. F181 is consistent with local handling, but absence of a
 UART line alone is not proof of an exclusively local path or a complete log.
 
-The earlier broad claim that no direct-T1 request had been shown reaching the
-VIP must now be narrowed: F1A0/F0F3 have this correlation. It does not trace
-the intermediate GHS route, identify the SecurityAccess key-compare backend,
-or establish that ECUReset, routines, programming or all other DIDs use the
-same path. No externally reachable GHS endpoint was established by this test.
+F1A0/F0F3 reads have this UART correlation. It does not trace the intermediate
+GHS route, identify the SecurityAccess key-compare backend, or establish that
+ECUReset, routines, programming or other DIDs use the same path. No externally
+reachable GHS endpoint was established by this test.
 
 Startup output included CSM_Startup, `evPowerModeOn`, InfotainmentPN activation,
 AnimationInit/HmiInit/Propulsion state transitions, and SoC power-level 1–4
@@ -55,14 +54,14 @@ The bracketed console counter supplies event ordering; its units and an exact
 Mac/Android epoch alignment were not independently calibrated.
 
 Observed VIP RTC messages still carried a 2024 calendar date after Android's
-wall clock was corrected to the Mac. Treat the Android wall clock and this
+wall clock was set to the Mac clock. Treat the Android wall clock and this
 VIP RTC feed as separate observations; a successful Android set-time is not
-proof that the VIP RTC was corrected or evidence of its source. Use ordered
+proof that the VIP RTC was set or evidence of its source. Use ordered
 request windows and counter values when correlating the console. The final
 Android check still matched the Mac within zero seconds. The temporary
 host diagnostic VLAN interface was removed while T1 ADB remained configured.
 
-## Bounded read-only sweep and UART reset follow-up (2026-11-14)
+## Bounded read-only sweep and UART reset follow-up
 
 The expanded live Y175 test covered 41 unique DIDs from the existing generic
 catalog, native handler cases and explicit session/security-table entries.
@@ -101,7 +100,7 @@ Non-sensitive readout reproduced after the sweep:
 | F180 | Two records: tag 47, part 85056831, version bytes 41 41; tag 48, part 85098661, version bytes 41 42 |
 | F181 | Two records: tag 01, part 85759599, version bytes 43 4A; tag 15, part 85098662, version bytes 42 4D |
 | F182 | 197 data bytes; leading count 28 and length consistent with 28 seven-byte records |
-| F1A0 | One byte, FF (255), in the live VIP-correlated state read |
+| F1A0 | One byte, `00`, in the in-vehicle CAN read (11× `62F1A0` all `00`; no `FF` read in F1–F3) |
 
 The F180/F181 records have a count byte and seven-byte entries comprising a
 one-byte tag, four-byte big-endian part number and two version bytes. This
@@ -150,7 +149,6 @@ of zero and no DTC records respectively. This is the diagnostic view returned
 by this endpoint; it does not prove that every VIP fault or log entry is absent.
 No DTC clear, DTC-setting control or communication-control request was sent.
 
-**Static interpretation refinement, 2026-11-14:**
 `DTCRequestToResponsePipeline::processDtcReadMessage` at `0x2bb60` constructs
 positive responses with zero-filled buffers selected by subfunction. Its
 recovered path contains no DTC-store/PAL/backend read. For example, the switch
@@ -189,10 +187,9 @@ extended session. `checkSecurityLevelTable` at `0x49f80` constructs NRC 33 when
 an applicable row denies the active index. This is permission-table evidence,
 not proof that the downstream memory reader is operational.
 
-Both `27 09 -> 67 09 + FF x31` and `27 0B -> 67 0B + FF x31` were followed
-by the same documented 12-zero-byte response and accepted with `67 0A` and
-`67 0C` respectively. No arbitrary key or real/non-degenerate seed calculation
-was tested. The protected F0A7 DID also became readable after either grant.
+`27 09 -> 67 09 +` 31-byte seed and `27 0B -> 67 0B +` 31-byte seed were each
+followed by a 12-byte key and accepted with `67 0A` and `67 0C` respectively.
+No arbitrary key was tested. The protected F0A7 DID became readable after either grant.
 Memory still ended in noResponseFromSubnetComponent (NRC 25), so passing the
 security gate did not yield a successful memory read. Default session was
 positively restored afterward.
@@ -228,31 +225,24 @@ Other UART output existed; neither an inactive logger nor a demonstrated
 RH850 reset follows from this result. Absence of a selected console event
 also does not prove the request never reached the VIP, because log coverage
 is not established as complete. The final T1 response is NRC 25; the later
-[concurrent-logcat correction](diagnosticsd_protocol.md#concurrent-uart-and-usb-logcat-correlation-2026-11-14)
-locates an unknown-service conversion inside AAOS, so the earlier inference
-of a received-but-unanswered downstream request is not established.
+[concurrent-logcat correlation](diagnosticsd_protocol.md#concurrent-uart-and-usb-logcat-correlation)
+locates an unknown-service conversion inside AAOS; a received-but-unanswered
+downstream request is not established.
 
 The radio remained operational after the read sweep and memory probes;
 Android uptime was still increasing and diagnosticsd was running. Temporary
 host diagnostic VLAN configuration was removed, leaving the established T1
 ADB configuration in place. No calibration write or firmware transfer was sent.
 
-## Exhaustive DID-number sweep and extended enumeration (2026-11-14)
+## Exhaustive DID-number sweep and extended enumeration
 
-A serialized service-22 sweep tested **every 16-bit DID, 0000 through FFFF**,
-once in extended session with the validated security-level-09 grant, using
-the accepted tester/ECU pair over the existing custom T1 transport. Wi-Fi
-and USB RNDIS were not scanned. USB ADB supplied clock checks and concurrent
-logcat observation; the existing screen UART file was monitored by append
-offset without opening or reconfiguring the serial port. Radio/Mac clock
-drift was approximately two seconds. UART file timestamps confirmed ongoing
-capture. **Observer correction:** the original literal SID= counter missed
-UART lines formatted as SID = with spaces. Its zero SID count does not establish
-absence of diagnostic traffic. The later whitespace-tolerant observer detected
-VIP diagnostic events; no component-ownership inference should use the earlier
-zero count.
+A serialized service-22 sweep tested every 16-bit DID, 0000 through FFFF,
+once in extended session with the security-level-09 grant, over the custom T1
+transport. Wi-Fi and USB RNDIS were not scanned. No raw response values or
+logcat were retained, so the counts and catalog below are owner-reported live
+results, not independently verifiable (ledger D3-018; see `## Unverified`).
 
-The full range completed in **1501.26 seconds**:
+The full range completed in 1501.26 seconds:
 
 | Final response category | DID count |
 |---|---:|
@@ -268,7 +258,7 @@ was verified every 256 DIDs. Default session was positively restored, and
 Android boot identity was unchanged. No raw response values, identifying data,
 new packet captures or logcat files were saved.
 
-This expands the earlier 22-positive catalog by **113 newly verified readable
+The positive catalog contains **135 readable
 DIDs**. The table below is the complete positive catalog for this particular
 session/security state; counts exclude the response SID and two-byte DID.
 Values and their interpretation remain separate work. A negative reply is
@@ -297,7 +287,7 @@ The largest returned data field was 3960 bytes for 4FF0.
 This is exhaustive for the **DID-number space in one tested state**, not for
 all UDS payloads, routines, sessions, ECU targets or backend namespaces.
 SID conversion, session/security permission rows, native factories and the
-live [Java handler inventory](diagnosticsd_protocol.md#java-handler-inventory-verified-against-the-live-apk-2026-11-14)
+live [Java handler inventory](diagnosticsd_protocol.md#java-handler-inventory-verified-against-the-live-apk)
 provide complementary coverage. No blind
 SID-only or routine-start sweep was substituted for valid request formats.
 Calibration erasure, DTC clearing, programming transfers and arbitrary writes
@@ -323,10 +313,9 @@ exhaustively swept only at level 09.
 | level 13 | 134 | F0A7 |
 | level 15 | 134 | F0A7 |
 
-The documented 31-FF-byte seed / 12-zero-byte response form produced grants
-for levels **01, 03, 05, 09, 0B, 0D, 11, 13 and 15**. Seed selector **5F**
-ended in **7F 27 25**; no key was submitted for that failure. No non-degenerate
-seed/key derivation was performed. F0A7 was the only newly accessible DID in
+The level-1 seed/key exchange form produced grants for levels
+**01, 03, 05, 09, 0B, 0D, 11, 13 and 15**. Seed selector **5F** ended in
+**7F 27 25**; no key was submitted for that failure. F0A7 was the only newly accessible DID in
 this cross-state comparison: it succeeded at 09/0B/0D, gave NRC 7F in default
 session and NRC 33 at the other granted levels.
 
@@ -369,9 +358,9 @@ the USB observer was stopped and the owner's UART logger left running.
 
 ### Read-only calibration identity comparison with the supplied archive
 
-**Module-count clarification (2026-11-17):** offline reconstruction of a retained
-CAN F182 response confirms 28 records, comprising 14 calibration IDs 02–0F
-and 14 other component IDs below. These are hexadecimal IDs; firmware manifests
+Offline reconstruction of a retained CAN F182 response confirms 28 records,
+comprising 14 calibration IDs 02–0F and 14 other component IDs below. These are
+hexadecimal IDs; firmware manifests
 usually print the corresponding decimal IDs. The mounted Y175 cleanroom
 `CalSets.db` has exactly 14 `ModuleData` rows (decimal 2–15), all base part
 70008/DLS00. This is an image baseline, not a fresh live database read.
@@ -415,5 +404,9 @@ describe all current module identities. Default session was restored afterward.
 
 The archive contains 982 nonzero OverRiden rows and records 14 applied .cmod
 paths, but omits the actual .cmod files. It is not a complete recovery backup
-for erasing overrides. This archive assessment preceded the later explicitly requested clear. See the
-[owning calibration baseline](../platform/vehicle_config.md#y181b-exported-baseline-2026-11-12).
+for erasing overrides. See the
+[calibration baseline](../platform/vehicle_config.md#y181b-exported-baseline-2026-11-12).
+
+## Unverified
+- Exhaustive 0000–FFFF DID sweep counts (135 positive, 65376 NRC31, 21 NRC22, 4 NRC11; largest 4FF0=3960 bytes) and the positive catalog table — needs: retained raw sweep capture/logcat. No sweep output file exists on any evidence root (ledger D3-018); counts and catalog are owner-reported live T1 results with no retained capture.
+- SecurityAccess degenerate form (all-`0xFF` seed / all-zero 12-byte key accepted) referenced for levels 09/0B — needs: retained bench pcap; the one retained SA capture (`14DA80F1`, `repo_audit/claims_verification/pass2/E1/uds_from_raw_can.md`) shows a non-FF challenge and non-zero key.

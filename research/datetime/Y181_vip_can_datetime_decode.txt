@@ -84,7 +84,7 @@ multiplies it by 100. A calendar date cannot be derived without a unit
 and epoch. The two wheel-distance-per-revolution fields use raw * 3 + 800
 in the same VHAL. Their physical unit remains unverified. B7[3] is unmapped.
 
-Instruction-level correction, 2026-12-02. The call to the CAN reader in
+Instruction-level analysis. The call to the CAN reader in
 0xC488C is unreachable in this build. The status helper at 0xBD2F8 always
 returns 0x86 and writes zero. At 0xC48C6 the worker requires return zero,
 then output 3, to read the frame. Once its entry conditions pass, the

@@ -5,20 +5,15 @@ feeds, and the power / CAN / Ethernet / discrete signal headers.
 Related: [`module/identity_bom.md`](../module/identity_bom.md), [`audio.md`](audio.md),
 [`display.md`](display.md), [`usb.md`](usb.md).
 
-Confidence tags: **[C]** confirmed against schematic circuit names/numbers or silicon · **[I]**
-inferred from FAKRA color convention, pin count or harness shape · **[?]** open.
+Confidence tags: **[C]** confirmed against schematic circuit names/numbers or silicon · **[?]** open.
 
-GM issues several harness variants for this radio. Designators (`X1`…`X11`) and populated
-cavities differ by RPO and trim. Identify connectors by function, not by X-number.
+Designators (`X1`…`X11`) and populated cavities differ by RPO and trim (ALLDATA has separate IOK/IOR end views, e.g. `A11 Radio X6 (IOK)` / `(IOR)`).
 
-Source basis: rear-panel photo of the test unit; GM service wiring diagrams (*Sound Systems –
-Low Level*, *Sound Systems – Mid/High Level W/ Amplifier*, *Computer Data Lines*); ALLDATA
-Component Connector End Views (CarId 65566).
+ALLDATA paths: `GM_research/AllData/2024 Chevy Truck Silverado 2500 4WD V8-6.6L/Diagrams/Connector Views/Component Connector End Views/<connector>/README.md` (reference only).
 
 ## 1. IOK Connector Table (ALLDATA, per cavity) — [C]
 
-Authoritative for RPO IOK. Where this table disagrees with the photo-derived layout in §2 or the
-cross-reference in §6, this table applies. Coax connectors list one summary function.
+Source: ALLDATA end views `A11 Radio X2` … `A11 Radio X11 (IOK)`. Coax connectors list one summary function.
 
 | Conn | OEM P/N | Service P/N | Type / housing | Signals |
 |------|---------|-------------|----------------|---------|
@@ -55,8 +50,7 @@ Receptacle has 29 cavities; the harness populates p9/10/13 only.
 | 13 | 24 GN/WH | Backup lamp control |
 
 Speaker-level outputs (p1–6/8: LR+ 199, LF1+ 201, RF−1 117, RR− 115, LF−1 118, RF1+ 200, RR+ 46)
-appear in the ALLDATA superset end view but are not wired (see §1.4). Source: ALLDATA X6 end
-view; `05_ALLDATA_WIRING_REFERENCE.md` §8.
+appear in the ALLDATA superset end view (`A11 Radio X6 (IOK)`); not wired on the test vehicle (see §1.4).
 
 ### 1.3 X11 — as wired on the test vehicle
 
@@ -70,27 +64,18 @@ Six occupied pins, all wired.
 | 1, 2 | — | Harness inspection: not occupied. **[?]** See below. |
 | 5–7, 10 | — | Not occupied |
 
-GM documents the A11 as a five-bus radio (Buses 2/4/5/6/14; `platform/ethernet_networking.md`
-§Physical Automotive-Ethernet bus map). The test vehicle has no rear-seat video or HUD, so
-Buses 5 and 14 are not optioned.
+A11 Ethernet buses per ALLDATA: 2/4/5/6/14 (`platform/ethernet_networking.md` §Physical Automotive-Ethernet bus map). X11 on the test vehicle carries Buses 2/4/6.
 
 Mate: harness connector 13529935 = Delphi/Aptiv drawing 33283033 ("TAXI ASM CONN 12 F CTS 050"),
 12-way female CTS-050, male-plug shell with female sockets, CPA. Datasheet:
 [`datasheets/Delphi_33283033_TAXI_12way_F_CTS050_A11-X11_mate.pdf`](../datasheets/Delphi_33283033_TAXI_12way_F_CTS050_A11-X11_mate.pdf).
 
-**Open item (2026-11-13), X11 p1/2 [?].** A T1-converter tap on p1/2 of the same radio showed
-bidirectional traffic with the same VLAN trunk and the same 9016/49156 service allow-list as Bus 2
-(p3/4), with the opposite PHY master/slave role. The traffic cannot be attributed to a GM circuit
-number for a documented bus. Candidate explanations: spare internal switch test port, as-wired
-Bus 5/14 deviation, or a cavity-counting error. Detail:
-`source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §14 in the `Y175_2026-11-02`
-analysis tree (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/`).
+**X11 p1/2 [?].** T1 tap on p1/2: bidirectional traffic, same VLAN trunk and same 9016/49156 service allow-list as Bus 2 (p3/4), opposite PHY master/slave role. No GM circuit number assigned to p1/2. Source (external archive, not in repo):
+`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §14. Function: unknown.
 
 ### 1.4 Speaker-level cavities
 
-X5/X6 speaker cavities belong to the non-amplified (U95-UQF) variant. The UQA truck routes audio
-digitally to the amplifier (see [`audio.md`](audio.md)); the radio's speaker pins are unused.
-Confirmed by the `Speakers (UQA)` vs `Speakers (U95-UQF)` schematic split.
+X5/X6 speaker cavities: not populated on the test-vehicle harness (§1.1, §1.2). Audio to the amplifier: Ethernet Bus 6 (see [`audio.md`](audio.md)). ALLDATA has separate `Speakers (UQA)` and `Speakers (U95-UQF)` schematics.
 
 ### 1.5 As-wired datasets: vehicle vs bench
 
@@ -101,48 +86,33 @@ Confirmed by the `Speakers (UQA)` vs `Speakers (U95-UQF)` schematic split.
 | X7 | FPD-Link to display | FPD-Link to display |
 | X11 | Ethernet Buses 2/4/6 | Not populated |
 
-With a 12 V supply the bench radio and display boot and operate within limits. There is no audio
-(no AVB path to the amplifier) and USB is work in progress. Bench build:
-`carplay/gm_pi/docs/07_BENCH_TEST_GUIDE.md` (GM_research).
+Bench column source: `carplay/gm_pi/docs/07_BENCH_TEST_GUIDE.md` (GM_research). Bench has no AVB path to an amplifier.
 
-CAN 5 (X6 p9/10) has two roles on the same wires: in-vehicle it is the amplifier control link to
-T3; on the bench tooling the emulator board uses it as the power-on/communication CAN to bring the
-radio up. It is one circuit with two uses.
+CAN 5 (X6 p9/10): in-vehicle, link to T3 X3 p11/12 (ALLDATA); on the bench, the emulator board drives CAN 5 to bring the radio up.
 
 ### 1.6 X7 / X8 connector identity
 
-X7 (display) and X8 (USB) are the radio's only 12-way HSAL-2 ports. Both are 12-way male 2.0 mm
-HSAL-2 with identical shell, gender and footprint. The PCB carries two identical female HSAL-2
-12-way receptacles. Only the keying color distinguishes them (GY = display, BK = USB; OEM P/N
-13511515 vs 13545174); keying alone prevents cross-mating.
+X7 (display) and X8 (USB) are the radio's only 12-way HSAL-2 ports (§1 table): both 12-way male 2.0 mm HSAL-2; keying color GY = display (13511515), BK = USB (13545174). PCB silkscreen: `LVDS` (X7), `USB2.0` (X8) (PCB photo).
 
 ## 2. Rear-Panel Layout (left to right, as installed)
 
-```
-[FAKRA×2]  [black wide     [black       [gray        [gray Stac64    [gray Stac64   [FAKRA×4]
- stacked    ~40-way         shrouded     shrouded      multi-bay       multi-bay      2×2
- pair       header]         fine-pitch]  fine-pitch]   ~56-way]        ~56-way]       block]
-```
+Source: rear-panel photo of the test unit.
 
 | # | Physical connector | Function | Conf. |
 |---|--------------------|----------|:-----:|
-| 1 | 2× single FAKRA, stacked (brown, beige) | RF/coax group A (§3) | [I] |
-| 2 | Wide black low-profile header (~40-way, Molex Stac64 family) | Secondary vehicle-signal I/O (discretes, mic, controls) | [I] |
+| 1 | 2× single FAKRA, stacked (brown, beige) | RF/coax group A (§3) | unverified |
+| 2 | Wide black low-profile header (~40-way) | unverified | unverified |
 | 3 | Black shrouded fine-pitch (12-way HSAL-2) | USB (X8) | [C] |
 | 4 | Gray shrouded fine-pitch (12-way HSAL-2) | FPD-Link III display (X7) | [C] |
-| 5 | Large gray Stac64 multi-bay (~56-way) | Main power / ground / CAN / Automotive Ethernet / controls | [C] |
-| 6 | Large gray Stac64 multi-bay (~56-way) | Second bay (CAN ± and backup lamp when sparsely populated) | [C] |
-| 7 | 4× single FAKRA, 2×2 (black, ivory, blue, yellow) | RF/coax group B (§3) | [I] |
+| 5 | Large gray multi-bay (~56-way) | Main power / ground / CAN / Automotive Ethernet / controls | [C] |
+| 6 | Large gray multi-bay (~56-way) | CAN ± and backup lamp | [C] |
+| 7 | 4× single FAKRA, 2×2 (black, ivory, blue, yellow) | RF/coax group B (§3) | unverified |
 
-The photo-derived positions for #3/#4 were ambiguous (color code vs pin count). The IOK end views
-resolve them: both are 12-way HSAL-2, and the board silkscreen labels the footprints `LVDS`
-(grey, X7) and `USB2.0` (black, X8). Details in [`display.md`](display.md) and
-[`usb.md`](usb.md).
+Details in [`display.md`](display.md) and [`usb.md`](usb.md).
 
 ## 3. FAKRA / Coax Connectors (USCAR-18 keyed)
 
-Code-to-signal mapping is [C] from schematics. The assignment of a signal to a physical jack
-(left or right group) is [I] from housing colors.
+Code-to-signal mapping is [C] from schematics (ALLDATA *Antennas*). Assignment of a signal to a physical jack (left or right group): unverified.
 
 | Code | Color | Signal | Notes |
 |------|-------|--------|-------|
@@ -150,8 +120,8 @@ Code-to-signal mapping is [C] from schematics. The assignment of a signal to a p
 | CU | Curry | SDARS / SiriusXM antenna | |
 | BU | Blue | GPS/GNSS antenna | |
 | GN | Green | DAB antenna | |
-| BG | Beige | Wi-Fi antenna | Broadcom Wi-Fi module (`dhd` driver) |
-| OG | Orange | Camera coax video → Video Processing Module / around-view | FPD-Link III RX at the DS90UB954-Q1 (see [`display.md`](display.md) §6) |
+| BG | Beige | Wi-Fi antenna | Wi-Fi driver `bcmdhd.ko` (`Y181B_cleanroom/os/vendor/lib/modules/`) |
+| OG | Orange | Camera coax video → Video Processing Module | |
 
 ## 4. Stac64 Signal / Power / Network Headers
 
@@ -170,13 +140,11 @@ Circuit names and numbers are [C] from service diagrams. Cavity numbers vary by 
 |---------|------|-------|
 | AUTOSAR CAN (+) | BLU/WHT | GM VIP/SDV1-GB, 29-bit; CAN 5 series |
 | AUTOSAR CAN (−) | BLU/YEL | Twisted pair with (+) |
-| Ethernet Bus 2 ± | YEL / BLU (4757/4758) | Automotive Ethernet (BroadR-Reach) via the on-board switch: BCM89551 on the photographed MY22/DV unit, Marvell 88Q5050 on the live Y181 radio — board variant, same spec; confirmed 2026-11-12 |
+| Ethernet Bus 2 ± | YEL / BLU (4758/4757) | Automotive Ethernet via the on-board switch: Marvell 88Q5050 on Y181 (`init.svc.ethmvlctrlmgr=running`, `gm_enum_{20251220,20260407,20260909}/raw/all_properties.txt`; `Y181B:vendor/etc/ethmvlctrl_globalB.cfg` `marvell_88q5050`); Broadcom on Y175 (`ethctrlmgr=running`) |
 | Ethernet Bus 4 ± | BRN / GRY (7211/7210) | Same |
 | Ethernet Bus 6 ± | YEL / GRN (7215/7214) | Same |
 
-A sparsely populated large header is normal. On the test vehicle X6 populates only CAN 5 ±
-(p9, p10) and backup lamp control (p13) in a 29-way shell; GM loads only the cavities a trim
-needs. Identify power by wire gauge (heavy red/black = power; thin twisted pair = CAN).
+On the test vehicle X6 populates only CAN 5 ± (p9, p10) and backup lamp control (p13) in a 29-way shell (§1.2).
 
 ### 4.3 Controls and audio-adjacent discretes
 
@@ -185,7 +153,7 @@ needs. Identify power by wire gauge (heavy red/black = power; thin twisted pair 
 | Backup lamp control | GRN/WHT 24 | To exterior lighting |
 | Radio switch power / buttons / volume ± | BRN/WHT, VIO/WHT, BLU, GRY/BRN | Steering-wheel / panel switch pack |
 | Display 5 V reference / low reference | BLU/RED, BLK/WHT | Display power/reference (panel is remote) |
-| Display LCD enable / backlight enable / backlight dimming | GRY/BLU, GRY/VIO, BLU/GRN | [?] BBM labels. The live backlight path is in-band over the FPD-Link I2C (serializer → panel register `0x20`, write-gated by GHS; `video/display_subsystem.md`). These wires may be a secondary enable or have another function; unconfirmed until traced to a schematic net. |
+| Display LCD enable / backlight enable / backlight dimming | GRY/BLU, GRY/VIO, BLU/GRN | BBM labels; function on this unit: unknown |
 | Radio switch dimming control | BLU/GRY | |
 | Cell-phone / voice-recognition mic | BLU (655/5149), BLK/BRN (654/5152), VIO/YEL 7043, BLU/BLK 7044 | Mic pairs |
 
@@ -206,27 +174,9 @@ needs. Identify power by wire gauge (heavy red/black = power; thin twisted pair 
 | Cavity numbers for IOK X5/X6/X11 | [C] ALLDATA per-cavity |
 | X7 = display, X8 = USB | [C] board silkscreen + ALLDATA |
 | X11 p1/2 function | [?] open (§1.3) |
-| Coax-group jack assignment (left/right), Stac64 bay roles | [I] photo |
+| Coax-group jack assignment (left/right), wide black header role | unverified |
 
-## 6. Designator Cross-Reference (variant dependent)
-
-The same X-number is reused for different connectors between harness variants. Indicative only.
-
-| Designator | Typical contents |
-|------------|------------------|
-| X1 | AM/FM coax (BK); or main power/control bay |
-| X2 | GPS coax (BU); or speaker + mic bay |
-| X3 | XM coax (CU); or Ethernet Bus 2 |
-| X4 | DAB coax (GN); or combined LVDS/USB |
-| X5 | RR vision-camera coax (BK); or 29-way signal/mic bay |
-| X6 | AM/FM coax; or AUTOSAR CAN + backup-lamp bay |
-| X7 | Display LVDS/FPD-Link (GY); or DAB coax |
-| X8 | USB serial data (BK); or Wi-Fi coax (BG) |
-| X9 | Video Processing Module coax video (OG) |
-| X10 | Wi-Fi coax (BG) |
-| X11 | Ethernet Bus 2/4/6 ± bay |
-
-## 7. Sources
+## 6. Sources
 
 - Rear-panel photo of the test unit (2024 Silverado 2500 HD LTZ, RPO IOK); PCB photos (X7/X8
   silkscreen, silicon markings).
@@ -237,7 +187,21 @@ The same X-number is reused for different connectors between harness variants. I
 - Factory RPO list (`RPO Codes.pdf`).
 - GM Electrical Body Builder Manual, 2024 Silverado 2500/3500HD
   (`24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`, 1028 pp).
-- Molex HSAutoLink II (HSAL2) documentation.
 - [`platform/ethernet_networking.md`](../../platform/ethernet_networking.md),
   [`platform/vehicle_network.md`](../../platform/vehicle_network.md),
   [`platform/ota_programming_roles.md`](../../platform/ota_programming_roles.md).
+
+## Unverified
+
+- Wide black rear header (~40-way) is a Molex Stac64-family secondary I/O header (discretes, mic, controls) — needs: ALLDATA end-view match or connector P/N reading.
+- Multi-bay headers #5/#6 are Molex Stac64 family — needs: connector P/N reading.
+- Coax group A = brown/beige and group B = black/ivory/blue/yellow assignment to specific signals — needs: per-jack continuity or ALLDATA end view with position.
+- A second black coax carries RR vision-camera video in some variants — needs: ALLDATA variant end view.
+- Camera coax terminates at an FPD-Link III DS90UB954-Q1 deserializer — needs: board marking or firmware string (0 hits for ds90u/ub954 in Y181B vendor/system).
+- X11 p1/2 traffic source: spare switch test port, as-wired Bus 5/14, or cavity-counting error — needs: harness continuity check.
+- Buses 5 and 14 are not optioned because the vehicle has no rear-seat video or HUD — needs: vehicle RPO list citation.
+- Display backlight path is in-band over FPD-Link I2C (serializer → panel register `0x20`, write-gated by GHS) — needs: citation in `video/display_subsystem.md` to capture/firmware offset.
+- Variant designator cross-reference (X1 AM/FM or power bay; X2 GPS or speaker/mic bay; X3 XM or Bus 2; X4 DAB or LVDS/USB; X5 RR camera coax or 29-way bay; X6 AM/FM or CAN bay; X7 LVDS or DAB; X8 USB or Wi-Fi coax) — needs: ALLDATA end views per variant.
+- Bench radio and display boot and operate on 12 V; bench USB state — needs: bench log.
+- Keying alone prevents X7/X8 cross-mating — needs: physical test or Molex HSAL-2 keying specification citation.
+- Signal ground example location G200 (right kick panel) — needs: ALLDATA ground-distribution page citation.

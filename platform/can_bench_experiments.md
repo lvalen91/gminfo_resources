@@ -12,11 +12,13 @@ Evidence notation (`B:n`/`H:n`/`R`/`A`/`W`/conflict) is defined once in
 verified signal surfaced by an experiment below. [Vehicle network](vehicle_network.md)
 owns topology/diagnostic transport; [current bench](../hardware/bench/current_bench.md)
 owns the live wiring (Pi host, CANable, T1 converter); [bench setup](../hardware/bench/bench_setup.md)
-owns the superseded macOS-host adapter configuration/physical power control.
+owns the macOS-host adapter configuration (not the current Pi-host bench)/physical power control.
+
+The November 15, 2026 campaign begins the CANable clone (`gs_usb`) bench period.
+See the [bench test history](../hardware/bench/current_bench.md#test-history) for prior tooling.
 
 **Related:** [CAN network](can_network.md) (dictionary) ·
-[DPS Type4 custom calibration workflow](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md)
-(owns calibration-trial narrative) ·
+[CANable calibration bench trials](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md) ·
 [CalSetsDB hand-editing/checksum](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md) ·
 [GHS boot/update/recovery analysis](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) ·
 [MDI2 raw UDS bypass guide](../research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md) ·
@@ -57,23 +59,23 @@ cleanup. This is a temporary RAM condition, not a provisioned or
 cryptographically validated SBA ticket; no ticket NVM write, EEPROM edit, or
 flash patch is used. Full command-table inventory, address trace, and the
 VIP signed-header-rejection root cause (PEC `0015`, NRC `72`) are owned by the
-[custom calibration workflow doc](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#4-chronological-trial-log).
+[custom calibration workflow doc](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#4-trial-results).
 
 **Results (all through this CAN613/614 mechanism unless noted):**
 
 | Date | Candidate | CAN5 transfer result | Owner-confirmed effect | Persistence tested | Record |
 |---|---|---|---|---|---|
-| 2026-11-16 | Slot0C, `SXM_Enabled` true→false | `76 01`/`76 02`/`77`, PEC `0000` | SXM option gone from AAOS Radio | One 10.505 s cold cycle: still disabled | [workflow §Successful custom SXM](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-successful-custom-sxm-calibration-through-can613614) |
-| 2026-11-16 | Slot0C (1478 B), + CarPlay/Android Auto feature-enable false | `76 01`/`76 02`/`77`, PEC `0000` | Both projection entries gone from UI | Not cold-cycle tested | [workflow §CarPlay/AA](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-carplay-and-android-auto-custom-calibration-accepted) |
-| 2026-11-16 | — (process-state check only) | n/a | SXM/CarPlay/AA packages and processes still present/running at default-enabled state — UI disappearance ≠ process shutdown | n/a | [workflow §process-state](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-process-state-verification--ui-disappearance-is-not-process-shutdown) |
+| 2026-11-16 | Slot0C, `SXM_Enabled` true→false | `76 01`/`76 02`/`77`, PEC `0000` | SXM option gone from AAOS Radio | One 10.505 s cold cycle: still disabled | [workflow §Successful custom SXM](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#successful-custom-sxm-calibration-through-can613614) |
+| 2026-11-16 | Slot0C (1478 B), + CarPlay/Android Auto feature-enable false | `76 01`/`76 02`/`77`, PEC `0000` | Both projection entries gone from UI | Not cold-cycle tested | [workflow §CarPlay/AA](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#carplay-and-android-auto-custom-calibration-accepted) |
+| 2026-11-16 | — (process-state check only) | n/a | SXM/CarPlay/AA packages and processes still present/running at default-enabled state — UI disappearance ≠ process shutdown | n/a | [workflow §process-state](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#process-state-verification--ui-disappearance-is-not-process-shutdown) |
 | 2026-11-16 | Slot04/85045386, GMBrand3→0 | 13 positive transfer blocks, exit `77`, PEC `0000` | Theme changed; brand reads `GM_Brand_None` | Not cold-cycle tested | [theme trial](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#3e-standalone-xml-loader-themeui-inventory-and-gmbrandscreen_resolution-live-trials) |
-| 2026-11-17 | Full stock LTZ (slots 02–0F, 46,162 B) | All 14 downloads/blocks/exits accepted | Supersedes the custom slots above | n/a (restoration) | [workflow §full stock LTZ restoration](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-17-full-stock-ltz-restoration-after-feature-trials) |
-| 2026-11-17 | Slot08, `SCREEN_RESOLUTION` 4→2 (1280×768) | Both blocks + exit accepted, PEC `0000` | Display tearing observed; stock slot08 restored, tearing gone | n/a | [display trial](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#screen_resolution-1280x768-can-trial--2026-11-17) |
-| 2026-11-17 | Google (slot04)/Navigation (slot02)/Recorder (slot04) visibility=false/true | All transfers + exits accepted, PEC `0000` | No UI effect: icons/processes remained; recorder entry never appeared | n/a | [follow-ups](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-17-google-visibility-and-recorder-follow-ups) |
-| 2026-11-17 | Porch_View_Enabled=true, slot04 | Transfer + exit accepted, PEC `0000` | UI effect unverified; display-size gate (`SCREEN_RESOLUTION`) can make it ineffective | n/a | [porch-view trial](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-17-explicit-porch-view-enable-trial) |
-| 2026-11-16 | Slot0C SXM edit reconstructed (1448/1455 B variants), profiles 01/03/05/09, **no** CAN613/614 RAM intervention | `34 → 74 20 0F FF`; `36 01 → 7F 36 72`; immediate `F0F1=0015` | Rejected — signed-header verification failure, not a signature exemption | Genuine slot0C restored each time (`76 01`/`76 02`/`77`) | [header-signature rejection](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-direct-can5-repeat-and-header-signature-rejection-confirmed), [additional profiles](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-additional-can-security-profile-trials) |
-| 2026-11-25 | Full 14-slot `LTZ_CustomCAL.zip`, **with** CAN613/614 RAM override (saved/overridden/verified once for the whole batch) | `34 → 74 20 0F FF` on all 14; `36 01 → 7F 36 72` on all 14; no exit sent on any slot | Rejected on every slot despite the override being applied and verified — first full-package custom test; all prior successful custom writes above were one slot with a small edit | Genuine stock LTZ confirmed unchanged on all 14 via post-attempt `F182` readback | [full-package custom rejection](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-25-full-14-slot-custom-package-rejected-first-full-package-custom-test) |
-| 2026-11-25 | Slot0C, `SXM_Enabled` true→false (exact reproduction of the 2026-11-16 candidate), **with** the marker pair now packed little-endian on the wire + override written after `10 02` + 1022-byte `TransferData` chunks | `34 → 74 20 0F FF`; `36 01 → 76 01`; `36 02 → 76 02`; `37 → 77`; PEC `62 F0 F1 00 00` | Accepted — resolves the 2026-11-25 rejection above: the driver had been sending the override values byte-swapped (big-endian instead of RH850's native little-endian), a self-consistent-but-wrong write+verify bug, not a firmware/toolkit/scope issue | Not yet cold-cycle or AAOS-visually tested | [resolution](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-25-resolved--the-driver-was-sending-the-marker-pair-values-byte-swapped) |
+| 2026-11-17 | Full stock LTZ (slots 02–0F, 46,162 B) | All 14 downloads/blocks/exits accepted | Stock restoration | n/a (restoration) | [workflow §full stock LTZ restoration](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#full-stock-ltz-restoration-after-feature-trials) |
+| 2026-11-17 | Slot08, `SCREEN_RESOLUTION` 4→2 (1280×768) | Both blocks + exit accepted, PEC `0000` | Display tearing observed; stock slot08 restored, tearing gone | n/a | [display trial](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#screen_resolution-1280x768-can-trial) |
+| 2026-11-17 | Google (slot04)/Navigation (slot02)/Recorder (slot04) visibility=false/true | All transfers + exits accepted, PEC `0000` | No UI effect: icons/processes remained; recorder entry never appeared | n/a | [follow-ups](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#google-visibility-and-recorder-follow-ups) |
+| 2026-11-17 | Porch_View_Enabled=true, slot04 | Transfer + exit accepted, PEC `0000` | UI effect unverified; display-size gate (`SCREEN_RESOLUTION`) can make it ineffective | n/a | [porch-view trial](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#explicit-porch-view-enable-trial) |
+| 2026-11-16 | Slot0C SXM edit reconstructed (1448/1455 B variants), profiles 01/03/05/09, **no** CAN613/614 RAM intervention | `34 → 74 20 0F FF`; `36 01 → 7F 36 72`; immediate `F0F1=0015` | Rejected — signed-header verification failure, not a signature exemption | Genuine slot0C restored each time (`76 01`/`76 02`/`77`) | [header-signature rejection](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#direct-can5-repeat-and-header-signature-rejection-confirmed), [additional profiles](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#additional-can-security-profile-trials) |
+| 2026-11-25 | Full 14-slot `LTZ_CustomCAL.zip`, **with** CAN613/614 RAM override (saved/overridden/verified once for the whole batch) | `34 → 74 20 0F FF` on all 14; `36 01 → 7F 36 72` on all 14; no exit sent on any slot | Rejected on every slot despite the override being applied and verified — first full-package custom test; all prior successful custom writes above were one slot with a small edit | Genuine stock LTZ confirmed unchanged on all 14 via post-attempt `F182` readback | [full-package custom rejection](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#full-14-slot-custom-package-rejected-first-full-package-custom-test) |
+| 2026-11-25 | Slot0C, `SXM_Enabled` true→false (exact reproduction of the 2026-11-16 candidate), **with** the marker pair now packed little-endian on the wire + override written after `10 02` + 1022-byte `TransferData` chunks | `34 → 74 20 0F FF`; `36 01 → 76 01`; `36 02 → 76 02`; `37 → 77`; PEC `62 F0 F1 00 00` | Accepted — resolves the 2026-11-25 rejection above: the driver had been sending the override values byte-swapped (big-endian instead of RH850's native little-endian), a self-consistent-but-wrong write+verify bug, not a firmware/toolkit/scope issue | Not yet cold-cycle or AAOS-visually tested | [resolution](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#marker-pair-values-must-be-sent-in-wire-byte-order) |
 
 All candidate/digest/hash values, the Type4/payload distinction, and the
 exact signature-verification trace addresses are owned by the linked
@@ -92,9 +94,8 @@ rather than pointed.
 
 Both calibration-write paths below are implemented, fixed and live-verified in
 [`tools/bench/bench_can/calibration_write_can5.py`](../tools/bench/bench_can/calibration_write_can5.py),
-the source of truth for exact byte sequences. This is a HOWTO, not a trial log — for the
-investigation history (bugs found, dead ends ruled out) see the dated 2026-11-25 entries
-below in this file and in the
+the source of truth for exact byte sequences. This is a HOWTO; the per-trial results are in the
+entries below in this file and in the
 [custom calibration workflow doc](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md)
 (search both for `2026-11-25`).
 
@@ -117,7 +118,7 @@ What `write_package()` does, in order:
    `37` TransferExit, `22 F0F1` PEC check.
 3. `exit_programming_session()` runs **once**, after the last slot.
 
-Two bugs this fixes and must never be reintroduced:
+Two driver-tool bugs this sequencing avoids:
 
 | Bug | Symptom | Rule |
 |---|---|---|
@@ -174,7 +175,7 @@ compared the readback against that same wrong big-endian constant, so it *always
 "override+verify" success even though the real RAM value was never correct — invisible to
 live testing for most of a day, until recovery of the raw byte-level transcript of the one
 historically-successful write (see
-[the 2026-11-25 resolution](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-25-resolved--the-driver-was-sending-the-marker-pair-values-byte-swapped)).
+[the 2026-11-25 resolution](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#marker-pair-values-must-be-sent-in-wire-byte-order)).
 Current code (`MARKER_VALUES` in `calibration_write_can5.py`) packs both words with
 `struct.pack('<I', ...)` — do not revert this to a direct hex-string decode.
 
@@ -191,7 +192,7 @@ AAOS Radio.
 
 **Known limit (open item, not evidence either way):** only this one custom edit has ever
 been confirmed end-to-end. A full 14-slot custom *package* has never succeeded — the
-[2026-11-25 full-package attempt](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-25-full-14-slot-custom-package-rejected-first-full-package-custom-test)
+[2026-11-25 full-package attempt](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#full-14-slot-custom-package-rejected-first-full-package-custom-test)
 was rejected on every slot, and predates this byte-order fix; it has not been retried
 since. Do not claim a full custom package would work now; there is no evidence either
 way.
@@ -216,7 +217,7 @@ way.
   `10 02` sequence.
 - Still rejected after checking all of the above → you are likely hitting an
   unrecorded/unresolved precondition, not one of the four fixed bugs above; see the
-  [root-cause isolation entries](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-25-root-cause-isolated--recompression-alone-triggers-rejection-not-the-edit)
+  [root-cause isolation entries](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#recompression-alone-triggers-rejection-not-the-edit)
   before re-deriving anything from scratch.
 
 #### Expanded validation campaign — 2026-11-16
@@ -225,7 +226,7 @@ way.
 without MDI2 and without the (at the time prohibited) calibration-wipe
 routine `0249`.
 
-**Method/result — Direct CAN5 probe sweep** (testers F1/F2, `14DA80Fx`/`14DAF80x`):
+**Method/result — Direct CAN5 probe sweep** (testers F1/F2, request `14DA80Fx`, response `14DAFx80` e.g. `14DAF180`/`14DAF280`):
 
 | Probe | Result |
 |---|---|
@@ -409,7 +410,7 @@ at 8.419 s, completion ~14.943 s later, then request 3 and Propulsion at
 these inputs — not an exhaustive payload readback or a minimal recipe.
 
 **Modified-module follow-up (header-signature rejection):** owned by
-[workflow §header-signature rejection](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-direct-can5-repeat-and-header-signature-rejection-confirmed)
+[workflow §header-signature rejection](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#direct-can5-repeat-and-header-signature-rejection-confirmed)
 — the direct CAN5-side observations here (`7F 36 72` on first data block,
 genuine slot0C restored, PEC `0015`) match the research doc's trace and are
 not repeated.
@@ -428,7 +429,10 @@ correct.
 **Driver:** [`tools/bench/bench_can/calibration_write_can5.py`](../tools/bench/bench_can/calibration_write_can5.py),
 a mechanical adaptation of `boot_radio_elk.py`'s `CanDiagnostics`/keepalive-replay
 architecture, chaining the already-validated UDS byte sequence from
-`pi_dashboard/backend/app.py`'s `_uds_cal_transfer` and the CAN613/614
+`tools/bench/pi_dashboard/backend/app.py`'s `_uds_cal_transfer` (removed in commit
+`45d7cdd`, 2026-11-25, when the staged `cal_write_*` flow replaced it — see
+`git show 45d7cdd^:tools/bench/pi_dashboard/backend/app.py`; current successor is
+`cal_write_execute` in the same file) and the CAN613/614
 save/override/restore sequence from `can0_dev.py` — not new protocol logic.
 
 **Issue 1 — per-slot session re-entry (the alternating success/fail cause).** The
@@ -481,9 +485,9 @@ for the write — a bare native-profile replay was tried first and the module we
 unresponsive right after the session-control response.
 
 **Result:** slots 04, 06 and 07 were written and reconfirmed under the fixed driver
-in this session (clean `36`/`37` exits, PEC `62 F0 F1 00 00`); slots 02, 03, 05, 08,
-0B–0F are single-block transfers that predate these two fixes in this same bench
-session and were not individually re-exercised against the fixed code path. The
+in the 2026-11-25 campaign (clean `36`/`37` exits, PEC `62 F0 F1 00 00`); slots 02, 03, 05, 08,
+0B–0F are single-block transfers that predate these two fixes in the same 2026-11-25 bench
+campaign and were not individually re-exercised against the fixed code path. The
 live `F182` readback below is the authoritative, current confirmation that all 14
 slots are correct on the ECU as of this write-up, independent of which run wrote
 each one:
@@ -579,9 +583,7 @@ boot counter origin):
 Value 0 takes a 15 s AnimationInit fault-timeout path without HmiInit or a
 logged PlayAnimation request. Values 2–7 enter HmiInit but never report
 completion, timing out ~15 s after HmiInit. Value 1 completes the normal
-handshake without fault. (**Correction, 2026-11-15:** the initial trial
-filter missed the uppercase timeout event; raw UART was retained/checked and
-the filter corrected for later trials.) Chevy logo physically confirmed for
+handshake without fault. Chevy logo physically confirmed for
 values 1–6; value 7 measured but display not separately reported.
 
 A ninth cold start began at value 2, then changed only this field to 1 when
@@ -606,7 +608,7 @@ animation-status sweep; find the actual welcome-video command.
 
 **Background:** VIP outgoing PlayAnimation IPC request values **1, 2, 3,
 4** (distinct from `529`'s CAN animation-status 0–7) trace through selector
-chain `70498`→`50FFC`→`89B1E`→request word `FEBD3464`→`73D62` (opcode `43`).
+chain `70498`→`50FFC`→`89B1E`→request word `FEBD3464`→`73D62` (an instruction boundary inside `FUN_00073d38`; no opcode/constant `43` is present there — bytes `1d40` = `mov r29,r8`). [per `APPLY_CORRECTIONS.tsv` D3-023]
 Action wrappers: `704D0` requests 4, `7053A` requests 2, `70500/70516/70556`
 request 3, `705AC` requests 1. The observed driver-door shutdown matches
 GM's documented retained-accessory-power behaviour (driver door ends radio
@@ -728,10 +730,9 @@ ELF VA `435FC0` maps input 1–4 through table `324F0` to internal events
 | 3 | SHOW_STARTUP_ANIM |
 | 4 | SHOW_SHUTDOWN_ANIM |
 
-So the earlier request-1 candidate was a stop/On-startup handshake, **not**
+Request-1 is a stop/On-startup handshake, **not**
 a welcome-play command (visual replay: Chevy logo then homescreen, no
-moving welcome video) — this corrects the prior candidate interpretation
-without changing the confirmed CAN power/door mappings.
+moving welcome video). The confirmed CAN power/door mappings are unaffected.
 
 The engine holds welcome-calibration gating, separate `welcomeanim.mp4`/ZIP
 assets, and startup/shutdown paths; cleanroom has 31 welcome MP4 variants,
@@ -831,7 +832,7 @@ silent loopback (`0x13`) drained 62 stale TX echoes, then normal delivery
 resumed. [candleLight v2.0 transmit code][C] echoes a frame on bxCAN
 mailbox entry, before ACK — three unacked frames fill the mailboxes;
 feature mask `0xf3` matches that firmware family without identifying the
-exact revision. "Completed" in earlier notes = adapter TX echo, not
+exact revision. A "Completed" status from the adapter is a TX echo, not
 confirmed wire delivery.
 
 After recovery, one pass of all 32 frames at ~0.5 s spacing (15.765 s
@@ -872,9 +873,8 @@ IDs, SoC level-4 and T1 activity.
 fault-timeout path to the backlight. 8-frame reaches
 `evCenterStackAnimationReady` (+8.416 s)/HmiInit but its Propulsion
 transition also crosses a fault timeout, just before HMIReady.
-**Correction, 2026-11-15:** the initial 8-frame success classification
-checked milestones but missed the timeout event; `log_criteria_success`
-results require this additional check. First-16 shows the back half of the
+`log_criteria_success` classification requires the timeout-event check in addition to the
+milestone checks. First-16 shows the back half of the
 loop (incl. `0x1F1`) was unnecessary under these conditions (not that each
 of the first 16 is required). 4-frame prefix (`145→521→20D→523`) also skips
 HmiInit via the timeout fallback. First-12 and first-10 each complete
@@ -1052,7 +1052,7 @@ timeout matter — arbitrary `529` payloads are not validated.
 **Long-duration result:** a renewable `529`-only stream at the captured
 period ran **43,131 s (11 h 58 min 51 s)** without a PowerModeOff/SoC
 power-level-zero failure; 139,080 frames queued/echoed (echoes ≠ wire-ACK
-evidence). Android uptime at that point 43,747.84 s (12 h 9 min 8 s),
+evidence; the 139,080 count and 43,131 s duration are not mutually consistent at the 320.270 ms period — that period gives ~134,700 frames over 43,131 s, or 139,080 frames imply ~44,543 s; one figure is ~3.3% off, no retained capture to resolve it). Android uptime at that point 43,747.84 s (12 h 9 min 8 s),
 boot-completed and ADB-enabled both 1, wall time within 1 s of the Mac.
 UART bracketed timestamp wraps near 429,497 ms are counter artifacts, not
 reboot evidence. (Observer bug note: the watcher required a fresh Propulsion
@@ -1111,10 +1111,7 @@ harness MCU absent, bounded diagnostic-frame support.
 | `0x18DA80F1` | None observed | No response in 2 s |
 | `0x18DA80F2` | None observed | No response in 2 s |
 
-**Correction, 2026-11-15:** direct CAN5 replies use `14DA`, not the archived
-gateway-route `145A` pattern; an initial host filter expected `145A` and
-missed the captured `14DA` reply — a host-filter miss, not radio
-nonresponse.
+Direct CAN5 replies use `14DA`, not the `145A` gateway-route pattern.
 
 **Result — ADB-enable candidate** `31 01 03 32 DD 42 10 01` (domain `DD`
 unknown), transported via ISO-TP first/consecutive frames with real flow
@@ -1126,7 +1123,7 @@ control:
 | Extended session, `10 03` | `50 03 00 64 01 F4` |
 | Domains `00,01,02,FF`, extended | Each `7F 31 31` |
 | All 256 domains, extended, no grant | **256 × `7F 31 31`**, no timeout |
-| Level-1 SecurityAccess | 31-byte all-FF seed; `67 02` accepted |
+| Level-1 SecurityAccess | 31-byte seed = 16-byte ECUID `004B41DC0000160006104145610114AC` + 15-byte per-request challenge (differs between exchanges); `67 01` positive |
 | All 256 domains, after grant | **256 × `7F 31 31`**, no timeout |
 | Restore default, `10 01` | `50 01 00 64 01 F4` |
 
@@ -1136,7 +1133,7 @@ routine" from "invalid domain/parameter" or another unmet prerequisite —
 this rejects the reported layout only in the tested default/extended/
 level-1-granted contexts; other security levels, payloads, or OEM ADB
 mechanisms remain untested on CAN5. See
-[SecurityAccess validation](../diagnostics/diagnosticsd_security_access.md#live-direct-can5-securityaccess-validation-2026-11-15)
+[SecurityAccess validation](../diagnostics/diagnosticsd_security_access.md#live-direct-can5-securityaccess-validation)
 and [MDI2 raw UDS bypass guide](../research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md).
 
 ## Keepalive-content bisection (2026-11-26)
@@ -1179,12 +1176,11 @@ dashboard's `startup` oneshot sequence + 40s + UART awake confirmation):
 | same, interval bisection | `53B` `00 00 00 00 00 00 00 08` | 1s / 2s / 3s | NO_SLEEP (803s each) |
 | same | `53B` `00 00 00 00 00 00 00 08` | 5s | SLEPT @ 673s |
 
-Required repeat interval is bounded between 3s (confirmed working) and 5s (confirmed
-failing); `tools/bench/bench_can/replay_can_keepalive.py` uses 2s for margin. The bench's
-keepalive is now this verified `0x53B` static hold, not the old `0x529`-derived frame —
-see that module's docstring for the implementation and `can0_radio.py`'s module
-docstring for the one exception this makes to "frame bytes come from the pinned
-harness profile."
+Required repeat interval is bounded between 3s (working) and 5s (failing);
+`tools/bench/bench_can/replay_can_keepalive.py` uses 2s for margin. The bench's
+keepalive is this `0x53B` static hold, not the `0x529`-derived frame.
+
+The live-trial table above (NO_SLEEP/SLEPT results, the 613s sleep event, the 3s–5s interval bound) is owner-reported from a run with no retained CAN+UART capture on any evidence root; the SLEPT/NO_SLEEP/`0x53B`/`0x529` strings appear only in pibench source. These results are unverifiable (ledger D3-044; see `## Unverified`). The firmware model above (background-sleep timer, HSM state scoping) is static VIP_APP RE and is independent of the run log.
 
 ## Power-on/wake-trigger minimal-sequence bisection (2026-11-26) — negative result
 
@@ -1259,7 +1255,7 @@ architecturally, not just empirically):** the gear decode writes to SRAM `0xfebd
 decode call). Its only reader is `FUN_0005c30e`, which packages it as an **internal
 VIP→SoC HDLC IPC record (channel 4, record type `0x0C`, sub-id `0x05`)** — **not a CAN
 frame at all**. An exhaustive reference search of the entire UDS/DCM config block
-(file `0x1CC40–0x1D400`, the same region holding the 220-entry DID table) found **zero
+(file `0x1CC40–0x1D400`, the same region holding the 221-entry DID table) found **zero
 pointers to this SRAM page** — no DID handler on either transport can reach it, by
 construction. So the `C0xx` UDS sweep above was guaranteed to find nothing; this isn't a
 transport-reachability gap, it's that gear never touches the diagnostic responder at all.
@@ -1290,16 +1286,12 @@ Swept all four known raw values on `0x284` byte4 bits3-5 (`00`/`08`/`10`/`20` = 
 | 2 | `00 00 00 00 10 00` | `evt=evPowerModeOn` → `SystemState=Run (0x5)` → `st=Run` | `02` |
 | 4 | `00 00 00 00 20 00` | `evt=evPowerModeOn` → **`SystemState=Propulsion (0x6)`** → `st=Propulsion` | `04` |
 
-The UART `SystemState=` line is the firmware naming its own state — independent of, and
-stronger than, F085's readback (which merely proved earlier that raw values are retained
-distinctly, not what they mean). **Result: raw 1 = Accessory (confirmed), raw 4 =
-Propulsion (a distinct, newly-identified named state — not "Service Mode" as a historical
-BCM `F085` note from a different bench/context had suggested; that note is now understood
-to describe something else, since raw 2 here independently produces both `F085=02` and
-UART `SystemState=Run`, directly contradicting a "02=Service Mode" reading for this
-platform).** `vehicle_state.py`'s `POWER_MODES` now marks `off`/`run`/`accessory`/
-`propulsion` verified; `service` remains the only unconfirmed raw value — no distinct
-Service/Technician HMI state has been observed on any tested raw value.
+The injection uses `0x284` byte4 bits3-5 (`00`/`08`/`10`/`20`), matching
+`pibench/core/powermode.py` (byte4, `0x10`=Run). Raw 2 produces `F085=02` with UART
+`SystemState=Run`, inconsistent with a "02=Service Mode" reading. `vehicle_state.py`'s
+`POWER_MODES` marks `off`/`run`/`accessory`/`propulsion`; `service` is unconfirmed.
+
+Verification status (PARTLY, ledger D3-045): the `0x284` byte4-bit encoding matches the pibench profile, but the UART `SystemState=Accessory/Run/Propulsion/LocalInfotainment` lines and the `F085` 0/1/2/4 readback in the table above are owner-reported with no retained capture on any evidence root (no 2026-11-26 run exists). Retained raw CAN shows `0x284` as DLC6 with byte0 counter-style (full-range), not a clean 0/1/2/4 map in byte0; retained `62 F0 85` responses on ECUs `0x60`/`0x68`/`0x80`/`0x81`/`0x97` are ISO-TP single frames `04 62 F0 85 00` — the length byte `04` bounds a 4-byte payload, so DID `F085` = `00` (raw 0 = Off) on all five; the trailing `0x99…`/`0x55…`/`0x00…` bytes are ISO-TP padding. See `## Unverified`.
 
 ## Display backlight: not a CAN/UDS-reachable mechanism (2026-11-26)
 
@@ -1316,14 +1308,12 @@ specific predicted trigger (`evRemoteReflashStatusDisplayOff`, a programming-ses
 display-off path) was checked directly against the real UART log and does **not** appear
 anywhere in this bench's session history — ruled out, not confirmed.
 
-**Conclusion: there is no CAN-side fix for this.** "Display off while SoC stays on" is an
-Android/AAOS display-policy decision (most plausibly a plain screen-timeout, same as a
-phone going to sleep) relayed to the VIP over IPC, not something any CAN keepalive
-message — current or undiscovered — can address. If the display needs to stay lit through
+"Display off while SoC stays on" is an
+Android/AAOS display-policy decision relayed to the VIP over IPC, not something any CAN keepalive
+message addresses. To keep the display lit through
 a long bench session, the lever is Android-side (a wake lock, or disabling AAOS's
-display/screen timeout), not CAN protocol work. This closes the "does the keepalive need
-a paired display-on CAN message" question raised during this investigation: no such
-message exists to find.
+display/screen timeout), not CAN protocol work. No paired display-on CAN
+message was found.
 
 ## ECUReset 11 01 over raw CAN5 (2026-11-27)
 
@@ -1375,9 +1365,9 @@ flagged for the respective charter owners, not resolved here:
 
 ## Ranges not migrated from the original (archived)
 
-These original `can_network.md` ranges are not reproduced in the consolidated docs; they remain in the archived original, [archive/can_network_original.md](archive/can_network_original.md):
+Single owner: [can_network.md](can_network.md#ranges-kept-only-in-the-archive).
+This section is maintained only in can_network.md.
 
-- L476-514: four-ID startup recipe (offsets, +7.892 / +21.199 s timings, restricted-boot procedure).
-- L1046-1091: activation-request hold, host-sleep confound, 62.519 / 62.385 s results.
-
-The independent loss audit of the original covered only L1-600; L600-2129 is covered by the writers' ledgers for `can_network` and `can_bench_experiments` (not preserved in this repository) but not by a second reader.
+## Unverified
+- Keepalive-content bisection live trials (`0x53B` static hold NO_SLEEP; `0x529` PMS-cleared SLEPT@613s; required interval between 3s and 5s) — needs: retained CAN+UART run log. No run log on any evidence root (ledger D3-044); strings appear only in pibench source.
+- Power-mode `0x284`→UART `SystemState` (Off/Accessory/Run/Propulsion) and `F085` 0/1/2/4 readback cross-check — needs: retained 2026-11-26 CAN+UART+UDS capture. No such run on any root (ledger D3-045); retained `0x284` is DLC6 byte0 counter-style; retained `62 F0 85` DID value is `00` (frame `04 62 F0 85 00`, trailing bytes are padding).

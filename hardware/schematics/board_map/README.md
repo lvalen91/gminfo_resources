@@ -1,27 +1,25 @@
 # Board Map & Photos
 
-Canonical photo archive for the 2024 Silverado GM Info 3.7 CSM (Harman carrier + Intel Atom
-A3960 SoM + Renesas RH850/F1K VIP). All EXIF/GPS metadata stripped and images re-encoded to
-bare pixel data (no embedded crop originals). Hardware markings and serial numbers are left
-intact (airgapped bench — not sensitive). Cross-reference `../../teardown.md` BOM and
-`../../connectors.md`.
+Photo set of the GM Info 3.7 board (Harman carrier, Intel Atom A3960, Renesas RH850/F1K VIP).
+PNG chunks: `IHDR`/`IDAT`/`IEND` only (two close-ups add `iDOT`, one `cICP`); no `eXIf`/`tEXt`/`iTXt` chunks. Hardware markings and serial numbers retained.
+Cross-reference `../../module/identity_bom.md` (BOM) and `../../connectors.md`.
 
 ## Board map reference images
 
-Used with `board_map.json` (component overlay coordinates, `x`/`y`/`w`/`h` as % of image):
+`board_map.json` holds component overlay coordinates (`x`/`y`/`w`/`h` as % of image). `board_map_editor.html` loads:
 
 | File | Shows |
 |---|---|
-| `top.jpg` | Carrier board, top face — CPU/SoM side |
-| `bottom.jpg` | Carrier board, bottom face — VIP/FAKRA side |
+| `photos/Top_CPU-Side.png` | Carrier board, top face — CPU side |
+| `photos/Bottom_VIP-Side.png` | Carrier board, bottom face — VIP side |
 
-## `photos/` — full high-res collection
+## `photos/`
 
 ### Full-board shots
 | File | Shows |
 |---|---|
-| `Top_CPU-Side.png` | Full carrier top (CPU side), high-res |
-| `Bottom_VIP-Side.png` | Full carrier bottom (VIP side), high-res |
+| `Top_CPU-Side.png` | Full carrier top (CPU side) |
+| `Bottom_VIP-Side.png` | Full carrier bottom (VIP side) |
 
 ### Composite montages
 | File | Shows |
@@ -48,11 +46,11 @@ Used with `board_map.json` (component overlay coordinates, `x`/`y`/`w`/`h` as % 
 ### IC close-ups
 | File | Shows |
 |---|---|
-| `CPU-closeup.png` | Intel **Atom A3960** (`SREKE`) heat spreader close-up |
-| `rh850_vip_region_on_board.png` | **Renesas RH850/F1K R7F7015873AFP** VIP (QFP-176; device `15873`, trace `TM52176`) + nearby EEPROM, in-board context |
-| `eeprom_m24c64_microscope.png` | **ST M24C64** EEPROM, digital-microscope close-up (markings `464RQ ST K228`) — VIP EEPROM / SBI store |
-| `eeprom_on_xgecu_programmer.png` | Same EEPROM seated on an **XGecu** programmer (SOP28→DIP adapter) for dump |
+| `CPU-closeup.png` | Marking `INTEL ATOM A3960 SREKE`, `J238G327`, `72MS459202251` (S-spec REKE = A3960 F-1, Intel 336256 Table 5) |
+| `rh850_vip_region_on_board.png` | Renesas RH850/F1K VIP, markings `15873`, `TM52176`, `3TC 2251`, with nearby EEPROM; package/part detail: [`vip_mcu.md` §1](../../module/vip_mcu.md#1-package-and-identification) |
+| `eeprom_m24c64_microscope.png` | ST M24C64 EEPROM, markings `464RQ`, ST logo, `K228` |
+| `eeprom_on_xgecu_programmer.png` | Same EEPROM on an XGecu programmer (SOP28→DIP adapter) |
 
-RH850 identification corrected 2026-11-12: 176 pins (44 per side), not 144; `15873` is the
-device marking and `TM52176` is the manufacturing trace code. See
-[the corrected package and UART reference](../../module/vip_mcu.md#1-package-and-identification).
+## Unverified
+
+- M24C64 is the VIP EEPROM / MEC store, read/written by the RH850 VIP only; Android requests EEPROM content from the VIP (owner-observed; VIP_APP I²C transfer functions `FUN_000db7ee`/`FUN_000db8e2`, device byte `0xA0` at file `0x4B706`). The physical I²C routing to the chip is not independently probed — needs: bench continuity check or `i2cdetect` / `0x50` probe.

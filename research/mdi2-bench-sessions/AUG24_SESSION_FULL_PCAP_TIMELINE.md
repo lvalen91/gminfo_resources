@@ -16,8 +16,7 @@ verifier) — owned by [GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md](../eeprom-cal
 This doc states only what each of the 6 captures independently shows and feeds those facts to the
 three owners above by pointer, not by copy.
 
-**Provenance:** six agents (3 Sonnet on the small connection-attempt files, 3 Opus on the large
-SPS/DPS files) independently extracted each capture via tshark; this doc merges their findings.
+**Provenance:** each capture extracted via tshark.
 
 ## Capture inventory (chronological by mtime)
 
@@ -39,10 +38,9 @@ VIN response is retained only as `<VIN_REDACTED>`. Hardware ownership and forwar
 not established by this capture set — unresolved, carried below under Open Conflicts rather than
 assumed either way.
 
-*History: an earlier pass read this responder as an independent diagnostic path bypassing MDI2
-authorization; corrected 2026-11-11 to state only what the wire evidence supports (an observed
-responder, not a proven ownership/bypass claim). Absence of this port in an earlier radio-side
-scan does not refute captured traffic from this responder on a different capture path.*
+The wire evidence supports an observed responder only, not a proven ownership/bypass claim.
+Absence of this port in a radio-side scan does not refute captured traffic from this responder
+on a different capture path.
 
 ### Finding 2 — Port 10123 opens pre-vehicle-presence, not SecurityAccess-gated
 Across `capture_attempt1/2` and `multiple_intefaces_attempt1`, TCP/10123 opens successfully
@@ -58,8 +56,7 @@ here.
   `0x8bf/0x8c0` (capability), `0x8d1/0x8d2` (device pairing with the 28-byte credential). Mechanics
   owned by [MDI2_DPDU_API_PROTOCOL_AUG2026.md](MDI2_DPDU_API_PROTOCOL_AUG2026.md) §11.5; this
   capture's contribution is behavioral, not structural: `DPS+SPS.pcapng` shows it **re-invoked at
-  every one of the 18 dance cycles**, each time staging a ~16.7KB blob — not once at session start
-  as earlier assumed.
+  every one of the 18 dance cycles**, each time staging a ~16.7KB blob.
 - A second, separate JSON/HTTP loopback API on `<LOOPBACK_IP>:31000/31010` (seen in
   `postOS_download_SPS.pcapng`): plaintext messages such as `{"messageType":"HEALTH_CHECK"}` and,
   at teardown, `{"messageType":"SHUTDOWN"}` with a state object
@@ -95,29 +92,27 @@ seed/key material lives in GSK; this doc only supplies the frame-level provenanc
 `DPS+SPS.pcapng` contains three-container amplifier `0x81` programming; radio `0x80` in that same
 capture has DID reads and seed-only DoIP probes only, with no CAN SendKey or
 RequestDownload/TransferData/TransferExit. The 14-container radio write belongs to the
-`SPS_radioCal_and_OS_UpdateCHeck.pcapng` capture above, not `DPS+SPS.pcapng`.
+`SPS_radioCal_and_OS_UpdateCHeck.pcapng` capture above, not `DPS+SPS.pcapng`. The three
+byte-identical 60,675B writes in `DPS+SPS.pcapng` cycles 8/10/13 are amplifier ECU `0x81`
+programming retries (wire reconstruction).
 
-*History: an earlier pass attributed the three byte-identical 60,675B writes in `DPS+SPS.pcapng`
-cycles 8/10/13 to radio recalibration retries, and conflated which capture held the 14-segment vs.
-3-container write. Corrected 2026-11-11 by fresh wire reconstruction: the 60,675B writes are
-amplifier ECU `0x81` programming retries, and the 14-container radio write is in the SPS capture,
-not `DPS+SPS.pcapng`.*
+### Finding 5 — MEC reset trigger remains unidentified
 
-### Finding 5 — SBI reset trigger remains unidentified
-No DID is literally named "SBI" and no field reads back `0xFF`→default in this capture set. What
+> **Terminology:** the EEPROM state investigated here is the Manufacturer Enable Counter (MEC):
+> nonzero MEC = relaxed/bypassed state, zero MEC = normal/locked. (Owner-confirmed; "SBI" was a
+> prior working name for the same state.)
+
+No DID is literally named "MEC" and no field reads back `0xFF`→default in this capture set. What
 is directly observed: the two $27 seed/key/grant unlocks in Finding 4, each followed by
 `WriteDataByIdentifier (0x2E)` to `0xF190` (VIN), `0xF198` (repair-shop code, ASCII
 `"9999988888"`), `0xF199` (programming date). These observations do not isolate the trigger.
-Repeated similar transfers likewise do not demonstrate why SBI changed. The owner reports that SPS
+Repeated similar transfers likewise do not demonstrate why MEC changed. The owner reports that SPS
 module-information reads, calibration updates, and OS updates have reset the EEPROM bypass since
 2025, whereas 2024-era updates did not; EEPROM dump comparisons establish the observed change, but
 no particular command, internal validation path, or inverse operation is identified.
 SecurityAccess was accepted in subsequent testing without an immediate loss of the observed ADB
-shell; EEPROM was not read at that point, so a delayed change cannot be excluded.
-
-*History: an earlier pass hypothesized SecurityAccess itself as the SBI-reset trigger. Corrected
-2026-11-07: that attribution was a hypothesis, not a result demonstrated by this capture, and is
-withdrawn — the trigger is unidentified, not SecurityAccess specifically.*
+shell; EEPROM was not read at that point, so a delayed change cannot be excluded. SecurityAccess
+is not demonstrated by this capture as the MEC-reset trigger; the trigger is unidentified.
 
 ### Finding 6 — Radio calibration flash sequence (full mechanics)
 From `SPS_radioCal_and_OS_UpdateCHeck.pcapng`, tester→radio, all over TCP/10123:
@@ -137,11 +132,9 @@ From `SPS_radioCal_and_OS_UpdateCHeck.pcapng`, tester→radio, all over TCP/1012
   "OS Update Check" is SPS querying the TLC backend (`tlc-dmz-gateway.ext.gm.com`,
   `gsitlc.ext.gm.com`) for target software levels — a cloud call, not vehicle-side.
 
-*History: an earlier pass read the 19 TransferData segments as capped at 1460 bytes and read
-`31 01 03 9B` as occurring before the download group. Corrected 2026-11-07: 1460 bytes was TCP
-segmentation, not the UDS block size (actual cap ≤4095B per request); `03 9B` occurs during
-finalization, after the transfer group, not before it. Its purpose remains unestablished either
-way.*
+*Note: the ≤4095B per-request value is the UDS block-size cap; 1460-byte TCP segments are TCP
+segmentation, not the UDS block size. `31 01 03 9B` occurs during finalization, after the
+transfer group; its purpose is unestablished.*
 
 ### Finding 7 — Unexplained 221KB pull over port 9052 (`capture_attempt1.pcapng`, t=190-208s)
 One-way, MDI2→tablet, back-to-back full-MTU segments over the same encrypted low-port channel used
@@ -150,10 +143,10 @@ is the same device port
 [MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md](MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md) identifies as the
 Manager's encrypted Get-Log-Files channel (§4.3/§4.20 there: 28-byte request, Blowfish-ECB body,
 JSON-session-tagged log container). This capture's 221KB pull is consistent with a log/state pull
-over that same channel but was not decoded against MML's now-solved Blowfish-ECB key/derivation at
-the time of this timeline — routed to MML as the likely decoder, not re-derived here.
+over that same channel; decoding against MML's Blowfish-ECB key/derivation is routed to MML, not
+re-derived here.
 
-## Open threads for next session
+## Open threads
 
 1. Attempt to correlate the two captured seed/key pairs (Finding 4) against `dllsecurity.dll`
    `FUN_10001000` and `S84.dll` AES-CMAC directly (byte-level simulation against the already
@@ -168,8 +161,7 @@ the time of this timeline — routed to MML as the likely decoder, not re-derive
 1. **DoIP-responder topology/ownership** (this doc's Finding 1). `<DOIP_RESPONDER_IP>` is observed
    as a DoIP responder in 4 of 6 captures; this capture set does not establish whether it is a
    vehicle-owned gateway, an independent diagnostic path, or something sharing authorization with
-   the MDI2/Manager chain. An earlier pass's "independent bypass path" reading was walked back
-   2026-11-11 (see Finding 1 History) but the underlying topology question is still open — no
+   the MDI2/Manager chain. The topology question is open — no
    later capture or source in this corpus settles it.
    - **Cross-tree note:** this also touches `platform/ethernet_networking.md`, which is outside
      this reorg's authority to edit. That document should be checked for whether it independently

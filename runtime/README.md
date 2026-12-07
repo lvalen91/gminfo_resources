@@ -1,35 +1,24 @@
 # Runtime Observations
 
-**Device:** GM Info 3.7 (gminfo37)
-**Platform:** Intel Apollo Lake (Broxton)
-**Android Version:** 12 (API 32)
-**Research Date:** February 2026
-**Evidence:** 3.7GB logcat corpus (Feb 11-19, 2026, 27 files), 4.7MB metrics (30 captures), 45MB CPC200 logs
-
----
-
-## Overview
-
-This directory documents runtime behavior observed from 3.7GB of captured logs collected Feb 6-19, 2026 from a 2024 Chevrolet Silverado ICE.
-
-> **Scope note (2026-11-12):** the figures in this README (12 FATAL, 7,811 denials, 513 LMK kills, 94.8% CPC200 success) are from the February 2026 corpus on a different rig (CPC200 + `zeno.carlink`). Build `W231E-Y181.3.2-SIHM22B-499.3` on the current bench radio was re-checked from retained logs (30 boots, 2026-11-10..12; 0 FATAL, 25 LMK kills, 3596 `avc:` records all `permissive=0` [2026-11-12 clarification: 3596 = 194 kernel-log `avc:` lines + 1055 `main` lines tagged `auditd` + 2347 `events` lines, de-duplicated per tag over overlapping streams (reproduced); a raw `avc:` count over the merged streams is ~4688 (194 + 2147 + 2347) because echoed comm-tag lines in `main` add to it. `permissive=0` holds for all of them.]); those results are in `boot_timing.md`, `memory_pressure.md` and `known_issues.md` and are not comparable samples.
-
-## Log Sources
-
-- **Logcat:** 3.7GB across 27 files (Feb 11-19)
-- **CPC200 firmware logs:** 45MB across 20 files (Feb 12-19)
-- **System metrics:** 4.7MB across 30 captures (Feb 12-19)
-- **Service logs:** 256KB (Feb 6-19)
-
-## Key Findings
-
-- **Crashes DO occur:** 12 FATAL EXCEPTION events across the 3.7GB corpus (3 distinct bugs — see [memory_pressure.md](memory_pressure.md) / [known_issues.md](known_issues.md)). *(An earlier "zero crashes" claim was scoped to a 241MB subset and is withdrawn.)*
-- **7,811 SELinux denials** total across the 3.7GB corpus, 25 files (CBC, RVC, SXM — no USB/CarPlay denials). *(The earlier "462" was a single-file count.)*
-- 3,700% max thrashing ratio (`com.gm.teenmode`) during boot; stable during runtime — see [memory_pressure.md](memory_pressure.md)
-- CPC200 wireless CarPlay: 94.8% connection success rate (147/155)
+Platform: ICE, Intel Apollo Lake (gminfo3.7), AAOS 12 (API 32). EV (470, Qualcomm) not covered.
 
 ## Contents
 
-- [boot_timing.md](boot_timing.md) — Boot sequence timing analysis
-- [memory_pressure.md](memory_pressure.md) — Memory management and LMK behavior
-- [known_issues.md](known_issues.md) — Errors, denials, and quirks from logcat
+| Document | Content |
+|---|---|
+| [boot_timing.md](boot_timing.md) | VIP mute-hold reset timer and `adb reboot` path (static); boot timing datasets (unverified) |
+| [memory_pressure.md](memory_pressure.md) | `MemTotal`, swap; LMK and streaming metrics (unverified) |
+| [known_issues.md](known_issues.md) | SELinux mode, ECNR HAL declaration, MediaSession token constraint; log-derived issues (unverified) |
+
+## Evidence status
+
+| Dataset | Location |
+|---|---|
+| Live ADB enumerations (Y181) | `evidence/enumeration/Y181/`, `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/` |
+| February 2026 logcat corpus (3.7 GB, 27 files), metrics (4.7 MB, 30 captures), CPC200 logs (45 MB) | not in evidence roots |
+| Y181B gmlogger / `ghs.log` set, 2026-11-10..12 | not in evidence roots |
+
+## Unverified
+
+- February corpus: 12 FATAL EXCEPTION (3 distinct bugs); 7,811 SELinux denials (CBC, RVC, SXM); 3,700% max thrashing (`com.gm.teenmode`); 513 LMK kills; CPC200 connection success 147/155 (94.8%) — needs: February corpus.
+- Y181B 2026-11-10..12: 30 boots, 0 FATAL, 25 LMK kills, 3596 `avc:` records all `permissive=0` (194 kernel + 1055 `main` auditd + 2347 `events`) — needs: retained log set. `getenforce` = Enforcing is evidenced separately in [known_issues.md](known_issues.md).

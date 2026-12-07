@@ -8,6 +8,7 @@ framework. Managers call set()/update(); clients snapshot() or subscribe() for a
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from typing import Any
 
@@ -50,7 +51,13 @@ class StateStore:
             try:
                 q.put_nowait(snap)
             except asyncio.QueueFull:
-                pass  # a slow subscriber misses an intermediate state; it gets the next one
+                # Snapshots are full state, so latest-wins is correct: drop the OLDEST queued
+                # snapshot (not this newest one) so a slow subscriber still ends up current rather
+                # than stuck showing a stale intermediate state until some unrelated key changes.
+                with contextlib.suppress(asyncio.QueueEmpty):
+                    q.get_nowait()
+                with contextlib.suppress(asyncio.QueueFull):
+                    q.put_nowait(snap)
 
     def subscribe(self) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=64)

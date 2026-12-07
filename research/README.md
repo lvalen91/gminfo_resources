@@ -7,13 +7,9 @@ Cross-topic facts live in exactly one doc; everywhere else gets a pointer, not a
 
 Evidence tags (`[C]` confirmed by disassembly/live measurement, `[S]` static/structural,
 `[I]`/`[inferred]` pattern-based, `[U]` unverified hypothesis, `[FW]` firmware-stated, `[X]`
-external) are defined at the top of each doc; a dated correction on a specific claim overrides
-surrounding prose. Contradictions between sources that no dated correction settles are kept,
-with citations, in each doc's own "Open conflicts" section; items spanning more than one doc
-are also listed in [Open conflicts (corpus-wide)](#open-conflicts-corpus-wide) below.
-
-Three docs could not be reorganized — a safety classifier stopped every attempt to read or
-rewrite them — and ship byte-for-byte unchanged apart from the repo-path rewrites of the 2026-11-21 restructure; see [Carried unchanged](#carried-unchanged).
+external) are defined at the top of each doc. Contradictions not settled by evidence are kept,
+with citations, in each doc's own "Open conflicts" section; cross-doc items are in
+[Open conflicts (corpus-wide)](#open-conflicts-corpus-wide) below.
 
 ## Documents
 
@@ -21,13 +17,13 @@ rewrite them — and ship byte-for-byte unchanged apart from the repo-path rewri
 
 | Doc | Contents |
 |---|---|
-| [calibration-map/README.md](calibration-map/README.md) | Y175 calibration values (image, overrides, bench) mapped to traced Android effects: every database row classified (2574 rows, 160 with a traced effect, 90 hand-traced rules), Settings UI gates, clock and time-zone service, bench/logging/diagnostics findings; offline predictor. A snapshot is bundled in `tools/calibration_toolkit` as its known-effect lookup |
-| [Y181B CalDef reader audit, section 3.3](eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt) | Y175B bench database against Y181B AAOS and GHS. Per-key evidence, supported domains, reader counts and coverage limits. |
+| [calibration-map/README.md](calibration-map/README.md) | Y175 calibration values (image, overrides, bench) mapped to traced Android effects: every database row classified (2574 rows, 168 with a traced effect per the live count in calibration-map/README.md — the hand-traced rule count is likewise tracked there), Settings UI gates, clock and time-zone service, bench/logging/diagnostics findings; offline predictor. A snapshot is bundled in `tools/calibration_toolkit` as its known-effect lookup |
+| [Y181B CalDef reader audit, section 2.2](eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt) | Y175B bench database against Y181B AAOS and GHS. Per-key evidence, supported domains, reader counts and coverage limits. |
 
 ### GHS hypervisor, boot, update, recovery
 | Doc | Contents |
 |---|---|
-| [GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md](boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) | **Canonical** boot/recovery/ELK owner: boot phases, special boot modes, recovery/fastbootd/ELK privilege boundaries, the live CAN-routine ELK entry, the SBI→MEC→ADB-cert bypass chain, A/B+BCB+trigger-file/USB-marker mechanics, dealer-recovery write paths, `85098662` module provenance |
+| [GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md](boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) | **Canonical** boot/recovery/ELK owner: boot phases, special boot modes, recovery/fastbootd/ELK privilege boundaries, the live CAN-routine ELK entry, the EEPROM MEC→ADB-cert bypass chain, A/B+BCB+trigger-file/USB-marker mechanics, dealer-recovery write paths, `85098662` module provenance |
 | [GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md](boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md) | GHS INTEGRITY hypervisor architecture: PCI driver table, task list, IPC ConnTo* map, VMM/VT-d/guest-memory functions, `.boottable` guest/VM config, `/dev/ghs/*` + SELinux labels, attack-surface catalog, privacy-capability assessment |
 | [GHS_FILE_MAP_85098662.md](boot-update-recovery/GHS_FILE_MAP_85098662.md) | Byte-level address-space map of the SOC_HOSTOS (85098662) GHS monolith: container/ELF structure, offset→section→purpose table, USB-passthrough mechanism |
 | [VIP_BOOT_FILE_MAP_85056831.md](boot-update-recovery/VIP_BOOT_FILE_MAP_85056831.md) | Structural map of the VIP_BOOT (85056831) RH850 bootloader: memory layout, function density, located/decompile-verified SHA-256 and HDLC-CRC implementations (resolving the "Harman checksum"/"Message digest" naming from `GM_INFO37_BOOT_CHAIN_ANALYSIS.md` §10.1 to actual addresses) |
@@ -46,17 +42,22 @@ rewrite them — and ship byte-for-byte unchanged apart from the repo-path rewri
 ### EEPROM, VIP, seed/key, calibration
 | Doc | Contents |
 |---|---|
-| [EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md](eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md) | **Canonical** EEPROM memory map + SBI/security-flag/ADB-bypass mechanism, SBI-reset mechanism, candidate SBI DIDs |
+| [EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md](eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md) | **Canonical** EEPROM memory map + MEC/security-flag/ADB-bypass mechanism, MEC-reset mechanism, candidate MEC DIDs |
 | [EEPROM_SECURITY_FLAG_TEST_PROTOCOL.md](eeprom-calibration/EEPROM_SECURITY_FLAG_TEST_PROTOCOL.md) | Bench-test methodology: T0-T3 cost/risk ladder, backup/rollback procedure, 5 live UDS/DID test recipes |
 | [GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md](eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md) | **Canonical** seed-key/SecurityAccess/signature doc: UDS 27/67 exchange, `tisvcsv4.dll` multi-OEM dispatch, S84/DPS CMAC, ProtoKey VIP↔SoC IPC chain, calibration-container signature format |
 | [CALDEF_VIP_CALIBRATION_ANALYSIS.txt](eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt) | Android CalDef vs VIP calibration — two separate systems: CalDef record structure, VIP `cal_*` boot-log values, VIP calibration-index table |
 | [VIP_CONTROL_ANALYSIS.txt](eeprom-calibration/VIP_CONTROL_ANALYSIS.txt) | VIP control-scope overview: CRC-protection boundaries, I2C-software-access potential, DPS capability limits, VIP service inventory |
-| [DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md](eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md) | Live CAN-bench custom Type4 calibration workflow: CAN613/614 scoped-VIP-RAM-write path (the VIP's ASAM XCP interface), XCP command inventory, Type4-DLL arbitrary-UDS-injection path, CAN-bus data-reset recovery procedure |
-| [calibration_glossary.md](eeprom-calibration/calibration_glossary.md) **(NEW)** | 404-entry A11 LTZ slot04 `OverrideValue` calibration-key catalog (key/description/type/value/CalID, 30 groups) |
+| [CANable calibration bench trials](eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md) | Live calibration trials using the CANable clone with `gs_usb`. Includes Type4 file-format and application references. |
+| [DPS capabilities and modification landscape](eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt) | Historical GM DPS application capabilities and forensic records. Retained run logs live in [evidence/dps-logs/](../evidence/dps-logs/). |
+| [calibration_glossary.md](eeprom-calibration/calibration_glossary.md) | 404-entry A11 LTZ slot04 `OverrideValue` calibration-key catalog (key/description/type/value/CalID, 30 groups) |
 | [CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md](eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md) | CalSets.db checksum/SHA-256/container-layout RE, direct-DB-edit mechanics, theme/UI calibration inventory, GMBrand/`SCREEN_RESOLUTION` live trials |
 | [SELINUX_VENDOR_CALD_ESCALATION_ANALYSIS.md](security/SELINUX_VENDOR_CALD_ESCALATION_ANALYSIS.md) | SELinux+DAC reachability audit for `calserviced`/vendor_cald write path: CIL rules, feasibility verdict |
 
-### MDI2 / diagnostic tooling, bench sessions
+### MDI2 protocol research and Python testing
+
+The [bench test history](../hardware/bench/current_bench.md#test-history) records the
+MDI2/Python period and the CANable changeover. August captures document earlier tooling.
+
 | Doc | Contents |
 |---|---|
 | [MDI2_DPDU_API_PROTOCOL_AUG2026.md](mdi2-bench-sessions/MDI2_DPDU_API_PROTOCOL_AUG2026.md) | Bosch MDI2 D-PDU (ISO 22900-2) wire protocol on TCP/10123: framing, opcode table, UDS/SecurityAccess ordering, `J2534Wrapper.dll`/`bvtx4j32.dll` RE, 27-ECU SecurityAccess sweep result |
@@ -82,7 +83,7 @@ rewrite them — and ship byte-for-byte unchanged apart from the repo-path rewri
 ## Where does X live?
 | Question | Doc |
 |---|---|
-| ELK/recovery/boot modes, SBI→MEC→ADB-cert bypass chain | GHS_BOOT_UPDATE_RECOVERY_ANALYSIS |
+| ELK/recovery/boot modes, EEPROM MEC→ADB-cert bypass chain | GHS_BOOT_UPDATE_RECOVERY_ANALYSIS |
 | GHS hypervisor architecture, IPC, `/dev/ghs/*` | GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS |
 | GHS monolith byte offsets | GHS_FILE_MAP_85098662 |
 | Boot trust anchor, AVB/CSE keys, `current_android_key`, GHS-image authentication, Gate-1 tamper | BOOT_TRUST_ANCHOR_AND_KEYS |
@@ -95,12 +96,13 @@ rewrite them — and ship byte-for-byte unchanged apart from the repo-path rewri
 | Public Celadon/Gordon-Peak reference | GORDON_PEAK_CELADON_INTELLIGENCE |
 | Hardware/hypervisor attack catalog | HARDWARE_HYPERVISOR_ATTACK_VECTORS |
 | Y177-downgrade attack-vector tracker | UNTRIED_ATTACK_VECTORS |
-| EEPROM map, SBI bytes, ADB bypass | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT |
+| EEPROM map, MEC bytes, ADB bypass | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT |
 | EEPROM bench-test procedures | EEPROM_SECURITY_FLAG_TEST_PROTOCOL |
 | UDS seed/key, `tisvcsv4.dll`, ProtoKey, signatures | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES |
 | CalDef vs VIP calibration systems | CALDEF_VIP_CALIBRATION_ANALYSIS |
 | VIP control scope, I2C access, service inventory | VIP_CONTROL_ANALYSIS |
-| Custom Type4 CAN calibration writes | DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW |
+| CANable calibration bench trials | DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW |
+| Historical GM DPS application | DPS_AND_MODIFICATION_LANDSCAPE |
 | Full calibration-key catalog | calibration_glossary |
 | CalSets.db checksum/edit mechanics | CALSETSDB_HAND_EDITING_CHECKSUM_SHA256 |
 | `calserviced` SELinux reachability | SELINUX_VENDOR_CALD_ESCALATION_ANALYSIS |
@@ -115,65 +117,56 @@ rewrite them — and ship byte-for-byte unchanged apart from the repo-path rewri
 | What was extracted/where | INVENTORY |
 | Exported vehicle calibration baseline | `../platform/vehicle_config.md` |
 | Firmware-version inventory (build strings, patch levels, part numbers) | `../platform/firmware_versions.md` |
-| Intel APL/Celadon external-source bibliography | `../platform/external_references.md` (retired name: `intel_apl_external_resources.md`) |
-| Raw UDS/MDI2 bypass technique | `MDI2_RAW_UDS_BYPASS_GUIDE.md` (carried unchanged) |
-| Full DPS/modification landscape | `DPS_AND_MODIFICATION_LANDSCAPE.txt` (carried unchanged) |
-| Y175/Y177/Y181(B) VIP_APP/VIP_BOOT firmware diff | `VIP_FIRMWARE_Y177_Y181_COMPARISON.md` (carried unchanged) |
+| Intel APL/Celadon external-source bibliography | `../platform/external_references.md` (also cited as `intel_apl_external_resources.md`) |
+| Raw UDS/MDI2 bypass technique | `mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md` |
+| Full DPS/modification landscape | `eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt` |
+| Y175/Y177/Y181(B) VIP_APP/VIP_BOOT firmware diff | `boot-update-recovery/VIP_FIRMWARE_Y177_Y181_COMPARISON.md` |
 
-## Carried unchanged
-A safety classifier stopped every attempt to read, report on, or rewrite these three — they
-ship byte-for-byte as originally written, except that repo-relative path strings were rewritten
-mechanically (script, no manual edits) for the 2026-11-21 directory restructure. Every doc above that touches their subject cites
-them by name/section rather than restating their content.
-- `DPS_AND_MODIFICATION_LANDSCAPE.txt` — the live/current DPS-modification-landscape doc
-- `MDI2_RAW_UDS_BYPASS_GUIDE.md` — raw UDS bypass guide via MDI2
-- `VIP_FIRMWARE_Y177_Y181_COMPARISON.md` — authoritative Y175/Y177/Y181(B) VIP firmware diff
-
-## Retired (folded into a doc above; original removed, content preserved)
+## Retired (content folded into docs above)
 | Original | Landed in |
 |---|---|
-| `GHS_VMM1_OTA_UPDATE_RE_STATUS_AUG2026.md` | GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md (tool-setup/status history) + VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md (AVB-guard RE) |
-| `GHS_PRIVACY_CAPABILITY_ANALYSIS.md` | GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md §12 (its own redirect target) |
-| `EEPROM_MAPPING_FABLE_REPORT.md` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (findings A-H applied as corrections) |
-| `TISVCSV4_MULTI_OEM_KEYSERVER_AUG2026.md` | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md §2.1 (multi-OEM dispatch) |
-| `ANDROID_SIDE_PROTOKEY_TRACE_AUG2026.md` | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md §5 (ProtoKey IPC chain) |
-| `SCREEN_RESOLUTION_END_TO_END_WORKFLOW.md` | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md / DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md / CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md (named owners) + GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md (display-path footnote) |
-| `T1_NETWORK_AND_EEPROM_CAL_CONVERGENCE_AUG2026.md` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md / GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md (research-tier facts) + `../platform/ethernet_networking.md`, `../platform/vip_ipc_ghs.md`, `../platform/vehicle_config.md`, `../diagnostics/ethernet_uds_diagnosticsd.md` (out of this reorg's scope) |
+| `GHS_VMM1_OTA_UPDATE_RE_STATUS_AUG2026.md` | GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md + VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md |
+| `GHS_PRIVACY_CAPABILITY_ANALYSIS.md` | GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md §12 |
+| `EEPROM_MAPPING_FABLE_REPORT.md` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md |
+| `TISVCSV4_MULTI_OEM_KEYSERVER_AUG2026.md` | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md §2.1 |
+| `ANDROID_SIDE_PROTOKEY_TRACE_AUG2026.md` | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md §5 |
+| `SCREEN_RESOLUTION_END_TO_END_WORKFLOW.md` | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md / DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md / CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md + GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md |
+| `T1_NETWORK_AND_EEPROM_CAL_CONVERGENCE_AUG2026.md` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md / GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md + `../platform/ethernet_networking.md`, `../platform/vip_ipc_ghs.md`, `../platform/vehicle_config.md`, `../diagnostics/ethernet_uds_diagnosticsd.md` |
 | `AUG24_25_DOC_REVIEW_CORRECTIONS_AUG2026.md` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md, GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md, MDI2_DPDU_API_PROTOCOL_AUG2026.md, DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md + `../platform/vehicle_network.md`, `../platform/security.md` |
 | `DOCUMENTATION_REVIEW_AND_CORRECTIONS.txt` | BOOT_CHAIN_ANALYSIS.txt, GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt, GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md + `../platform/security.md` |
-| `PROJECT_MASTER_CHECKLIST.txt` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (MEC-244 note) + `../platform/boot_chain.md`, `../hardware/teardown.md` (out of scope) |
-| `DPS_SECURITY_ANALYSIS.txt` | `DPS_AND_MODIFICATION_LANDSCAPE.txt` (carried unchanged — verbatim-migrated before this pass) |
-| `S27_SOC_VALIDATION_BENCH_TEST.md` | `../diagnostics/diagnosticsd_*.md` (9 named anchors) |
+| `PROJECT_MASTER_CHECKLIST.txt` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md + `../platform/boot_chain.md`, `../hardware/teardown.md` |
+| `DPS_SECURITY_ANALYSIS.txt` | `eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt` |
+| `S27_SOC_VALIDATION_BENCH_TEST.md` | `../diagnostics/diagnosticsd_*.md` |
 | `MASTER_REFERENCE.md` | this README's "Where does X live" table |
 | `QUICK_REFERENCE.txt` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md, GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md, DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md, MDI2_DPDU_API_PROTOCOL_AUG2026.md + `../platform/ota_programming_roles.md`, `../platform/vehicle_config.md` |
-| `GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt` | CALDEF_VIP_CALIBRATION_ANALYSIS.txt (CalDef table), GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md (legacy seed table) + `../platform/vehicle_network.md`, `../platform/ota_programming_roles.md` |
-| `UPDATE_PROCESS_ANALYSIS.txt` | GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md (section "Guest-side hypervisor evidence and GHS partitions"), GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt (downgrade narrative, module-72 naming conflict) + `../platform/ota_update_stack.md`, `../platform/ota_programming_roles.md`, `../platform/security.md` |
+| `GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt` | CALDEF_VIP_CALIBRATION_ANALYSIS.txt, GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md + `../platform/vehicle_network.md`, `../platform/ota_programming_roles.md` |
+| `UPDATE_PROCESS_ANALYSIS.txt` | GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md, GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt + `../platform/ota_update_stack.md`, `../platform/ota_programming_roles.md`, `../platform/security.md` |
 
 ## Open conflicts (corpus-wide)
 These span more than one doc; the per-doc-local items stay in that doc's own "Open conflicts"
 section.
-1. **MEC value semantics** — whether a nonzero/244-style Manufacturer Enable Counter reading
-   means "bypassed/unlocked" or "production/locked." See GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md
-   and EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md.
+1. **MEC increment trigger** — the ADB-gate semantics are settled (nonzero MEC `[1,255]` =
+   bypass; 0/query-failure/≥256 = cert check enforced; code-verified, not a
+   "bypassed/unlocked vs production/locked" conflict, and the "244 = production/locked" label
+   is wrong). The increment/decrement mechanism is code-identified (VIP_APP `FUN_0009ee42`).
+   Open item is narrowed to the condition that sets `DAT_febd3725 = 2` (the increment
+   trigger): its one writer `FUN_0008d99a` has two call sites, `FUN_0009c5fc` (always writes
+   0) and a call at VIP_APP `0x9c730` that Ghidra decoded as valid code but which lies outside
+   any defined function with zero verified inbound references (orphaned/unreachable in current
+   analysis). See GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md and
+   EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md.
 2. **Module 72 naming** — "SOC_ABL" (manifest/DPS-role naming) vs "SOC_BOOT" (what the live
    Y181B radio itself reports for the same part). See GM_INFO37_BOOT_CHAIN_ANALYSIS.md and
    `../platform/ota_programming_roles.md`.
 3. **VMM1/.vmm1 task-code bitness** — 32-bit ELF class vs disassembly that only decodes cleanly
    as 64-bit task code. See VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md.
-4. **SecurityAccess seed length, 31 vs 32 bytes.** See GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md
-   and MDI2_DPDU_API_PROTOCOL_AUG2026.md.
-5. **DoIP-responder topology/ownership** — unresolved. See AUG24_SESSION_FULL_PCAP_TIMELINE.md;
-   also touches `../platform/ethernet_networking.md` (outside this reorg's authority).
-6. **Y181→Y177 downgrade rejection point** — early-reject-at-write-time vs boot-time-AVB-
+4. **DoIP-responder topology/ownership** — unresolved. See AUG24_SESSION_FULL_PCAP_TIMELINE.md;
+   also touches `../platform/ethernet_networking.md`.
+5. **Y181→Y177 downgrade rejection point** — early-reject-at-write-time vs boot-time-AVB-
    verification models, unresolved within the owning doc itself. See
    GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt.
 
-Settled during this pass (listed for visibility, not open): the EEPROM backup-SBI byte identity
-(0x0A81 = data, 0x0A80 = marker) and the `0x0B40`/`0x0B41` dev-flag byte identity were both
-resolved in place in EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md and VIP_CONTROL_ANALYSIS.txt
-respectively.
-
 ## Related trees
-`../platform/` (already-reorganised sibling: hardware, boot, networking, OTA, security topic
-docs), `../diagnostics/` (live UDS/SecurityAccess bench corrections), `../eeprom/` (EEPROM RE
-prototypes), `../hardware/` (teardown/connectors), `../CLAUDE.md` (terminology note).
+`../platform/` (hardware, boot, networking, OTA, security topic docs), `../diagnostics/`
+(UDS/SecurityAccess bench references), `../eeprom/` (EEPROM RE), `../hardware/`
+(teardown/connectors), `../CLAUDE.md` (terminology note).

@@ -1,552 +1,215 @@
 ================================================================================
 CALDEF DATABASE AND VIP CALIBRATION SYSTEM ANALYSIS
 ================================================================================
-Scope: the "two separate calibration systems" doc. Owns: CalDef (Android/Palto)
-record structure + the security-relevant CalDef table, the VIP (RH850) `cal_*`
-boot-log value table, and the VIP calibration-index table (0-14).
+Owns: CalDef (Android/Palto) record structure + the security-relevant CalDef table,
+the VIP (RH850) cal_* boot-log value table, the VIP calibration-index table (0-14).
 
-Does NOT own: the EEPROM/ADB-gating mechanism or the I2C/SBI/MEC byte-level
-detail (pointer only, see §6.1 below -> EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md),
-or SecurityAccess seed/calibration-signature detail (pointer only -> see §6.1
--> GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md). Those two docs hold the content;
-this doc holds only the CalDef/VIP-calibration-specific findings and points out.
+Pointer only: EEPROM/ADB-gating mechanism, I2C/MEC byte-level detail ->
+EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (ELA); SecurityAccess seed / calibration-signature
+detail -> GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md (GSK).
 
-Evidence tags: `[C]` confirmed live, `[V]` verified, `[FW]`/`[S]` static
-firmware, `[inferred]`, `[U]` unverified, `[X]` external. Dated per-claim notes
-override surrounding prose. Unresolved cross-source contradictions are kept
-under "Open conflicts" at the end, not silently resolved.
-
-Related: DPS_AND_MODIFICATION_LANDSCAPE.txt (carried-unchanged companion DPS
-doc), EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (ELA, canonical EEPROM/ADB-gating
-owner), GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md (GSK, canonical seed/
-signature owner), VIP_CONTROL_ANALYSIS.txt (VCA, VIP control-scope overview),
-DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md (DTW, live custom-write workflow),
-CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md (CHS, CalSets.db checksum/layout RE).
+Evidence tags: [C] confirmed live, [V] verified, [FW]/[S] static firmware, [inferred],
+[U] unverified, [X] external.
 
 ================================================================================
-TABLE OF CONTENTS
+1. ARCHITECTURE: TWO SEPARATE CALIBRATION SYSTEMS
 ================================================================================
-1. Executive summary
-2. Two separate calibration systems (architecture)
-3. Android-side calibrations (CalDef database)
-4. VIP-side calibrations (firmware)
-5. VIP calibration index system
-6. Security-relevant calibrations (pointer-only section)
-7. Exploitation analysis
-8. Research priorities
-Appendix: file references
-Open conflicts
+  1. CalDef database calibrations -> Android/SoC software (Palto). Stored in system/vendor;
+     delivered by OTA/USB update.
+  2. VIP firmware calibrations -> VIP MCU (RH850). Stored in VIP flash/NVM; DPS flash only.
 
-================================================================================
-1. EXECUTIVE SUMMARY
-================================================================================
-The GM AAOS system has two architecturally separate calibration systems:
+CalDef calibrations (e.g. DEVICE_REGISTRATION_ENABLE_CHECK_OVERRIDE) affect Android software and
+do not touch VIP EEPROM security-flag validation. ADB authentication is handled SoC-side from the
+MEC value the VIP transmits (mechanism owned by ELA).
 
-  1. CalDef database calibrations -> Android/SoC software (Palto).
-  2. VIP firmware calibrations -> VIP MCU (RH850).
+Direct payload audit of the two cached A11 calibration sets (14 CSM CalOvride payloads each, slots
+02-0F): LTZ 983 OverrideValue entries, High Country 984 [V]. Every CalID matched the local 2023
+GIS-646 CalDefs (local CalDef version may differ from payload). No CalOvride entry in either set
+sets an EEPROM security byte, an SBI byte, or the MEC counter directly [U]. This does not rule out
+an indirect reinitialization triggered by an SPS session; SPS-related EEPROM-bypass resets are
+owner-observed, and modified-calibration acceptance is unverified.
 
-`[U]` No CalOvride entry in either audited calibration set sets an EEPROM
-security-bypass byte, an SBI byte, or the MEC counter directly (2026-11-07
-direct payload audit, below). This does not rule out an indirect
-reinitialization triggered by an SPS session, a calibration sequence, or ECU
-firmware — the owner has independently observed SPS-related EEPROM-bypass
-resets, and package reconstruction / modified-calibration acceptance remain
-unverified.
+Slot 05 (LTZ 87846416 / HC 85877786): DEVICE_REGISTRATION_ENABLE_CHECK_OVERRIDE = false (both,
+version 1; SFS2 development override for the MEC check gating automatic device registration, not a
+MEC/SBI/EEPROM write; ADB effect not demonstrated); EXPIRATION_ENFORCEMENT = true (both);
+SECURITY_EVENT_LOGGING_ENABLED = false (both). Slot 09: VIN_RELEARN_EN = true (both; theft-lock/VIN
+learning control, not an SBI setter).
 
-2026-11-07 — direct audit of the two cached A11 calibration sets `[V]`/`[U]`:
-Each set holds 14 CSM CalOvride payloads (slots 02-0F): LTZ has 983
-OverrideValue entries, High Country 984. Every entry's CalID matched the local
-2023 GIS-646 CalDefs (the local CalDefs may differ in version from the
-payload; a name/description search cannot exclude undocumented indirect
-effects).
-
-Slot 05 (LTZ CalID 87846416; High Country 85877786) includes:
-- `DEVICE_REGISTRATION_ENABLE_CHECK_OVERRIDE` = false (both, version 1). SFS2
-  calls this a development override for the MEC check that gates automatic
-  device registration — it describes bypassing *that* check, not changing
-  MEC/SBI/EEPROM. An ADB effect has not been demonstrated.
-- `EXPIRATION_ENFORCEMENT` = true (both). Addresses certificate-expiration
-  enforcement; its relationship to ADB authorization is unproven.
-- `SECURITY_EVENT_LOGGING_ENABLED` = false (both). A logging-feature switch,
-  not evidence of an SBI/MEC setter.
-
-Slot 09 includes `VIN_RELEARN_EN` = true (both) — a vehicle theft-lock/VIN
-learning control; its definition does not identify it as an SBI setter.
-
-2026-11-07 — independent Windows DPS utility finding `[S]`/`[U]`: the
-installed DPS archive `UDS_SetMecToZero_Radio.zip` is a generic programming
-utility, not one of the audited CalOvride entries. Its table describes
-writing radio MEC to zero if not already zero; its script selects ECU 80 and
-contains read-F1A0, compare, and write-F1A0 operations, with a one-byte-00
-routine table. Static examination of the `pp.dll` interpreter supports the
-candidate wire sequence `read 22 F1 A0`, conditional `write 2E F1 A0 00`. This
-is a static inference, not a captured or attempted write; session/security
-requirements, acceptance, EEPROM persistence, and relationship to ADB are all
-unverified. The existence of a zeroing operation does not establish that a
-nonzero inverse is accepted. See MDI2_RAW_UDS_BYPASS_GUIDE.md (carried
-unchanged) for the Windows UDS path.
-
-Note on wording: DPS_AND_MODIFICATION_LANDSCAPE.txt phrases the VIP-side
-EEPROM-bypass finding as "bypass" where earlier drafts of this doc said
-"enabled" — same effect (ADB enabled = the VIP-side check is bypassed), not a
-contradiction. Both docs now point to ELA (§6.1 below) as the canonical
-mechanism description; neither restates the byte-level detail.
+Windows DPS utility `UDS_SetMecToZero_Radio.zip` [S]/[U]: a generic programming utility (not a
+CalOvride entry). Its table describes writing radio MEC to zero if nonzero; its script selects ECU
+80 with read-F1A0, compare, write-F1A0. Static `pp.dll` examination supports the candidate wire
+sequence `read 22 F1 A0`, conditional `write 2E F1 A0 00`. Static inference, not captured or
+attempted; session/security requirements, acceptance, persistence, and ADB relationship unverified.
+A zeroing operation does not establish that a nonzero inverse is accepted (see
+MDI2_RAW_UDS_BYPASS_GUIDE.md).
 
 ================================================================================
-2. TWO SEPARATE CALIBRATION SYSTEMS (ARCHITECTURE)
+2. ANDROID-SIDE CALIBRATIONS (CalDef database)
 ================================================================================
+Source: GIS-646 CalDef Database v7.0.8 (April 2023),
+`/misc/GIS-646_CalDef_Database_Info3.7_and_Info3.8_V7.0.8_19April2023/`.
 
-```
-+------------------------------------------------------------------+
-|                         ANDROID/SOC                               |
-|                                                                    |
-|  +----------------------------+   +----------------------------+   |
-|  | CalDef Calibrations       |   | Palto Software             |   |
-|  | (SFS2, GIS763, etc.)      |-->| - Security Extensions      |   |
-|  | Stored in: system/vendor  |   | - Programming HMI          |   |
-|  | Access: OTA, USB update   |   | - Certificate validation   |   |
-|  +----------------------------+   +----------------------------+   |
-|                                                                    |
-+------------------------------------------------------------------+
-                              | IPC
-                              v
-+------------------------------------------------------------------+
-|                          VIP MCU                                  |
-|                                                                    |
-|  +----------------------------+   +----------------------------+   |
-|  | VIP Calibrations          |   | Security Functions         |   |
-|  | (cal_vin_relearn_en, etc.)|-->| - PROTOKEY/ADB auth        |   |
-|  | Stored in: VIP Flash/NVM  |   | - EEPROM flag checks       |   |
-|  | Access: DPS flash only    |   | - Boot security            |   |
-|  +----------------------------+   +----------------------------+   |
-|              |                                                     |
-|              v                                                     |
-|  +----------------------------+                                    |
-|  | EEPROM (M24C64)           |   (byte-level map, flag identity, |
-|  | - security/SBI bytes      |    and ADB-gating mechanism: see   |
-|  | - direct I2C access only  |    EEPROM_LAYOUT_COMPREHENSIVE_    |
-|  +----------------------------+    AUDIT.md -- not restated here) |
-+------------------------------------------------------------------+
-```
+Record: CalID, Type (Boolean/Integer/String/Enumeration), Default, Reference (GIS spec), Usage
+(LOW/MID/HIGH/GLOBALA/GLOBALB/VCU — vehicle/radio tier, not Module ID). CalDef files define what
+calibrations exist; they do not state which Module ID contains each, the binary storage format, how
+to build `.cfx`, or whether calibrations are signed.
 
-Implication: CalDef calibrations like `DEVICE_REGISTRATION_ENABLE_CHECK_OVERRIDE`
-affect Android software behavior (the MEC check bypass gating automatic device
-registration) but do not touch VIP's EEPROM security-flag validation. ADB
-authentication is handled by VIP firmware reading EEPROM flags via I2C and
-relaying state to the SoC — this is architecturally independent of CalDef; the
-exact mechanism is owned by ELA (§6.1 below), not restated here.
+2.1 Security-relevant CalDefs
+-----------------------------
+SFS2_SecurityExtensionsFRD.caldef:
+  - DEVICE_REGISTRATION_ENABLE_CHECK_OVERRIDE (Boolean, default FALSE): bypasses the MEC check for
+    device registration. TRUE => registration proceeds regardless of MEC; FALSE => registration
+    waits for MEC == 0. Scope Android Palto, not VIP; documents device registration, not ADB auth or
+    an EEPROM write; ADB effect untested.
+  - EXPIRATION_ENFORCEMENT (Boolean, default TRUE): certificate-expiration validation (Android TCS).
+  - OCSP_CHECK_FREQUENCY (Integer, default 900 s, range 300-86400): OCSP check interval.
+SFS22_SecurityEventLoggingFRD.caldef:
+  - SECURITY_EVENT_LOGGING_ENABLED (Boolean): security-event logging to a back-office server.
+GIS763_InfotainmentProg_GlobalB.caldef:
+  - GIS763_Gateway (Integer, default 69/0x45): CGM diagnostic address.
+  - GIS763_WAITING_FOR_SECURE_ACCESS (Integer, default 1000 ms, range 300-3000): SecurityAccess
+    unlock timeout.
+  - GIS763_WAITING_FOR_SEED (Integer, default 1 s, range 1-10): seed-response timeout.
+  - GIS763_WAITING_ON_SESSION_KEYS (Integer, default 3 s): session-key response timeout.
+  - GIS763_PROGRAMMING_ENABLED (Boolean, default TRUE): master programming enable (Android update
+    subsystem).
+  - GIS763_SigningCertificateIssuer (String): "CN=GPD, OU=GMNA GPD PRODUCTION, O=GENERAL MOTORS LLC".
+  - GIS763_SigningCertificateSubject (String): "CN=GM Code Signature Server, OU=GM NA INFOTAINMENT, O=GM".
+GIS363_InfotainmentProg_GlobalA.caldef:
+  - PROGRAMMING_ENABLED (Boolean, default TRUE); WAITING_ON_GMLAN (Integer, default 200 ms);
+    MAX_OPERATIONAL_PROG_FILE_SIZE (Integer, default 4000 MB); SigningCertificateIssuer
+    ("CN=GPD, OU=GMNA GPD PRODUCTION, O=GENERAL MOTORS LLC").
 
-================================================================================
-3. ANDROID-SIDE CALIBRATIONS (CALDEF DATABASE)
-================================================================================
-Source: GIS-646 CalDef Database v7.0.8 (April 2023).
-Location: `/misc/GIS-646_CalDef_Database_Info3.7_and_Info3.8_V7.0.8_19April2023/`
+Other CalDef files (100+): UI/HMI (GIS500-599), audio (GIS604), diagnostic (GIS621, GIS641), tuner
+(GIS653, GIS655), navigation (GIS628), security logging (SFS22). None directly control VIP/EEPROM
+security. Diagnostic DTC codes (GIS643/GIS641) are owned by `../../diagnostics/`. DTC mask examples
+(`tools/calibration_toolkit/data/caldefs/`): `DTC_MASK_B124F_44` "Security Access not Activated"
+(GIS643_DiagnosticCalDef_GlobalA.caldef); `DTC_MASK_B1964_00` "USB D (+) Serial Data General Failure"
+and `DTC_MASK_U1961_92` "Security Peripheral Performance" (GIS641_DiagnosticCalDef_GlobalB.caldef).
+`USB_1_HUB_MAX_PORTS` is defined in USB.caldef.
 
-3.0 CALDEF RECORD STRUCTURE
-----------------------------
-Each calibration record has:
-- CalID (unique identifier)
-- Type (Boolean, Integer, String, Enumeration)
-- Default value
-- Reference (GIS specification)
-- Usage (LOW, MID, HIGH, GLOBALA, GLOBALB, VCU, etc.) — indicates which
-  vehicle/radio tier uses the calibration, NOT which Module ID contains it.
+2.2 Y181B AAOS readers for the Y175B bench database
+---------------------------------------------------
+Working CalSets.db: 2,573 factory IDs plus one bench-only row (UPDATE_INDICATOR) = 2,574 rows; 564
+of the factory IDs differ in value on the bench. Workbook Y181B_calibration_consumers.xlsx
+(Silverado research volume, docs/research; hash recorded under source.workbook_sha256). Reader
+evidence: 4,069 records; Enum values 1,350; Field ranges 4,563.
 
-CalDef limitations: CalDef files define WHAT calibrations exist; they do NOT
-state which Module ID contains each calibration, the binary format of
-calibration storage, how to construct valid `.cfx` files, or whether
-calibrations are signed.
-
-3.1 SECURITY-RELEVANT CALDEFS
--------------------------------
-This table dedupes and supersedes the separate, overlapping CalDef table that
-previously stood in GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt §6.1 (now
-retired; this is the sole surviving copy per the corpus's "pick one owner"
-rule). All six files below were confirmed present in both source documents'
-tables (entries differing only in presentation have been merged):
-
-FILE: SFS2_SecurityExtensionsFRD.caldef
-  DEVICE_REGISTRATION_ENABLE_CHECK_OVERRIDE
-    Type: Boolean | Default: FALSE
-    Effect: Bypasses MEC (Manufacturing Enable Counter) check for device
-    registration. IF TRUE: device registration proceeds regardless of MEC
-    state. IF FALSE: registration waits for MEC == 0. Intended for
-    development only, FALSE in production. Scope: Android Palto software
-    (NOT VIP). The CalDef documents device registration, not ADB
-    authentication or an EEPROM write — whether changing this setting
-    affects ADB has not been tested.
-  EXPIRATION_ENFORCEMENT
-    Type: Boolean | Default: TRUE
-    Effect: Controls certificate-expiration validation (Android TCS
-    library). IF FALSE: may accept expired certificates. IF TRUE: enforces
-    certificate expiration (normal mode only).
-  OCSP_CHECK_FREQUENCY
-    Type: Integer | Default: 900 seconds | Range: 300-86400 seconds
-    Purpose: OCSP certificate-status check interval.
-
-FILE: SFS22_SecurityEventLoggingFRD.caldef
-  SECURITY_EVENT_LOGGING_ENABLED
-    Type: Boolean
-    Purpose: Enables security-event logging to a back-office server.
-
-FILE: GIS763_InfotainmentProg_GlobalB.caldef
-  GIS763_Gateway
-    Type: Integer | Default: 69 (0x45)
-    Purpose: Diagnostic address of CGM (Central Gateway Module).
-  GIS763_WAITING_FOR_SECURE_ACCESS
-    Type: Integer | Default: 1000 ms | Range: 300-3000 ms
-    Purpose: Timeout waiting for SecurityAccess unlock.
-  GIS763_WAITING_FOR_SEED
-    Type: Integer | Default: 1 second | Range: 1-10 seconds
-    Purpose: Timeout waiting for SecurityAccess seed response.
-  GIS763_WAITING_ON_SESSION_KEYS
-    Type: Integer | Default: 3 seconds
-    Purpose: Timeout for session-key response.
-  GIS763_PROGRAMMING_ENABLED
-    Type: Boolean | Default: TRUE
-    Purpose: Master programming enable/disable switch. Scope: Android update
-    subsystem.
-  GIS763_SigningCertificateIssuer
-    Type: String
-    Default: "CN=GPD, OU=GMNA GPD PRODUCTION, O=GENERAL MOTORS LLC"
-    Effect: Expected certificate issuer for signature validation.
-  GIS763_SigningCertificateSubject
-    Type: String
-    Default: "CN=GM Code Signature Server, OU=GM NA INFOTAINMENT, O=GM"
-    Effect: Expected certificate subject for code signing.
-
-FILE: GIS363_InfotainmentProg_GlobalA.caldef
-  PROGRAMMING_ENABLED
-    Type: Boolean | Default: TRUE
-  WAITING_ON_GMLAN
-    Type: Integer | Default: 200 ms
-    Purpose: CAN network response timeout.
-  MAX_OPERATIONAL_PROG_FILE_SIZE
-    Type: Integer | Default: 4000 MB
-    Purpose: Maximum programming file size held in RAM.
-  SigningCertificateIssuer
-    Default: "CN=GPD, OU=GMNA GPD PRODUCTION, O=GENERAL MOTORS LLC"
-
-3.2 OTHER CALDEF FILES (100+ files)
--------------------------------------
-Categories: UI/HMI calibrations (GIS500-599), audio calibrations (GIS604,
-etc.), diagnostic calibrations (GIS621, GIS641, etc.), tuner calibrations
-(GIS653, GIS655), navigation calibrations (GIS628), security logging
-(SFS22). None of these directly control VIP/EEPROM security behavior.
-
-Diagnostic DTC codes defined in GIS643_DiagnosticCalDef_GlobalA.caldef and
-GIS641_DiagnosticCalDef_GlobalB.caldef (e.g. B124F_44 "Security Access not
-Activated", B1964_00 "USB D(+) Serial Data General Failure", U1961_92
-"Security Peripheral Performance") restate UDS/DTC facts already owned by the
-diagnostics tree — not reproduced here; see `../../diagnostics/`.
-
-3.3 Y181B AAOS readers for the Y175B Silverado bench database (2026-12-03)
----------------------------------------------------------------------------
-The working CalSets.db contains 2,574 rows. Of the 2,573 factory IDs, 564
-have a different value on the bench. UPDATE_INDICATOR is the extra bench
-row. The full workbook, Y181B_calibration_consumers.xlsx, is in the
-Silverado research volume under docs/research. Filter Calibrations by
-CalID, then use Reader evidence for the component, method and effect.
-Reader evidence has 4,069 records. Enum values has 1,350 entries and Field
-ranges has 4,563 constraints. Peer firmware records host acceptance where
-recovered. The workbook hash is recorded in the repository data under
-source.workbook_sha256. A declared numeric range alone
-does not establish what a particular reader accepts.
-
-Reader evidence across all 2,574 rows:
-    979   Key-specific read traced
-    138   Code reference only
-     33   Component table or import only
-     18   Key reference only
-  1,406   No downstream reader identified
-Thus 1,595 lack a traced read. Of the 564 changed values, 413 have a
-traced read, 51 have weaker evidence and 100 have no identified reader.
-For 202 of the 979 traced keys, the furthest confirmed effect is a VIP/PAL
-response. The requesting component's use remains unknown. Examples with
-no resolved downstream reader include GIS512 ConnectingDeviceOverUSBDriverWorkload,
-SFS22 SECURITY_EVENT_LOGGING_ENABLED and USB USB_1_HUB_MAX_PORTS.
-
-The audit read all 6,135 mounted regular files (6,686,146,351 bytes).
-Reading all files does not establish complete instruction-level analysis
-or execution on this trim. The two Y175B GHS host slots are identical.
-Their embedded HostOS ELF matches release part 85098662. Of 232 GHS receiver descriptors, 230 match keys
-already traced. The other two names are absent from the working DB.
-No unresolved key was identified at the GHS receiver. An unnamed or
-indirect consumer remains possible.
+Reader evidence across 2,574 rows: 979 key-specific read traced; 138 code reference only; 33
+component table/import only; 18 key reference only; 1,406 no downstream reader identified (1,595
+lack a traced read). Of 564 changed values: 413 traced read, 51 weaker, 100 no reader. For 202 of
+979 traced keys the furthest confirmed effect is a VIP/PAL response. All 6,135 mounted regular files
+(6,686,146,351 bytes) read; not instruction-level complete. Two Y175B GHS host slots identical;
+embedded HostOS ELF matches release part 85098662; of 232 GHS receiver descriptors, 230 match
+already-traced keys.
 
 Selected Y181B consumers:
-* DelayedWKSApp USBNotifier caches GIS864_USBProgrammingEnabled. False
-  ignores USB volume events. True allows mount/unmount handling. No direct
-  read of the distinct GIS658 PROGRAMMING_ENABLED was identified. Both
-  values are 1 on the bench. Neither establishes permission to install.
-* PackageManagerService.readCalibrationFeatures registers GM make names
-  as shared libraries and updates persist.sys.cal.brand/model. A changed
-  identity invalidates the package-parser cache. GMAudio maps brand/model
-  3/4 to Chevy and 3/10 to Corvette. GMSettings uses 3/10 for the default
-  drive-mode overlay when no preference exists. These reads affect the
-  running configuration. No calibration-driven build-type change was traced.
-* GMSettings reads the wireless projection flags. Either enabled flag
-  makes its Wi-Fi Services menu unavailable. GMHvac reads the front zone
-  and fan settings, including the bench maximum of 8 versus factory 12.
+- DelayedWKSApp USBNotifier caches GIS864_USBProgrammingEnabled (false ignores USB volume events).
+  No direct read of GIS658 PROGRAMMING_ENABLED identified; both are 1 on the bench.
+- PackageManagerService.readCalibrationFeatures registers GM make names as shared libraries and
+  updates persist.sys.cal.brand/model (changed identity invalidates the parser cache). GMAudio maps
+  brand/model 3/4 to Chevy, 3/10 to Corvette. GMSettings uses 3/10 for the default drive-mode overlay.
+- GMSettings reads the wireless projection flags (either enabled flag makes its Wi-Fi Services menu
+  unavailable). GMHvac reads front zone and fan settings (bench max 8 vs factory 12).
 
-Repository data: ../../tools/calibration_toolkit/data/reader_evidence.json.gz
-Earlier Y175 effect map: ../calibration-map/README.md
-VIP transfer and AAOS file verification: ../../platform/vip_ipc_ghs.md §2.5
-OS-update signing: ../../platform/ota_update_stack.md (Update Preferences)
+Data: ../../tools/calibration_toolkit/data/reader_evidence.json.gz. Y175 effect map:
+../calibration-map/README.md. VIP transfer/AAOS verification: ../../platform/vip_ipc_ghs.md §2.5.
 
 ================================================================================
-4. VIP-SIDE CALIBRATIONS (FIRMWARE)
+3. VIP-SIDE CALIBRATIONS (firmware)
 ================================================================================
-Source: VIP UART log (`VIP_log_2B.174.4.1_10JUL24.txt`).
-Firmware version as captured: 2B.174.4.1 (Build 24Mar22-0256). `[U]` Note:
-GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt's own corrections flagged this exact
-version/build string as a possibly mis-attributed Jul-2024 capture, not
-necessarily Y177's actual shipping VIP_APP — treat the firmware-version label
-as unverified, the calibration values themselves as directly read from a live
-boot log `[C]`.
+Source: VIP UART boot log `VIP_log_2B.174.4.1_10JUL24.txt` (firmware-version label
+2B.174.4.1 / Build 24Mar22-0256 is [U] possibly mis-attributed; calibration values read directly
+from the boot log [C]).
 
-4.1 VIP CALIBRATION VALUES (FROM BOOT LOG)
---------------------------------------------
-| Calibration Name                              | Value |
-|------------------------------------------------|-------|
-| cal_critical_state_of_charge_ignore            | 1     |
-| cal_vin_relearn_en                             | 1     |
-| cal_local_infotainment_cancel_mode             | 0     |
-| cal_background_sleep_timeout_sec               | 10    |
-| cal_sleep_fault_timeout_sec                    | 900   |
-| cal_veh_initiated_local_infotainment_timeout   | 600   |
-| cal_user_initiated_local_infotainment_timeout  | 600   |
-| cal_startup_delay_wait_timeout_msec            | 200   |
-| cal_startup_fault_timeout_sec                  | 15    |
-| cal_local_valet_timeout_sec                    | 30    |
-| cal_master_offmode_active_timeout_min          | 35    |
-| cal_update_available_local_infotainment_sec    | 60    |
-| cal_cluster_animation_ignore                   | 0     |
-| cal_cluster_hmiready_ignore                    | 0     |
-| cal_rsi_animation_ignore                       | 1     |
-| cal_rsi_hmiready_ignore                        | 1     |
-| cal_disabled_state_offmode_timeout_sec         | 30    |
-| cal_remote_reflash_programming_complete_sec    | 30    |
-| cal_infotainment_activity_timeout_sec          | 30    |
-| cal_offmode_active_timeout_sec                 | 30    |
-| cal_powermode_failure_timeout_sec              | 60    |
-| cal_shutdown_animation_failsafe_timeout        | 15    |
-| cal_suspend_to_ram_en                          | 1     |
-| cal_maximum_flush_fault_time                   | 36000 |
-| cal_flush_limit_time                           | 24    |
-| cal_str_min_temp_threshold                     | -10   |
-| cal_str_mode_soc_min_threshold_1               | 90    |
-| cal_str_mode_soc_min_threshold_2               | 75    |
-| cal_str_mode_soc_min_threshold_3               | 60    |
-| cal_max_suspend_time_1                         | 84    |
-| cal_max_suspend_time_2                         | 24    |
-| cal_max_suspend_time_3                         | 16    |
+| Calibration | Value |   | Calibration | Value |
+|---|---|---|---|---|
+| cal_critical_state_of_charge_ignore | 1 |  | cal_disabled_state_offmode_timeout_sec | 30 |
+| cal_vin_relearn_en | 1 |  | cal_remote_reflash_programming_complete_timeout_sec | 30 |
+| cal_local_infotainment_cancel_mode | 0 |  | cal_infotainment_activity_timeout_sec | 30 |
+| cal_background_sleep_timeout_sec | 10 |  | cal_offmode_active_timeout_sec | 30 |
+| cal_sleep_fault_timeout_sec | 900 |  | cal_powermode_failure_timeout_sec | 60 |
+| cal_veh_initiated_local_infotainment_timeout_sec | 600 |  | cal_shutdown_animation_failsafe_timeout | 15 |
+| cal_user_initiated_local_infotainment_timeout_sec | 600 |  | cal_suspend_to_ram_en | 1 |
+| cal_startup_delay_wait_timeout_msec | 200 |  | cal_maximum_flush_fault_time | 36000 |
+| cal_startup_fault_timeout_sec | 15 |  | cal_flush_limit_time | 24 |
+| cal_local_valet_timeout_sec | 30 |  | cal_str_min_temp_threshold | -10 |
+| cal_master_offmode_active_timeout_min | 35 |  | cal_str_mode_soc_min_threshold_1 | 90 |
+| cal_update_available_local_infotainment_timeout_sec | 60 |  | cal_str_mode_soc_min_threshold_2 | 75 |
+| cal_cluster_animation_ignore | 0 |  | cal_str_mode_soc_min_threshold_3 | 60 |
+| cal_cluster_hmiready_ignore | 0 |  | cal_max_suspend_time_1 | 84 |
+| cal_rsi_animation_ignore | 1 |  | cal_max_suspend_time_2 | 24 |
+| cal_rsi_hmiready_ignore | 1 |  | cal_max_suspend_time_3 | 16 |
 
-4.2 VIP CALIBRATION STORAGE
------------------------------
-These calibrations are stored in VIP internal flash/NVM. They can only be
-modified by:
-1. Flashing new VIP_APP firmware via DPS (signed).
-2. Potentially via VIP JTAG debugging (physical access).
-
-DPS cannot modify these calibrations without replacing VIP firmware.
+Storage: VIP internal flash/NVM. Modified only by flashing new VIP_APP via DPS (signed) or, with
+physical access, VIP JTAG. DPS cannot modify these without replacing VIP firmware.
 
 ================================================================================
-5. VIP CALIBRATION INDEX SYSTEM
+4. VIP CALIBRATION INDEX SYSTEM
 ================================================================================
-The VIP serves calibration data to the SoC via IPC on every boot. This is
-separate from the CalDef database.
+The VIP serves calibration groups to the SoC via IPC on every boot (separate from the CalDef DB):
 
-5.1 CALIBRATION GROUPS TRANSMITTED TO SOC
---------------------------------------------
-| Index | IPC Length | Data Length | Suspected Purpose    |
-|-------|------------|--------------|----------------------|
-| 0     | 154        | 150          | System configuration |
-| 1     | 128        | 124          | Audio/chime config   |
-| 2     | 17         | 13           | Microphone config    |
-| 3     | 21         | 17           | DTC mask              |
-| 4     | 48         | 44           | Unknown               |
-| 5     | 48         | 44           | Unknown               |
-| 6     | 88         | 84           | Unknown               |
-| 7     | 88         | 84           | Unknown               |
-| 8     | 88         | 84           | Unknown               |
-| 9     | 88         | 84           | Unknown               |
-| 10    | 88         | 84           | Unknown               |
-| 11    | 88         | 84           | Unknown               |
-| 12    | 88         | 84           | Unknown               |
-| 13    | 88         | 84           | Unknown               |
-| 14    | 50         | 46           | Unknown               |
+| Index | IPC length | Data length | Purpose |
+|---|---|---|---|
+| 0 | 154 | 150 | System configuration |
+| 1 | 128 | 124 | Audio/chime config |
+| 2 | 17 | 13 | Microphone config |
+| 3 | 21 | 17 | DTC mask |
+| 4-13 | 48/88 | 44/84 | Unknown |
+| 14 | 50 | 46 | Unknown |
 
-10 of 15 rows are still unresolved ("Unknown" purpose) — flagged as an open
-mapping item, not a finished table.
-
-5.2 VIP LOG EVIDENCE
------------------------
+VIP log evidence:
 ```
 [J6_CDD] Cal override request received from SOC
 [J6_CDD] Calibration_Request_CalGroup: GetCal Index = X message.
 [J6_CDD] Got Cal Response: Ipclength = Y, Index = X, Status = 1, length = Z.
 [J6_CDD] One Boot Calibration, Cal readindex - X
 ```
-
-5.3 CRITICAL OBSERVATION
-----------------------------
-The SoC requests indexed calibration data and the VIP returns it. This describes
-the boot-time group read. The December 2 programming capture separately shows
-VIP-to-SoC transfer blocks and a finalize response from the SoC. The response
-does not identify a signer verdict. See platform/vip_ipc_ghs.md, section 2.5
-in the gminfo_resources repository (clarified 2026-12-03).
+The SoC requests indexed calibration data and the VIP returns it (boot-time group read). The
+December 2 programming capture separately shows VIP-to-SoC transfer blocks and a SoC finalize
+response that does not identify a signer verdict (-> platform/vip_ipc_ghs.md §2.5).
 
 ================================================================================
-6. SECURITY-RELEVANT CALIBRATIONS
+5. SECURITY-RELEVANT CALIBRATIONS
 ================================================================================
+ADB access is gated SoC-side (mechanism owned by ELA §10): the VIP reads the SBI byte,
+transmits the MEC value to the SoC via DID 0xF1A0, and SoC-side `gm_adb_auth_init` sets
+`is_secure_mode`. Per GM CalDef the MEC is compared == 0 (production/locked); nonzero (incl. 244) is
+not locked. The VIP PROTOKEY/$27 seed validator does not gate ADB. Seed/signature-format detail ->
+GSK.
 
-6.1 WHAT CONTROLS ADB ACCESS?
----------------------------------
-Out of charter — this is the EEPROM/SBI/MEC/ADB-gating mechanism, owned
-entirely by EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (ELA) §0.10-0.14. Do not
-restate the byte-level mechanism here; this section previously carried a
-now-folded "original claim + CORRECTED 2026-09-26" errata pair (the original
-claim that EEPROM 0x0440/0x0A80 "5A FF 5A" directly gates ADB, and that the
-VIP PROTOKEY/$27 seed validator gates ADB, were both corrected as imprecise/
-wrong by the 2026-09-26 pass against primary evidence — 7-dump byte compare,
-RH850 disassembly, the adb-auth binary, and an ecu80_READ CAN capture). That
-correction is now folded into ELA's own text; this doc keeps only the pointer.
+| Calibration | Affects | Does NOT affect |
+|---|---|---|
+| DEVICE_REGISTRATION_ENABLE_CHECK_OVERRIDE | device registration | ADB auth |
+| EXPIRATION_ENFORCEMENT | certificate validation | ADB auth |
+| GIS763_PROGRAMMING_ENABLED | OTA/USB programming | ADB auth |
+| SECURITY_EVENT_LOGGING_ENABLED | security logging | ADB auth |
 
-Summary of the corrected picture (full detail and byte addresses in ELA, not
-here): ADB is gated SoC-side. VIP reads the SBI byte, transmits the resulting
-MEC value to the SoC via DID 0xF1A0, and SoC-side `gm_adb_auth_init` sets
-`is_secure_mode` (MEC in [1,255] => bypass). The VIP PROTOKEY/$27 seed
-validator does not gate ADB — see the MEC-semantics Open Conflict below for
-the one point ELA/GSK/GBUR have not yet closed.
-
-Seed/signature-format detail (UDS 27/67 exchange, seed length, CMAC
-algorithm, container signature verification) is likewise out of charter — see
-GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md (GSK).
-
-6.2 WHAT CALDEF CALIBRATIONS AFFECT
----------------------------------------
-| Calibration                               | Affects               | Does NOT affect |
-|--------------------------------------------|------------------------|------------------|
-| DEVICE_REGISTRATION_ENABLE_CHECK_OVERRIDE  | Device registration   | ADB auth         |
-| EXPIRATION_ENFORCEMENT                     | Certificate validation| ADB auth         |
-| GIS763_PROGRAMMING_ENABLED                 | OTA/USB programming   | ADB auth         |
-| SECURITY_EVENT_LOGGING_ENABLED             | Security logging      | ADB auth         |
-
-None of the examined CalDef calibrations affect ADB authentication, per the
-CalOvride payload audit in §1 and the corrected EEPROM/ADB mechanism pointed
-to in §6.1.
-
-================================================================================
-7. EXPLOITATION ANALYSIS
-================================================================================
-
-7.1 CAN DPS CALIBRATION FILES ENABLE ADB?
----------------------------------------------
-ANSWER: NO. DPS calibration files (`.cfx`) modify Android/SoC calibrations;
-these do not control VIP EEPROM access. Creating custom `.cfx` files cannot
-enable ADB. (Consistent with the 2026-11-07 payload audit in §1, which found
-no setter in the live CalOvride payloads either.)
-
-7.2 CAN DPS MODIFY VIP CALIBRATIONS?
-----------------------------------------
-ANSWER: only via VIP firmware flash. VIP calibrations are embedded in
-VIP_APP firmware. To modify them: extract VIP firmware, modify calibration
-values, re-sign (requires GM signing keys — see GSK for the signing-trust
-chain), flash via DPS. Without GM signing keys, VIP firmware modification is
-blocked.
-
-7.3 REMAINING ATTACK VECTORS
----------------------------------
-1. Physical EEPROM modification `[U]` — unverified claim as stated in this
-   doc's own prior draft ("proven working," no citation here); the actual
-   I2C mechanism and any confirmed bypass are owned by ELA — do not treat
-   this doc as the source for that claim.
-2. Y177 firmware downgrade — SELinux-enforcing status corrected; see History
-   below. Requires testing AVB rollback behavior (owned by
-   GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt).
-3. VIP utility file reverse engineering — if DPS utility `.dll`/`.zip` files
-   contain I2C opcodes, could potentially write EEPROM via DPS; requires RE
-   of the utility format (see §1's `UDS_SetMecToZero_Radio.zip` finding).
-4. VIP UART console — `/dev/ttyACM1` accessible; may accept debug commands;
-   may require bypassing a 74LVC08A gate.
-5. VIP JTAG — physical debug access; full firmware dump/modify; requires
-   hardware probing.
-
-History: this section originally stated "SELinux permissive in Y177" for
-vector 2. Corrected 2026-08-25: stock Y177 downgrade yields ENFORCING, not
-permissive (per the research corpus's SELinux-enforcing finding, now owned by
-`platform/security.md`/GBUR — not restated here). The stale claim is removed;
-only the corrected state is kept above.
-
-================================================================================
-8. RESEARCH PRIORITIES
-================================================================================
-
-8.1 HIGH PRIORITY
----------------------
-[1] Y177 downgrade test — AVB rollback behavior still untested on this
-    bench; the premise is now known-corrected (ENFORCING, not permissive, per
-    the 2026-08-25 fix folded into §7.3 above) — the open work is the AVB
-    rollback test itself, not a re-check of the SELinux state.
-[2] EEPROM flag exploration — test 0x0B40 (suspected developer-mode flag;
-    note VIP_CONTROL_ANALYSIS.txt's own correction that the verified bypass
-    write is 0x0B41, with 0x0B40 left stale in its Appendix A — see VCA's
-    Open Conflicts, not restated here); map other security-related flags;
-    document flag persistence. Owned by ELA/VCA, tracked here as a priority
-    only.
-
-8.2 MEDIUM PRIORITY
------------------------
-[3] Utility file reverse engineering — analyze DPS `.dll` opcode format;
-    determine if I2C write opcodes exist; could enable EEPROM writes via DPS.
-[4] VIP UART console — probe `/dev/ttyACM1` for commands; check for a debug
-    mode; bypass the 74LVC08A gate if needed.
-
-8.3 LOW PRIORITY
---------------------
-[5] VIP firmware analysis — JTAG extraction; analyze security-check code;
-    identify bypass points.
-[6] CalDef exploitation — `EXPIRATION_ENFORCEMENT` = FALSE may allow expired
-    certs; limited security impact.
+DPS `.cfx` calibration files modify Android/SoC calibrations; they do not control VIP EEPROM access
+and cannot enable ADB (consistent with the payload audit in §1). VIP calibrations can be modified
+only by flashing VIP_APP firmware, which requires GM signing keys (-> GSK).
 
 ================================================================================
 APPENDIX: FILE REFERENCES
 ================================================================================
-CalDef Database:
-  `/misc/GIS-646_CalDef_Database_Info3.7_and_Info3.8_V7.0.8_19April2023/`
-
-Key CalDef files:
-  - SFS2_SecurityExtensionsFRD.caldef (security extensions)
-  - GIS763_InfotainmentProg_GlobalB.caldef (programming control)
-  - SFS22_SecurityEventLoggingFRD.caldef (security logging)
-  - GIS618_SystemState.caldef (system state, VIN relearn)
-  - GIS641_DiagnosticCalDef_GlobalB.caldef (diagnostics)
-  - GIS363_InfotainmentProg_GlobalA.caldef (programming control, GlobalA)
-
-VIP log:
-  `/logs/VIP_log_2B.174.4.1_10JUL24.txt`
-
-Related documentation: DPS_AND_MODIFICATION_LANDSCAPE.txt (carried unchanged),
-MDI2_RAW_UDS_BYPASS_GUIDE.md (carried unchanged), EEPROM_LAYOUT_COMPREHENSIVE_
-AUDIT.md, GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md, VIP_CONTROL_ANALYSIS.txt.
-GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt is retired; its §6.1 CalDef table was
-absorbed into §3.1 above and its own copy removed.
+CalDef: `/misc/GIS-646_CalDef_Database_Info3.7_and_Info3.8_V7.0.8_19April2023/`
+  SFS2_SecurityExtensionsFRD.caldef, GIS763_InfotainmentProg_GlobalB.caldef,
+  SFS22_SecurityEventLoggingFRD.caldef, GIS618_SystemState.caldef,
+  GIS641_DiagnosticCalDef_GlobalB.caldef, GIS363_InfotainmentProg_GlobalA.caldef.
+VIP log: `/logs/VIP_log_2B.174.4.1_10JUL24.txt`.
+Related: EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md, GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md,
+VIP_CONTROL_ANALYSIS.txt, MDI2_RAW_UDS_BYPASS_GUIDE.md.
 
 ================================================================================
-OPEN CONFLICTS
+UNVERIFIED
 ================================================================================
-These are not settled by this doc; they belong to the named owner's Open
-Conflicts section and are listed here only because this doc's content
-touches them.
-
-1. MEC value semantics — whether a nonzero/244-style Manufacturer Enable
-   Counter reading means "bypassed/unlocked" (VIP_CONTROL_ANALYSIS.txt §5.2,
-   ELA, GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md §2.3.6-7's per-unit MEC table) or
-   "production/locked" (retired docs). Not closed across any of the four
-   docs that touch it. Owned by GSK and ELA's Open Conflicts — not this doc's
-   to settle; the §6.1 mechanism summary above assumes the "bypass" reading
-   used by GBUR's live-tested path, consistent with ELA/GSK, but the
-   semantic rule itself remains open there.
-2. EEPROM dev-flag byte, 0x0B40 vs 0x0B41 — referenced above in §8.1 item
-   [2]; owned and (per the plan) settled in VCA, not here.
+- UDS_SetMecToZero_Radio.zip write sequence (`22 F1 A0` / `2E F1 A0 00`) session/security
+  requirements, acceptance, persistence, ADB relationship; whether a nonzero MEC write is accepted.
+  needs: captured/attempted write.
+- Whether a DPS utility `.dll`/`.zip` contains I2C opcodes that could write EEPROM via DPS. needs: RE
+  of the utility format.
+- `/dev/ttyACM1` VIP UART console accepting debug commands (possible 74LVC08A gate). needs: probe.
+- Y177 firmware downgrade AVB rollback behavior (SELinux state is known ENFORCING; the rollback test
+  itself is untested). needs: bench AVB rollback test.
+- MEC=244 per-unit graded-value sourcing. needs: GSK/ELA open conflict.
+- 0x0B40 vs 0x0B41 dev-flag byte identity (owned/settled by VCA).

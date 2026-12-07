@@ -8,10 +8,10 @@ these keys/questions should point here rather than restate them.
 
 **Evidence tags:** `[C]` confirmed by disassembly/live measurement · `[S]` static/structural
 (binary/partition byte analysis) · `[FW]` firmware-stated string · `[I]` inferred · `[U]` unverified
-hypothesis · `[X]` external. A dated per-claim correction overrides surrounding text.
+hypothesis · `[X]` external.
 
 **Build scope:** IFWI/eMMC/GHS byte facts are **Y175** (8 MiB reconstructed IFWI + full eMMC
-user-area dump; byte-verified 2026-11-20) unless tagged. SOC Bootloader facts are **Y181/85738845**;
+user-area dump) unless tagged. SOC Bootloader facts are **Y181/85738845**;
 GHS string/section facts cross-check against **Y181/85098662**. VIP_BOOT/HOSTOS/ABL are byte-identical
 across Y177/Y181 (`firmware_versions.md`), so Y181 key facts are treated as build-general unless noted.
 
@@ -31,7 +31,7 @@ across Y177/Y181 (`firmware_versions.md`), so Y181 key facts are treated as buil
 |---|-------|----------|-------------------|-----|
 | 0 | SoC fuse / OTP | — (immutable root) | Intel CSE fused keys, Boot Guard/FPF policy digest | `[I]` |
 | 1 | Intel CSE (ME/TXE) | ME/ABL images (RSA + SHA-256, SVN anti-rollback) | CSE fused root keys | `[S]` |
-| 2 | SOC_ABL / OBB (kernelflinger / ELK) | **loads** GHS; GHS image carries an RSA-2048/SHA-256 sig whose key is in the Boot-Guard OBB/ELK + CSE KM — chain closed; runtime enforcement measured via 1-byte sig-corrupt A/B boot test (§8) | CSE root → Boot Guard → OBB; OEM "OS Kernel" key | `[C]` |
+| 2 | SOC_ABL / OBB (kernelflinger / ELK) | **loads** GHS; GHS image carries an RSA-2048/SHA-256 sig whose key is in the Boot-Guard OBB/ELK + CSE KM — chain closed (runtime boot-vs-reject test in `## Unverified`) | CSE root → Boot Guard → OBB; OEM "OS Kernel" key | `[C]` |
 | 3 | GHS INTEGRITY | Gate 1 self-integrity (§9); Android `vbmeta`+`boot` AVB (RSA-2048/SHA-256, rollback) | `current_android_key` (embedded in GHS image, §6) | `[C][FW]` |
 | 4 | AAOS kernel / dm-verity | system/vendor/product (hashtree) | vbmeta descriptors | `[S]` |
 
@@ -67,7 +67,7 @@ little-endian moduli. All **RSA-2048, exponent 65537**, **bare public keys** (no
 
 | Property | Value | Tag | Source |
 |----------|-------|-----|--------|
-| SOC_ABL file | `85738845`, ~6 MB signed, `ABL.secureboot=1` | `[FW]` | GM_INFO37 §5.2 |
+| SOC_ABL file | `85738845`, ~6 MB (no GM TSS detached package signature; authenticated by Intel CSE/Boot Guard), `ABL.secureboot=1` | `[FW]` | GM_INFO37 §5.2 |
 | ABL binary | kernelflinger on efiwrapper (`efiwrapper-03.02-userdebug`), ELF32 x86 base `0x12800000` | `[S]` | ifwi_Y175 |
 | Crypto | statically links **libavb** + **BoringSSL** (X509/RSA/ECDSA); `avb_slot_verify`, `avb_rsa`, rollback, public-key rejection, `.oemkeys` section | `[S]` | ifwi_Y175, Y175 analysis |
 | ELK `.oemkeys` (inner ELF) | RSA-4096 AVB key blob | `[S]` | INVENTORY.md (`elk_inner.elf`) |
@@ -75,16 +75,15 @@ little-endian moduli. All **RSA-2048, exponent 65537**, **bare public keys** (no
 
 - `[S]` The IFWI ABL ELF (base `0x12800000`) is **byte-identical** to the ABL ELF in `ghs_abl_update`.
 - `[S]` `bootloader_a` and `bootloader_b` contain **byte-identical** ABL payloads.
-- **`ghs_abl_update` is a firmware-reflash capsule, NOT a runtime boot stage** `[S]` (byte-verified
-  2026-11-20): its IPK payload (`0x600000` = 6 MiB; header CRC `0x3597d84c`, `0x55aa` marker, **no
+- **`ghs_abl_update` is a firmware-reflash capsule, NOT a runtime boot stage** `[S]`: its IPK payload (`0x600000` = 6 MiB; header CRC `0x3597d84c`, `0x55aa` marker, **no
   signature**) is byte-identical to the top 6 MiB of IFWI/SPI (`0x200000..0x800000`). That block is
   the field-updatable Intel firmware region — `$CPD` @ `0x201000`, FTPR @ `0x20e7e0`, `$FPT` @
   `0x25ccb7`, the six RSA-2048 CSE/OEM manifests (§2), and the firmware-resident ABL ELF. The name
   reflects ABL as its headline component; the payload carries the whole updatable firmware block. The
   capsule is CRC-wrapped only — whether a reflash is authenticated depends on the updater and/or
   CSE/Boot Guard at next boot, not recoverable from this dump.
-- `[C]` ELK/ABL is a fastboot-class bootloader with AVB active, **not** a Linux shell (corrected
-  2026-09-10; owned by `../../platform/elk_recovery.md`).
+- `[C]` ELK/ABL is a fastboot-class bootloader with AVB active, **not** a Linux shell (owned by
+  `../../platform/elk_recovery.md`).
 
 ## 4. GHS AVB verification (what GHS checks on Android)
 
@@ -105,9 +104,7 @@ key modulus/exponent match; plus an Android signature format with **DER certific
 
 - `[S]` GHS CRC and SHA-1 failure paths are internal image/RAM/metadata integrity checks (see §9) —
   they do **not** replace the cryptographic Android checks.
-- `[C]` vbmeta header is **stock upstream libavb**: magic `AVB0` (`41 56 42 30` @ offset 0), version
-  1.1, `avbtool 1.2.0`, SHA256_RSA2048, `flags=0x00000000` (verification **not** disabled), zero
-  GM-specific fields (byte-confirmed 2026-09-10). Distinct from the `\0AB0` misc/BCB A/B-metadata magic.
+- `[C]` vbmeta header is **stock upstream libavb**: magic `AVB0` (`41 56 42 30` @ offset 0), header `required_libavb_version` major=1 minor=0 (bytes off4-8/off8-12, BE; i.e. **1.0** — byte-verified; the runtime property `ro.boot.vbmeta.avb_version=1.1` is a separate field, not the header version), `avbtool 1.2.0`, SHA256_RSA2048, `flags=0x00000000` (verification **not** disabled), zero GM-specific fields. Distinct from the `\0AB0` misc/BCB A/B-metadata magic.
 
 ## 5. Active vbmeta signing key
 
@@ -123,9 +120,15 @@ key modulus/exponent match; plus an Android signature format with **DER certific
 
 ## 6. `current_android_key` — the trust anchor, embedded in the GHS image
 
-**RESOLVED (byte-verified 2026-11-20):** `current_android_key` is a **static key object bundled inside
+`current_android_key` is a **static key object bundled inside
 each GHS IPK image** (A and B byte-identical), **not** an external/eMMC/CSE-supplied key. At runtime
-GHS receives it as a Multiboot module, but the module's **origin is the GHS image itself**.
+GHS receives it as a Multiboot module whose origin is the GHS image itself.
+
+File-form of the offsets below `[S]`: offsets in this section are relative to the raw `ghs_isys_a/b.img`
+partition (ELF at IPK offset `0x5c`) — key modulus @ `0xe3ca90`, exponent @ `0xe3cb90`. In the wrapped
+`85098662` SOC_HOSTOS form (ELF at `0x27C`, +0x220 delta) the same objects are key modulus @ `0xE3CCB0`,
+signature+modulus @ `0xE3CE20` (see [`GHS_FILE_MAP_85098662.md`](GHS_FILE_MAP_85098662.md)). The two
+256-B moduli are byte-identical.
 
 | Property | Value | Tag |
 |----------|-------|-----|
@@ -146,7 +149,7 @@ GHS receives it as a Multiboot module, but the module's **origin is the GHS imag
 
 ## 7. AVB coverage (vbmeta_a descriptor inventory, Y175)
 
-`[S]` vbmeta_a enumerated fully — **15 descriptors** (re-verified 2026-11-20):
+`[S]` vbmeta_a enumerated fully — **15 descriptors**:
 
 | Type | Count | Covers |
 |------|-------|--------|
@@ -160,73 +163,48 @@ GHS receives it as a Multiboot module, but the module's **origin is the GHS imag
 
 ## 8. GHS-image authentication (is the verifier itself verified?)
 
-> **CORRECTION `[C]` (2026-11-20, supersedes the verdict below): the GHS image IS cryptographically
-> signed, and the public key that verifies it is rooted in the Boot-Guard chain.** The earlier "no
-> signature demonstrable" verdict was wrong in one specific way — the detached-signature search (below)
-> looked in sibling partitions and for a stored cleartext hash, but missed an **appended RSA signature
-> block in the GHS image's own tail**, only `0x98` bytes past the `0xe3cb68` "image end" the prior pass
-> had stopped at. Three findings, each re-derived from raw bytes (reproducible; re-run live 2026-11-20):
->
+The GHS image carries a cryptographic signature rooted in the Boot-Guard chain. The signature block is an appended RSA block in the image tail, `0x98` bytes past the `0xe3cb68` image end. Findings, each re-derived from raw bytes:
+
 > 1. **A valid RSA-2048 / SHA-256 / PKCS#1-v1.5 signature over GHS exists** `[C]`. Layout in the IPK
 >    image: signature @ `0xe3cc00` (256 B), modulus @ `0xe3cd00` (256 B), exponent `65537` (LE) @
 >    `0xe3ce00` — the block ends at `0xe3ce04`, exactly the length of the stripped `payload.bin`
 >    (14,929,412 B). Verifying `s^e mod n` (both big-endian) yields a well-formed PKCS#1 v1.5 pad with
 >    the SHA-256 OID and embedded digest `7b02d1b7…113ed39db`, which equals **`SHA256(image[0:0xe3cb98])`
->    exactly**. Reproducible; confirmed ≥3× independently (session scratch script `rsa_verify.py`, not preserved in this repository).
+>    exactly**.
 > 2. **The signing key is the OEM "OS Kernel" key, and it lives in the Boot-Guard-authenticated SPI
 >    OBB** `[S]`. Key fingerprint `SHA256(reversed_modulus ‖ LE_exp)` = `e99d2f48…579beab7` (the GBUR
 >    OEM "OS Kernel"/usage-0x27 key). The same modulus is embedded in the SPI **OBB/ELK @ `0x114000`**
 >    (OBBP whole @ `0x114040`) and its fingerprint is in the **CSE FTPR Key Manifest @ `0x60354`**. It
->    is **absent** from IBBP and **absent** from the mutable eMMC ABL (`find_oskey.py`, re-run live).
+>    is **absent** from IBBP and **absent** from the mutable eMMC ABL (`find_oskey.py`).
 >    So the GHS verifier's key is chained to the hardware root (CSE Boot Guard → OBB), not held in a
 >    rewritable eMMC stage. **The trust chain is closed**: there is no mutable intermediate that both
 >    loads GHS and carries the key to check it.
-> 3. **Runtime enforcement IS empirically demonstrated by a controlled one-byte differential boot
->    test** `[C]` (2026-11-20). Two images flashed to both A/B slots, differing by **exactly one byte**
->    at the signature offset `0xe3cc00`:
->    - **Run A (stock GHS):** boots AAOS — T1 ramps to ~7,800 pkts/5 s, **no** fastboot USB device.
->    - **Run B (one signature byte flipped):** **rejected to fastboot** — `titan_gm_my22` (ABL
->      fastboot) USB device present the whole run, T1 pinned at the idle ~320 pkts/5 s, never boots.
+> 3. **Signature-coverage of the flipped byte** `[S]`. The signature byte at `0xe3cc00` is **outside**
+>    the IPK header CRC `[0:24]` and body CRC `[28:0xe3cb94]` ranges (both still self-check to 0 when it
+>    is flipped), in **no** `.secinfo`/loaded region, and covered by **no** recomputable stored digest
+>    (exhaustive SHA-256/SHA-1/CRC32-MPEG2/zlib search over every signature-covering range found none).
+>    The only construct a flip of that byte invalidates is the RSA signature's math. No RSA-verify
+>    routine over GHS was found on the captured ABL/IAS path (call-graph pass found none), consistent
+>    with a verifier in the uncaptured upstream CSE/Boot-Guard/OBB stage (SPI flash-descriptor reads all
+>    `0xFF`; RPMB not dumped). The one-byte-sig-corrupt differential boot test (boot-vs-reject outcome)
+>    is in `## Unverified`.
 >
->    The flipped byte is **outside** the IPK header CRC `[0:24]` and body CRC `[28:0xe3cb94]` ranges
->    (both still self-check to 0 on image B), in **no** `.secinfo`/loaded region, and covered by **no**
->    recomputable stored digest (exhaustive SHA-256/SHA-1/CRC32-MPEG2/zlib search over every
->    signature-covering range found none). So a "recomputable CRC+SHA only, no crypto" model predicts
->    B boots; it does not. The only construct the flipped byte invalidates is the RSA signature's math
->    — therefore something cryptographic gates on it. Two blind observer agents independently
->    classified the raw captures (A=booted, B=rejected). Captures:
->    session scratch captures `runA_capture.txt`, `runB_capture.txt` (not preserved in this repository).
->
->    **Scope of this result:** it proves a signature-dependent check *rejects* a tampered image;
->    it does **not** locate the verifying instruction. No RSA-verify routine over GHS was found on the
->    captured ABL/IAS path (a rigorous call-graph pass found none) — consistent with enforcement living
->    **upstream of the dump**, in the CSE/Boot-Guard/OBB stage that runs before ABL and was never
->    captured (SPI flash-descriptor reads all `0xFF`; RPMB not dumped). Residual: the OBB verify routine
->    is not disassembled, so a verifier logic bug is not ruled out; exact Boot-Guard fuse mode needs a
->    full SPI dump. These narrow *how/where*, not *whether* — enforcement itself is measured.
->
-> Net effect on the "can a tampered GHS boot from the slot?" question: editing `ghs_isys` and passing
-> the recomputable Gate-1 self-integrity (§9) is **necessary but not sufficient** — the modified image
-> must also satisfy this OBB-rooted RSA signature, which is **enforced at boot** (pillar 3) and
-> requires the OEM private key or a verifier logic bug. The fastboot/RAM-boot path (ELK, ACRN, custom
-> kernel) remains the unauthenticated
-> route for custom code and is unaffected by this. See GBUR for the signature-block layout and the
-> boot-detection harness; §9 below (Gate-1 self-integrity) is unchanged and still correct.
+> A modified `ghs_isys` that passes the recomputable Gate-1 self-integrity (§9) does not satisfy this
+> OBB-rooted RSA signature without the OEM private key or a verifier logic bug (pillar 3): a recomputed
+> Gate-1 trailer leaves the signature invalid. Whether a signature-invalid image is rejected at runtime
+> is in `## Unverified`. The fastboot/RAM-boot path (ELK, ACRN, custom kernel) is not covered by this
+> signature. Signature-block layout: GBUR.
 
 ---
 
-**Superseded verdict `[S]` (2026-11-20, see correction above): GHS pre-execution authentication is NOT
-demonstrable from the available eMMC/IFWI; the only integrity on the GHS image is a non-cryptographic
-32-bit checksum.** Two anchoring mechanisms are affirmatively ruled out; the rest is "no positive
-evidence from an incomplete image," not "proven absent." *(This paragraph and the bullets under it are
-retained for the evidence trail; pillar 1 of the correction refutes the "not self-signed" bullet
-specifically — the tail block it calls "no appended RSA signature" IS the signature.)*
+**Negative findings / scope limits `[S]` (from the available eMMC/IFWI).** These bound what the captured
+data shows; the appended-tail RSA signature in §8 above is the GHS image's authenticator and is not a
+sibling-partition or stored-cleartext-hash construct.
 
-- **Not self-signed** `[S]`: the ghs_isys IPK header carries a **checksum `0x5fffc6f3`**, not a
-  signature (32-bit; does not reproduce as standard CRC32 over the obvious ranges; a 32-bit value
-  cannot be a cryptographic authenticator). The partition past image end (`0xe3cb68`) holds **no**
-  appended RSA signature or manifest — the only non-empty tail block is the `current_android_key`
-  module (§6). On-eMMC GHS integrity is CRC-only. ELF starts at IPK offset `0x5c`.
+- **IPK header checksum** `[S]`: the ghs_isys IPK header carries a **checksum `0x5fffc6f3`** (32-bit;
+  does not reproduce as standard CRC32 over the obvious ranges; a 32-bit value is not a cryptographic
+  authenticator). ELF starts at IPK offset `0x5c`. On-eMMC Gate-1 integrity is CRC-only; the
+  cryptographic authenticator is the appended RSA signature (§8), not this checksum.
 - **ABL is the loader but no GHS-verification evidence** `[S]`: the ghs_isys type GUID
   `2568845d-2332-4675-bc39-8fa5a4748d15` appears in ABL (eMMC + firmware) only inside ABL's static
   **GPT partition-type/name table** — proving ABL *knows* the partition, not that it *verifies* it.
@@ -254,10 +232,8 @@ specifically — the tail block it calls "no appended RSA signature" IS the sign
 - **Blind spots** `[S]`: `super` and `data` not searched (by choice); a raw RSA/ECDSA signature that
   stores no cleartext hash is not greppable; **RPMB not captured** (`emmc_rpmb_data.bin.partial` = 0
   bytes) — the one authenticated/replay-protected store is unexamined.
-- **What would settle it** `[I]`: the full SPI flash — flash descriptor, IBB/IBBL or SBL loader stage,
-  and the Boot Guard FIT/KM/BPM region — or a pre-GHS boot trace. Until then, the trust in the
-  embedded `current_android_key` is only as strong as the (currently unestablished) authentication of
-  the GHS image carrying it.
+- **Not in captured data** `[S]`: the full SPI flash (flash descriptor, IBB/IBBL or SBL loader stage,
+  Boot Guard FIT/KM/BPM region) and a pre-GHS boot trace. See `## Unverified`.
 
 ## 9. GHS self-integrity (Gate 1) and tamper analysis
 
@@ -298,11 +274,10 @@ the modified bytes or unlink a node; (3) NOP the fatal-halt call / flip the comp
 these touch `current_android_key` or any downstream AVB check, so **Android verified-boot state remains
 valid while the verifier itself is modified.** Gate 1 provides **no** resistance to a deliberate editor;
 whether a tampered image would execute reduces entirely to the upstream GHS-image authentication — and
-per §8's 2026-11-20 correction, that authentication **exists**: an OBB-rooted RSA-2048/SHA-256 signature
-over `image[0:0xe3cb98]` that a recomputed Gate-1 trailer does **not** satisfy. So passing Gate 1 is
+per §8, that authentication **exists**: an OBB-rooted RSA-2048/SHA-256 signature over
+`image[0:0xe3cb98]` that a recomputed Gate-1 trailer does **not** satisfy. So passing Gate 1 is
 necessary but not sufficient; a tampered image also needs the OEM private key or an OBB-verifier logic
-bug. Enforcement is **empirically demonstrated** by the one-byte sig-corrupt A/B boot test (§8 pillar 3:
-stock→AAOS, one flipped signature byte→rejected to fastboot).
+bug. The boot-vs-reject differential test of this enforcement is in `## Unverified`.
 
 ## 10. Rollback / anti-downgrade key-state (pointer)
 
@@ -322,17 +297,13 @@ stock→AAOS, one flipped signature byte→rejected to fastboot).
    `ghs_storage`, `persistent`, or either IFWI mapping.
 4. `[S]` Android AVB covers `boot`+`acpio` (hash) and `product`/`system`/`vendor` (hashtree); it does
    **not** cover `ghs_isys`/`bootloader`/`misc`/`ghs_*`. GHS is the verifier, not an AVB-verified image.
-5. ~~`[S]` The GHS image is **not self-signed** (IPK CRC only); no mechanism authenticating the GHS
-   image before execution is demonstrable…~~ **REVISED 2026-11-20 (see §8 correction):** the GHS image
-   **is** cryptographically signed — an appended RSA-2048/SHA-256/PKCS#1-v1.5 signature over
-   `image[0:0xe3cb98]` sits in the image tail (sig @ `0xe3cc00`, modulus @ `0xe3cd00`, exp 65537), and
-   the signing modulus (OEM "OS Kernel" key, fp `e99d2f48…`) is rooted in the Boot-Guard-covered SPI
-   OBB/ELK (@ `0x114000`) + CSE FTPR Key Manifest (@ `0x60354`), **not** in the mutable eMMC ABL. The
-   chain is **closed** and runtime enforcement is **measured** `[C]` — a one-byte sig-corrupt A/B boot
-   test rejects the tampered image to fastboot while stock boots AAOS (§8 pillar 3). What remains is
-   only *where* the verify instruction runs (upstream/uncaptured CSE-BootGuard-OBB) and the OBB
-   routine's logic, not *whether* it runs. The prior "not self-signed" line was a search miss: the
-   detached-signature sweep looked in sibling partitions, not the image's own `0x98`-byte tail.
+5. `[C][S]` The GHS image is cryptographically signed: an appended RSA-2048/SHA-256/PKCS#1-v1.5
+   signature over `image[0:0xe3cb98]` in the image tail (sig @ `0xe3cc00`, modulus @ `0xe3cd00`, exp
+   65537). The signing modulus (OEM "OS Kernel" key, fp `e99d2f48…`) is in the Boot-Guard-covered SPI
+   OBB/ELK (@ `0x114000`) + CSE FTPR Key Manifest (@ `0x60354`), not the mutable eMMC ABL; the chain is
+   closed. The verify instruction is not on the captured ABL/IAS path (consistent with the uncaptured
+   upstream CSE/Boot-Guard/OBB stage). The boot-vs-reject one-byte-sig-corrupt differential test is in
+   `## Unverified`.
 6. `[S]` `ghs_abl_update` is a firmware-reflash capsule for the top 6 MiB SPI/IFWI (CSE + ABL region),
    not a runtime boot stage.
 7. `[C]` GHS Gate-1 self-integrity (per-region CRC32 + SHA-1, flash+RAM, halt-enforced) is entirely
@@ -342,41 +313,21 @@ stock→AAOS, one flipped signature byte→rejected to fastboot).
 
 ## 12. Open questions and theory *(unverified — not settled fact)*
 
-- **GHS-IPK authentication (the root-of-trust question):** ~~unresolved~~ **largely resolved
-  2026-11-20 (§8 correction).** The GHS IPK carries its own appended RSA-2048/SHA-256 signature, and
-  the verifying OEM "OS Kernel" key is embedded in the Boot-Guard-authenticated SPI OBB/ELK (and
-  hashed in the CSE Key Manifest). The preceding OBB stage is therefore the natural verifier, and the
-  one-byte sig-corrupt A/B boot test **confirms enforcement** (stock → AAOS; one flipped signature
-  byte → rejected to fastboot). What remains open is narrower: (a) **locating the verify instruction**
-  — it is not on the captured ABL/IAS path (rigorous call-graph pass found none), consistent with the
-  uncaptured upstream CSE/Boot-Guard/OBB stage; and (b) **disassembly of the OBB's actual RSA-verify
-  routine** to rule out a verifier logic bug. Exact Boot Guard fuse/FPF mode still needs a full SPI
-  dump (current IFWI region reads `0xFF`).
-  >
-  > **[ONLINE RESEARCH 2026-11-21] Known public CVEs / advisories for Apollo Lake TXE gen3 and Boot Guard:**
-  >
-  > **INTEL-SA-00086 (2017) — TXE firmware vulnerabilities:** Affects Apollo Lake Atom E3900 series (TXE 3.0.x). Fixed by **TXE 3.1.50.2222**. CVEs: CVE-2017-5705 through -5712 (buffer overflows, privilege escalation, one network-reachable via CVE-2017-5712). Attack vectors are mostly local/physical (AV:L); CVE-2017-5712 is AV:N but requires remote admin access. This unit's TXE is **3.1.95.3140** — well above the fix threshold; these CVEs are **patched**. Source: [INTEL-SA-00086](https://www.intel.com/content/www/us/en/security-center/advisory/intel-sa-00086.html).
-  >
-  > **INTEL-SA-00391 (2020) / CVE-2020-8705 — Boot Guard S3 sleep bypass (CVSS 7.1 High):** "Insecure default initialization of resource in Intel Boot Guard." Affects CSME/TXE **before 3.1.80**. Root cause: most OEM Boot Guard configurations validate firmware only on cold boot, not on S3 (sleep) resume. A local attacker with physical access can swap SPI flash contents during S3 sleep; the SPI flash is re-read on resume without re-verification, allowing unsigned firmware execution before OS protections are active. Intel's fix (TXE 3.1.80) reportedly adds a check on the S3 resume path. This unit's TXE **3.1.95.3140 > 3.1.80** — CVE-2020-8705 is **patched**. Sources: [INTEL-SA-00391](https://www.intel.com/content/www/us/en/security-center/advisory/intel-sa-00391.html); [Trammell Hudson's sleep attack write-up](https://trmm.net/Sleep_attack/).
-  >
-  > **Boot Guard FPF mode documentation:** No authoritative public document describing Apollo Lake Boot Guard FPF enforcement modes (Measured / Verified / Disabled) was located in this search pass. Intel document numbers 585819 / 632576 (Apollo Lake EDS) are not publicly available. The FPF/fuse mode question therefore **remains open** pending a full SPI dump or teardown with JTAG. The two advisories above confirm the firmware chain is in a patched state against the publicly known Boot Guard bypass vectors.
-- **AVB-path consumption:** code-level proof (xrefs/decompilation) that `avb_slot_verify` — rather than
-  the legacy Android-signature path — consumes the `current_android_key` module.
-- **Copy-or-map routine:** the exact GHS routine that maps the embedded key into `.mr_r_mod_android_key`.
-- **Second embedded key:** the role of the apparent RSA-4096 key at payload `0x170` (possibly a
-  second/OEM trust root; relationship to the ELK `.oemkeys` RSA-4096 and the SOC-Bootloader OEM
-  RSA-2048 not established).
+TXE gen3 / Boot Guard security-posture — external advisories `[X]` (cited facts):
+- INTEL-SA-00086 (TXE 3.0.x, CVE-2017-5705..-5712) fixed by TXE 3.1.50.2222; unit TXE 3.1.95.3140 > fix threshold.
+- INTEL-SA-00391 / CVE-2020-8705 (Boot Guard S3-resume bypass) fixed in CSME/TXE 3.1.80; unit 3.1.95.3140 > 3.1.80.
+- No public document describing Apollo Lake Boot Guard FPF enforcement modes (Measured/Verified/Disabled) was located.
 
-## 13. Resolved (prior conflicts closed)
+Unresolved items (GHS-IPK RSA-verify instruction location; OBB RSA-verify routine disassembly; Boot
+Guard FPF/fuse mode; code-level proof that `avb_slot_verify` vs the legacy Android-signature path
+consumes `current_android_key`; the routine that maps the key into `.mr_r_mod_android_key`; the role of
+the apparent RSA-4096 key at payload `0x170`) → `## Unverified`.
 
-- **`current_android_key` storage** — *closed 2026-11-20.* Earlier docs split between "hardcoded in
-  GHS at `0xe3ca34`" (`INVENTORY.md`) and "NOBITS, not in the binary, externally supplied at runtime"
-  (`GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt §8.2`). Byte analysis shows each is partly correct:
-  the key bytes **are** embedded in the GHS IPK payload (name @ `0xe3ca7c`, modulus @ `0xe3ca90` —
-  INVENTORY's `0xe3ca34`/"hardcoded" is essentially correct), and the NOBITS `.mr_r_mod_android_key`
-  is only the **runtime map destination** (GHS_DOWNGRADE's "not in the [ELF] binary" is true of the
-  ELF sections but not of the IPK payload). The module's origin is the GHS image, not an external
-  supplier. "BG-locked" is **not** established — GHS-image authentication is unproven (§8).
+## 13. Unverified
+
+- GHS 1-byte sig-corrupt differential A/B boot test (boot-vs-reject outcome): stock image boots AAOS; an image with one flipped byte at signature offset `0xe3cc00` rejected to fastboot — needs: the preserved runA/runB USB-enumeration captures (`runA_capture.txt`/`runB_capture.txt`, not in the repo) or a cold-boot UART of a flipped-byte GHS flash. The signature's existence, coverage, and OBB-rooted key (§8) are byte-verified; only the boot-outcome test lacks a preserved capture.
+- Location of the GHS-image RSA-verify instruction (not on the captured ABL/IAS path); disassembly of the OBB RSA-verify routine; exact Boot Guard FPF/fuse mode — needs: a full SPI dump (IFWI flash-descriptor region reads `0xFF`) / pre-GHS boot trace.
+- Code-level proof that `avb_slot_verify` (vs the legacy Android-signature path) consumes the `current_android_key` module; the copy/map routine into `.mr_r_mod_android_key`; the role of the second embedded apparent RSA-4096 key at payload `0x170`.
 
 ## Provenance / sources
 
@@ -386,7 +337,3 @@ stock→AAOS, one flipped signature byte→rejected to fastboot).
   `GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md`, `BOOT_CHAIN_ANALYSIS.txt`, `INVENTORY.md`.
 - Live Guest exposure (`AndroidKeyVMR`, 256-B RSA-2048): `USB_ADB_SESSION_FINDINGS_2026-10-10.md`.
 - GHS string table: `evidence/decompiled/ghs_str.txt`. Boot-phase context: `GM_INFO37_BOOT_CHAIN_ANALYSIS.md`.
-
-*Created 2026-11-20; revised 2026-11-20 with byte-verified GHS key-object, AVB-coverage, GHS-image
-authentication, and Gate-1 tamper findings. Consolidates trust-anchor/key facts previously scattered
-across the docs cited above; those docs are being converted to pointers to this one.*

@@ -19,7 +19,7 @@ Neither the CSE TXE nor the PMC is in MEAnalyzer's DB (expected for a GM OEM-con
 
 ## Contents
 
-- `cse_unpacked/` — full MEAnalyzer `-unp86` output: 10 partitions (SMIP, RBEP, PMCP, FTPR, UCOD, IBBP, UTOK, ISHC, NFTP, IUNP, OBBP) with per-partition `*.man.txt` manifests and per-module `*.met.txt` metadata/hashes. Key code modules: FTPR `bup`/`kernel`/`syslib`, NFTP `ptt`(fTPM)/`dal_*`(DAL/TEE)/`crypto`/`storage`, ISHC `ish_main`, IBBP `IBB`/`IBBL`, PMCP `PMCC003`.
+- `cse_unpacked/` — MEAnalyzer `-unp86` output: 10 partition subdirectories (FTPR, IBBP, ISHC, IUNP, NFTP, OBBP, PMCP, RBEP, SMIP, UCOD) with per-partition `*.man.txt` manifests and per-module `*.met.txt` metadata/hashes. UTOK is present only as `UTOK 0000 [0x2C8000].bin` (no subdirectory). Evidence: `ls -d evidence/decompiled/ifwi_Y175/cse_unpacked/*/` = 10 subdirs. Key code modules: FTPR `bup`/`kernel`/`syslib`, NFTP `ptt`(fTPM)/`dal_*`(DAL/TEE)/`crypto`/`storage`, ISHC `ish_main`, IBBP `IBB`/`IBBL`, PMCP `PMCC003`.
 - `elk/` — carved from `OBBP 0000 [0x501000]/ELK` (an Intel `ipk` package, 1.1 MB, 2 ELFs):
   - `abl_main.elf` — ELF32 x86, static, stripped, base `0x12800000`, ~2374 functions. **kernelflinger ABL on efiwrapper** (`efiwrapper-03.02-userdebug`). Statically links libavb (AVB) + BoringSSL (full TLS/X509/RSA/EC). A/B slots, RPMB, fastboot, secureboot, OEM-unlock, `ABL.svnseed` rollback.
   - `elf0_0x22c.elf` — same ELF32 stage, truncated at the naive split (use `abl_main.elf`).
@@ -30,9 +30,7 @@ The `ANDROID!` bytes in ELK are the boot-image magic *constant* kernelflinger co
 ## Reproduce
 
 ```sh
-# MEAnalyzer needs: colorama, crccheck, pltable (venv). On Python 3.15 its OSC
-# title write crashes colorama -> run via a shim that no-ops convert_osc; -duc
-# disables a hanging online update check.
+# MEAnalyzer needs: colorama, crccheck, pltable (venv). -duc disables the online update check.
 python MEA.py <image> -unp86 -skip -duc -exit   # output lands next to MEA.py
 
 # carve ELK ELFs: ipk header 0x2c bytes; ELF#0 @0x22c..EOF, ELF#1 @0x10a334

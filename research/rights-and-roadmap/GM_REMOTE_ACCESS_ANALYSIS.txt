@@ -1,597 +1,130 @@
-================================================================================
-         GM AAOS REMOTE ACCESS & VEHICLE CONTROL ANALYSIS
-                    Security Research Findings
-================================================================================
+GM AAOS REMOTE ACCESS AND VEHICLE CONTROL
 
-DISCLAIMER: Static firmware analysis of GM AAOS (Android Automotive), owner's own
-hardware. "Bypass"/"inject"/"attack surface" below are the neutral automotive/security
-vocabulary defined in gminfo_resources/CLAUDE.md, not an offensive campaign.
+Static firmware analysis of GM AAOS (owner's own hardware), with bench findings where marked.
+Evidence tags: [FW]/[S] static firmware, [V] bench-confirmed, [inferred], [U] unverified.
+Owners of adjacent material: EEPROM addresses -> EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (ELA);
+GHS architecture -> GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md (GIC), platform/vip_ipc_ghs.md;
+downgrade/rollback -> GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt (GDP), GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md
+(GBUR); VLAN/port tables -> platform/ethernet_networking.md.
 
-SCOPE: telematics/CGM vs A11-radio remote-access paths, the OTA update chain, GM cloud
-endpoints, and GHS-hypervisor camera/display bypass. Does NOT own: EEPROM security-flag
-addresses/mechanism (-> EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md, "ELA"), GHS hypervisor
-architecture/attack-surface catalog (-> GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md, "GIC";
-platform/vip_ipc_ghs.md), downgrade/rollback mechanism detail (-> GHS_DOWNGRADE_
-PROTECTION_ANALYSIS.txt, "GDP"; GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md, "GBUR"), VLAN/port
-reference tables beyond what's needed for the remote-access narrative (-> platform/
-ethernet_networking.md), or the rights/legal framing of this same surface (-> GM_LOCKDOWN_
-ANALYSIS_AND_COUNTERARGUMENTS.txt, "GLA").
+SECTION 1: NETWORK ARCHITECTURE
 
-Evidence tags: [FW]/[S] static firmware, [V] verified/bench-confirmed, [inferred] inference
-from static analysis or indirect behavior (not directly observed), [U] unverified, [C]
-confirmed live. Dated per-claim tags override surrounding prose.
+Ethernet switch IC (board variant, not a contradiction): MY22/DV teardown unit carries a
+Broadcom BCM89551; live Y181 bench radio reports a Marvell 88Q5050 (module52
+MVL88Q5050_globalB_234702AB_02_09_1003, part 85759612). Same port spec on both. [FW]
 
-RELATED (rights/remote/AOSP trio -- kept separate, complementary):
-  - GM_LOCKDOWN_ANALYSIS_AND_COUNTERARGUMENTS.txt -- the rights/legal framing of the same
-    telemetry & lockdown surface described here.
-  - AOSP_REPLACEMENT_RESEARCH.txt -- the replacement/attack roadmap; its EEPROM 0x0440/
-    0x0A80 "ADB enable" finding is unrelated to this doc's old (now refuted) section 5.4
-    "calibration security reset" claim -- that claim never "re-locked" anything; see the
-    History note under section 5.4 below. For the current address assignment at those
-    EEPROM offsets, see ELA (owner of EEPROM addresses), not this doc.
+Switch ports (firmware strings): Port 0 RSI, Port 1 AMP, Port 2 CGM (telematics), Port 3 TCP,
+Port 5 host (A11 SoC). [FW]
 
-================================================================================
-                         EXECUTIVE SUMMARY
-================================================================================
+VLAN 5 (192.168.1.x/24): .100 CSM_ETH (A11), .101 ADB, .102 TCP_ETH, .103 AMP_ETH, .106 IPC,
+.107 CGM host processor, .112 CGM_ETH. [FW]
+VLAN 4 (172.16.4.x/24): .12 EOCM_HCP_SECONDARY, .13 EOCM_HCB, .15 EOCM_HCP_HOST. [FW]
+VLAN 2 (PCP 2): AVB/TSN audio (IEEE-1722 AVTP, ~2900 pps bench flood) and gPTP, no IP
+addressing; media-transport plane. [V, direct T1 tap on Bus 2, Y175, 2026-11-02]
 
-GM vehicles with AAOS (Android Automotive OS) have multiple remote access
-pathways that allow General Motors to:
+External path: Internet <-> AT&T LTE <-> OnStar/CGM module <-> internal Ethernet <-> A11 radio
+<-> serial IPC <-> VIP (RH850) <-> CAN bus <-> vehicle ECUs. [FW/inferred]
 
-  - Push firmware updates (potentially mandatory)
-  - Access vehicle CAN bus remotely
-  - Collect telemetry and security event data
-  - Execute remote commands (start, lock, climate, etc.)
+Internal bridge br0 (192.168.5.1/24, members wlan1/wlan2): Wi-Fi/phone-projection AP bridge
+serving DHCP+DNS to paired-phone clients; not a diagnostic/telematics plane. DOWN/unconfigured
+until the Wi-Fi hotspot/projection AP activates, then 192.168.5.1/24. [V, bench]
 
-These capabilities exist through TWO independent systems:
-  1. OnStar/Telematics Module (works WITHOUT the radio installed)
-  2. A11 Infotainment Radio (AAOS)
-
-================================================================================
-                    SECTION 1: NETWORK ARCHITECTURE
-================================================================================
-
-GM vehicles use a complex internal network connecting multiple ECUs. Full VLAN/
-port reference tables live in platform/ethernet_networking.md; this section keeps only
-what the remote-access chain narrative needs.
-
-PHYSICAL LAYER - Ethernet switch (Broadcom BCM8953x family label):
-The switch IC is a board variant, not a contradiction: the MY22/DV teardown unit carries
-a Broadcom BCM89551; the live Y181 bench radio reports a Marvell 88Q5050 (module52
-MVL88Q5050_globalB_234702AB_02_09_1003, part 85759612). Same port spec on both. "BCM8953x"
-below is the family label used by the original firmware strings, not independently
-verified for the bench radio. [FW, variant per board rev -- see memory note on board
-variants; not re-litigated here]
-
-+------------------------------------------------------------------+
-|  Port 0: RSI (Rear Seat Interface)                               |
-|  Port 1: AMP (Amplifier)                                         |
-|  Port 2: CGM (Connectivity Gateway Module / Telematics) <------- |
-|  Port 3: TCP                                                     |
-|  Port 5: host (A11 SoC - Infotainment)                    <----- |
-+------------------------------------------------------------------+
-          ^                                      ^
-          |                                      |
-    TELEMATICS                           INFOTAINMENT
-    (OnStar)                               (Radio)
-
-INTERNAL VLAN CONFIGURATION:
-+------------------------------------------------------------------+
-| VLAN 5 (192.168.1.x/24):                                         |
-|   192.168.1.100  CSM_ETH (A11 Radio)                             |
-|   192.168.1.101  ADB (Android Debug Bridge)                      |
-|   192.168.1.102  TCP_ETH                                         |
-|   192.168.1.103  AMP_ETH (Amplifier)                             |
-|   192.168.1.106  IPC (Inter-Process Communication)               |
-|   192.168.1.107  CGM Host Processor    <-- TELEMATICS            |
-|   192.168.1.112  CGM_ETH               <-- TELEMATICS            |
-|                                                                  |
-| VLAN 4 (172.16.4.x/24):                                          |
-|   172.16.4.12    EOCM_HCP_SECONDARY    <-- Enhanced OnStar       |
-|   172.16.4.13    EOCM_HCB              <-- Enhanced OnStar       |
-|   172.16.4.15    EOCM_HCP_HOST         <-- Enhanced OnStar       |
-+------------------------------------------------------------------+
-
-EXTERNAL CONNECTIVITY:
-+------------------------------------------------------------------+
-|                                                                  |
-|  [INTERNET] <---> [AT&T LTE] <---> [OnStar/CGM Module]           |
-|       ^                                    |                     |
-|       |                                    | Internal Ethernet   |
-|       |                                    v                     |
-|       +<---- [User WiFi] <---> [A11 Radio/AAOS]                  |
-|                                            |                     |
-|                                            | Serial IPC          |
-|                                            v                     |
-|                                       [VIP - RH850]              |
-|                                            |                     |
-|                                            | CAN Bus             |
-|                                            v                     |
-|                                    [Vehicle ECUs]                |
-|                                    BCM, ECM, HVAC, etc.          |
-|                                                                  |
-+------------------------------------------------------------------+
-
-BUS-2 DIRECT TAP (Y175, 2026-11-02 bench finding): a direct physical T1 tap on
-Ethernet Bus 2 (A11 Radio <-> K56 gateway) confirmed a third VLAN not in the diagram
-above -- VLAN 2 (PCP 2) carries AVB/TSN audio (IEEE-1722 AVTP, ~2,900 pps bench flood)
-and gPTP, with no IP addressing of its own; it is a media-transport plane, not a
-service/diagnostic plane. [V, bench tap]
-
-Separately, this radio's internal bridge `br0` (192.168.5.1/24, members wlan1/wlan2) is
-the Wi-Fi/phone-projection AP bridge serving DHCP+DNS to paired-phone clients -- it is NOT
-a diagnostic or telematics plane, correcting any earlier reading of it as such. [V, bench]
-
-An exhaustive full-port (1-65535) x full-source (/24) sweep of VLAN 5 and VLAN 4 from the
-direct tap found exactly three reachable services and no undocumented listening port or
-allow-listed identity anywhere in either /24:
+Full-port (1-65535) x full-source (/24) sweep of VLAN 5 and VLAN 4 from the direct tap: exactly
+three reachable services, no other listening port or allow-listed identity. [V, bench sweep]
   - 192.168.1.100:9016  NetworkAccessManager, source allow-list {.102, .112}
   - 192.168.1.100:9002  RemoteModuleHMI, source allow-list {.106, .109, .112}
   - 172.16.4.100:49156  diagnosticsd, source allow-list {.107, .112}
-[V, bench sweep]
-
-The "Port 2: CGM" switch-port labeling in the physical-layer diagram above is a separate
-claim (physical switch port enumeration, not VLAN/bus identity) that this bus-2 tap
-finding does not confirm or refute -- left as-is pending its own verification (Open
-Conflicts, below). Full tap methodology: platform/ethernet_networking.md and
-platform/avb_audio_transport.md (VLAN 2 / AVTP detail); bench provenance in the research
-tree's ../../evidence/session-logs/ (not resolved by this reorg per the writer brief).
-
-================================================================================
-                 SECTION 2: REMOTE ACCESS COMPONENTS
-================================================================================
-
-2.1 PRIMARY SERVICES
---------------------
-
-+------------------------------------------------------------------+
-| SERVICE                  | PACKAGE/BINARY                        |
-+------------------------------------------------------------------+
-| GM Connection Service    | com.gm.domain.server.delayed          |
-|                          | SELinux: gmConnectionService          |
-+------------------------------------------------------------------+
-| GM Update Engine         | /vendor/bin/hw/gm_update_engine       |
-|                          | SELinux: gm_update_engine             |
-+------------------------------------------------------------------+
-| Red Bend Update Agent    | /vendor/bin/rb_ua                     |
-|                          | SELinux: redbend_exec                 |
-+------------------------------------------------------------------+
-| GM Diagnostics Daemon    | gm_diagnosticsd                       |
-+------------------------------------------------------------------+
-| OnStar UI                | com.gm.hmi.onstarui                   |
-+------------------------------------------------------------------+
-
-2.2 GM CONNECTION SERVICE PERMISSIONS
--------------------------------------
-Package: com.gm.domain.server.delayed
-
-Android Permissions:
-  - android.permission.REBOOT
-  - android.permission.WRITE_SECURE_SETTINGS
-  - android.permission.START_ACTIVITIES_FROM_BACKGROUND
-  - android.permission.MANAGE_USB
-  - gm.permission.ACCESS_ONSTAR
-  - android.car.permission.CAR_VENDOR_EXTENSION
-  - android.car.permission.CAR_CONTROL_AUDIO_SETTINGS
-  - android.car.permission.CAR_NAVIGATION_MANAGER
-
-SELinux Capabilities (gmConnectionService):
-  - Binder call to gm_update_engine (trigger updates)
-  - Read vendor_gm_security_state_prop
-  - Write to update_cache_file
-  - Access GHS camera device
-  - Set system properties
-  - Set USB properties
-
-2.3 GM UPDATE ENGINE CAPABILITIES
----------------------------------
-Binary: /vendor/bin/hw/gm_update_engine
-Runs as: root
-
-SELinux Permissions:
-  - sys_admin capability
-  - net_raw capability (raw network packets)
-  - Read/Write block devices:
-      * boot_block_device
-      * super_block_device
-      * gm_system_block_device
-      * vendor_block_device
-      * product_block_device
-      * odm_block_device
-  - Execute Red Bend Update Agent (rb_ua)
-  - Access ghs_device (GHS Hypervisor)
-  - IPC with VIP via ipc_serverd
-  - Execute vendor shell scripts
-
-2.4 RED BEND UPDATE AGENT
--------------------------
-Binary: /vendor/bin/rb_ua
-Size: 929,880 bytes
-
-Identified Capabilities (from strings analysis -- string presence, not observed behavior):
-  - "(mandatory)" - Supports mandatory updates
-  - Self-update capability
-  - Recovery update mode
-  - Remote update handling
-  - Scout and update operations
-  - Firmware installer support
-
-Key Strings Found:
-  "Redbend UA: Update started"
-  "Update completed successfully"
-  "(mandatory)"
-  "Redbend UA: Self update started"
-  "Remote address changed"
-
-================================================================================
-                 SECTION 3: UPDATE LIBRARIES
-================================================================================
-
-/vendor/lib64/:
-  - libpal_swupdate_ecu.so      -> ECU updates (including VIP)
-  - libpal_swupdate_hostos.so   -> Host OS updates
-  - libpal_swupdate_sxm.so      -> SiriusXM module updates
-  - libpal_swupdate_fidm.so     -> FIDM updates
-  - libfidm_update.so           -> FIDM update library
-  - vendor.gm.swupdate@1.0.so   -> GM Software Update HAL
-  - libswupdate_fcid.so         -> FCID updates
-
-HAL Interfaces:
-  - vendor.gm.swupdate::IECUInformation
-  - vendor.gm.swupdate::IECUUpdate
-
-Full update-engine state machine / Binder map: platform/ota_update_stack.md (not yet
-consolidated there; this section's tables are the research-tier source).
-
-================================================================================
-                 SECTION 4: REMOTE SERVER INFRASTRUCTURE
-================================================================================
-
-GM Cloud Endpoints (from CalDef analysis):
-
-+------------------------------------------------------------------+
-| SERVER                        | PORT  | PURPOSE                  |
-+------------------------------------------------------------------+
-| vtmpub.oboservices.mobi       | 443   | OTA/OMA-DM Updates       |
-| vehicle.api.gm.com            | 443   | Device Registration      |
-| vehicle.api.gm.com            | 20445 | Security Event Logging   |
-| vehicle.api.gm.com            | 20647 | Account Authentication   |
-| vehicle.api.gm.com            | 20647 | Personalization Sync     |
-| sit-gm.cs21.force.com         | 443   | App Shop                 |
-+------------------------------------------------------------------+
-
-Enabled Features (CalDef defaults):
-  - GIS768_Remote_Reflash_Feature = TRUE
-  - GIS768_OMADM_Feature = TRUE
-  - GIS768_IgnoreCurrentPartNumberCheck = TRUE  <-- bypasses GM's part-number check ONLY.
-       This flag does not enable a real firmware downgrade: anti-rollback is enforced
-       below the Android update layer, by the GHS hypervisor's rollback counter in
-       misc/vda9 (vs the vbmeta.rollback_index Android normally checks). A live owner
-       test of Y181->Y177 FAILED at boot. Mechanism detail, live-test evidence, and the
-       GDP-internal open question of exactly where in the boot sequence the block fires:
-       GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt (GDP) / GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md
-       (GBUR) -- not duplicated here. [History: originally read (pre-2026-11) as a
-       potential downgrade-enabling flag; corrected 2026-11-12 after the misc/vda9
-       rollback-counter mechanism was identified and bench-tested.]
-  - SECURITY_EVENT_LOGGING_ENABLED = TRUE
-  - BACK_OFFICE_SERVER_ENABLED = TRUE
-
-================================================================================
-               SECTION 5: USER CONSENT ANALYSIS
-================================================================================
-
-5.1 OPERATIONS REQUIRING USER CONSENT
--------------------------------------
-  - USB firmware updates (CONSENT_PROCEED timeout: 11 seconds)
-  - OTA updates (notification displayed)
-
-5.2 OPERATIONS WITHOUT EXPLICIT CONSENT
----------------------------------------
-  - Security Event Logging (always-on telemetry)
-  - Device registration
-  - Calibration value queries
-  - Diagnostic data collection
-
-5.3 POTENTIALLY CONSENT-BYPASSING
----------------------------------
-  - "(mandatory)" flag in Red Bend UA suggests forced updates possible [inferred, string-only]
-  - gmConnectionService has REBOOT permission (can reboot without consent)
-  - gmConnectionService has START_ACTIVITIES_FROM_BACKGROUND
-  - WRITE_SECURE_SETTINGS allows modifying system settings
-
-5.4 CALIBRATION FILE SECURITY RESET -- REFUTED, see History
-------------------------------------------------------------
-Originally reported: a calibration file (85783460, SW ID 07) was claimed to contain an
-encrypted payload resetting EEPROM 0x0440/0x0A80/0x0B40 to re-lock security/backup/debug
-flags, implying SPS calibration visits could silently reset owner EEPROM modifications.
-
-REFUTED. [History: corrected 2026-11-12, per AUG24_25_DOC_REVIEW_CORRECTIONS_AUG2026.md
-correction #1 -- the quoted byte range sits inside the gzip-compressed CalOvride XML
-stream, not an EEPROM address:value table, and all 14 decompressed CSM cal files have
-zero hits for "0440/0a80/0b40/eeprom/security/SBI/bypass". The owner-observed EEPROM-
-bypass reset after SPS visits (AUG24_SESSION_FULL_PCAP_TIMELINE.md §5) is real, but this
-file/payload was never its confirmed mechanism.] Current EEPROM address assignments and
-the SPS-reset mechanism (if later identified) are owned by ELA, not this doc -- do not
-reintroduce 0x0440/0x0A80/0x0B40 as a security-reset payload here.
-
-================================================================================
-               SECTION 6: TELEMATICS vs INFOTAINMENT
-================================================================================
-
-CRITICAL: OnStar/Telematics operates INDEPENDENTLY of A11 Radio.
-
-+------------------------------------------------------------------+
-| CAPABILITY              | TELEMATICS (CGM) | A11 RADIO (AAOS)    |
-+------------------------------------------------------------------+
-| Internet Connection     | LTE (AT&T)       | WiFi or via CGM     |
-| CAN Bus Access          | DIRECT           | Via VIP (RH850)     |
-| Remote Start            | YES              | NO (relay only)     |
-| Remote Lock/Unlock      | YES              | NO (relay only)     |
-| Works Without Radio     | YES              | N/A                 |
-| User Can Disable        | NO*              | YES (sort of)       |
-+------------------------------------------------------------------+
-* Requires physical disconnection of telematics module
-
-This table, and the independence claim above it, is a STATIC-firmware-analysis
-inference, consistent with OnStar's known design (telematics/CGM independent of the
-AAOS infotainment radio) -- but runtime execution of remote commands was not directly
-observed in this analysis. Read every "YES" cell as a strong static-analysis inference,
-not bench-verified behavior; cellular modem presence, direct CAN wiring, and command-
-execution capability on the telematics module are architecturally supported by the
-firmware/wiring evidence, not captured in a live test. [inferred]
-
-================================================================================
-              SECTION 7: COMPLETE REMOTE ACCESS CHAIN
-================================================================================
-
-FIRMWARE UPDATE PATH:
-+------------------------------------------------------------------+
-|                                                                  |
-|  GM Cloud (vtmpub.oboservices.mobi)                              |
-|            |                                                     |
-|            | HTTPS/OMA-DM                                        |
-|            v                                                     |
-|  Telematics Module (CGM/EOCM)                                    |
-|            |                                                     |
-|            | Internal Ethernet                                   |
-|            v                                                     |
-|  com.gm.domain.server.delayed (gmConnectionService)              |
-|            |                                                     |
-|            | Binder IPC                                          |
-|            v                                                     |
-|  gm_update_engine                                                |
-|            |                                                     |
-|            | exec()                                              |
-|            v                                                     |
-|  Red Bend UA (/vendor/bin/rb_ua)                                 |
-|            |                                                     |
-|            | Block device writes                                 |
-|            v                                                     |
-|  Flash Partitions (boot, system, vendor, etc.)                   |
-|                                                                  |
-+------------------------------------------------------------------+
-
-VEHICLE CONTROL PATH (CAN Bus Commands):
-+------------------------------------------------------------------+
-|                                                                  |
-|  GM Cloud / OnStar                                               |
-|            |                                                     |
-|            | LTE (AT&T)                                          |
-|            v                                                     |
-|  Telematics Module (CGM/TCU)                                     |
-|            |                                                     |
-|            | GMLAN / CAN Bus                                     |
-|            v                                                     |
-|  Vehicle ECUs (BCM, ECM, HVAC, etc.)                             |
-|            |                                                     |
-|            v                                                     |
-|  Physical Actions (Start, Lock, Climate)                         |
-|                                                                  |
-+------------------------------------------------------------------+
-
-Both chains above are STATIC reconstructions (binary/service/permission evidence chained
-together), not a traced live transaction; see the document footer disclaimer.
-
-================================================================================
-                  SECTION 8: ISOLATION RECOMMENDATIONS
-================================================================================
-
-FOR RESEARCH/TESTING PURPOSES ONLY:
-
-8.1 BLOCK A11 REMOTE ACCESS:
-  - Don't connect to WiFi
-  - Firewall block: *.gm.com, *.onstar.com, *.oboservices.mobi
-
-8.2 BLOCK TELEMATICS REMOTE ACCESS:
-  - Disconnect telematics antenna
-  - Remove telematics module fuse (research which one)
-  - Physical removal (may cause DTCs)
-
-8.3 FULL ISOLATION (Bench Testing):
-  - Remove radio from vehicle
-  - Power on bench with isolated power supply
-  - No network connections
-
-8.4 DOMAINS TO BLOCK (if using WiFi):
-  - vtmpub.oboservices.mobi
-  - vehicle.api.gm.com
-  - *.gm.com
-  - *.onstar.com
-  - sit-gm.cs21.force.com
-
-================================================================================
-            SECTION 9: GHS HYPERVISOR CAMERA/DISPLAY BYPASS
-================================================================================
-
-GM's A11 radio uses a GHS (Green Hills Software) INTEGRITY hypervisor that runs BELOW
-Android, providing safety-critical functions independently of the OS. This section
-covers only the camera/display-bypass angle; the hypervisor's own PCI/task/IPC
-architecture and attack-surface catalog are owned by GIC (GHS_INTEGRITY_COMPREHENSIVE_
-ANALYSIS.md) and platform/vip_ipc_ghs.md -- not restated here.
-
-9.1 HYPERVISOR DEVICE INTERFACES
---------------------------------
-GHS provides multiple device interfaces to Android:
-
-+------------------------------------------------------------------+
-| DEVICE PATH          | SELinux CONTEXT       | PURPOSE            |
-+------------------------------------------------------------------+
-| /dev/ghs/ipc         | ghs_device            | Inter-Process Comm |
-| /dev/ghs/cal         | ghs_device            | Calibration        |
-| /dev/ghs/chime       | ghs_device            | Audio Chimes       |
-| /dev/ghs/camera      | ghs_camera_device     | Camera Access      |
-| /dev/ghs/tee-att     | ghs_device            | TEE Attestation    |
-| /dev/ghs/audit       | ghs_device            | Security Audit     |
-+------------------------------------------------------------------+
-
-9.2 CAMERA BYPASS ARCHITECTURE
-------------------------------
-FINDING: Backup camera works DURING Android reboot.
-
-When Android reboots (adb reboot, steering wheel hold), the display shows the backup
-camera feed if the vehicle is shifted into reverse. This indicates [inferred, from
-observed reboot behavior, not a traced data-path capture]:
-
-  1. GHS hypervisor continues running when Android restarts
-  2. GHS receives CAN bus signals (gear position) independently
-  3. GHS directly controls display overlay for camera feed
-  4. Android EVS (External Vehicle Service) is a PASSTHROUGH, not the source
-
-CAMERA DATA FLOW:
-+------------------------------------------------------------------+
-|                                                                  |
-|  [Rear Camera] --> [Video Input] --> [GHS Hypervisor]            |
-|                                           |                      |
-|                                           | /dev/ghs/camera      |
-|                                           v                      |
-|  [CAN Bus: Gear Position] -------> [GHS Display Controller]      |
-|                                           |                      |
-|                                           | Direct Overlay       |
-|                                           v                      |
-|                                    [Display Panel]               |
-|                                    /dev/ttyS3, /dev/i2c-7        |
-|                                                                  |
-+------------------------------------------------------------------+
-
-9.3 EARLY EVS SYSTEM
---------------------
-Binary: /vendor/bin/earlyEvs_harman (COMMENTED OUT in production)
-
-SELinux capabilities of early_evs domain:
-  - camera_device access (read/write)
-  - video_device access (read/write)
-  - gpu_device access (read/write)
-  - display_panel_device access
-  - can_socket access (CAN bus!)
-  - serial_device access
-
-The early_evs service was designed to provide camera during early boot BEFORE Android
-fully starts. In production, this role is handled by GHS directly.
-
-9.4 WHO ACCESSES GHS CAMERA?
-----------------------------
-SELinux policy shows these domains access ghs_camera_device:
-
-  - gmConnectionService  (GM's main connection service)
-  - system_app          (System applications)
-
-This allows Android apps to request camera overlays via GHS when needed.
-
-9.5 DISPLAY PANEL CONTROL
--------------------------
-Display panel devices (/dev/ttyS3, /dev/i2c-7) are accessed by:
-
-  - gmConnectionService
-  - gm_update_engine
-  - gm_vehiclepanel
-  - early_evs
-  - remote_display
-  - system_app
-
-This multi-layered access is consistent with GHS controlling the display independently
-of any single Android component, though it is a permission-table reading, not a traced
-runtime arbitration test.
-
-9.6 SECURITY IMPLICATIONS
--------------------------
-  - GHS continues operating when Android crashes or reboots
-  - Camera feed is a SAFETY feature - must work without Android
-  - GHS has direct hardware access, independent of Android's own security model
-  - GHS could, in principle, display content on screen without Android's involvement
-    [inferred -- no content-injection test performed; a capability reading, not an
-    observed exploit]
-  - CAN bus signals reach GHS before Android processes them
-
-================================================================================
-                      SECTION 10: KEY FINDINGS SUMMARY
-================================================================================
-
-1. GM has DUAL remote access paths (Telematics + A11 Radio)
-
-2. Telematics module operates INDEPENDENTLY, per static analysis -- removing the radio
-   does NOT disable remote vehicle control in the firmware/wiring model reconstructed
-   here (not directly bench-verified; see section 6)
-
-3. Red Bend Update Agent supports "(mandatory)" updates - potential
-   for forced updates without user consent (string-level finding)
-
-4. gmConnectionService has REBOOT permission - can restart device
-   without user interaction
-
-5. Security Event Logging is ALWAYS ON - telemetry constantly
-   reports to vehicle.api.gm.com:20445
-
-6. A11 and Telematics share internal Ethernet network - data can
-   flow between them
-
-7. GIS768_IgnoreCurrentPartNumberCheck = TRUE bypasses the part-number check on updates
-   ONLY -- it does NOT enable a firmware downgrade. The actual anti-rollback is the GHS
-   hypervisor's rollback counter in misc/vda9, which blocked a tested Y181->Y177 at boot.
-   See section 4 above; mechanism detail in GDP/GBUR.
-
-8. REFUTED (see section 5.4 History) -- there is no confirmed calibration-file security-
-   reset payload acting as defense-in-depth against EEPROM modifications. The underlying
-   SPS-visit EEPROM-reset observation is real; this specific mechanism claim is not.
-
-9. Complete remote access chain (static reconstruction): Cloud -> Telematics -> Android
-   Service -> Update Engine -> Red Bend -> Flash
-
-10. No way to fully disable remote access without physical
-    disconnection of telematics module
-
-11. GHS Hypervisor operates BELOW Android, controlling camera and display directly -
-    backup camera works even during Android reboot (section 9.2, inferred from behavior)
-
-12. GHS has direct CAN bus access and can, in principle, overlay content on display
-    independently of Android OS state (capability reading, not an observed exploit)
-
-================================================================================
-                         OPEN CONFLICTS (local to this doc)
-================================================================================
-
-1. **Switch port 2 "CGM" labeling vs diagram "Port 5 = host"** -- section 1's physical-
-   layer diagram labels port 2 as the CGM/telematics port; this is a separate claim from
-   VLAN/bus identity and the 2026-11-02 bus-2 tap finding neither confirms nor refutes
-   it. No later dated correction settles which physical switch port actually carries CGM
-   traffic on the bench unit. Left open pending a physical port-trace; see platform/
-   ethernet_networking.md if that tree later resolves it.
-
-================================================================================
-                         DOCUMENT INFO
-================================================================================
-
-Analysis Date: January 2026 (base analysis); inline corrections dated 2026-11-11/12
-folded into their claims above, each with a History note (sections 1, 4, 5.4, 10).
-
-Firmware Analyzed: GM AAOS Y177/Y181
-Platform: Intel Apollo Lake (bxtp)
-Radio: A11 (Info 3.x)
-
-This analysis is based on static firmware examination, supplemented by the dated bench
-findings called out inline (bus-2 tap, switch-IC variant, rollback-counter test). Cells
-and claims not marked [V]/[C] remain static-analysis inferences; packet capture and
-runtime monitoring of the remote-command paths (section 6, 9.2, 9.6) have not been
-performed.
-
-================================================================================
-                      END OF ANALYSIS
-================================================================================
+
+SECTION 2: REMOTE ACCESS COMPONENTS
+
+Services (firmware): [S]
+  GM Connection Service  com.gm.domain.server.delayed   SELinux gmConnectionService
+  GM Update Engine       /vendor/bin/hw/gm_update_engine SELinux gm_update_engine (runs root)
+  Red Bend Update Agent  /vendor/bin/rb_ua              SELinux redbend_exec (929,880 bytes)
+  GM Diagnostics Daemon  gm_diagnosticsd
+  OnStar UI              com.gm.hmi.onstarui
+
+com.gm.domain.server.delayed Android permissions (manifest): REBOOT, WRITE_SECURE_SETTINGS,
+START_ACTIVITIES_FROM_BACKGROUND, MANAGE_USB, gm.permission.ACCESS_ONSTAR,
+android.car.permission.CAR_VENDOR_EXTENSION / CAR_CONTROL_AUDIO_SETTINGS / CAR_NAVIGATION_MANAGER. [S]
+
+gmConnectionService SELinux (sepolicy): binder call to gm_update_engine; read
+vendor_gm_security_state_prop; write update_cache_file; access GHS camera device; set system
+and USB properties. [S]
+
+gm_update_engine SELinux (sepolicy): sys_admin, net_raw; read/write boot_block_device,
+super_block_device, gm_system_block_device, vendor_block_device, product_block_device,
+odm_block_device; exec rb_ua; access ghs_device; IPC with VIP via ipc_serverd; exec vendor
+shell scripts. [S]
+
+rb_ua strings (presence only, not observed behavior): "Redbend UA: Update started", "Update
+completed successfully", "(mandatory)", "Redbend UA: Self update started", "Remote address
+changed". [S]
+
+SECTION 3: UPDATE LIBRARIES [S]
+
+/vendor/lib64/: libpal_swupdate_ecu.so (ECU incl. VIP), libpal_swupdate_hostos.so (host OS),
+libpal_swupdate_sxm.so (SiriusXM), libpal_swupdate_fidm.so, libfidm_update.so,
+vendor.gm.swupdate@1.0.so (GM SW Update HAL), libswupdate_fcid.so.
+HAL interfaces: vendor.gm.swupdate::IECUInformation, vendor.gm.swupdate::IECUUpdate.
+State machine / Binder map owner: platform/ota_update_stack.md.
+
+SECTION 4: CLOUD ENDPOINTS AND FEATURE FLAGS (CalDef-declared) [S, CalDef]
+
+Endpoints declared in CalDef:
+  vtmpub.oboservices.mobi:443        OTA/OMA-DM
+  vehicle.api.gm.com:443             device registration
+  vehicle.api.gm.com:20445           security event logging
+  vehicle.api.gm.com:20647           account auth / personalization sync
+  sit-gm.cs21.force.com:443          app shop
+
+CalDef default feature flags: GIS768_Remote_Reflash_Feature=TRUE, GIS768_OMADM_Feature=TRUE,
+GIS768_IgnoreCurrentPartNumberCheck=TRUE (bypasses the part-number check only; does not enable a
+firmware downgrade — anti-rollback is the GHS rollback counter in misc/vda9; owner-tested
+Y181->Y177 failed at boot, see GDP/GBUR), SECURITY_EVENT_LOGGING_ENABLED=TRUE,
+BACK_OFFICE_SERVER_ENABLED=TRUE.
+
+SECTION 5: CONSENT GATES (firmware-observed)
+
+USB firmware update: CONSENT_PROCEED timeout 11 s. OTA update: notification displayed. [S]
+
+SECTION 6: GHS DEVICE INTERFACES AND CAMERA PATH
+
+GHS device nodes and SELinux contexts (sepolicy): [S]
+  /dev/ghs/ipc       ghs_device          IPC
+  /dev/ghs/cal       ghs_device          calibration
+  /dev/ghs/chime     ghs_device          audio chimes
+  /dev/ghs/camera    ghs_camera_device   camera
+  /dev/ghs/tee-att   ghs_device          TEE attestation
+  /dev/ghs/audit     ghs_device          security audit
+
+ghs_camera_device accessors (sepolicy): gmConnectionService, system_app. [S]
+Display panel devices /dev/ttyS3, /dev/i2c-7 accessors (sepolicy): gmConnectionService,
+gm_update_engine, gm_vehiclepanel, early_evs, remote_display, system_app. [S]
+
+/vendor/bin/earlyEvs_harman commented out in production init. early_evs SELinux domain
+capabilities (sepolicy): camera_device, video_device, gpu_device, display_panel_device,
+can_socket, serial_device (read/write). [S]
+
+Backup camera feed is shown during an Android reboot when the vehicle is in reverse.
+[V, user-observed]
+
+OPEN CONFLICTS (local)
+1. Switch port 2 "CGM" labeling vs diagram "Port 5 = host": separate from VLAN/bus identity;
+   the 2026-11-02 Bus-2 tap neither confirms nor refutes it. Pending a physical port-trace;
+   see platform/ethernet_networking.md.
+
+UNVERIFIED
+- Device actually contacts the CalDef endpoints at runtime — needs: live telematics network
+  capture (external cloud, out of scope). [U]
+- Telematics (CGM) executes remote start / lock-unlock / CAN commands independently of the A11
+  radio — needs: live command capture; currently a firmware/wiring inference. [inferred]
+- "(mandatory)" rb_ua flag forces updates without consent — needs: runtime update trace;
+  string-presence only. [U]
+- Camera/display data path (GHS continues running during Android reboot, receives gear over CAN,
+  drives display overlay directly, EVS passthrough) — needs: traced data-path capture;
+  currently inferred from reboot behavior. [inferred]
+- Refuted (do not reintroduce): calibration file 85783460 SW ID 07 as an EEPROM security-reset
+  payload — the cited byte range is inside the gzip CalOvride XML, and 14 decompressed CSM cal
+  files have zero hits for 0440/0a80/0b40/eeprom/security/SBI/bypass. The SPS-visit EEPROM-reset
+  observation is real; its mechanism is owned by ELA, not here.

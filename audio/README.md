@@ -1,42 +1,42 @@
 # Audio System Reference
 
-**Device:** GM Info 3.7 (gminfo37)
-**Platform:** Intel Apollo Lake (Broxton)
-**Android Version:** 12 (API 32)
-**Research Date:** December 2025 - February 2026
-
----
+| Item | Value | Evidence |
+|------|-------|----------|
+| Device | gminfo37 | `evidence/enumeration/Y181/apr2026/raw/all_properties.txt` (`ro.product.device`) |
+| Platform | broxton (Intel Apollo Lake) | same (`ro.board.platform`) |
+| Android | 12 (API 32) | `Y181B_cleanroom/os/system/build.prop:20-36` |
 
 ## Document Index
 
 | Document | Description |
 |----------|-------------|
-| [audio_subsystem.md](audio_subsystem.md) | Core audio system, AudioFlinger, buses, timing |
-| [audio_codecs.md](audio_codecs.md) | Audio codec specifications (AAC, MP3, Opus, etc.) |
+| [audio_subsystem.md](audio_subsystem.md) | AudioFlinger, buses, timing |
+| [audio_codecs.md](audio_codecs.md) | Audio codecs |
 | [audio_effects.md](audio_effects.md) | Audio effects (Harman preprocessing, NXP bundle) |
-| [automotive_audio.md](automotive_audio.md) | AAOS multi-zone architecture, policies, focus |
-| **[carplay_audio_pipeline.md](carplay_audio_pipeline.md)** | **CarPlay/AirPlay bidirectional audio processing (CINEMO framework)** |
-| **[intel_audio.md](intel_audio.md)** | **Intel IAS SmartX + SST audio architecture (no official docs)** |
-| [../projection/carplay_vs_android_auto.md](../projection/carplay_vs_android_auto.md) | CarPlay vs Android Auto audio/video comparison |
-
----
+| [automotive_audio.md](automotive_audio.md) | AAOS zones, policies, focus |
+| [carplay_audio_pipeline.md](carplay_audio_pipeline.md) | CarPlay/AirPlay audio (CINEMO/NME) |
+| [intel_audio.md](intel_audio.md) | Intel IAS SmartX + SST |
+| [../projection/carplay_vs_android_auto.md](../projection/carplay_vs_android_auto.md) | CarPlay vs Android Auto |
 
 ## Quick Reference
 
 ### Hardware Summary
 
-| Component | Specification |
-|-----------|---------------|
-| Audio HAL | Version 5.0 (`android.hardware.audio@5.0`, HarmanHAL) |
-| Sample Rate | 48000 Hz (primary) |
-| Format | PCM 16-bit |
-| Channels | Stereo |
-| Latency | ~24 ms |
-| Output Buses | **8** CarAudioService buses (bus0–bus7) |
-| Input Buses | HAL-internal (Harman routing graph) |
-| Effects | Harman preprocessing + NXP bundle |
+| Component | Value | Evidence |
+|-----------|-------|----------|
+| Audio HAL | `android.hardware.audio@5.0` (Harman custom service) | `Y181B_cleanroom/os/vendor/etc/init/vendor.hardware.audio@5.0-harman-custom-service.rc`; `evidence/enumeration/Y181/apr2026/raw/hal_list.txt:90` |
+| Sample rate | 48000 Hz (12 bus output mixPorts; the XML also has one `direct output` source mixPort, 13 `role="source"` total) | `Y181B_cleanroom/os/vendor/etc/audio_policy_configuration.xml`; `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/dumpsys_media_audio_policy.txt:2335-2342` |
+| Format | PCM 16-bit | same |
+| Channels | Stereo | same |
+| ALSA buffer (`pcmMedia_p`) | periodsize 384, periodcount 3 = 1152 frames = 24 ms at 48 kHz (config-derived) | `Y181B_cleanroom/os/vendor/etc/audio_routing_configuration.xml:155-161` |
+| Output latency reported by audio policy | 40 ms (output 13); 44 ms (bus2, bus4) | `dumpsys_media_audio_policy.txt:2336` (gm_enum_20260909_225158) |
+| CarAudioService output buses | 8 (bus0-bus7) | `evidence/enumeration/Y181/apr2026/raw/car_service.txt:419-513`; `Y181B_cleanroom/os/vendor/etc/car_audio_configuration.xml` |
+| Input buses | `AUDIO_DEVICE_IN_BUS` devicePorts: mic_for_vc, bus3_sxm_in, bus4_lvm_in, bus5_tcp_phone_dnlink_in, bus6_tcp_prompt_in, bus7_bt_dnlink_in, bus8_tuner_in, bus9_tcp_phone_emerg_dnlink_in, bus10_tuner_am_in, bus11_lvm_prompt_in, bus12_tcp_mixprompt_in, bus13_dab_in, bus14_rsi_in | `audio_policy_configuration.xml:257-530` |
+| Effects | Harman preprocessing + NXP bundle | `Y181B_cleanroom/os/vendor/etc/audio_effects.xml` |
 
 ### Audio Bus Overview
+
+CarAudioService buses (`car_audio_configuration.xml`; `car_service.txt:419-513`; usage mapping per `audio_policy_engine_product_strategies.xml`):
 
 | Bus | Purpose | Usage |
 |-----|---------|-------|
@@ -49,23 +49,27 @@
 | bus6_notification_out | Notifications | NOTIFICATION |
 | bus7_system_sound_out | System sounds | SONIFICATION |
 
-> **bus0–bus7 above are the only Android CarAudioService output buses (8 total).** The entries below (bus8/11/12/13) are **Harman-HAL-internal routing-graph nodes** (`AudioRoutingConfigParser`), not CarAudioService output buses — apps cannot target them via `CarAudioManager`:
+Additional `AUDIO_DEVICE_OUT_BUS` devicePorts with mixPorts and routes, open as AudioFlinger outputs 77/85/93/101 (patches 9-12), not assigned to any CarAudioService volume group or context (`audio_policy_configuration.xml:362-398`; `dumpsys_media_audio_policy.txt:2570-2649`; absent from `car_audio_configuration.xml`):
 
-| bus8_ecall_ring_out | Emergency call (HAL-internal) | eCall |
-| bus11_mix_unduck_out | Unduckable audio (HAL-internal) | Priority |
-| bus12_audio_cue_out | Audio cues (HAL-internal) | System |
-| bus13_high_priority_mutex_out | Safety alerts (HAL-internal) | Critical |
+| Bus | devicePort line |
+|-----|-----------------|
+| bus8_ecall_ring_out | 362 |
+| bus11_mix_unduck_out | 374 |
+| bus12_audio_cue_out | 386 |
+| bus13_high_priority_mutex_out | 398 |
 
 ### Audio Codec Support
 
+Source: `gm_enum_20260909_225158/raw/media_player.txt` (decoders lines 10-339, encoders 949-1135). Every audio codec: `software-only: 1`, `hw-accelerated: 0`. AAC profiles 2, 5, 29, 23, 39, 20, 42 (xHE-AAC) (`media_player.txt:196-203`).
+
 | Category | Formats |
 |----------|---------|
-| Music | AAC, MP3, Opus, Vorbis, FLAC |
-| Voice | AMR-NB, AMR-WB, Opus, G.711 |
-| Lossless | FLAC, PCM |
-| Encoding | AAC, AMR-NB/WB, FLAC, Opus |
+| Decode | AAC, MP3, Opus, Vorbis, FLAC, AMR-NB, AMR-WB, G.711, PCM |
+| Encode | AAC, AMR-NB/WB, FLAC, Opus |
 
 ### Audio Effects
+
+Source: `Y181B_cleanroom/os/vendor/etc/audio_effects.xml` (15 effects).
 
 | Type | Effects |
 |------|---------|
@@ -73,109 +77,47 @@
 | Playback | EQ, Bass Boost, Virtualizer, Reverb (NXP) |
 | Utility | Downmix, Loudness Enhancer, Visualizer |
 
----
+### Audio policy state
 
-## Key Findings
+| Item | Value | Evidence |
+|------|-------|----------|
+| External focus policy | registered (`IAudioPolicyCallback`) | `gm_enum_20260909_225158/raw/dumpsys_audio.txt:14` |
+| Fixed volume | `mUseFixedVolume=true`, `mFixedVolumeDevices=0x1000,0x800,0x200000,0x40000,0x40001` | `dumpsys_audio.txt:224-225` |
+| HAL ducking signals | `Use hal ducking signals true` | `evidence/enumeration/Y181/apr2026/raw/car_service.txt:409` |
+| Echo reference input | `Echo-Reference Mic` (`AUDIO_DEVICE_IN_ECHO_REFERENCE`), route to `mixport_EchoRef` | `audio_policy_configuration.xml:252,565-566` |
+| Mix period | 384 frames / 48 kHz = 8 ms (config-derived, not measured) | `audio_routing_configuration.xml:159` |
 
-### Architecture
-- Android Automotive multi-zone audio architecture
-- Harman preprocessing tuned for vehicle acoustics
-- 8 CarAudioService output buses (bus0–bus7); bus8/11/12/13 are Harman-HAL-internal routing nodes, not app-targetable
-- External DSP handles mixing and ducking
-- 8ms mix period
+## CarPlay / Android Auto
 
-### Audio Features
-- External focus policy support
-- Fixed volume mode (DSP-controlled)
-- Automatic ducking via DSP
-- Echo reference for AEC
-- Multiple microphone sources
+| Aspect | CarPlay | Evidence |
+|--------|---------|----------|
+| Framework / library | CINEMO/NME, `libNmeAudioAAC.so` (329776 B) | `Y181B_cleanroom/os/system/lib64/libNmeAudioAAC.so` |
+| Telephony tuning | `SSE_HF_GM_INFO3_CarPlay*.scd`, `SSE_HF_GM_INFO3_WiFi_CarPlay*.scd` | `Y181B_cleanroom/os/vendor/etc/scd/` |
 
-### Codec Notes
-- All codecs are software-based (no hardware audio decode)
-- Full AAC profile support including xHE-AAC
-- Opus support for low-latency VoIP
-- G.711 for telephony compatibility
+`/vendor/etc/scd/` also contains `SSE_HF_GM_INFO3_GoogleAutoTelWB.scd`, `SSE_HF_GM_INFO3_BTTelNBTuningSet.scd`, `SSE_HF_GM_INFO3_BTTelWB.scd`.
 
----
+Focus observed for uid 1010123 (`zeno.gmccpa.av.AacPlayer`): `USAGE_MEDIA`, `GAIN` (`dumpsys_audio.txt:16,26`).
 
-## CarPlay/Android Auto Audio Configuration
+Android Auto audio (static code, jadx DelayedWKSApp.apk `com.google.android.projection.sink.audio.AudioPlayer`): AAC decoded with `MediaCodec.createDecoderByType("audio/mp4a-latm")`, PCM played with `new AudioTrack(AudioAttributes.setUsage(audioUsage), …)`; no CINEMO reference in GAL code ([../video/README.md](../video/README.md#android-auto-video-path-static-code)). Runtime AA session log: none in evidence roots.
 
-### Key Difference
+See [carplay_audio_pipeline.md](carplay_audio_pipeline.md).
 
-| Aspect | CarPlay | Android Auto |
-|--------|---------|--------------|
-| Framework | CINEMO/NME (Harman) | Standard AOSP |
-| Audio Library | libNmeAudioAAC.so | MediaCodec |
-| Telephony Tuning | Dedicated SCD files | Standard BT HFP |
-| Protocol | AirPlay | AAP |
+## Below-HAL Audio Architecture
 
-Both share the same AudioFlinger bus routing and Harman preprocessing.
+| Layer | Component | Detail | Evidence |
+|-------|-----------|--------|----------|
+| HAL | HarmanAudioControl | `android.hardware.audio@5.0`; Dirana3 plugin `libhmdirana3layer.so` (radio-side HAL plugin; not the T3 amplifier DSP, see [automotive_audio.md](automotive_audio.md#t3-amplifier-firmware-sps-calibration-set)) | `Y181B_cleanroom/os/vendor/lib64/libhmdirana3layer.so` strings `Dirana3`, `HarmanAudioControl` |
+| Mixing | PulseAudio | combine sink; channel count: see `audio_subsystem.md` | `Y181B_cleanroom/os/vendor/etc/pulse/default.pa` |
+| Transport (I2S/TDM) | `pcmHwTDM3TX_p` | 8ch s32le 48 kHz, card `broxtontdf8532` | `default.pa:22`; `asound.conf` |
+| Transport (AVB) | `avb_csm_amp` | 6ch s16le | `default.pa:72` (commented in static file); `asound.conf:514-555`; `crossbar.conf:129-131` |
+| Transport (AVB) | `avb_csm_tcp` | 1ch s16le | `default.pa:73` (commented in static file); `asound.conf:514-555` |
+| Physical (AVB) | T3 Audio Amplifier | Ethernet bus 6 | ALLDATA BBM p.7-5; [../platform/avb_audio_transport.md](../platform/avb_audio_transport.md) §1, §7 |
 
-See [../projection/carplay_vs_android_auto.md](../projection/carplay_vs_android_auto.md) for detailed comparison.
-
-### Recommended Settings
-
-```
-Media Playback:
-  Sample Rate: 48000 Hz
-  Format: PCM_16_BIT
-  Channels: Stereo
-  Usage: USAGE_MEDIA
-  Destination: bus0_media_out
-
-Navigation:
-  Sample Rate: 48000 Hz
-  Format: PCM_16_BIT
-  Channels: Stereo
-  Usage: USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
-  Destination: bus1_navigation_out
-
-Voice:
-  Sample Rate: 16000 Hz
-  Format: PCM_16_BIT
-  Channels: Mono
-  Usage: USAGE_ASSISTANT
-  Input: Built-In Mic (with AEC/NS)
-```
-
-### Audio Focus
-
-| Source | Focus Type | Ducking |
-|--------|------------|---------|
-| Media | GAIN | N/A |
-| Navigation | GAIN_TRANSIENT_MAY_DUCK | Ducks media |
-| Voice Assistant | GAIN_TRANSIENT_MAY_DUCK | Ducks media |
-| Phone Call | GAIN_TRANSIENT | Ducks/pauses media |
-
-> **Y181B measured, 2026-11-12 (gm_ccpa; `main` log):** a third-party CarPlay app on this radio requested
-> media focus as `GAIN` / `USAGE_MEDIA` and voice focus as `GAIN_TRANSIENT` / `USAGE_VOICE_COMMUNICATION`
-> (both `REQUEST_GRANTED` by `CarAudioFocus`), and captured the mic as `VOICE_COMMUNICATION` 16 kHz mono.
-> The "Voice" block above lists `USAGE_ASSISTANT`. [2026-11-12 correction: this is not a mismatch. Recount of
-> `requestAudioFocus` from uid 1010123 in the merged `main` log gives 10 calls: 7 `USAGE_ASSISTANT/CONTENT_TYPE_SPEECH`
-> (`VoiceRouter`, the Siri path; first 06:30:16), 2 `USAGE_VOICE_COMMUNICATION/CONTENT_TYPE_SPEECH` (18:13:19 and
-> 06:14:51) and 1 `USAGE_MEDIA` (06:14:44). The Siri sink is `AudioTrack(usage=16 = ASSISTANT)`, AAC-ELD 16 kHz mono
-> (06:30:16); the call sink uses usage 2 (VOICE_COMMUNICATION). So both usages occur and `USAGE_ASSISTANT` for Siri is
-> largely right.] Details in [carplay_audio_pipeline.md](carplay_audio_pipeline.md).
-
-### Below-HAL Audio Architecture
-
-Audio from the 8 CarAudioService output buses (plus the Harman-HAL-internal routing nodes) passes through several layers below the Android HAL barrier:
-
-| Layer | Component | Detail |
-|-------|-----------|--------|
-| HAL | HarmanAudioControl (HarmanHAL) | `android.hardware.audio@5.0`, Dirana3 plugin ("Titan" is the SoC platform codename, not the HAL) |
-| Mixing | PulseAudio | 34-channel combine sink (crossbar mixing) |
-| Transport (I2S) | TDM output | 8ch s32le 48kHz → broxtontdf8532 codec |
-| Transport (AVB) | Ethernet AVB | 6ch s16le 48kHz → csm_amp (amplifier) |
-| Transport (AVB) | Ethernet AVB | 1ch s16le 48kHz → csm_tcp (telemetry) |
-| Hardware | NXP TDF8532 | Audio codec → external amplifier → 4 speakers |
-
-See [intel_audio.md](intel_audio.md) for the complete Intel IAS SmartX + SST architecture.
-
----
+See [intel_audio.md](intel_audio.md).
 
 ## System Properties
+
+Source: `evidence/enumeration/Y181/apr2026/raw/all_properties.txt:4,80,174`.
 
 ```properties
 audio.safemedia.bypass=true
@@ -183,26 +125,26 @@ init.svc.audioserver=running
 init.svc.vehicleaudiocontrol=running
 ```
 
----
-
 ## Data Sources
 
-All specifications obtained from GM AAOS research data:
+| Source | Location |
+|--------|----------|
+| ADB enumeration (`dumpsys media.audio_policy`, `dumpsys audio`, `dumpsys media.player`) | `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/` |
+| Vendor configs (`audio_policy_configuration.xml`, `audio_effects.xml`, `scd/*.scd`, `pulse/default.pa`, `audio_routing_configuration.xml`) | `/Volumes/Y181B_cleanroom/os/vendor/etc/` |
+| NME libraries (`libNmeAudio*.so`, `libNmeCarPlay.so`) | `/Volumes/Y181B_cleanroom/os/system/lib64/` |
+| In-repo enumeration | `evidence/enumeration/Y181/{apr2026,jun2026}/raw/` (`car_service.txt`, `all_properties.txt`; apr2026 `hal_list.txt`) |
 
-**ADB Enumeration (`/analysis/adb_Y181/`):**
-- `dumpsys media.audio_flinger`
-- `dumpsys media.audio_policy`
-- `dumpsys audio`
-- `dumpsys media.player` (audio codecs)
+No `dumpsys media.audio_flinger` output exists on any evidence root.
 
-**Extracted Partitions (`/extracted_partitions/`):**
-- `/vendor/etc/audio_policy_configuration.xml`
-- `/vendor/etc/audio_effects.xml`
-- `/vendor/etc/scd/*.scd` - CarPlay telephony configurations
-- `/system/lib64/libNmeAudio*.so` - NME audio libraries (binary analysis)
-- `/system/lib64/libNmeCarPlay.so` - CarPlay audio integration
+## Unverified
 
-**Binary Analysis:**
-- `strings`, `readelf`, `nm` on NME libraries
-
-**Source:** external GM_research corpus (`gm_aaos/`), not in this repo.
+- Meaning of `tcp` in `avb_csm_tcp` ("telemetry") — needs: firmware/config evidence naming the stream function.
+- NXP TDF8532 is a local I2S/TDM 4-ch class-D amplifier-codec used on the base-trim path — needs: board inspection or trim-specific config/firmware evidence.
+- T3 amplifier speaker count/map and DSP part number (DSP presence and `TAS6584`/`TAS6424` driver strings: [automotive_audio.md](automotive_audio.md#t3-amplifier-firmware-sps-calibration-set)) — needs: amplifier teardown or T3 tuning-DB decode.
+- Android Auto telephony uses standard BT HFP (`SSE_HF_GM_INFO3_GoogleAutoTelWB.scd` exists) — needs: Android Auto call session log showing loaded SCD.
+- CarPlay and Android Auto share the same AudioFlinger bus routing and Harman preprocessing — needs: projection session audio_policy dump.
+- Focus types: Navigation and Voice Assistant `GAIN_TRANSIENT_MAY_DUCK`, Phone Call `GAIN_TRANSIENT` — needs: focus log for each source.
+- "Titan" is the SoC platform codename (not a HAL name) — needs: firmware string/property naming Titan.
+- External DSP performs mixing and ducking — needs: HAL/DSP firmware analysis or runtime log.
+- Opus used for low-latency VoIP; G.711 used for telephony — needs: runtime codec selection log.
+- gm_ccpa 2026-11-12 `main` log: 10 `requestAudioFocus` from uid 1010123 (7 `USAGE_ASSISTANT`, 2 `USAGE_VOICE_COMMUNICATION`, 1 `USAGE_MEDIA`); Siri sink `AudioTrack(usage=16)` AAC-ELD 16 kHz mono; mic `VOICE_COMMUNICATION` 16 kHz mono — needs: the 2026-11-12 gmlogger `main` log (not found in GM_research/, in-vehicle/, repo evidence/).

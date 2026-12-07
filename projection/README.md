@@ -1,44 +1,31 @@
 # Projection Systems
 
-**Device:** GM Info 3.7 (gminfo37)
-**Platform:** Intel Apollo Lake (Broxton)
-**Android Version:** 12 (API 32)
-**Research Date:** December 2025 - June 2026
-
----
-
-## Overview
-
-This directory documents the phone projection systems on GM Info 3.7: native CarPlay, CarPlay via CPC200-CCPA wireless adapter, and Android Auto. Each takes a fundamentally different path through the system -- different frameworks, decoders, and protocols -- despite all ultimately rendering on the same 2400x960 display.
+Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.3`, Android 12 (API 32). EV (470, Qualcomm) not covered.
 
 ## Documents
 
-- **[carplay_vs_android_auto.md](carplay_vs_android_auto.md)** -- Detailed comparison of CarPlay and Android Auto implementations including video/audio pipelines, protocol differences, resolution handling, and performance characteristics. Covers native CarPlay (CINEMO/NME software decode) and CPC200-mediated CarPlay (Intel hardware decode).
-
-- **[cluster_navigation.md](cluster_navigation.md)** -- Navigation-to-cluster data flow pipeline. Documents how turn-by-turn data from CarPlay (iAP2 RGD), Android Auto (NavigationStateProto), and built-in Google Maps reaches the instrument cluster ECU via text metadata (NOT video). Includes third-party app access via Car App Library.
-
-- **[cpc200_integration.md](cpc200_integration.md)** -- redirect stub. Adapter-internal detail moved to the separate `CPC200-CCPA_resources` repo; gminfo-platform measurements moved into `../runtime/memory_pressure.md`, `../runtime/known_issues.md`, `../audio/carplay_audio_pipeline.md`, `../video/video_codecs.md`, and `../video/pts_timing_strategies.md`.
-
-- **[cluster_maneuver_mapping.md](cluster_maneuver_mapping.md)** -- End-to-end maneuver-icon mapping table: iAP2/AA cpManeuverType (+ exit angle) → carlink `Maneuver.TYPE_*` → Templates Host `NavigationState.Type` (incl. WITH_ANGLE roundabout buckets) → VMSPlugin `TurnType` → GM cluster glyph. Covers gminfo3.7 (bitmap via shim) vs VCUNH1 (enum-only, QNX Altia sprite), the iAP2→androidx angle conversion, and the directional-only roundabout ceiling.
-
----
+| Document | Content |
+|---|---|
+| [carplay_vs_android_auto.md](carplay_vs_android_auto.md) | Native CarPlay, CPC200 adapter path and Android Auto: libraries, codecs, certificates, GIS-337/GIS-513 calibrations |
+| [cluster_navigation.md](cluster_navigation.md) | Turn-by-turn data paths to the instrument cluster |
+| [cluster_maneuver_mapping.md](cluster_maneuver_mapping.md) | Maneuver-type mapping tables (external-source design note) |
+| [cpc200_integration.md](cpc200_integration.md) | Redirect stub to `CPC200-CCPA_resources` |
 
 ## Quick Comparison
 
-| Aspect | CarPlay (Native) | CarPlay (via CPC200) | Android Auto |
-|--------|-----------------|---------------------|--------------|
-| Framework | CINEMO/NME (Harman) | Standard MediaCodec | Standard AOSP |
-| Video Decoder | Software (libNmeVideoSW.so) | Intel HW (OMX.Intel.hw_vd.h264) | Intel HW (OMX.Intel.hw_vd.h264) |
-| Resolution | 1416x842 @ 30fps (windowed) | 2400x960 @ 30fps (fullscreen) | Negotiated |
-| Protocol | AirPlay 320.17.8 | USB bulk (CPC200 protocol) | Android Auto Protocol |
-| Transport | USB NCM + IPv6, WiFi | USB (VID 0x1314, PID 0x1521) | USB AOA, WiFi |
-| Audio | CINEMO (libNmeAudioAAC.so) | AudioFlinger direct | Standard AOSP |
-| Auth | Apple MFi (iAP2) | CPC200 handles MFi | Google certificates |
+| Aspect | CarPlay (native) | CarPlay (via CPC200) | Android Auto |
+|---|---|---|---|
+| Framework | CINEMO/NME (`libNme*.so`, 27 files, 20,390,008 B = 19.45 MiB) | third-party app, MediaCodec | GALService (`DelayedWKSApp.apk`), `libautoreceiver_jni.so`; no CINEMO ([../video/README.md](../video/README.md#android-auto-video-path-static-code)) |
+| Video decoder | `libNmeVideoSW.so` (NvdecSW SW H.264) present | unverified | `MediaCodec.createDecoderByType("video/avc")` (static code); runtime component unknown |
+| Protocol string | `AirPlay/320.17.8` (`libNmeCarPlay.so`) | CPC200 USB protocol | AAP |
+| Transport | `usb0` NCM + IPv6 link-local (`carplay.sh`); gadget VID 0x0451 PID 0xD101 (`init.carplay.rc`) | USB VID 0x1314 PID 0x1521 (unverified) | unknown |
+| Audio libraries | `libNmeAudioAAC.so`, `libNmeAudioDevice.so` | — | — |
 
----
+Evidence per row: [carplay_vs_android_auto.md](carplay_vs_android_auto.md), [../video/cinemo_nme_framework.md](../video/cinemo_nme_framework.md).
 
-## Key Architectural Insight
+## Unverified
 
-Native CarPlay is the outlier: it bypasses the standard Android media stack entirely, using Harman's CINEMO/NME framework with a CPU-based software decoder. Both the CPC200 adapter path and Android Auto use the standard Android MediaCodec API with Intel hardware acceleration. This means the CPC200 adapter actually achieves better video performance than native CarPlay -- full 2400x960 resolution at 30fps with hardware decode versus 1416x842 at 30fps with software decode.
-
-> **Third path, added 2026-11-12:** the radio currently on the bench runs gm_ccpa (package `android.car.usb.handler`, CarPlay-only) with wireless CarPlay through the OCBM box (`ocbmd`), not the CPC200 columns above. Its retained `main` log shows HEVC (`OMX.Intel.hw_vd.h265`, 2400x960) via MediaCodec, AAC-LC 48 kHz playback and a 16 kHz mono `VOICE_COMMUNICATION` mic uplink; see `../video/carplay_video_pipeline.md` and `../audio/carplay_audio_pipeline.md`. The "Android Auto" label in GM's media-source list is GM's own `GALMediaBrowserService`, not an AA session. The CPC200 column's H.264/`libNmeVideoSW` figures are not measurements of this path.
+- Native CarPlay resolution 1416x842 @ 30 fps windowed — needs: capture cited by `hardware/specs.md` §6 or NME log.
+- CPC200 path decodes with `OMX.Intel.hw_vd.h264` at 2400x960 @ 30 fps fullscreen; AudioFlinger direct audio; adapter handles MFi — needs: February 2026 CPC200 rig logs.
+- Android Auto runtime decoder `OMX.Intel.hw_vd.h264` (MediaCodec code path proven: [../video/README.md](../video/README.md#android-auto-video-path-static-code)); USB AOA and Wi-Fi transport; Google certificate auth; resolution negotiated — needs: Android Auto session log.
+- Bench radio runs gm_ccpa (package `android.car.usb.handler`, CarPlay-only) with wireless CarPlay via OCBM box (`ocbmd`); HEVC 2400x960 via `OMX.Intel.hw_vd.h265`; AAC-LC 48 kHz playback; 16 kHz mono `VOICE_COMMUNICATION` uplink; "Android Auto" label in GM media-source list is `GALMediaBrowserService` — needs: 2026-11-12 retained `main` log (not in evidence roots).

@@ -2446,13 +2446,13 @@ Files affected: 92 ; path tokens rewritten: 1523
 
 ### `mdi2_client/docs/ACCESS.md` -> `tools/mdi2_client/docs/ACCESS.md`
 - L107
-  - before: `session-table exhaustion was not proven. See the [completed recovery](../../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear-2026-11-14).`
-  - after:  `session-table exhaustion was not proven. See the [completed recovery](../../../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear-2026-11-14).`
+  - before: `session-table exhaustion was not proven. See the [completed recovery](../../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear).`
+  - after:  `session-table exhaustion was not proven. See the [completed recovery](../../../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear).`
 
 ### `mdi2_client/docs/CALIBRATION_WRITE.md` -> `tools/mdi2_client/docs/CALIBRATION_WRITE.md`
 - L78
-  - before: `The complete [A11 recovery record](../../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear-2026-11-14)`
-  - after:  `The complete [A11 recovery record](../../../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear-2026-11-14)`
+  - before: `The complete [A11 recovery record](../../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear)`
+  - after:  `The complete [A11 recovery record](../../../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear)`
 
 ### `mdi2_client/docs/PROTOCOL.md` -> `tools/mdi2_client/docs/PROTOCOL.md`
 - L4
@@ -2971,8 +2971,8 @@ Files affected: 92 ; path tokens rewritten: 1523
   - before: `'../diagnostics/diagnosticsd_security_access.md'`
   - after:  `'../../diagnostics/diagnosticsd_security_access.md'`
 - L188
-  - before: `([live correction, 2026-11-14](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14));`
-  - after:  `([live correction, 2026-11-14](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14));`
+  - before: `([live correction, 2026-11-14](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess));`
+  - after:  `([live correction, 2026-11-14](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess));`
 - L200
   - before: `> ['../platform/can_bench_experiments.md'](../platform/can_bench_experiments.md#full-genuine-ltzhc-rewrite-through-canable--2026-11-16).`
   - after:  `> ['../../platform/can_bench_experiments.md'](../../platform/can_bench_experiments.md#full-genuine-ltzhc-rewrite-through-canable--2026-11-16).`
@@ -2989,11 +2989,11 @@ Files affected: 92 ; path tokens rewritten: 1523
   - before: `[clear](../diagnostics/diagnosticsd_routines_and_recovery.md#final-calibration-clear-completed-mec-preserved),`
   - after:  `[clear](../../diagnostics/diagnosticsd_routines_and_recovery.md#final-calibration-clear-completed-mec-preserved),`
 - L548
-  - before: `[fault](../diagnostics/diagnosticsd_routines_and_recovery.md#owner-power-cycle-after-clear-nocalibration-fault-2026-11-14),`
-  - after:  `[fault](../../diagnostics/diagnosticsd_routines_and_recovery.md#owner-power-cycle-after-clear-nocalibration-fault-2026-11-14),`
+  - before: `[fault](../diagnostics/diagnosticsd_routines_and_recovery.md#owner-power-cycle-after-clear-nocalibration-fault),`
+  - after:  `[fault](../../diagnostics/diagnosticsd_routines_and_recovery.md#owner-power-cycle-after-clear-nocalibration-fault),`
 - L549
-  - before: `[recovery](../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear-2026-11-14).`
-  - after:  `[recovery](../../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear-2026-11-14).`
+  - before: `[recovery](../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear).`
+  - after:  `[recovery](../../diagnostics/diagnosticsd_routines_and_recovery.md#successful-mdi2-ltz-recovery-after-calibration-clear).`
 - L599
   - before: `  'research/CALDEF_VIP_CALIBRATION_ANALYSIS.txt' (both retired/folded elsewhere per the reorg plan;`
   - after:  `  'research/eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt' (both retired/folded elsewhere per the reorg plan;`
@@ -3051,8 +3051,8 @@ Files affected: 92 ; path tokens rewritten: 1523
 
 ### `research/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` -> `research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`
 - L19
-  - before: `  ['../diagnostics/diagnosticsd_security_access.md'](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14).`
-  - after:  `  ['../../diagnostics/diagnosticsd_security_access.md'](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14).`
+  - before: `  ['../diagnostics/diagnosticsd_security_access.md'](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).`
+  - after:  `  ['../../diagnostics/diagnosticsd_security_access.md'](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).`
 - L21
   - before: `  §10.1 below — '../platform/ota_update_stack.md' / '../platform/ota_programming_roles.md' do`
   - after:  `  §10.1 below — '../../platform/ota_update_stack.md' / '../../platform/ota_programming_roles.md' do`
@@ -3075,8 +3075,8 @@ Files affected: 92 ; path tokens rewritten: 1523
   - before: `'../platform/ota_update_stack.md'/'ota_programming_roles.md'; neither target carries it, so it`
   - after:  `'../../platform/ota_update_stack.md'/'ota_programming_roles.md'; neither target carries it, so it`
 - L641
-  - before: `  ['../diagnostics/diagnosticsd_security_access.md'](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14) —`
-  - after:  `  ['../../diagnostics/diagnosticsd_security_access.md'](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14) —`
+  - before: `  ['../diagnostics/diagnosticsd_security_access.md'](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess) —`
+  - after:  `  ['../../diagnostics/diagnosticsd_security_access.md'](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess) —`
 - L699
   - before: `  '../diagnostics/diagnosticsd_security_access.md'; this doc's §11 updated to point there instead of`
   - after:  `  '../../diagnostics/diagnosticsd_security_access.md'; this doc's §11 updated to point there instead of`
@@ -3092,11 +3092,11 @@ Files affected: 92 ; path tokens rewritten: 1523
   - before: `and ['../diagnostics/diagnosticsd_dids_and_dtc.md'](../diagnostics/diagnosticsd_dids_and_dtc.md)`
   - after:  `and ['../../diagnostics/diagnosticsd_dids_and_dtc.md'](../../diagnostics/diagnosticsd_dids_and_dtc.md)`
 - L296
-  - before: `[owning diagnostic reference](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14).`
-  - after:  `[owning diagnostic reference](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14).`
+  - before: `[owning diagnostic reference](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).`
+  - after:  `[owning diagnostic reference](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).`
 - L319
-  - before: `the [read-sweep results](../diagnostics/diagnosticsd_dids_and_dtc.md#bounded-read-only-sweep-and-uart-reset-follow-up-2026-11-14).`
-  - after:  `the [read-sweep results](../../diagnostics/diagnosticsd_dids_and_dtc.md#bounded-read-only-sweep-and-uart-reset-follow-up-2026-11-14).`
+  - before: `the [read-sweep results](../diagnostics/diagnosticsd_dids_and_dtc.md#bounded-read-only-sweep-and-uart-reset-follow-up).`
+  - after:  `the [read-sweep results](../../diagnostics/diagnosticsd_dids_and_dtc.md#bounded-read-only-sweep-and-uart-reset-follow-up).`
 
 ### `research/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` -> `research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`
 - L56
@@ -3139,8 +3139,8 @@ Files affected: 92 ; path tokens rewritten: 1523
   - before: `The [owning build record](../video/display_subsystem.md#probe06-corrected-build-and-firmware-staging--2026-11-17)`
   - after:  `The [owning build record](../../video/display_subsystem.md#probe06-corrected-build-and-firmware-staging--2026-11-17)`
 - L3251
-  - before: `The [diagnostic test record](../diagnostics/diagnosticsd_routines_and_recovery.md#gwm-boot-target-and-gm-8180-follow-up-2026-11-15)`
-  - after:  `The [diagnostic test record](../../diagnostics/diagnosticsd_routines_and_recovery.md#gwm-boot-target-and-gm-8180-follow-up-2026-11-15)`
+  - before: `The [diagnostic test record](../diagnostics/diagnosticsd_routines_and_recovery.md#gwm-boot-target-and-gm-8180-follow-up)`
+  - after:  `The [diagnostic test record](../../diagnostics/diagnosticsd_routines_and_recovery.md#gwm-boot-target-and-gm-8180-follow-up)`
 
 ### `research/GHS_FILE_MAP_85098662.md` -> `research/boot-update-recovery/GHS_FILE_MAP_85098662.md`
 - L26
@@ -3208,8 +3208,8 @@ Files affected: 92 ; path tokens rewritten: 1523
   - before: `general SELinux/FBE/CVE/ADB security posture → '../platform/security.md'; raw UDS`
   - after:  `general SELinux/FBE/CVE/ADB security posture → '../../platform/security.md'; raw UDS`
 - L256
-  - before: `[validated T1 sequence](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14).`
-  - after:  `[validated T1 sequence](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14).`
+  - before: `[validated T1 sequence](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).`
+  - after:  `[validated T1 sequence](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).`
 - L267
   - before: `| EEPROM B | Minimal data edits '0x0441'/'0x0A81' = FF; framing/markers unchanged. Earlier stock reportedly already has the latter FF; Y181 needs the pair. Successful minimal edit reported without CRC recomputation. Old four-byte recipe/'0x0B41'/marker-gate claims not established as extra gates. Byte-level detail and the marker-vs-data correction owned by 'eeprom_i2c_security.md'/'../eeprom/' — no ...`
   - after:  `| EEPROM B | Minimal data edits '0x0441'/'0x0A81' = FF; framing/markers unchanged. Earlier stock reportedly already has the latter FF; Y181 needs the pair. Successful minimal edit reported without CRC recomputation. Old four-byte recipe/'0x0B41'/marker-gate claims not established as extra gates. Byte-level detail and the marker-vs-data correction owned by 'eeprom_i2c_security.md'/'../../eeprom/' — ...`
@@ -3436,8 +3436,8 @@ Files affected: 92 ; path tokens rewritten: 1523
   - before: `> identity, and the documented state sequence; see 'mdi2_client/README.md' and`
   - after:  `> identity, and the documented state sequence; see 'tools/mdi2_client/README.md' and`
 - L479
-  - before: `maintained in the [owning diagnostic record](../diagnostics/diagnosticsd_routines_and_recovery.md#post-reboot-direct-t1-adb-enable-trial-2026-11-15).`
-  - after:  `maintained in the [owning diagnostic record](../../diagnostics/diagnosticsd_routines_and_recovery.md#post-reboot-direct-t1-adb-enable-trial-2026-11-15).`
+  - before: `maintained in the [owning diagnostic record](../diagnostics/diagnosticsd_routines_and_recovery.md#post-reboot-direct-t1-adb-enable-trial).`
+  - after:  `maintained in the [owning diagnostic record](../../diagnostics/diagnosticsd_routines_and_recovery.md#post-reboot-direct-t1-adb-enable-trial).`
 - L485
   - before: `['../platform/qualcomm_cadillac_platform.md'](../platform/qualcomm_cadillac_platform.md) → Sources).`
   - after:  `['../../platform/qualcomm_cadillac_platform.md'](../../platform/qualcomm_cadillac_platform.md) → Sources).`
@@ -3445,22 +3445,22 @@ Files affected: 92 ; path tokens rewritten: 1523
   - before: `[the CAN reference](../platform/can_bench_experiments.md#direct-can5-adb-enable-diagnostics--2026-11-15),`
   - after:  `[the CAN reference](../../platform/can_bench_experiments.md#direct-can5-adb-enable-diagnostics--2026-11-15),`
 - L525
-  - before: `[the SecurityAccess validation](../diagnostics/diagnosticsd_security_access.md#live-direct-can5-securityaccess-validation-2026-11-15).`
-  - after:  `[the SecurityAccess validation](../../diagnostics/diagnosticsd_security_access.md#live-direct-can5-securityaccess-validation-2026-11-15).`
+  - before: `[the SecurityAccess validation](../diagnostics/diagnosticsd_security_access.md#live-direct-can5-securityaccess-validation).`
+  - after:  `[the SecurityAccess validation](../../diagnostics/diagnosticsd_security_access.md#live-direct-can5-securityaccess-validation).`
 - L583
   - before: `See [full trial](../diagnostics/diagnosticsd_routines_and_recovery.md#full-adb-over-uds-candidate-trial-after-calibration-clear).`
   - after:  `See [full trial](../../diagnostics/diagnosticsd_routines_and_recovery.md#full-adb-over-uds-candidate-trial-after-calibration-clear).`
 - L706
-  - before: `(31-FF seed, 12-zero response, '67 02'); see [validated T1 sequence](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14). The complete candidate was subsequently tested as described below.`
-  - after:  `(31-FF seed, 12-zero response, '67 02'); see [validated T1 sequence](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14). The complete candidate was subsequently tested as described below.`
+  - before: `(31-FF seed, 12-zero response, '67 02'); see [validated T1 sequence](../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess). The complete candidate was subsequently tested as described below.`
+  - after:  `(31-FF seed, 12-zero response, '67 02'); see [validated T1 sequence](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess). The complete candidate was subsequently tested as described below.`
 - L720
   - before: `  ['../platform/ota_programming_roles.md'](../platform/ota_programming_roles.md) § Global B`
   - after:  `  ['../../platform/ota_programming_roles.md'](../../platform/ota_programming_roles.md) § Global B`
 
 ### `research/PROVENANCE_AUDIT_AUG2026.md` -> `research/provenance/PROVENANCE_AUDIT_AUG2026.md`
 - L105
-  - before: `|40| Logical tester validation and session sequencing | T1:54-55 | VERIFIED for corrected F4 live sequence; old FA/F1/F0 tier values withdrawn | Y181B address handler checks F4/F5; live Y175 direct T1 F4 + extended session yields 31-FF seed and accepts 12 zero bytes with '67 02'. See '../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14' | Not arbitrary-key,  ...`
-  - after:  `|40| Logical tester validation and session sequencing | T1:54-55 | VERIFIED for corrected F4 live sequence; old FA/F1/F0 tier values withdrawn | Y181B address handler checks F4/F5; live Y175 direct T1 F4 + extended session yields 31-FF seed and accepts 12 zero bytes with '67 02'. See '../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14' | Not arbitrary-ke ...`
+  - before: `|40| Logical tester validation and session sequencing | T1:54-55 | VERIFIED for corrected F4 live sequence; old FA/F1/F0 tier values withdrawn | Y181B address handler checks F4/F5; live Y175 direct T1 F4 + extended session yields 31-FF seed and accepts 12 zero bytes with '67 02'. See '../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess' | Not arbitrary-key,  ...`
+  - after:  `|40| Logical tester validation and session sequencing | T1:54-55 | VERIFIED for corrected F4 live sequence; old FA/F1/F0 tier values withdrawn | Y181B address handler checks F4/F5; live Y175 direct T1 F4 + extended session yields 31-FF seed and accepts 12 zero bytes with '67 02'. See '../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess' | Not arbitrary-ke ...`
 
 ### `research/README.md`
 - L70
@@ -3551,8 +3551,8 @@ Files affected: 92 ; path tokens rewritten: 1523
   - before: `> (diagnostic control coverage audit) and '../diagnostics/diagnosticsd_protocol.md' (IOCID`
   - after:  `> (diagnostic control coverage audit) and '../../diagnostics/diagnosticsd_protocol.md' (IOCID`
 - L168
-  - before: `'../diagnostics/diagnosticsd_routines_and_recovery.md#gwm-boot-target-and-gm-8180-follow-up-2026-11-15'.`
-  - after:  `'../../diagnostics/diagnosticsd_routines_and_recovery.md#gwm-boot-target-and-gm-8180-follow-up-2026-11-15'.`
+  - before: `'../diagnostics/diagnosticsd_routines_and_recovery.md#gwm-boot-target-and-gm-8180-follow-up'.`
+  - after:  `'../../diagnostics/diagnosticsd_routines_and_recovery.md#gwm-boot-target-and-gm-8180-follow-up'.`
 - L183
   - before: `- 'research/tools/ghs_probe/ghs_probe.c'`
   - after:  `- 'tools/bench/ghs_probe/ghs_probe.c'`
@@ -3575,8 +3575,8 @@ Files affected: 92 ; path tokens rewritten: 1523
   - before: `'../diagnostics/ethernet_uds_diagnosticsd.md'). The update-path-signing question itself remains`
   - after:  `'../../diagnostics/ethernet_uds_diagnosticsd.md'). The update-path-signing question itself remains`
 - L322
-  - before: `'../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14'.`
-  - after:  `'../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14'.`
+  - before: `'../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess'.`
+  - after:  `'../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess'.`
 
 ### `research/USB_ADB_SESSION_FINDINGS_2026-10-10.md` -> `research/mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md`
 - L33
@@ -3724,8 +3724,8 @@ Files affected: 92 ; path tokens rewritten: 1523
 
 ### `research/fuzz/synthesis_output_qwen.md` -> `research/security/fuzz/synthesis_output_qwen.md`
 - L262
-  - before: `See the [owning diagnostic reference](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14).`
-  - after:  `See the [owning diagnostic reference](../../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14).`
+  - before: `See the [owning diagnostic reference](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).`
+  - after:  `See the [owning diagnostic reference](../../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).`
 
 ### `research/fuzz/synthesis_prompt.md` -> `research/security/fuzz/synthesis_prompt.md`
 - L162
@@ -3738,8 +3738,8 @@ Files affected: 92 ; path tokens rewritten: 1523
   - before: `'research/UNTRIED_ATTACK_VECTORS.md', 'eeprom/EEPROM_Analysis_Report.md',`
   - after:  `'research/security/UNTRIED_ATTACK_VECTORS.md', 'eeprom/EEPROM_Analysis_Report.md',`
 - L207
-  - before: `See the [owning diagnostic sequence](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14). No arbitrary-key,`
-  - after:  `See the [owning diagnostic sequence](../../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14). No arbitrary-key,`
+  - before: `See the [owning diagnostic sequence](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess). No arbitrary-key,`
+  - after:  `See the [owning diagnostic sequence](../../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess). No arbitrary-key,`
 
 ### `research/security/AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md`
 - L99

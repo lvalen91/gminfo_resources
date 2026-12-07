@@ -2,7 +2,7 @@
 
 Format facts this module encodes (verified byte-for-byte against all 28 genuine LTZ+HC
 containers for this platform, independently re-verified by a second from-scratch
-implementation — see docs/CALIBRATION_CUSTOMIZATION_GUIDE.md §5):
+implementation — see docs/CALIBRATION_CUSTOMIZATION_GUIDE.md §3):
 
 - CRLF line endings throughout, no bare LF/CR anywhere in the document.
 - Uniform indent of 2 spaces per nesting depth (root=0, OverrideValue=2, CalID/Version/
@@ -11,9 +11,9 @@ implementation — see docs/CALIBRATION_CUSTOMIZATION_GUIDE.md §5):
 - No trailing newline after the final closing tag.
 - An override set with zero entries serializes the root as self-closing
   (<calovride:CalOvrideFile .../>), not as an open/close pair with no content.
-- Ten override types exist: Boolean, Integer, Float, Enumeration, String, IntegerArray,
-  FloatArray, EnumIntegerMap, EnumFloatMap, Record. BinaryFile is an eleventh, used for
-  embedded binary blobs (base64 Data + Length + CRC-32 Checksum).
+- Twelve override types exist: Boolean, Integer, Float, Enumeration (scalar); IntegerArray,
+  FloatArray, StringArray (array); EnumIntegerMap, EnumFloatMap (map); String, Record, and
+  BinaryFile (the last used for embedded binary blobs: base64 Data + Length + CRC-32 Checksum).
 
 This module is schema-TYPED (not a generic tree re-indenter): it parses into plain
 dataclasses per type and re-emits the exact same bytes GM's own compiler produces, which

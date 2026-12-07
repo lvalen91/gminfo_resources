@@ -1,416 +1,148 @@
 # CINEMO / NME Framework
 
-**Device:** GM Info 3.7 (gminfo37)
-**Framework:** CINEMO Multimedia Framework (Harman/Samsung)
-**Analysis Date:** January 2026
-**Source:** Binary analysis of libNme*.so from GM AAOS
+Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.3`. EV (470, Qualcomm) not covered.
 
----
+Source: `/Volumes/Y181B_cleanroom/os/system/lib64/libNme*.so`; sizes from `ls -l`, strings from `strings -a` of the library named in each row. KiB = 1024 B, MiB = 1024 KiB.
 
-## Overview
+`NvdecSW`, `Cinemo/nvdec/H264DEC`, `NmeCreateCodecNvdecSW`, `NvdecError_*` are symbol/module names of the CINEMO software H.264 decoder. The unit's GPU is `Intel(R) HD Graphics 505 (APL 3)` (`vendor/lib64/hw/vulkan.broxton.so` strings).
 
-GM AAOS uses the **CINEMO** multimedia framework for CarPlay and media processing. CINEMO is developed by Harman/Samsung (NME = Native Media Engine) and provides a complete AV pipeline separate from Android's MediaCodec/Stagefright.
+## Library inventory (27 files)
 
-> **Terminology:** the `NvdecSW` library and `Cinemo/nvdec/H264DEC` / `NmeCreateCodecNvdecSW()` /
-> `NvdecError_*` symbols below are **Cinemo's own internal names** for its **software** H.264
-> decoder — **not** NVIDIA's hardware NVDEC. gminfo37 has an Intel HD Graphics 505 GPU and no
-> NVIDIA silicon.
+| Library | Bytes | KiB / MiB |
+|---|---|---|
+| `libNme.so` | 235,440 | 229.9 KiB |
+| `libNmeAndroidTransport.so` | 69,184 | 67.6 KiB |
+| `libNmeAppleAuth.so` | 80,392 | 78.5 KiB |
+| `libNmeAppleAuthImpl.so` | 161,992 | 158.2 KiB |
+| `libNmeAudio.so` | 332,696 | 324.9 KiB |
+| `libNmeAudioAAC.so` | 329,776 | 322.0 KiB |
+| `libNmeAudioDevice.so` | 474,712 | 463.6 KiB |
+| `libNmeAudioMisc.so` | 47,208 | 46.1 KiB |
+| `libNmeAudioRenderer.so` | 162,840 | 159.0 KiB |
+| `libNmeBaseClasses.so` | 5,046,008 | 4.81 MiB |
+| `libNmeCarPlay.so` | 1,060,128 | 1.01 MiB |
+| `libNmeEncoder.so` | 851,712 | 831.8 KiB |
+| `libNmeIAP.so` | 3,001,488 | 2.86 MiB |
+| `libNmeImage.so` | 748,448 | 730.9 KiB |
+| `libNmeNav.so` | 208,936 | 204.0 KiB |
+| `libNmeNavCopier.so` | 152,776 | 149.2 KiB |
+| `libNmeRedSource.so` | 311,760 | 304.5 KiB |
+| `libNmeSDK.so` | 3,124,328 | 2.98 MiB |
+| `libNmeSubtitle.so` | 364,296 | 355.8 KiB |
+| `libNmeTransport.so` | 201,072 | 196.4 KiB |
+| `libNmeUsbTransport.so` | 45,896 | 44.8 KiB |
+| `libNmeVfs.so` | 1,692,776 | 1.61 MiB |
+| `libNmeVideo.so` | 123,680 | 120.8 KiB |
+| `libNmeVideoDevice.so` | 406,456 | 396.9 KiB |
+| `libNmeVideoGAVD.so` | 210,864 | 205.9 KiB |
+| `libNmeVideoRenderer.so` | 284,128 | 277.5 KiB |
+| `libNmeVideoSW.so` | 661,016 | 645.5 KiB |
 
----
+Total: 20,390,008 B = 19.45 MiB (20.39 MB decimal).
 
-## Library Inventory
+## Module identifiers
 
-### Core Libraries
+| String | Library |
+|---|---|
+| `Cinemo/VideoDevice/Device`, `.../Composite`, `.../Null`, `.../SwapChain` | `libNmeVideoDevice.so` |
+| `Cinemo/Window/Android` | `libNmeVideoDevice.so` |
+| `Cinemo/NmeVideo/Codec/NvdecSW` | `libNmeVideoSW.so` |
+| `Cinemo/nvdec/H264DEC` | `libNmeVideoSW.so` |
+| `Cinemo/nvdec/vdisplay` | `libNmeVideoSW.so` |
+| `Cinemo/Vmr` | `libNmeVideoRenderer.so` |
 
-| Library | Size | Purpose |
-|---------|------|---------|
-| `libNmeBaseClasses.so` | 4.8 MB | Core framework, base classes |
-| `libNmeSDK.so` | 3.0 MB | Main SDK interface |
-| `libNme.so` | 230 KB | Module system, factory |
+## Factory functions
 
-### CarPlay/AirPlay
+| Library | Strings |
+|---|---|
+| `libNmeVideo.so` | `NmeCreateVideo`, `NmeCreateCodecNullVideo` |
+| `libNmeVideoSW.so` | `NmeCreateCodecNvdecSW` |
+| `libNmeVideoDevice.so` | `NmeCreateDeviceANW`, `NmeCreateDeviceConsole`, `NmeCreateDeviceGAVR`, `NmeCreateDeviceInputEvent`, `NmeCreateDeviceNullVideo`, `NmeCreateDeviceSoftVideo`, `NmeCreateSwapChain`, `NmeCreateVideoCaptureNull` |
+| `libNmeVideoRenderer.so` | `NmeCreateVmr`, `NmeCreateVmrClone`, `NmeCreateVmrNull` |
+| `libNmeCarPlay.so` | `NmeCreateCinemoCarPlay`, `NmeModuleInfo` |
 
-| Library | Size | Purpose |
-|---------|------|---------|
-| `libNmeCarPlay.so` | 1.0 MB | AirPlay protocol, CarPlay session |
-| `libNmeIAP.so` | 2.9 MB | iAP (Apple Accessory Protocol) |
-| `libNmeAppleAuth.so` | 80 KB | Apple MFi authentication |
-| `libNmeAppleAuthImpl.so` | 162 KB | Auth implementation |
+## Interface / class names
 
-### Video Processing
+| Library | Strings |
+|---|---|
+| `libNmeVideo.so` | `INmeDecode`, `INmeVideoDecode`, `INmeVideoDecodeQuality`, `NmeVideoCodec`, `SwitchClock`, `OnClockChange` |
+| `libNmeVideoRenderer.so` | `INmeVideoRenderer`, `NmeVmr`, `OnSurfaceAllocate`, `OnSurfaceFreeze`, `SignalOutputPreviousFrame` |
+| `libNmeVideoDevice.so` | `ANativeWindow_fromSurface`, `ANativeWindow_acquire`, `ANativeWindow_getWidth`, `eglCreateWindowSurface`, `eglCreatePbufferSurface`, `(Landroid/graphics/SurfaceTexture;)V` |
 
-| Library | Size | Purpose |
-|---------|------|---------|
-| `libNmeVideo.so` | 124 KB | Video codec abstraction |
-| `libNmeVideoSW.so` | 646 KB | NVDEC software decoder |
-| `libNmeVideoDevice.so` | 406 KB | Surface/device management |
-| `libNmeVideoRenderer.so` | 284 KB | VMR (Video Mixing Renderer) |
-| `libNmeVideoGAVD.so` | 211 KB | Google AVD video support |
-| `libNmeEncoder.so` | 832 KB | Video encoding |
-| `libNmeImage.so` | 748 KB | Image processing |
+## AirPlay (`libNmeCarPlay.so`)
 
-### Audio Processing
+| Item | Strings |
+|---|---|
+| Server | `AirPlayReceiverServer`, `AirPlayReceiverServerCreate`, `AirPlayReceiverServerStop`, `AirPlayReceiverServerControl` |
+| Session | `AirPlayReceiverSessionCreate`, `AirPlayReceiverSessionSetup`, `AirPlayReceiverSessionScreen`, `ProcessFrames`, `ProcessFrame`, `ForceKeyFrame` |
+| Protocol | `AirPlay/320.17.8`, `_airplay._tcp.`, `com.apple.airplay.pairing`, `AirPlay-Receiver-Device-ID` |
 
-| Library | Size | Purpose |
-|---------|------|---------|
-| `libNmeAudio.so` | 333 KB | Audio codec abstraction |
-| `libNmeAudioAAC.so` | 330 KB | AAC decoder |
-| `libNmeAudioDevice.so` | 475 KB | Audio device management |
-| `libNmeAudioRenderer.so` | 163 KB | Audio rendering |
-| `libNmeAudioMisc.so` | 47 KB | Audio utilities |
-
-### Transport
-
-| Library | Size | Purpose |
-|---------|------|---------|
-| `libNmeTransport.so` | 201 KB | Transport abstraction |
-| `libNmeUsbTransport.so` | 46 KB | USB transport |
-| `libNmeAndroidTransport.so` | 69 KB | Android-specific transport |
-
-### Other
-
-| Library | Size | Purpose |
-|---------|------|---------|
-| `libNmeNav.so` | 209 KB | Navigation support |
-| `libNmeNavCopier.so` | 153 KB | Navigation data copy |
-| `libNmeSubtitle.so` | 364 KB | Subtitle rendering |
-| `libNmeVfs.so` | 1.7 MB | Virtual filesystem |
-| `libNmeRedSource.so` | 312 KB | Media source handling |
-
-**Total:** ~17.5 MB of native libraries
-
----
-
-## Module System
-
-### Module Identifiers
-
-From binary string analysis:
+Session log formats:
 
 ```
-Cinemo/VideoDevice/Device
-Cinemo/VideoDevice/Device/Composite
-Cinemo/VideoDevice/Device/Null
-Cinemo/VideoDevice/Device/SwapChain
-Cinemo/Window/Android
-Cinemo/NmeVideo/Codec/NvdecSW
-Cinemo/nvdec/H264DEC
-Cinemo/nvdec/vdisplay
-Cinemo/Vmr
-```
-
-### Factory Functions
-
-Each library exposes creation functions:
-
-```cpp
-// Video
-NmeCreateVideo()
-NmeCreateCodecNullVideo()
-NmeCreateCodecNvdecSW()
-
-// Video Device
-NmeCreateDeviceANW()          // Android Native Window
-NmeCreateDeviceConsole()
-NmeCreateDeviceGAVR()         // Google AVD Renderer
-NmeCreateDeviceInputEvent()
-NmeCreateDeviceNullVideo()
-NmeCreateDeviceSoftVideo()
-NmeCreateSwapChain()
-NmeCreateVideoCaptureNull()
-
-// Video Renderer
-NmeCreateVmr()
-NmeCreateVmrClone()
-NmeCreateVmrNull()
-
-// CarPlay
-NmeCreateCinemoCarPlay()
-
-// Module Info
-NmeModuleInfo()
-```
-
----
-
-## Interface Hierarchy
-
-### Video Decode
-
-```
-INmeDecode (base)
-    │
-    └── INmeVideoDecode
-            │
-            ├── NmeVideoCodec (abstraction)
-            │       │
-            │       └── NvdecSW (H.264 decoder)
-            │
-            └── INmeVideoDecodeQuality (quality control)
-```
-
-### Video Rendering
-
-```
-INmeVideoRenderer
-    │
-    └── NmeVmr (Video Mixing Renderer)
-            │
-            ├── DecideRenderFPS()
-            ├── DecideRenderQuality()
-            └── OnSurface*() callbacks
-```
-
-### Device/Surface
-
-```
-INmeDevice
-    │
-    ├── NmeDeviceANW (Android Native Window)
-    │       │
-    │       └── ANativeWindow interop
-    │
-    └── NmeSwapChain (buffer management)
-```
-
----
-
-## AirPlay Integration
-
-### Server Components
-
-```cpp
-// From libNmeCarPlay.so strings
-AirPlayReceiverServer
-    ├── AirPlayReceiverServerCreate()
-    ├── AirPlayReceiverServerStop()
-    └── AirPlayReceiverServerControl()
-
-AirPlayReceiverSession
-    ├── AirPlayReceiverSessionCreate()
-    ├── AirPlayReceiverSessionSetup()
-    └── AirPlayReceiverSessionScreen
-            ├── ProcessFrames()
-            ├── ProcessFrame()
-            └── ForceKeyFrame()
-```
-
-### Protocol Details
-
-```
-Protocol Version: AirPlay/320.17.8
-Service Discovery: _airplay._tcp.
-Pairing: com.apple.airplay.pairing
-Device ID Header: AirPlay-Receiver-Device-ID
-```
-
-### Session Logging
-
-```
-AirPlay session started: From=%s D=0x%012llx A=%##a T=%s C=%s
-    L=%u ms Bonjour=%u ms Conn=%u ms Auth=%u ms Ann=%u ms Setup=%u ms
-
+AirPlay session started: From=%s D=0x%012llx A=%##a T=%s C=%s L=%u ms Bonjour=%u ms Conn=%u ms Auth=%u ms Ann=%u ms Setup=%u ms %s%?u%sRec=%u ms: %#m
 AirPlay session ended: Dur=%u seconds Reason=%#m
 ```
 
----
+## Video options (`libNmeVideo.so`)
 
-## Video Processing Options
+`video_hardware_decode`, `video_software_decode`, `video_max_h264_level`, `video_extra_surfaces`, `video_frame_drop_threshold`.
 
-### Configuration Options (from libNmeVideo.so)
-
-| Option | Type | Description |
-|--------|------|-------------|
-| `video_hardware_decode` | bool | Enable HW decoder path |
-| `video_software_decode` | bool | Enable SW decoder path |
-| `video_max_h264_level` | int | Maximum H.264 level constraint |
-| `video_extra_surfaces` | int | Additional decode surfaces |
-| `video_frame_drop_threshold` | int | Frame drop threshold (ms) |
-
-### Runtime Decisions
-
-```cpp
-// Quality control decision flow
-QualityControl(timestamp, flags) {
-    late_amount = current_time - expected_time;
-
-    if (late_amount > threshold) {
-        if (clock_running) {
-            // Drop non-reference frames
-            mode = REFERENCE_FRAMES_ONLY;
-        }
-    }
-
-    if (catching_up_finished) {
-        mode = NORMAL;
-    }
-}
-```
-
----
-
-## EGL/Graphics Integration
-
-### Surface Creation
-
-```cpp
-// Android Native Window creation
-ANativeWindow* window = ANativeWindow_fromSurface(jni_env, surface);
-ANativeWindow_acquire(window);
-
-// Query dimensions
-int width = ANativeWindow_getWidth(window);
-int height = ANativeWindow_getHeight(window);
-
-// EGL surface
-EGLSurface eglSurface = eglCreateWindowSurface(display, config, window, attrs);
-
-// Alternative: pbuffer for offscreen
-EGLSurface pbuffer = eglCreatePbufferSurface(display, config, attrs);
-```
-
-### Java Interop
-
-JNI signatures found:
-```
-(Landroid/graphics/SurfaceTexture;)V
-android/graphics/SurfaceTexture
-android/view/Surface
-```
-
----
-
-## Error Handling
-
-### Common Error Strings
+## Error strings
 
 ```
-// Video codec
-failed to create codec %s with error %e
-
-// Video device
-%s(): Failed to create ANativeWindow
-%s(): Failed to create EGL surface (%04x)
-%s(): Failed to activate EGL context (%04x)
-%s(): Surfaceless context requested, but EGL does not support it
-
-// Video renderer
-Video device based HW decoder not available, %e!
-Video device based HW decoder open failed with %e!
-GetNativeSurfaces() failed with %e!
-
-// NVDEC decoder
-NvdecDeliverHeaders() returned NvdecError_BitDepth
-NvdecDeliverHeaders() returned NvdecError_ChromaFormat
-NvdecDeliverHeaders() returned NvdecError_Profile
-NvdecDeliverHeaders() returned NvdecError_MaxVxdFileMemory
-
-// CarPlay
-OnFrame() corrupt video data
-OnFrame() invalid nalu_size
-OnFrame() wrong video data len
-AirPlayReceiverSessionForceKeyFrame failed: %d
+libNmeVideo.so:          failed to create codec %s with error %e
+libNmeVideoDevice.so:    %s(): Failed to create ANativeWindow
+                         %s(): Failed to create EGL surface (%04x)
+                         %s(): Failed to activate EGL context (%04x)
+                         %s(): Surfaceless context requested, but EGL does not support it
+libNmeVideoRenderer.so:  Video device based HW decoder not available, %e!
+                         Video device based HW decoder open failed with %e!
+                         GetNativeSurfaces() failed with %e!
+libNmeVideoSW.so:        NvdecDeliverHeaders() returned NvdecError_BitDepth
+                         NvdecDeliverHeaders() returned NvdecError_ChromaFormat
+                         NvdecDeliverHeaders() returned NvdecError_Profile
+                         NvdecDeliverHeaders() returned NvdecError_MaxVxdFileMemory
+libNmeCarPlay.so:        OnFrame() corrupt video data
+                         OnFrame() invalid nalu_size
+                         OnFrame() wrong video data len
+                         AirPlayReceiverSessionForceKeyFrame failed: %d
 ```
 
----
+## CarPlay audio (`libNmeCarPlay.so`)
 
-## Audio Processing
+Class strings: `NmeCarPlayAudioDecoder`, `NmeCarPlayAudioDecoderConfigAAC`, `NmeCarPlayAudioDecoderConfigOpus`, `NmeCarPlayAudioDecoderConfigAACELD`.
 
-### Audio Decoders
-
-```cpp
-// From libNmeCarPlay.so
-NmeCarPlayAudioDecoder
-NmeCarPlayAudioDecoderConfig
-NmeCarPlayAudioDecoderConfigAAC
-NmeCarPlayAudioDecoderConfigOpus
-NmeCarPlayAudioDecoderConfigAACELD
-```
-
-### Audio Resampling
-
-```cpp
-// Resampler handling
-OnAudioFrame() {
-    log("OnAudioFrame(): (Input %u Hz, %u channels, %u bits per sample), "
-        "(Output %u Hz, %u channels, %u bits per sample)");
-
-    if (!create_resampler()) {
-        log("OnAudioFrame() could not create resampler");
-    }
-
-    WarmUpResampler();
-    log("WarmUpResampler() resampler delay %d frames");
-}
-```
-
----
-
-## Source Code References
-
-From binary debug strings:
+Log formats:
 
 ```
-../../NmeLibs/Nvdec/vdec/vdec264.cpp
-../../NmeLibs/Nvdec/vdec/vrbsp.cpp
-../../NmeLibs/Nvdec/vdec/vrbsp_sequence.cpp
-../../NmeLibs/Nvdec/vutilities/vdisplay.cpp
-../../NmeVideo/src/codecs/codec_nvdec.cpp
-../../NmeVideoRenderer/src/NmeVmr*.cpp
-../../NmeCarPlay/r14/src/NmeCarPlayVideo.cpp
-../../NmeCarPlay/r14/src/NmeCarPlayAudioDecoder*.cpp
+OnAudioFrame(): (Input %u Hz, %u channels, %u bits per sample), (Output %u Hz, %u channels, %u bits per sample)
+OnAudioFrame() could not create resampler
+WarmUpResampler() resampler delay %d frames
 ```
 
----
+## Source paths in binaries
 
-## Comparison with Standard Android
+| Path | Library |
+|---|---|
+| `../../NmeLibs/Nvdec/vdec/vdec264.cpp` | `libNmeVideoSW.so` |
+| `../../NmeLibs/Nvdec/vdec/vrbsp.cpp` | `libNmeVideoSW.so` |
+| `../../NmeLibs/Nvdec/vdec/vrbsp_sequence.cpp` | `libNmeVideoSW.so` |
+| `../../NmeLibs/Nvdec/vutilities/vdisplay.cpp` | `libNmeVideoSW.so` |
+| `../../NmeVideo/src/codecs/codec_nvdec.cpp` | `libNmeVideoSW.so`, `libNmeVideoGAVD.so` |
+| `../../NmeVideoRenderer/src/NmeVmr*` | `libNmeVideoRenderer.so` |
+| `../../NmeCarPlay/r14/src/NmeCarPlayVideo.cpp` | `libNmeCarPlay.so` |
+| `../../NmeCarPlay/r14/src/NmeCarPlayAudioDecoder*` | `libNmeCarPlay.so` |
 
-| Aspect | Android MediaCodec | CINEMO/NME |
-|--------|-------------------|------------|
-| Interface | OMX/Codec2 | Proprietary |
-| Video Decode | OMX.Intel.hw_vd.h264 | NvdecSW (software) |
-| Surface | MediaCodec.setOutputSurface() | ANativeWindow + EGL |
-| Timing | MediaCodec timestamps | CINEMO clock sync |
-| Protocol | N/A | AirPlay integrated |
-| Error Recovery | MediaCodec callbacks | ForceKeyframe() |
+`libNmeVideoGAVD.so`: NEEDED `libmediandk.so`, imports `AMediaCodec_*` (NDK MediaCodec wrapper); only reference in the image is the `libNmeBaseClasses.so` class registry entry `NmeCodecGAVD` → `create_dll NmeVideoGAVD` (`objdump -p`, `strings -a`, `grep -rl -a libNmeVideoGAVD` over `/Volumes/Y181B_cleanroom/os`). Android Auto video does not use it: [README.md](README.md#android-auto-video-path-static-code).
 
-> **2026-11-12 scope:** the CINEMO/NME column is the **stock GM CarPlay path** (static analysis). The NvdecSW row is not what gm_ccpa uses: on the Y181B radio gm_ccpa decodes HEVC 2400x960 through ordinary MediaCodec on `OMX.Intel.hw_vd.h265` (NETPROBE `video-decoder UP`; see `carplay_video_pipeline.md`).
+## Unverified
 
----
-
-## Performance Notes
-
-### Decode Path Comparison
-
-| Path | Decoder | Latency | CPU Usage |
-|------|---------|---------|-----------|
-| MediaCodec HW | OMX.Intel | ~5 ms | Low |
-| CINEMO SW | NvdecSW | ~10-15 ms | Medium |
-
-### Why CINEMO Uses Software Decode
-
-> **2026-11-12:** applies to the stock GM CarPlay (Cinemo/NME) path only, and the *reasons* below are **inference**, not documented or logged. Evidence is limited to the strings `video_hardware_decode` (config option, ~line 224) and `Video device based HW decoder not available` (~line 298), plus 2 `CarPlay_PlayerManager: HW decoder property detected` lines in the live `main` log, which show a HW-decoder option exists in the stock player; none states why software decode is used. The CINEMO-SW latency/CPU figures above are likewise not measured.
-
-1. **AirPlay Protocol Integration** - Timing sync requirements
-2. **Custom SEI Handling** - Freeze/snapshot/stereo support
-3. **Quality Control** - Adaptive frame dropping
-4. **Error Recovery** - ForceKeyframe() integration
-5. **Clock Synchronization** - AirPlay-specific timing
-
----
-
-## Related Documentation
-
-- [carplay_video_pipeline.md](carplay_video_pipeline.md) - Video pipeline details
-- [h264_nal_processing.md](h264_nal_processing.md) - NAL unit processing
-
----
-
-## Data Sources
-
-Binary analysis of NME libraries:
-```
-An external extracted-partitions working directory, not in this repository: lib64/libNme*.so
-```
-
-Methods: `strings`, `readelf -s`, `nm --demangle`
+- Library purposes beyond the name/strings (e.g. `libNmeSDK.so` "main SDK interface", `libNmeVfs.so` virtual filesystem, `libNmeRedSource.so` media source) — needs: export/symbol analysis per library.
+- Vendor attribution "developed by Harman/Samsung"; NME = "Native Media Engine" — needs: a string or document in the image naming the vendor and expansion.
+- Interface hierarchy (`INmeVideoDecode` → `NmeVideoCodec` → `NvdecSW`; `INmeDevice` → `NmeDeviceANW`/`NmeSwapChain`) — needs: vtable/RTTI analysis; only the names are evidenced.
+- `QualityControl()` decision flow (reference-frames-only mode, catch-up) — needs: decompilation; the `QualityControl(...)` strings are present in `libNmeVideo.so` (10) and `libNmeVideoRenderer.so` (5) (`strings -a`, Y181B `system/lib64`).
+- Option types (bool/int) and `video_frame_drop_threshold` in ms — needs: decompilation of option parsing.
+- Decode path latency (MediaCodec HW ~5 ms vs NvdecSW ~10-15 ms) and CPU usage — needs: on-device measurement.
+- Reasons CINEMO uses SW decode for stock CarPlay (AirPlay timing, SEI handling, quality control, ForceKeyframe, clock sync) — needs: decoder-selection code analysis or runtime log.
+- gm_ccpa decodes HEVC 2400x960 through `OMX.Intel.hw_vd.h265` — needs: the 2026-11-12 retained `main` log (not in evidence roots).

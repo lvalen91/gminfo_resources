@@ -1,218 +1,68 @@
 # CarPlay Audio Pipeline
 
-**Device:** GM Info 3.7 (gminfo37)
-**Platform:** Intel Apollo Lake (Broxton)
-**Android Version:** 12 (API 32)
-**Analysis Date:** January 2026
-**Source:** an external working directory, not in this repository.
+Scope: stock GM CarPlay path (CINEMO/NME libraries) on gminfo37, Android 12 (API 32), build `W231E-Y181.3.2-SIHM22B-499.3`.
+
+Evidence path abbreviations:
+
+| Abbreviation | Path |
+|--------------|------|
+| `Y181B:` | `/Volumes/Y181B_cleanroom/os/` |
+| `lib64:` | `Y181B:system/lib64/` |
 
 ---
 
-## Executive Summary
+## Components
 
-GM AAOS implements CarPlay audio through a multi-layer architecture:
-1. **CINEMO/NME** - AirPlay protocol and audio decoding (AAC, Opus, PCM)
-2. **Android AudioFlinger** - Audio mixing and routing
-3. **Harman Audio HAL** - Custom audio processing and output
-4. **PulseAudio** - Advanced mixing via AVB (Audio Video Bridging)
-5. **External DSP/Amplifier** - Final mixing, ducking, and speaker output
+| Layer | Component | Evidence |
+|-------|-----------|----------|
+| AirPlay receiver / decode config | `libNmeCarPlay.so` (1,060,128 B); classes `NmeCarPlayAudioDecoderConfigAAC`, `NmeCarPlayAudioDecoderConfigAACELD`, `NmeCarPlayAudioDecoderConfigOpus` | `lib64:libNmeCarPlay.so`; strings (4/2/2 hits) |
+| NME audio device | `libNmeAudioDevice.so` (AAudio: 81 string hits; SLES: 22) | strings |
+| NME renderer | `libNmeAudioRenderer.so` | file present |
+| NME core | `libNmeAudio.so` | file present |
+| Audio HAL | `audio.primary.broxton.so`, `soundfx/libharmanpreprocessing_gm.so`, `libaudiocontrol_gm.so` | `Y181B:vendor/lib64/` |
+| PulseAudio | `module-combine-sink`; sink `alsa_output.avb.csm_amp` | `Y181B:vendor/etc/pulse/default.pa`; `pulse/crossbar.conf:129` |
 
-**Key Feature:** Bidirectional audio - iPhone→Vehicle (playback) and Vehicle→iPhone (microphone for Siri/calls)
+AudioFlinger, bus layout, PulseAudio crossbar: `audio_subsystem.md`. AVB transport and amplifier: `../platform/avb_audio_transport.md`.
 
----
+### NME library sizes
 
-## Architecture Overview
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                        iPhone (AirPlay Source)                               │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐    │
-│  │ Media Audio  │  │ Navigation   │  │ Siri/Voice   │  │ Phone Call   │    │
-│  │ (Music/Pod)  │  │ Prompts      │  │ Assistant    │  │ Audio        │    │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘    │
-│         │ AAC-LC          │ AAC-LC          │ Opus           │ AAC-ELD     │
-│         │ 44.1/48kHz      │ 48kHz           │ 16-48kHz       │ 16-48kHz    │
-└─────────┼─────────────────┼─────────────────┼─────────────────┼────────────┘
-          │                 │                 │                 │
-          └─────────────────┴─────────────────┴─────────────────┘
-                                    │
-                                    ▼ AirPlay RTP
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    libNmeCarPlay.so (1.0 MB)                                 │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  AirPlayReceiverSession                                             │    │
-│  │  - RTP Jitter Buffer (AirPlayJitterBuffer)                          │    │
-│  │  - Audio frame reception (OnAudioFrame)                             │    │
-│  │  - Stream type routing (MainAudio, AltAudio)                        │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-│                                                                              │
-│  Audio Decoders:                                                             │
-│  - NmeCarPlayAudioDecoderConfigAAC (Media)                                  │
-│  - NmeCarPlayAudioDecoderConfigAACELD (Telephony)                           │
-│  - NmeCarPlayAudioDecoderConfigOpus (Voice Assistant)                       │
-└───────────────────────────────┬─────────────────────────────────────────────┘
-                                │ PCM 16/24-bit
-                                ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                   NME Audio Libraries                                        │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  libNmeAudioDevice.so (AAudio/OpenSL ES interface)                  │    │
-│  │  libNmeAudioRenderer.so (PCM drift correction, buffering)           │    │
-│  │  libNmeAudio.so (Sample management, mixing)                         │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-│                                                                              │
-│  Resampling: NmeResample::Create() - Rate conversion to 48kHz               │
-│  Volume: OnAudioRampVolume() - Fade in/out, ducking                         │
-└───────────────────────────────┬─────────────────────────────────────────────┘
-                                │ PCM 48kHz 16-bit Stereo
-                                ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    Android AudioFlinger                                      │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  Audio Policy Engine                                                │    │
-│  │  - Route by USAGE_* attribute to output bus                         │    │
-│  │  - Apply preprocessing (AEC/NS on voice)                            │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-│                                                                              │
-│  Output Buses (AUDIO_DEVICE_OUT_BUS):                                       │
-│  ┌────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────┐               │
-│  │bus0_media  │ │bus1_nav    │ │bus2_voice  │ │bus4_call   │  ...         │
-│  │(Music)     │ │(Navigation)│ │(Siri)      │ │(Phone)     │               │
-│  └─────┬──────┘ └─────┬──────┘ └─────┬──────┘ └─────┬──────┘               │
-└────────┼──────────────┼──────────────┼──────────────┼───────────────────────┘
-         │              │              │              │
-         ▼              ▼              ▼              ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│              Harman Audio HAL (android.hardware.audio@5.0)                   │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  audio.primary.broxton.so                                           │    │
-│  │  libharmanpreprocessing_gm.so (AEC, NS, AGC)                        │    │
-│  │  libaudiocontrol_gm.so (GM-specific controls)                       │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-└───────────────────────────────┬─────────────────────────────────────────────┘
-                                │
-                                ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                      PulseAudio (AVB Integration)                            │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  module-combine-sink (Crossbar mixing, 8+ streams)                  │    │
-│  │  alsa_output.avb.csm_amp (AVB output to amplifier)                  │    │
-│  │  PTP synchronization for real-time audio                            │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-└───────────────────────────────┬─────────────────────────────────────────────┘
-                                │ AVB Stream
-                                ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│              External DSP / Amplifier (CSM - Cabin Sound Manager)            │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  Per-bus mixing, ducking, EQ, fading, speaker routing               │    │
-│  │  Priority management (eCall > Phone > Nav > Media)                  │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-└───────────────────────────────┬─────────────────────────────────────────────┘
-                                │
-                                ▼
-                    ┌─────────────────┐
-                    │    Speakers     │
-                    └─────────────────┘
-```
-
-> **2026-11-12 reconciliation (diagram lines ~33 and ~52, and the Opus table below):** the "Opus" Siri codec in this diagram and in
-> `NmeCarPlayAudioDecoderConfigOpus (Voice Assistant)` is the **stock GM CarPlay (Cinemo/NME) path**, from static analysis and
-> not observed in these logs. On the gm_ccpa path measured on the Y181B radio, Siri arrives as AAC-ELD 16 kHz mono
-> (`aot=39`, see the stream-identifier note below) and is decoded app-side: `siri: sink built: AAC-ELD 16000Hz 1ch ->
-> AudioTrack(usage=16, ...), decoder=c2.android.aac.decoder` at 11-12 06:30:16. Which codec the stock path negotiates for Siri on
-> this radio is not established by these logs; the two statements are about different paths, not a contradiction.
-
-> Note: "CSM = Cabin Sound Manager" (above) is an UNCONFIRMED expansion. CSM is used unexpanded
-> elsewhere in the corpus; the external DSP/amplifier is the NXP TDF8532 / Dirana3 reached over
-> Ethernet AVB. Treat the "Cabin Sound Manager" gloss as tentative.
+| Library | Bytes |
+|---------|-------|
+| `libNmeAudio.so` | 332,696 |
+| `libNmeAudioAAC.so` | 329,776 |
+| `libNmeAudioDevice.so` | 474,712 |
+| `libNmeAudioRenderer.so` | 162,840 |
+| `libNmeAudioMisc.so` | 47,208 |
 
 ---
 
-## Audio Format Support
+## Format IDs in libNmeCarPlay.so
 
-### CarPlay Audio Codecs (libNmeCarPlay.so)
+Source: `strings lib64:libNmeCarPlay.so`.
 
-#### AAC Formats (Media/Telephony)
-
-| Format ID | Sample Rate | Channels | Use Case |
-|-----------|-------------|----------|----------|
-| AAC-LC/44100/2 | 44.1 kHz | Stereo | Media playback |
-| AAC-LC/48000/2 | 48 kHz | Stereo | Media playback |
-| AAC-ELD/16000/1 | 16 kHz | Mono | Telephony (WB) |
-| AAC-ELD/24000/1 | 24 kHz | Mono | Telephony (SWB) |
-| AAC-ELD/44100/1 | 44.1 kHz | Mono | High-quality voice |
-| AAC-ELD/44100/2 | 44.1 kHz | Stereo | FaceTime audio |
-| AAC-ELD/48000/1 | 48 kHz | Mono | High-quality voice |
-| AAC-ELD/48000/2 | 48 kHz | Stereo | FaceTime audio |
-
-> Stream identifiers observed during third-party CarPlay-adapter streaming: media =
-> AAC-LC 48 kHz stereo reported as `type 102` / `audioFormat 8388608`; Siri = AAC-ELD
-> (`aot=39`) 16 kHz mono, 480 frames/packet (no adapter mic — uplink uses the IHU mic via
-> Harman AEC/NS/AGC).
-
-> **Measured on the Y181B radio with gm_ccpa (`zeno.gmccpa`), 2026-11-12** (source: gmlogger `main` log
-> `NETPROBE`/`CarAudioFocus`/`MediaSessionService` lines, build `W231E-Y181.3.2-SIHM22B-499.3`; wireless
-> CarPlay through the OCBM box, iAP tunnel (the logs say "iAP tunnel"; "iAP2" is not stated), not CPC200). gm_ccpa is CarPlay-only; no Android Auto session
-> exists in these logs.
-> - Media: `configured AAC-LC 48000Hz 2ch -> AudioTrack (USAGE_MEDIA), decoder=c2.android.aac.decoder`;
->   AudioTrack 48 kHz stereo, buffer asked 144000 B (750 ms), granted 36000 frames; `getMinBufferSize`
->   6160 B (32 ms). Focus: `CarAudioFocus ... GAIN ... REQUEST_GRANTED` for `zeno.gmccpa.av.AacPlayer`
->   with USAGE_MEDIA. This is an app-side AAC decode (platform `c2.android.aac.decoder`), not the
->   Cinemo/NME `libNmeAudioAAC` path described in the rest of this file (which is stock GM CarPlay).
-> - Voice: focus is requested as `USAGE_VOICE_COMMUNICATION` / `CONTENT_TYPE_SPEECH` `GAIN_TRANSIENT`
->   (`zeno.gmccpa.av.VoiceRouter`), granted by CarAudioFocus. A playback of `USAGE_ASSISTANT` from the
->   same uid is also seen (`MediaSessionService`). NAV: `voice-router ... NAV focus none (stock)`.
->   [2026-11-12 correction: the above framed VOICE_COMMUNICATION as the observed focus and ASSISTANT as a side
->   observation; recount of uid 1010123 `requestAudioFocus` (merged `main`) = 10 calls: 7 USAGE_ASSISTANT/SPEECH
->   (VoiceRouter, Siri; Siri AudioTrack usage=16, AAC-ELD 16 kHz mono, 06:30:16), 2 USAGE_VOICE_COMMUNICATION/SPEECH
->   (call path; call sink usage=2, 18:13:19), 1 USAGE_MEDIA. Both usages occur; no mismatch with the "Voice" block's
->   USAGE_ASSISTANT for Siri.]
-> - Mic uplink: `capturing VOICE_COMMUNICATION 16000Hz 1ch, 640B/chunk` (20 ms chunks, 320 samples),
->   gate opens only during voice; the source is the IHU mic, not the box. 
-> - Underruns: the app's own `[aac]` stats lines (cumulative counters, 151 lines) show 0 underruns in 80,
->   1-3 in 8, and 5-7 in 63 (the latter also carry "N discarded (paused)", i.e. gaps around pause/Siri);
->   no `AUDIO_UNDERRUN` tag (that was the CarLink app's tag) appears in this log set.
-
-#### Opus Formats (Voice Assistant)
-
-> *Stock GM CarPlay (Cinemo/NME) path only, from static analysis; gm_ccpa receives Siri as AAC-ELD 16 kHz mono (2026-11-12, see reconciliation note after the diagram above).*
-
-| Format ID | Sample Rate | Channels | Use Case |
-|-----------|-------------|----------|----------|
-| OPUS/16000/1 | 16 kHz | Mono | Siri voice commands |
-| OPUS/24000/1 | 24 kHz | Mono | Enhanced voice |
-| OPUS/48000/1 | 48 kHz | Mono | High-quality voice |
-
-#### PCM Formats (Raw/Fallback)
-
-| Format ID | Sample Rate | Bits | Channels | Use Case |
-|-----------|-------------|------|----------|----------|
-| PCM/8000/16/1 | 8 kHz | 16 | Mono | Legacy telephony (NB) |
-| PCM/16000/16/1 | 16 kHz | 16 | Mono | Wideband voice |
-| PCM/24000/16/2 | 24 kHz | 16 | Stereo | Super wideband |
-| PCM/44100/16/2 | 44.1 kHz | 16 | Stereo | CD quality |
-| PCM/48000/16/2 | 48 kHz | 16 | Stereo | Standard output |
-| PCM/48000/24/2 | 48 kHz | 24 | Stereo | High resolution |
+| Codec | Format IDs |
+|-------|------------|
+| AAC-LC | `AAC-LC/44100/2`, `AAC-LC/48000/2` |
+| AAC-ELD | `AAC-ELD/16000/1`, `AAC-ELD/24000/1`, `AAC-ELD/44100/1`, `AAC-ELD/44100/2`, `AAC-ELD/48000/1`, `AAC-ELD/48000/2` |
+| Opus | `OPUS/16000/1`, `OPUS/24000/1`, `OPUS/48000/1` |
+| PCM (16 IDs) | `PCM/{8000,16000,24000,32000,44100,48000}/16/{1,2}`, `PCM/{44100,48000}/24/{1,2}` |
 
 ---
 
-## Audio Bus Routing (CarPlay)
+## Output Routing
 
-### Output Routing
+Source: `Y181B:vendor/etc/audio_policy_engine_product_strategies.xml`, `Y181B:vendor/etc/car_audio_configuration.xml`.
 
-| CarPlay Audio Type | Android Usage | Destination Bus | Priority |
-|--------------------|---------------|-----------------|----------|
-| Media (Music/Podcasts) | USAGE_MEDIA | bus0_media_out | Normal |
-| Navigation Prompts | USAGE_ASSISTANCE_NAVIGATION_GUIDANCE | bus1_navigation_out | High |
-| Siri/Voice Assistant | USAGE_ASSISTANT | bus2_voice_command_out | High |
-| Ringtone | USAGE_NOTIFICATION_TELEPHONY_RINGTONE | bus3_call_ring_out | Urgent |
-| Phone Call Audio | USAGE_VOICE_COMMUNICATION | bus4_call_out | Critical |
-| Alerts | USAGE_NOTIFICATION | bus6_notification_out | High |
+| Android usage | Destination bus |
+|---------------|-----------------|
+| USAGE_MEDIA | bus0_media_out |
+| USAGE_ASSISTANCE_NAVIGATION_GUIDANCE | bus1_navigation_out |
+| USAGE_ASSISTANT | bus2_voice_command_out |
+| USAGE_NOTIFICATION_TELEPHONY_RINGTONE | bus3_call_ring_out |
+| USAGE_VOICE_COMMUNICATION | bus4_call_out |
+| USAGE_NOTIFICATION | bus6_notification_out |
 
-### Bus Configuration
-
-All buses operate at **48 kHz, PCM 16-bit, Stereo**:
+bus0 mixPort (`Y181B:vendor/etc/audio_policy_configuration.xml`):
 
 ```xml
 <mixPort name="mixport_bus0_media_out" role="source"
@@ -225,153 +75,68 @@ All buses operate at **48 kHz, PCM 16-bit, Stereo**:
 
 ---
 
-## Microphone Uplink (Vehicle → iPhone)
+## Microphone Uplink
 
-### Input Device Configuration
+### Input devices
 
-| Device | Type | Address | Sample Rates | Use Case |
-|--------|------|---------|--------------|----------|
-| Built-In Mic | BUILTIN_MIC | bottom | 16k, 24k, 48k Hz | General input |
-| Echo-Reference | ECHO_REFERENCE | - | 48 kHz | AEC reference |
-| mic_for_vc | BUS | Voice_Uplink | 8k, 16k, 24k Hz | CarPlay phone calls |
-| mic_for_raw | DEFAULT | - | 48 kHz | Raw capture |
+Source: `Y181B:vendor/etc/audio_policy_configuration.xml`; address from `evidence/enumeration/Y181/apr2026/raw/car_service.txt:515`.
 
-### Voice Call Uplink Path
+| Device | Type | Address | Sample rates |
+|--------|------|---------|--------------|
+| Built-In Mic | BUILTIN_MIC | bottom | 16000, 24000, 48000 Hz |
+| Echo-Reference | ECHO_REFERENCE | — | 48000 Hz |
+| mic_for_vc | BUS | Voice_Uplink | 8000, 16000, 24000 Hz |
+| mic_for_raw | DEFAULT | — | 48000 Hz |
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    Vehicle Microphone Array                                  │
-│                    (Harman/Bosch beamforming)                               │
-└───────────────────────────────┬─────────────────────────────────────────────┘
-                                │ 48kHz PCM
-                                ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│              Harman Preprocessing (libharmanpreprocessing_gm.so)             │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  AEC (Acoustic Echo Cancellation)                                   │    │
-│  │  - Reference: Echo-Reference Mic (speaker output)                   │    │
-│  │  - Removes car speaker audio from microphone                        │    │
-│  │  NS (Noise Suppression)                                             │    │
-│  │  - Removes road noise, engine noise, HVAC                           │    │
-│  │  AGC (Automatic Gain Control)                                       │    │
-│  │  - Normalizes voice levels                                          │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-└───────────────────────────────┬─────────────────────────────────────────────┘
-                                │ Processed PCM
-                                ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    mic_for_vc (Voice Communication Bus)                      │
-│                    8kHz/16kHz/24kHz Mono                                     │
-└───────────────────────────────┬─────────────────────────────────────────────┘
-                                │
-                                ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    libNmeCarPlay.so                                          │
-│  ┌─────────────────────────────────────────────────────────────────────┐    │
-│  │  NmeCarPlayAudioEncoderConfigAACELD - Telephony encoding            │    │
-│  │  NmeCarPlayAudioEncoderConfigOpus - Siri voice encoding             │    │
-│  │  NmeEncodeOpus - Opus encoder implementation                        │    │
-│  │  _AirPlayReceiver_SendAudio() - RTP transmission                    │    │
-│  └─────────────────────────────────────────────────────────────────────┘    │
-└───────────────────────────────┬─────────────────────────────────────────────┘
-                                │ AirPlay RTP (Encoded audio)
-                                ▼
-                         ┌─────────────────┐
-                         │    iPhone       │
-                         │  (Siri/Phone)   │
-                         └─────────────────┘
-```
+### Encoder / transmit symbols (libNmeCarPlay.so)
 
-### CarPlay Audio Session Modes
+`NmeCarPlayAudioEncoderConfigAACELD`, `NmeCarPlayAudioEncoderConfigOpus`, `NmeEncodeOpus`, `_AirPlayReceiver_SendAudio`.
 
-From libNmeCarPlay.so:
-```cpp
-OnSessionSetInputMode()  // Configure input mode for session
-SetHIDInputMode()        // HID input mode (push-to-talk)
-InitAudioCapture()       // Initialize capture for session
-```
+### Session input-mode strings (libNmeCarPlay.so)
+
+| String |
+|--------|
+| `OnSessionSetInputMode(%s)`, `OnSessionSetInputMode() callback enter` |
+| `Set HIDInputMode` (log text; no `SetHIDInputMode` symbol) |
+| `InitAudioCapture()`, `InitAudioCapture() done`, `InitAudioCapture cannot access options` |
 
 ---
 
-## Jitter Buffer Management
+## Jitter Buffer and Latency Strings (libNmeCarPlay.so)
 
-### RTP Jitter Buffer (libNmeCarPlay.so)
-
-```cpp
-// Jitter buffer logging format
-"%s RTPJitterBuffer %3d ms (+) ts %u seq %u"  // Buffer add
-"%s RTPJitterBuffer %3d ms (-)"                // Buffer remove
-
-// Excess handling
-"Jitter Buffer Discard Excess, prevSize=%d(%dms) newSize=%d(%dms)"
 ```
-
-**Configuration:**
-- Buffer logging rate: `AirPlayJitterBuffer:rate=3;1000`
-- Latency parameters: `inputLatencyMicros`, `outputLatencyMicros`, `audioLatencyMs`
-
-### Latency Management
-
-```cpp
-// Latency offset logging
+"%s RTPJitterBuffer %3d ms (+) ts %u seq %u"
+"%s RTPJitterBuffer %3d ms (-)"
+"Jitter Buffer Discard Excess, prevSize=%d(%dms) newSize=%d(%dms)"
 "Audio Latency Offset %u, Sender %d, Relative %d"
-
-// Device period validation
 "Device period %dms is bigger than required latency %dms"
 ```
 
----
-
-## Audio Decoder Pipeline
-
-### NME Audio Libraries
-
-| Library | Size | Function |
-|---------|------|----------|
-| `libNmeAudio.so` | 325 KB | Core sample handling, mixing |
-| `libNmeAudioAAC.so` | 322 KB | AAC-LC/AAC-ELD decoding |
-| `libNmeAudioDevice.so` | 464 KB | AAudio/OpenSL ES output |
-| `libNmeAudioRenderer.so` | 159 KB | PCM rendering, drift correction |
-| `libNmeAudioMisc.so` | 46 KB | PCM codec utilities |
-
-### Decoder Flow
-
-```cpp
-// AAC decoder configuration (libNmeAudioAAC.so)
-NmeCreateCodecAAC()
-codec->Initialize(mediaType)
-codec->SetPrimaryConfig(AudioSpecificConfig)
-
-// Frame processing
-frame->Write(data, size)
-frame->ConsumePTS()
-frame->NormalizeBuffer()
-
-// PCM delivery
-DeliverPCM()
-```
-
-### Resampling
-
-From `libNmeAudioDevice.so`:
-```cpp
-NmeResample::Create()  // Create resampler instance
-// Supports conversion to/from any sample rate to 48kHz
-```
+- Log rate string: `AirPlayJitterBuffer:rate=3;1000`
+- Parameter names: `inputLatencyMicros`, `outputLatencyMicros`, `audioLatencyMs`
 
 ---
 
-## Audio Processing Effects
+## Decoder and Resampler Symbols
 
-### Harman Preprocessing (Voice Input)
+| Symbol | Library |
+|--------|---------|
+| `NmeCreateCodecAAC` | `libNmeAudioAAC.so` |
+| `SetPrimaryConfig` | `libNmeAudioAAC.so` |
+| `NmeResample` (23 hits) | `libNmeAudioDevice.so` |
 
-| Effect | UUID | Purpose |
+---
+
+## Effects
+
+Source: `Y181B:vendor/etc/audio_effects.xml`.
+
+| Effect | UUID | Library |
 |--------|------|---------|
-| AEC | `0f8d0d2a-59e5-45fe-b6e4-248c8a799109` | Echo cancellation |
-| NS | `1d97bb0b-9e2f-4403-9ae3-58c2554306f8` | Noise suppression |
-| AGC | `0dd49521-8c59-40b1-b403-e08d5f01875e` | Gain control |
+| AEC | `0f8d0d2a-59e5-45fe-b6e4-248c8a799109` | pre_processing (`libharmanpreprocessing_gm.so`) |
+| NS | `1d97bb0b-9e2f-4403-9ae3-58c2554306f8` | pre_processing |
+| AGC | `0dd49521-8c59-40b1-b403-e08d5f01875e` | pre_processing |
 
-**Configuration:**
 ```xml
 <preprocess>
     <stream type="voice_communication">
@@ -385,128 +150,96 @@ NmeResample::Create()  // Create resampler instance
 </preprocess>
 ```
 
-### NXP Effects Bundle (Output)
-
-| Effect | Purpose |
-|--------|---------|
-| Bass Boost | Low frequency enhancement |
-| Virtualizer | Spatial audio |
-| Equalizer | Frequency response |
-| Volume | Level control |
-| Reverb | Ambience |
+Output effects declared: Bass Boost, Virtualizer, Equalizer, Volume (library `bundle`); Environmental/Preset Reverb (library `reverb`). UUIDs: `audio_subsystem.md` § Audio Effects.
 
 ---
 
-## CarPlay SCD Configuration Files
+## CarPlay SCD Files
 
-**Location:** `/vendor/etc/scd/`
+12 of the 21 files in `Y181B:vendor/etc/scd/` (full list: `audio_subsystem.md` § Harman SSE tuning files).
 
-### Telephony Configurations
-
-| File | Description |
-|------|-------------|
-| `SSE_HF_GM_INFO3_CarPlayTelWB.scd` | CarPlay Wideband Telephony |
-| `SSE_HF_GM_INFO3_CarPlayTelNB.scd` | CarPlay Narrowband Telephony |
-| `SSE_HF_GM_INFO3_CarPlayTelWB_48khz_DL.scd` | WB 48kHz Downlink |
-| `SSE_HF_GM_INFO3_CarPlayTelNB_48khz_DL.scd` | NB 48kHz Downlink |
-
-### WiFi CarPlay Configurations
-
-| File | Description |
-|------|-------------|
-| `SSE_HF_GM_INFO3_WiFi_CarPlayTelWB.scd` | WiFi CarPlay WB |
-| `SSE_HF_GM_INFO3_WiFi_CarPlayTelSWB.scd` | WiFi CarPlay Super-WB |
-| `SSE_HF_GM_INFO3_WiFi_CarPlayFT_SWB_48khz_DL.scd` | WiFi FaceTime SWB |
-
-### FaceTime Audio
-
-| File | Description |
-|------|-------------|
-| `SSE_HF_GM_INFO3_CarPlayFT_SWB.scd` | FaceTime Super-Wideband |
-| `SSE_HF_GM_INFO3_CarPlayFT_SWB_48khz_DL.scd` | FaceTime 48kHz Downlink |
+| File |
+|------|
+| `SSE_HF_GM_INFO3_CarPlayTelNB.scd` |
+| `SSE_HF_GM_INFO3_CarPlayTelNB_48khz_DL.scd` |
+| `SSE_HF_GM_INFO3_CarPlayTelWB.scd` |
+| `SSE_HF_GM_INFO3_CarPlayTelWB_48khz_DL.scd` |
+| `SSE_HF_GM_INFO3_CarPlayFT_SWB.scd` |
+| `SSE_HF_GM_INFO3_CarPlayFT_SWB_48khz_DL.scd` |
+| `SSE_HF_GM_INFO3_WiFi_CarPlayTelNB.scd` |
+| `SSE_HF_GM_INFO3_WiFi_CarPlayTelNB_48khz_DL.scd` |
+| `SSE_HF_GM_INFO3_WiFi_CarPlayTelWB.scd` |
+| `SSE_HF_GM_INFO3_WiFi_CarPlayTelWB_48khz_DL.scd` |
+| `SSE_HF_GM_INFO3_WiFi_CarPlayTelSWB.scd` |
+| `SSE_HF_GM_INFO3_WiFi_CarPlayFT_SWB_48khz_DL.scd` |
 
 ---
 
-## PulseAudio / AVB Integration
+## PulseAudio / AVB
 
-### Service Configuration
+### pulseaudio.rc
+
+`Y181B:vendor/etc/init/pulseaudio.rc`; started from `Y181B:vendor/etc/init/hw/init.audio.rc:40-45` after `init.svc.vendor.avbstreamhandler running`, `vendor.avb.streamhandler.ready true`, `vendor.pulseaudio-fs-prepared 1`.
 
 ```rc
-# /vendor/etc/init/pulseaudio.rc
-service pulseaudio /vendor/bin/pulseaudio
+service vendor.pulseaudio /vendor/bin/pulseaudio
     class hal
     user audioserver
-    group audio system
+    group system audio
     ioprio rt 7
+    capabilities SYS_NICE
+    disabled
 ```
 
-### AVB Stream Handler
+### avb_streamhandler_app process
+
+`evidence/enumeration/Y181/raw/processes.txt:103`: user `audioserver`, PID 337, RSS 11560 kB (other captures: PID 338/339/342).
+
+### Crossbar log
+
+`evidence/enumeration/Y181/raw/logcat.txt:69-72` (12-20 08:16:31.564, pid 497):
 
 ```
-Process: avb_streamhandler_app (PID 337)
-User: audioserver
-Memory: 11.5 MB
-
-Output Sink: alsa_output.avb.csm_amp
-- PTP (Precision Time Protocol) synchronized
-- Real-time audio streaming to amplifier
-```
-
-### Crossbar Mixing
-
-```
-pulseaudio: [combine] module-combine-sink.c:
-    debug: current 9 streams into crossbar 8,dumping state=0.
-    stream[8:pcmChime_p] Channel start 6 Channels 2.
-    channel [6] RMS [0.00] samples [384000] in past 8 seconds
+pulseaudio: [combine] module-combine-sink.c: debug: current 9 streams into crossbar 8,dumping state=0.
+pulseaudio: [combine] module-combine-sink.c: stream[8:pcmChime_p] Channel start 6 Channels 2.
+pulseaudio: [combine] module-combine-sink.c: channel [6] RMS [0.00] samples [384000] in past 8 seconds
+pulseaudio: [combine] module-combine-sink.c: channel [7] RMS [0.00] samples [384000] in past 8 seconds
 ```
 
 ---
 
-## Error Handling
+## Error Strings
 
-### Audio Frame Errors (libNmeCarPlay.so)
+### libNmeCarPlay.so
 
-```cpp
-// Decoder errors
+```
 "configure() of decoder failed"
 "OnAudioFrame() could not create resampler"
 "OnAudioFrame() could not write to resampler"
-
-// Format errors
 "nme_carplay_audio_prepare() wrong bit count"
 "nme_carplay_audio_prepare() wrong format flags"
 "nme_carplay_audio_prepare() wrong packet count"
-
-// Capture errors
 "Start(): Failed to init capture: %e"
 "InitAudioCapture Create device failed: %e"
-
-// Thread errors
 "### Alt audio start failed: %#m"
 "### Main audio start failed: %#m"
 "### General audio setup failed: %#m"
 ```
 
-### PCM Delivery Errors (libNmeAudio.so)
+### libNmeAudio.so
 
-```cpp
-// Sample dropping
+```
 "DeliverPCM() - drop %zu samples (before range)"
 "DeliverPCM() - drop %zu samples (after range)"
-
-// Timing issues
 "ReceivePCM() -> large gap %T at %T"
 "ReceivePCM() -> large overlap %T at %T"
 "ReceivePCM() -> small gap %T at %T"
-
-// S/PDIF
 "ReceivePCM() - drop S/PDIF frame"
 ```
 
-### Drift Correction (libNmeAudioRenderer.so)
+### libNmeAudioRenderer.so
 
-```cpp
+```
 "OnTimerCheckDriftPCM(), time: %T s, drift: %T ms
     (playback %s of stream clock), ival: %.0f ppm,
     qval: %.3f ms, adjust: %d ppm %s"
@@ -514,117 +247,66 @@ pulseaudio: [combine] module-combine-sink.c:
 
 ---
 
-## Latency Characteristics
+## Configuration Option Names
 
-### System Latency
+Source: `grep -a` over `lib64:libNme*.so`.
 
-| Component | Latency |
-|-----------|---------|
-| AirPlay RTP Jitter Buffer | 20-50 ms |
-| NME Audio Decoder | 5-10 ms |
-| AudioFlinger Mix | 8 ms |
-| HAL Output Buffer | 8 ms |
-| PulseAudio/AVB | 2-5 ms |
-| DSP Processing | 5-10 ms |
-| **Total (estimated)** | **~50-90 ms** |
-
-### Configuration Options
-
-```cpp
-// libNmeAudio.so
-audio_delay_ms                    // Base delay
-audio_jitter_threshold_ms        // Jitter tolerance
-audio_error_fadein_ms            // Error recovery fade-in
-audio_error_fadeout_ms           // Error recovery fade-out
-
-// libNmeAudioDevice.so
-audio_device_buffer_ms           // Device buffer size
-audio_device_period_ms           // Device period
-audio_capture_device_buffer_ms   // Capture buffer
-audio_capture_device_period_ms   // Capture period
-
-// libNmeAudioRenderer.so
-audio_renderer_buffer_ms         // Renderer buffer
-audio_http_prefetch_buffer_ms    // HTTP prebuffer
-buffer_livestream_prebuffer_ms   // Live stream buffer
-buffer_low_latency_prebuffer_ms  // Low-latency buffer
-```
+| Option | Libraries containing the string |
+|--------|---------------------------------|
+| `audio_delay_ms` | libNmeAudio, libNmeAudioRenderer |
+| `audio_jitter_threshold_ms` | libNmeAudio |
+| `audio_error_fadein_ms` | libNmeAudio |
+| `audio_error_fadeout_ms` | libNmeAudio |
+| `audio_device_buffer_ms` | libNmeAudioDevice, libNmeCarPlay, libNmeAudioRenderer |
+| `audio_device_period_ms` | libNmeAudioDevice, libNmeCarPlay, libNmeAudioRenderer |
+| `audio_capture_device_buffer_ms` | libNmeAudioDevice |
+| `audio_capture_device_period_ms` | libNmeAudioDevice |
+| `audio_renderer_buffer_ms` | libNmeAudioRenderer |
+| `audio_http_prefetch_buffer_ms` | libNmeAudioRenderer |
+| `buffer_livestream_prebuffer_ms` | libNmeAudioRenderer |
+| `buffer_low_latency_prebuffer_ms` | libNmeAudioRenderer, libNmeIAP |
 
 ---
 
-## Ducking Behavior
+## Volume Ramp Strings (libNmeCarPlay.so)
 
-### Priority-Based Ducking
-
-| Active Audio | Ducked Audio | Duck Level |
-|--------------|--------------|------------|
-| Emergency Call (bus8) | All others | Mute |
-| Phone Call (bus4) | Media (bus0) | -24 dB |
-| Navigation (bus1) | Media (bus0) | -12 dB |
-| Voice Assistant (bus2) | Media (bus0) | -12 dB |
-| Notification (bus6) | Media (bus0) | -6 dB |
-
-### Volume Ramping
-
-```cpp
-// libNmeCarPlay.so
-"Ducking audio to %f within %f seconds"
-
-OnAudioRampVolume()  // Volume fade callback
-```
+`"Ducking audio to %f within %f seconds"`, `OnAudioRampVolume`.
 
 ---
 
-## Debug Capabilities
+## Audio Dump
 
-### Audio Dumping
-
-```cpp
-// Dump file format (libNmeCarPlay.so)
-"AsyncAAudioSink_%lld_%uhz_%uchannels_%ubits.dump"
-// Example: AsyncAAudioSink_12345_48000hz_2channels_16bits.dump
-
-// Error on dump
-"Failed to open %s (%e) for audio dumping"
-```
-
-### Triggering Audio Dump
-
-```bash
-# Set property to trigger dump
-setprop vendor.audiodump.status start
-# Runs: /vendor/bin/Onekey_audio_dump.sh
-```
+| Item | Value | Evidence |
+|------|-------|----------|
+| Dump filename format | `AsyncAAudioSink_%lld_%uhz_%uchannels_%ubits.dump` | strings `lib64:libNmeAudioDevice.so` (0 hits in libNmeCarPlay.so) |
+| Dump error string | `Failed to open %s (%e) for audio dumping` | strings `lib64:libNmeCarPlay.so` |
+| Trigger | `setprop vendor.audiodump.status start` -> service `audio_dump` `/vendor/bin/Onekey_audio_dump.sh 30` | `Y181B:vendor/etc/init/hw/init.audio.rc:50-57` |
 
 ---
 
 ## Related Documentation
 
-- [audio_subsystem.md](audio_subsystem.md) - Core audio system details
-- [audio_codecs.md](audio_codecs.md) - Codec specifications
-- [audio_effects.md](audio_effects.md) - Audio effects processing
-- [automotive_audio.md](automotive_audio.md) - AAOS audio architecture
-- [../video/carplay_video_pipeline.md](../video/carplay_video_pipeline.md) - Video pipeline
-- [../video/cinemo_nme_framework.md](../video/cinemo_nme_framework.md) - CINEMO framework
+- [audio_subsystem.md](audio_subsystem.md)
+- [audio_codecs.md](audio_codecs.md)
+- [audio_effects.md](audio_effects.md)
+- [automotive_audio.md](automotive_audio.md)
+- [../video/carplay_video_pipeline.md](../video/carplay_video_pipeline.md)
+- [../video/cinemo_nme_framework.md](../video/cinemo_nme_framework.md)
 
 ---
 
-## Data Sources
+## Unverified
 
-**Extracted Partitions:**
-- `/vendor/etc/audio_policy_configuration.xml`
-- `/vendor/etc/audio_effects.xml`
-- `/vendor/etc/scd/*.scd`
-- `/system/lib64/libNmeAudio*.so`
-- `/system/lib64/libNmeCarPlay.so`
-
-**ADB Dumps:**
-- Process list (audioserver, pulseaudio, vehicleaudiocontrol)
-- Service list (audio, media.audio_flinger)
-- Logcat (PulseAudio, CarPlay_PlayerManager)
-
-**Binary Analysis:**
-- `strings` on NME audio libraries
-- Audio format string extraction
-
-**Source:** an external working directory, not in this repository.
+- Codec-to-use mapping (AAC-LC = media, AAC-ELD = telephony/FaceTime, Opus = Siri; per-format use cases) on the stock NME path — needs: runtime log of a stock CarPlay session showing negotiated formats per stream type.
+- Codec the stock NME path negotiates for Siri on this radio — needs: stock CarPlay session log.
+- gm_ccpa session measurements (media AAC-LC 48 kHz stereo via `c2.android.aac.decoder`; AudioTrack buffer 144000 B requested, 36000 frames granted, `getMinBufferSize` 6160 B; Siri AAC-ELD 16 kHz mono usage=16; 10 `requestAudioFocus` calls from uid 1010123 (7 ASSISTANT, 2 VOICE_COMMUNICATION, 1 MEDIA); mic `VOICE_COMMUNICATION 16000Hz 1ch, 640B/chunk`; `[aac]` underrun counts) — needs: the gmlogger `main` log of that session (not found under `in-vehicle/`, `GM_research/`, repo `evidence/`; `GM_research/.../gmccpa_probe_20260909_225421/logcat_main.txt` contains only the AacPlayer focus-holder line).
+- Third-party CarPlay-adapter stream identifiers (media `type 102` / `audioFormat 8388608`; Siri `aot=39` 16 kHz mono 480 frames/packet) — needs: adapter session log.
+- Priority column (Normal/High/Urgent/Critical) per CarPlay audio type — needs: focus/ducking config or log.
+- Duck levels (eCall mutes all; call -24 dB; nav -12 dB; assistant -12 dB; notification -6 dB on media) — needs: amp/HAL ducking config or measured capture.
+- System latency budget (jitter buffer 20-50 ms, decoder 5-10 ms, AudioFlinger 8 ms, HAL 8 ms, PulseAudio/AVB 2-5 ms, DSP 5-10 ms, total ~50-90 ms) — needs: end-to-end latency measurement.
+- External amplifier performs per-bus mixing, ducking, EQ, fading, speaker routing; T3 DSP part number (DSP presence proven: [automotive_audio.md](automotive_audio.md#t3-amplifier-firmware-sps-calibration-set)) — needs: amp tuning-DB decode or capture.
+- "CSM" expansion "Cabin Sound Manager" — needs: string or document citation.
+- Uplink processing order mic -> Harman AEC/NS/AGC -> mic_for_vc -> NME encoder -> AirPlay RTP; mic array processing — needs: HAL/NME runtime trace.
+- NME decode call sequence beyond `NmeCreateCodecAAC`/`SetPrimaryConfig` (`Initialize`, `Write`, `ConsumePTS`, `NormalizeBuffer`, `DeliverPCM` order) — needs: disassembly of `libNmeAudioAAC.so`/`libNmeAudio.so`.
+- `NmeResample` converts any input rate to 48 kHz — needs: disassembly or runtime log.
+- AVB output to amplifier is PTP-synchronized for the CarPlay path — needs: gPTP/AVTP capture during CarPlay playback.

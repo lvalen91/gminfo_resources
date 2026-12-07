@@ -28,7 +28,7 @@ READ_DIDS = [
      "note": "1 B; 7F 22 7F in default session - requires SecurityAccess unlock"},
 ]
 
-# --- Calibration slot map (CALIBRATION_SLOT_MAP.md:54-70) ------------------------
+# --- Calibration slot map (CALIBRATION_SLOT_MAP.md §Slot summary) ------------------------
 # Read path is identity-only: parse DID F182 for the applied part number per slot.
 # There is NO per-slot content read over UDS ($23 is gated and fails downstream).
 SLOT_MAP = {

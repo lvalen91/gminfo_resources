@@ -54,6 +54,19 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.calls, [("ecu.reset", {}), ("ecu.reset", {"confirm": True}),
                                       ("factory.reset", {}), ("button.mute.hold.reset", {})])
 
+    def test_cal_write_prepare_and_token_forwarding(self):
+        run(app_mod.api_cal_write(app_mod.CalTarget(package_dir="/p")))
+        run(app_mod.api_cal_write(app_mod.CalTarget(package_dir="/p", token="dig", prepare=True)))
+        run(app_mod.api_cal_write(app_mod.CalTarget(package_dir="/p", confirm=True, token="dig")))
+        self.assertEqual(self.calls, [
+            ("cal.write", {"package_dir": "/p"}),                                 # core refuses
+            ("cal.write", {"package_dir": "/p", "token": "dig", "prepare": True}),
+            ("cal.write", {"package_dir": "/p", "confirm": True})])
+        # preview never forwards prepare/token
+        self.calls.clear()
+        run(app_mod.api_cal_preview(app_mod.CalTarget(package_dir="/p", token="x", prepare=True)))
+        self.assertEqual(self.calls, [("cal.preview", {"package_dir": "/p"})])
+
     def test_nondestructive_never_send_confirm(self):
         run(app_mod.api_cal_preview(app_mod.CalTarget(package_dir="/p", confirm=True)))
         self.assertEqual(self.calls, [("cal.preview", {"package_dir": "/p"})])

@@ -3,52 +3,33 @@
 Scope: X8 connector and cable, console USB receptacle wiring and topology.
 Related: [`connectors.md`](connectors.md), [`display.md`](display.md),
 [`../../analysis/platform_faq.md`](../../analysis/platform_faq.md) (§dabridge/UDC),
-[`../../research/mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md`](../../research/mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md)
-— for the USB role-switch mechanism and ADB-reachability conditions, see that research document
-rather than this hardware reference.
+[`../../research/mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md`](../../research/mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md)(USB role switch, ADB reachability).
 
-Confidence tags: **[C]** confirmed · **[HW]** hardware observation · **[I]** inferred ·
-**[?]** open.
+Confidence tags: **[C]** confirmed · **[?]** open.
+
+ALLDATA paths are relative to `GM_research/AllData/2024 Chevy Truck Silverado 2500 4WD V8-6.6L/` (reference only).
 
 ## 1. X8 Connector and Cable — [C]
 
-| Item | Value |
-|------|-------|
-| Radio connector | X8: 12-way M 2.0 mm HSAL-2, BK keying, OEM 13545174, "USB Serial Data" |
-| Board silkscreen | `USB2.0` (black), contacts numbered 6…1 |
-| Wired pins | 6 (bottom row) in every known cable: Molex `87813526` bench cable and in-vehicle harness. ALLDATA X8 end view draws 12 cavities, 6 populated. |
-| USB conductors | 4 of the 6 wired: VBUS, D+, D−, GND |
-| Bench cable | GM Molex PN `87813526`: HSAutoLink connector (radio) → male Mini-A USB plug — [C owner] |
-| Service cable | PN 23103558 "USB Data Cable HMI to Center" (HMI → center receptacle run) |
-| Mating shell | Same shell as display connector X7 (GY); keying color is the only difference ([`connectors.md`](connectors.md) §1.6) |
+| Item | Value | Evidence |
+|------|-------|----------|
+| Radio connector | X8: 12-way M 2.0 mm HSAL-2, BK keying, OEM 13545174, "USB Serial Data" | ALLDATA `Diagrams/Connector Views/Component Connector End Views/A11 Radio X8 (IOK)`; BBM |
+| Board silkscreen | `USB2.0` (black), contacts numbered 6…1 | PCB photo |
+| Cavities | 12 drawn, 6 populated | ALLDATA `A11 Radio X8 (IOK)` |
+| Bench cable | GM Molex PN `87813526`: HSAutoLink (radio) → male Mini-A USB plug | user-observed |
+| Mating shell | Same shell type as X7 (GY); keying color differs ([`connectors.md`](connectors.md) §1.6) | ALLDATA X7/X8 end views |
 
-### 1.1 Pin positions — [I]
+### 1.1 Pin positions
 
-The per-pin map of IOK X8 is not published. ALLDATA (full archive, 1,242 articles) and the Body
-Builder Manual list X8 as summary-only (`USB Serial Data`); no D+/D−/VBUS labels exist for IOK
-in the dataset. The four conductors are VBUS, D+, D−, GND (§1); their positions in the 6-pin
-wired row are not assigned by any available IOK document.
+Per-pin map of IOK X8: not published in ALLDATA or the BBM (X8 listed summary-only, `USB Serial Data`). Positions of VBUS, D+, D−, GND within the populated row: unknown.
 
-To establish IOK X8 positions, meter the 6-pin cable: VBUS ≈ +5 V to GND with receptacle power
-on; GND ≈ 0 Ω to shell; D+/D− = the twisted pair into the ESD/choke cluster.
+### 1.2 Unpopulated cavities — [?]
 
-Bench observation: with X8 wired to Micro-B / Type-A breakouts on the OPU emulator harness (no
-factory hub), VBUS (~5 V) appears but no device enumerates; substituting visually identical GM
-connectors did not change this, consistent with a mis-pinned D+/D− pair. For a bench host test
-the hub is optional: a correctly pinned X8 → Type-A should mount a drive directly.
-
-### 1.2 Unwired top row — [?]
-
-Whether the unwired top row of the 12-way header is dead (mechanical/ground/NC) or a live second
-USB interface is unresolved. The SoC has one device controller (XDCI = `dwc3.0.auto`); a live top
-row would most likely map to an xHCI host port. Firmware/ACPI data does not resolve this (the
-guest DSDT has no port objects, and the physical DSDT is Intel's generic reference, not the GM
-board). Resolution requires a physical continuity probe with a known device attached while
-watching `/sys/bus/usb/devices` for a new node.
+Function of the 6 unpopulated cavities: unknown.
 
 ## 2. Console USB Receptacles — [C]
 
-Three Type-A + Type-C receptacle pairs (ALLDATA + owner field data).
+Source: ALLDATA `Diagrams/Connector Views/Component Connector End Views/X83B Audio-Video Receptacle X1…X3`, `X92IP … X1…X3`, `X92CD …`.
 
 | Receptacle | RPO | Location | Data | Function |
 |------------|-----|----------|------|----------|
@@ -56,15 +37,9 @@ Three Type-A + Type-C receptacle pairs (ALLDATA + owner field data).
 | X92IP USB 2-Port Receptacle | UBJ | Instrument-panel lower | Yes (2× Mini-B, power) | Secondary |
 | X92CD Dual Charge-Only Receptacle | UBI | Floor console rear | No (power, dimming, ground only) | Charge only |
 
-Not equipped: X92CF (USB 2-Port, floor console front, RPO UBD, fuse F26DR 10 A "SEO/USB CHARGE").
-The VIN has UBC/UBI/UBJ only. No connector view or schematic for X92CF exists in the archive.
-
-Functionally the console receptacle (X83B) is treated as "main"; electrically it is downstream of
-X92IP on the daisy chain (§3).
+Electrically X83B is downstream of X92IP on the daisy chain (§3). No ALLDATA connector view for X92CF exists in `GM_research/AllData`.
 
 ### 2.1 Receptacle connectors
-
-Each data receptacle is an active, separately powered hub (internal `A90 Logic` controller).
 
 | Receptacle | Conn | OEM P/N | Type | Carries |
 |------------|------|---------|------|---------|
@@ -77,6 +52,8 @@ Each data receptacle is an active, separately powered hub (internal `A90 Logic` 
 | X92CD | X1 | 2035363-4 | 6-way F 0.64 Gen-Y (BK) | LED dimming + ground only; no USB |
 
 ## 3. Topology (ALLDATA *Auxiliary Inputs (D07)*) — [C]
+
+Source: ALLDATA `Accessories and Optional Equipment/Diagrams/Electrical (OE)/Radio-Navigation System Schematics (IOK)/Auxiliary Inputs (D07)`.
 
 ```
 DATA (single USB link, daisy chain):
@@ -91,24 +68,35 @@ POWER (parallel from fuse, not from the radio):
   Ground: X92IP/X83B X1 p3 = 1051 BK/WH ─▶ G200 · Dimming: 6817 YE ─▶ each X1 p2
 ```
 
-- Hub power: 2640 (Battery+, F32DR 15 A), 1051 (ground, G200), 6817 (dimming). An unpowered
-  receptacle hub passes no data; devices plugged into it do not enumerate.
-- The radio uses one USB link for the whole chain; the sheet shows no second radio USB link.
-- X92IP X2 = IN (from radio), X3 = OUT (to X83B). The `A90` hub fans IN to its own Type-A and
-  Type-C ports and forwards OUT downstream.
+- Receptacle power: 2640 (Battery+, F32DR 15 A), 1051 (ground, G200), 6817 (dimming).
+- The sheet shows one radio USB link (A11 X8) for the chain.
+- X92IP X2 = IN (from radio), X3 = OUT (to X83B).
 - Inline X226 is a real 5-way Mini-B connector (OEM 13699757 / VP000109). X227 (cav 29) and X210
   (cav 59) carry only the 2640 power feed.
-- X83B X3 destination is untraced within this hardware survey.
+- X83B X3 destination: not shown.
 
 ## 4. On-Board USB-UART
 
-The Microchip MCP2200 (`/dev/ttyACM1` under AAOS, native Linux `/dev/ttyACM0`) is an internal,
-SXM-associated serial device, not a rear harness connector. See
-[`../module/identity_bom.md`](../module/identity_bom.md) §4.2.
+| Item | Value | Evidence |
+|------|-------|----------|
+| Device | VID/PID 1240/223 (0x04d8/0x00df), "MCP2200 USB Serial Port Emulator" | `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/dumpsys_usb.txt:268-274` |
+| AAOS node | `/dev/ttyACM1`, SELinux label `sxm_device` | `Y181B_cleanroom/os/product/etc/selinux/product_file_contexts:20` |
+
+See [`../module/identity_bom.md`](../module/identity_bom.md) §4.2.
 
 ## 5. Sources
 
 - ALLDATA Component Connector End Views: A11 X8, X92IP X1–X3; ALLDATA *Auxiliary Inputs (D07)*.
 - GM Electrical Body Builder Manual (IOK X8 summary entry).
-- GM Molex cable `87813526`; GM service cable PN 23103558.
+- GM Molex cable `87813526` (user-observed).
 - PCB photo: X8 silkscreen `USB2.0`.
+
+## Unverified
+
+- 6 populated X8 pins in every known cable (bench cable and in-vehicle harness); 4 of them are VBUS, D+, D−, GND — needs: meter continuity of the 6-pin cable.
+- Service cable PN 23103558 "USB Data Cable HMI to Center" — needs: GM parts catalog citation.
+- Bench: X8 wired to Micro-B/Type-A breakouts on the OPU emulator harness gives VBUS ~5 V but no device enumerates (mis-pinned D+/D− suspected) — needs: bench log/measurement record.
+- Unpopulated X8 cavities form a second USB interface mapped to an xHCI host port (SoC has one device controller `dwc3.0.auto`; guest DSDT has no port objects) — needs: continuity probe with a device attached while watching `/sys/bus/usb/devices`.
+- X92CF (USB 2-Port, floor console front, RPO UBD, fuse F26DR 10 A "SEO/USB CHARGE") is not equipped; vehicle RPOs are UBC/UBI/UBJ only — needs: vehicle RPO list citation.
+- Each data receptacle is an active hub with internal `A90 Logic` controller; an unpowered hub passes no data; A90 fans IN to its Type-A/Type-C ports and forwards OUT — needs: ALLDATA D07 page citation of A90 or receptacle teardown.
+- Native Linux node for MCP2200 is `/dev/ttyACM0` — needs: native-kernel log.

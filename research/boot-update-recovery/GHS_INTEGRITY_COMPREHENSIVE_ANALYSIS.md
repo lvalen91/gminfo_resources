@@ -4,7 +4,7 @@
 GM Version MY22-026, target Intel Apollo Lake (gm-i35). Build path
 `/home/mal/gm_release/MY22-026/final/iot/rtos/`.
 **Format:** ELF header claims 32-bit LSB/Intel 80386, but the code is x86-64 (`movabs`/REX-prefixed
-instructions, `crt_x64.86`/`libkernel.86_x64`; disassemble as `x86:LE:64`, not 32-bit — corrected
+instructions, `crt_x64.86`/`libkernel.86_x64`; disassemble as `x86:LE:64`, not 32-bit
 2026-08-26). Statically linked; kernel symbols retained, task/application symbol coverage incomplete.
 **Image identity:** all available Y175/Y177/Y181/Y181B copies of `85098662` are byte-identical —
 14,929,956 B wrapper, SHA-256 `317ae85ccf759476755411e66593dde9f879a43732cd342b4e101e4026535ed3`.
@@ -22,9 +22,9 @@ configuration (§7A), `/dev/ghs/*` + SELinux labels, the attack-surface catalog 
 consolidated privacy-capability assessment (§12, formerly split across old §13-15).
 
 **Not here** — boot phases, special boot modes, recovery/fastbootd/ELK privilege boundaries, the
-SBI→MEC→ADB-cert bypass chain, A/B+BCB+trigger-file mechanics, and live binary-provenance/security
+EEPROM MEC→ADB-cert bypass chain, A/B+BCB+trigger-file mechanics, and live binary-provenance/security
 evidence: see `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` (GBUR). Byte-level section/offset map of this
-same image: see `GHS_FILE_MAP_85098662.md` (GFM). EEPROM memory map and SBI-bypass mechanism:
+same image: see `GHS_FILE_MAP_85098662.md` (GFM). EEPROM memory map and MEC-bypass mechanism:
 `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` (ELA). SecurityAccess/seed-key/calibration-signature detail:
 `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` (GSK). Y181→Y177 downgrade/rollback mechanism:
 `GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt` (GDP). AVB/vbmeta parser fuzzing and the confirmed
@@ -111,7 +111,7 @@ capability) is explicitly capability inference, not measured behaviour — see i
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-> **INTEGRITY IoT 2020.18.19 version encoding — online research note [ONLINE RESEARCH 2026-11-21]:** No public documentation found for the "INTEGRITY IoT" product line's version numbering scheme. Web searches across Green Hills product pages, press releases, partner announcements, Common Criteria certification documents, and embedded-industry news found no publication naming "INTEGRITY IoT" as a distinct product or explaining the `MAJOR.MINOR.PATCH` encoding of `2020.18.19`. Possible interpretations: (a) `2020` = calendar year of the base release (the INTEGRITY-178B 2020 press activity aligns, but that is a different product line); (b) `2020` = internal product generation number unrelated to calendar year; (c) entirely opaque version string. The Core Version 23739 and Modules Version 11500 are likely independent internal build counters. This encoding remains unasserted; do not cite "2020" as a confirmed calendar year without a GHS source. The INTEGRITY-178B Common Criteria target uses a completely different version format (`IN-ICR750-0101-GH01_Rel`), so cross-product version-scheme inference is unreliable.
+> **INTEGRITY IoT 2020.18.19 version encoding (external, unresolved):** no public documentation of the "INTEGRITY IoT" version scheme was located; the `2020.18.19`/Core 23739/Modules 11500 encoding is unasserted. Do not cite "2020" as a calendar year without a GHS source (INTEGRITY-178B uses an unrelated version format `IN-ICR750-0101-GH01_Rel`).
 
 Boot sequence and boot-command construction are owned by
 [GBUR §1](GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#1-ghs-boot-process); not duplicated here.
@@ -141,12 +141,11 @@ GHS image partitions (source: `partitions.txt`):
 | `ghs_abl_update` | vda4 | CSE+ABL SPI reflash capsule, not a runtime stage ([BOOT_TRUST_ANCHOR_AND_KEYS.md §3](BOOT_TRUST_ANCHOR_AND_KEYS.md#3-soc_abl--elk-kernelflinger-and-ghs_abl_update)) |
 | `ghs_log` | vda24 | GHS logging |
 
-`ghs_storage` (vda3) is also where the Y175 `remote_display` task writes `EARLY_CALS`: it reads the
-active screen-resolution calibration, compares it against the live EDID, and updates `EARLY_CALS`
-in `ghs_storage` when they differ *(folded from retired `SCREEN_RESOLUTION_END_TO_END_WORKFLOW.md`'s
-2026-11-17 display-path-trace footnote)*. GHS brightness ownership and the actual LTZ/HC curves are
-owned by [`../../video/display_subsystem.md`](../../video/display_subsystem.md#y175-panel-ownership-and-initialization--verified-2026-11-17-extended-2026-11-17),
-not restated here.
+`ghs_storage` (vda3) carries the `EARLY_CALS` record when AAOS `remote_display`
+finds that `SCREEN_RESOLUTION` differs from the kernel's `edid_firmware`
+selection. The 2026-12-05 trace identifies Kernelflinger as the reader of that
+record and the GHS GPU server as a separate consumer of the resolution enum
+from GHS `Calibrations`. [Display resolution and link initialization](../../video/display_subsystem.md#video-resolution-and-early-configuration).
 
 ---
 
@@ -182,7 +181,7 @@ not restated here.
 
 ## 4. GHS Tasks (Processes)
 
-<!-- corrected 2026-11-21: this table was a string-based inventory from early analysis; §7A.1 (boottable-derived, 2026-10-10) names 19 server address spaces. The 5 entries below marked [added 2026-11-21] were absent from the original string pass. -->
+Server address spaces are enumerated from the boottable (§7A.1, 19 server address spaces); string-inventory entries are cross-referenced to it.
 
 | Task | Purpose |
 |------|---------|
@@ -200,17 +199,133 @@ not restated here.
 | `Calibrations_InitialTask` | Calibration data |
 | `TEE_Keymaster` | Trusted keymaster |
 | `TEE_HW_Crypto` | Hardware crypto |
-| `TEE_Gatekeeper` | Gatekeeper server [added 2026-11-21; `.tee_gatekeeper` section confirmed GHS_FILE_MAP_85098662.md; §7A.1 boottable] |
-| `TEE_Router` | TEE router — fans tipc to TEE_* servers (`TEEAtt` is a VMM1 connection here, not a separate AS; see §7A.4) [added 2026-11-21] |
-| `TEE_Storage` | Secure storage server [added 2026-11-21; §7A.1 boottable] |
-| `Audit` | Security audit log server (.audit section, GHS_FILE_MAP; §7A.1) [added 2026-11-21]; see ghsaudit.log note below |
-| `EMMC` | eMMC mux server (.emmc_mux section; GHS mediates eMMC to guest; §7A.1) [added 2026-11-21] |
+| `TEE_Gatekeeper` | Gatekeeper server  [`.tee_gatekeeper` section confirmed GHS_FILE_MAP_85098662.md; §7A.1 boottable] |
+| `TEE_Router` | TEE router — fans tipc to TEE_* servers (`TEEAtt` is a VMM1 connection here, not a separate AS; see §7A.4) |
+| `TEE_Storage` | Secure storage server  [§7A.1 boottable] |
+| `Audit` | Security audit log server (.audit section, GHS_FILE_MAP; §7A.1); see ghsaudit.log note below |
+| `EMMC` | eMMC mux server (.emmc_mux section; GHS mediates eMMC to guest; §7A.1) |
+
+### Y175B native calibration registry
+
+The GHS `Calibrations` server loads 232 named entries from its native table
+(version 3.5 in the Y175B dump). The registry starts at raw `ghs_isys_a.img`
+offset `0xdca0ea` in `.calibrations.data`. Each compiled definition is `0x228`
+bytes, with a name at `+0x00` and a type code at `+0x100`. The matching saved
+value starts at `0x48 + row × 0x100` within a `CALIBRATIONS` record in
+`ghs_storage`. The boot code initializes the host services below at server-local
+`0x201411`, called from `0x201d61`. [Record selection and display mode](../../video/display_subsystem.md#video-resolution-and-early-configuration).
+
+| Host consumer | Use observed in startup code |
+|---|---|
+| GPU (`gvtg_server`) and VMM | Separate messages carry `SCREEN_RESOLUTION` at `0x201444` and `0x201a5f`. |
+| Camera | Configuration blobs and lengths, display dimensions, video and guideline availability, on/off and speed hysteresis, fault tolerance, and `CAMERA_WORKAROUNDS`. The configured packet is assembled at `0x20159e` and sent through connection `0x10`. |
+| Lines | Camera geometry, parking and cross-traffic overlay positions, guideline geometry, steering parameters, and display resolution. Also receives the value derived from `RVS_PRESENT_STATUS` and `RVS_STD_VIEW_DISTORT_FACTOR` at `0x20138c`. The packet goes out at `0x201a37`. |
+| Chimes | Gain, theme, driver position, routing, turn-signal level, pulse time, amplifier type, and all 161 Theme 0 event records. The `0x201545` loop copies 40 bytes per event from the saved table into the `0x19a0`-byte packet sent at `0x201563`. |
+| Dirana | Receives the `FM_Antenna2Type` selector at `0x201a87`. |
+
+The startup trace accounts for 229 unique rows, including the 161 indexed chime
+records. Three more are defined in the compiled registry and present in the
+saved table layout. A downstream host read for those three remains unverified.
+These are static code observations for this image. Vehicle equipment and
+runtime state determine which configured features activate.
+
+#### Named rows excluding Theme 0 chime event records
+
+| Row (decimal) | Firmware name | Startup consumer |
+|---:|---|---|
+| 0 | `BEEP_2000_CHIME_GAIN` | Chimes |
+| 1 | `BEEP_750_CHIME_GAIN` | Chimes |
+| 2 | `GONG_2000_CHIME_GAIN` | Chimes |
+| 3 | `GONG_750_CHIME_GAIN` | Chimes |
+| 4 | `K_DEFAULT_CHIME_THEME` | Chimes |
+| 5 | `K_DRIVER_POSITION` | Chimes |
+| 6 | `K_REAR_CHIME_BOOST` | Chimes |
+| 7 | `K_THEME_0_LEVEL_OFFSET` | Chimes |
+| 8 | `K_THEME_0_VERSION` | Chimes |
+| 9 | `K_THEME_1_LEVEL_OFFSET` | Chimes |
+| 10 | `K_THEME_1_VERSION` | Chimes |
+| 11 | `K_TURN_SIGNAL_LEVEL_DB` | Chimes |
+| 12 | `RVS_CAMERA_DISTORT_COEF_1` | Lines |
+| 13 | `RVS_CAMERA_DISTORT_COEF_2` | Lines |
+| 14 | `RVS_CAMERA_FOCAL_LENGTH_U` | Lines |
+| 15 | `RVS_CAMERA_FOCAL_LENGTH_V` | Lines |
+| 16 | `RVS_CAMERA_OFFSET_X` | Lines |
+| 17 | `RVS_CAMERA_OFFSET_Y` | Lines |
+| 18 | `RVS_CAMERA_OFFSET_Z` | Lines |
+| 19 | `RVS_CAMERA_OPTICAL_OFFSET_U` | Lines |
+| 20 | `RVS_CAMERA_OPTICAL_OFFSET_V` | Lines |
+| 21 | `RVS_CAMERA_ROTATION_X` | Lines |
+| 22 | `RVS_CAMERA_ROTATION_Y` | Lines |
+| 23 | `RVS_CAMERA_ROTATION_Z` | Lines |
+| 24 | `RVS_DISABLE_HYSTERESIS_SPEED` | Camera |
+| 25 | `RVS_FEATURE_AVAIL_GUIDELINES` | Camera, Lines |
+| 26 | `RVS_FEATURE_AVAIL_RCTA_SYMBOLS` | Lines |
+| 27 | `RVS_FEATURE_AVAIL_VIDEO` | Camera |
+| 28 | `RVS_OFF_HYSTERESIS` | Camera |
+| 29 | `RVS_ON_HYSTERESIS` | Camera |
+| 30 | `RVS_PRESENT_STATUS` | Lines |
+| 31 | `RVS_RCTA_CENTER_U_PIXEL_1` | Lines |
+| 32 | `RVS_RCTA_CENTER_U_PIXEL_2` | Lines |
+| 33 | `RVS_RCTA_CENTER_V_PIXEL_1` | Lines |
+| 34 | `RVS_RCTA_CENTER_V_PIXEL_2` | Lines |
+| 35 | `RVS_STEERING_WHEEL_DELTA` | Untraced |
+| 36 | `RVS_TEXT_LOCATION` | Lines |
+| 37 | `SINGLE_PULSE_ACTIVATION_TIME` | Chimes |
+| 38 | `RVS_OVLAY_TRACK_WIDTH` | Lines |
+| 39 | `RVS_OVLAY_LINE_OFFSET` | Lines |
+| 40 | `RVS_STEER_WHEELBASE` | Lines |
+| 41 | `RVS_STEER_INVERSE_FRONT_RATIO` | Lines |
+| 42 | `RVS_STEER_INVERSE_REAR_RATIO` | Lines |
+| 43 | `RVS_VIEW_HALF_ANGLE_OF_VIEW` | Untraced |
+| 44 | `RVS_UPA_CENTER_U_PIXEL_ARRAY` | Lines |
+| 45 | `RVS_UPA_CENTER_V_PIXEL_ARRAY` | Lines |
+| 46 | `K_UPA_TYPE` | Lines |
+| 47 | `SCREEN_RESOLUTION` | GPU, VMM, Camera, Lines |
+| 48 | `RVS_OVLAY_LINE_WIDTH` | Lines |
+| 49 | `RVS_OVLAY_LINE_LENGTH` | Lines |
+| 50 | `RVS_GUIDELINES_TRANSPARENCY` | Lines |
+| 51 | `RVS_OVLAY_DELTA_DIST_MARKS` | Lines |
+| 52 | `RVS_OVLAY_NUM_DIST_MARKS` | Lines |
+| 53 | `RVS_STEER_SATURATION_ANGLE` | Lines |
+| 54 | `RVS_CENTLN_START_Y_OFFSET` | Lines |
+| 55 | `RVS_CENTLN_HEIGHT` | Lines |
+| 56 | `RVS_CENTLN_ENAB` | Lines |
+| 57 | `RVS_CENTL_SHOW_VERT_BARS` | Lines |
+| 58 | `AmplifierType` | Chimes |
+| 59 | `RVS_STD_VIEW_DISTORT_FACTOR` | Lines |
+| 60 | `RVS_Hitchview_Configuration` | Camera |
+| 61 | `RVS_Image_Configuration` | Camera |
+| 62 | `RVS_STEER_REAR_AXLE_OFFSET` | Lines |
+| 63 | `RVS_CAMERA_DISTORT_COEF_3` | Lines |
+| 64 | `RVS_CAMERA_DISTORT_COEF_4` | Lines |
+| 65 | `FAULT_TOLERANCE_TIMER` | Camera |
+| 66 | `FM_Antenna2Type` | Dirana |
+| 67 | `RVS_STEER_CENTER_OFFSET` | Lines |
+| 68 | `K_VALID_CHIME_LOCATIONS` | Chimes |
+| 225 | `CAMERA_WORKAROUNDS` | Camera |
+| 226 | `P_IPC_AR_CAMERA_PRESENT` | Untraced |
+
+#### Theme 0 chime event records
+
+Prefix each ID below with `THEME0_CHIME_ID_` to obtain the exact firmware
+name. IDs are in firmware row order for rows 69–224, followed by rows 227–231.
+
+```text
+100 110 111 140 142 165 170 175 176 177 178 179 180 181 185 186 187 188 189 190 195 200 205
+220 225 230 235 240 245 250 255 260 265 270 275 280 285 290 295 300 305 310 315 320 325 330
+335 340 355 360 365 370 375 380 395 400 405 410 415 420 435 440 445 450 455 460 475 480 485
+490 495 500 515 520 525 530 535 540 561 565 566 570 571 575 576 580 581 582 583 584 585 586
+601 607 608 615 617 710 711 712 713 715 716 720 721 722 723 770 771 772 773 774 776 777 778
+779 780 781 782 783 784 785 786 787 788 789 790 791 792 793 794 795 796 797 798 799 800 801
+910 925 926 927 928 935 936 937 938 1461 1462 1465 1495 1496 1497 1498 1499 1500 587 146 147
+588 589
+```
 
 #### ghsaudit.log format and event codes
 
 The extracted-device file `recovery/ghsaudit.log` (not checked into this repository) contains 65,536 × 16-byte fixed-size records. Each record has the layout: `u32 (client<<16)|type`, `u32 data`, `u64 tick`. A total of 1,224 session-start slots are present, which is not reconcilable with the 29 observed boots (G3 in forensic cache; event code names UNKNOWN).
 
-> **Online research note [ONLINE RESEARCH 2026-11-21]:** No public mapping found for GHS INTEGRITY audit log event type codes. Web searches for "GHS INTEGRITY audit log format," "Green Hills INTEGRITY security audit events," and "INTEGRITY IoT ghsaudit" found no published event code table, API header, or academic paper describing the per-type event codes. The Common Criteria Security Target for INTEGRITY-178B describes the audit log conceptually (circular buffer in kernel memory, fixed-format records, authorized-reader access control, success/failure flags for auditable security events) but does not publish the event-type encoding or the client/type bitfield layout. The INTEGRITY-178 Audit Logging feature is a licensed layered extension; its API documentation is customer-only. No public INTEGRITY IoT audit API documentation was located. The 65,536-record capacity with circular overwrite (consistent with the CC description) is the only structural element inferable from public material.
+> **Audit-log event type codes (external, unresolved):** no public mapping of GHS INTEGRITY audit-log event-type codes was located. The INTEGRITY-178B Common Criteria Security Target describes the audit log conceptually (circular buffer in kernel memory, fixed-format records, authorized-reader access control, success/failure flags) but does not publish the event-type encoding or client/type bitfield layout (the Audit Logging extension's API is customer-only). The 65,536-record capacity with circular overwrite (consistent with the CC description) is the only structural element inferable from public material.
 
 ---
 
@@ -282,7 +397,8 @@ this image's live/verified security-evidence state are maintained in
 what follows is this doc's own static function/string inventory only — an inventory of compiled
 checks, not proof any of them are live-enforced on a given boot.
 
-### Known CVEs and public security research [ONLINE RESEARCH 2026-11-21]
+<a name="known-cves-and-public-security-research-online-research-2026-11-21"></a>
+### Known CVEs and public security research (external)
 
 Five CVEs are publicly assigned against GHS INTEGRITY RTOS, all from 2019, all against **INTEGRITY RTOS 5.0.4** only (not IoT, not automotive, not this version):
 
@@ -361,7 +477,7 @@ Boot Security:
 ```
 
 **History (2026-11-12):** `ABL.secureboot=1` is a cmdline token retained in kernel-log archives
-(hit count ~188; an earlier reading of `386` did not reproduce) — it is a cmdline indicator, not a
+(hit count ~188) — it is a cmdline indicator, not a
 verified secure-boot *state*: the live property `getprop ro.boot.ABL.secureboot` reads empty. Treat
 every occurrence of "secure boot" below (including §12's) as this unverified cmdline token, not a
 confirmed enforcement state; see `../../platform/boot_chain.md`.
@@ -522,9 +638,12 @@ GPIO," not as evidence the rest of the list is wrong.
 
 **VT-d / IOMMU:** root/context tables are built at runtime (no `.vtdpagetable` section, see §7). Six unnamed
 ASes are pure DMA domains: HDA, IPU, Lines, EMMC/SDHC, GPU_Dom_Gen9, GVTG_Dom. The guest runs
-**`intel_iommu=off`**, so all isolation is host-side.
+**`intel_iommu=off`** (verified), so any DMA isolation must be host-side. Whether the host VT-d
+DMA remapping is actually *enforced at runtime* was never captured and must not be assumed (see
+`research/provenance/PROVENANCE_AUDIT_AUG2026.md` #16 and `CSE_HECI_ORCHESTRATION_ANALYSIS.md` §6):
+the table-building code exists, but runtime enforcement is unverified.
 
-> **[ONLINE RESEARCH 2026-11-21] Apollo Lake A3960 VT-d errata — microcode-patchable, two CVEs confirmed:**
+> **Apollo Lake A3960 VT-d errata (external; Intel SA / Red Hat), two CVEs:**
 >
 > The Apollo Lake Atom x7-A3960 (D0 stepping, CPUID family/model/stepping `6/92/9` = `0x506C9`) has two published VT-d-related privilege escalation CVEs:
 >
@@ -841,17 +960,11 @@ Details:
 
 ## 12. Privacy Capability Assessment (consolidated)
 
-*Absorbs former §13 (Privacy Capability Summary), §14 (Recommendations) and §15 (Privacy
-Capability Assessment) — those three duplicated each other (the former §15 banner said as much);
-this section is the single current version. `GHS_PRIVACY_CAPABILITY_ANALYSIS.md`'s redirect stub
-pointed here and is retired.*
-
-**Read this section as capability inference layered on top of the static RE above, not as a
-behavioural finding.** Every capability below is backed by a named function/driver that genuinely
-exists in the binary; whether GHS *exercises* any of them independently of Android, on any given
-vehicle, is not established by this document. §7A.4's 2026-11-14 Ethernet-ownership trace is the
-one place this corpus attempted a targeted live-binding check against one of these claims (camera→network),
-and it found no corroborating evidence — see Open Conflicts §3 below.
+Capability inference layered on the static RE above, not a behavioural finding. Each capability
+below is backed by a named function/driver present in the binary (`[FW]`); whether GHS exercises
+any of them independently of Android is not established (`[inferred]`). §7A.4's Ethernet-ownership
+trace is the one targeted live-binding check attempted (camera→network); it found no corroborating
+evidence (Open Conflicts §3).
 
 ### 12.1 Capability summary
 
@@ -911,65 +1024,15 @@ Sending cached IPC message on CH%02u
 HECI / CSE: `Intel HECI`, `GHS: Error: Failed to send connect message to HECI client`, `GHS: Error: Failed to send disconnect message to HECI client`, `cseseed_iodevice.c`, `CseSeed_Init`, `CseSeed (Intel CSE)`.
 Security: `Secure Boot: Enabled`, `AttestationSeedList`, `keymaster_ipc.cpp`, `trusty/app/keymaster`.
 
-**Security-purpose implication:** the security features above are designed to protect GM's code
-from inspection/modification, not to protect user privacy — they gate *what Android can do to GHS*,
-not what GHS can do to Android.
+**Security-purpose scope:** the security features above gate what Android can do to GHS (protect
+GHS code from inspection/modification), not what GHS can do to Android `[FW]`.
 
-**Memory-access implication:** the `ReadGuestMemory`/`WriteGuestMemory` functions mean GHS *can*
-read or write any guest memory it chooses, including photos, messages, authentication tokens and
-encryption keys, from a position Android cannot inspect or prevent. This is a capability statement
-about the function's existence and privilege level (`[FW]`), not evidence it has been used this way
-(`[inferred]` if asserted as active behaviour).
+**Memory access:** `ReadGuestMemory`/`WriteGuestMemory` are present and privileged to read/write
+any guest memory `[FW]`; no evidence of such use `[inferred]`.
 
-### 12.3 Cross-boundary data-flow (illustrative)
+### 12.3 Cross-boundary data-flow
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    CROSS-BOUNDARY DATA FLOW PATH                     │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                      │
-│  CAMERAS                                                             │
-│     │                                                                │
-│     └──► Intel IPU4 (GHS Direct Control)                            │
-│              │                                                       │
-│              ├──► Normal: Display to user via Android app            │
-│              │                                                       │
-│              └──► Hypothetical: GHS capture path, not traced live    │
-│                      │                                               │
-│                      ▼                                               │
-│  ┌──────────────────────────────────────────────────────────────┐   │
-│  │                 GHS INTEGRITY HYPERVISOR                      │   │
-│  │                                                               │   │
-│  │   Camera Capture ──► Frame Buffer ──► TCP/IP Stack            │   │
-│  │                                            │                   │   │
-│  │   Audio Capture ───► Audio Buffer ─────────┤                   │   │
-│  │                                            │                   │   │
-│  │   Screen Capture ─► Display Buffer ────────┤                   │   │
-│  │                                            │                   │   │
-│  │   Guest Memory ───► RAM Contents ──────────┤                   │   │
-│  │                                            ▼                   │   │
-│  │                                   KETH_WritePacket             │   │
-│  │                                            │                   │   │
-│  └──────────────────────────────────────────────────────────────┘   │
-│                                               │                      │
-│                                               ▼                      │
-│  ┌──────────────────────────────────────────────────────────────┐   │
-│  │                    NETWORK INTERFACES                         │   │
-│  │   • WiFi (gm_wifi_passthru) ────────────┐                     │   │
-│  │   • Ethernet (gm_eth_passthru) ─────────┤                     │   │
-│  │   • Intel HECI (Management Engine) ─────┤                     │   │
-│  │                                         ▼                     │   │
-│  │                              REMOTE SERVER                    │   │
-│  └──────────────────────────────────────────────────────────────┘   │
-│                                                                      │
-│  ANDROID (GUEST VM) - NO VISIBILITY INTO GHS OPERATIONS              │
-│                                                                      │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-This diagram composes real function names along a hypothetical path (originally labeled "Covert");
-the "GHS capture path" and "REMOTE SERVER" legs are not independently traced — see §7A.4 and Open
-Conflicts §3-4.
+Normal path: cameras → Intel IPU4 → display via Android app. The function names in §12.2 (camera capture, audio/display buffers, `ReadGuestMemory`, `KETH_WritePacket`, WiFi/Ethernet/HECI interfaces) establish that a GHS-side capture-to-network path is constructible `[FW]`; no such path is traced live `[inferred]` (§7A.4, Open Conflicts §3-4).
 
 ### 12.4 Capability vs. corroboration
 
@@ -989,38 +1052,6 @@ column above: they were assigned without an evidence-scoring rubric and several 
 networking, HECI covert channel) are contradicted or unsupported by the only targeted trace this
 corpus ran (§7A.4). Risk *ranking* for research/testing priority stays in §11, which is explicitly
 a static-surface catalog, not a privacy-risk rating.
-
-### 12.5 Conclusion, caveats, and recommendations
-
-**Technically possible, given the binary's contents:**
-1. Capture camera feeds via direct IPU4 access, independent of the Android app layer.
-2. Transmit data via the independent TCP/IP stack (kethernet) — not corroborated by a live trace; see above.
-3. Read (and, per the same functions, write) all Android guest memory, including messages, photos, and credentials.
-4. Record audio via direct audio hardware access.
-5. Capture screen contents via display/GPU connections.
-6. Use Intel HECI or the dedicated network stack as a channel Android cannot inspect — the HECI half of this is inference, not a traced channel.
-
-**What limits detectability, if any of the above were exercised:**
-1. GHS operates below Android; Android cannot inspect GHS operations by construction (this is how a Type-1 hypervisor works, not a GM-specific choice).
-2. GHS has its own network stack, so traffic on it would be invisible to Android-side tools.
-3. The `ABL.secureboot=1` cmdline token suggests a secure-boot intent, but its live enforcement state is unverified (§6 History, 2026-11-12) — this neither proves nor disproves that GHS code is unmodifiable.
-4. Intel ME (HECI) is physically present and is a generic additional channel in principle; no GHS-specific use of it as a channel is traced here.
-
-**Caveats (unchanged from the original assessment, still load-bearing):**
-1. Technical capability ≠ active surveillance — having the capability doesn't establish GM is using it.
-2. No evidence of exfiltration was found; this analysis is capability inventory, not a monitored-traffic or log-based exfiltration study.
-3. GM would carry legal exposure for unauthorized surveillance via these paths.
-4. Many of these capabilities (backup camera, safety systems, OTA, calibration, infotainment audio) are the documented, legitimate reason the driver/connection exists in the first place — see §3-§10 for what each one is actually wired to in the normal architecture.
-
-**For researchers:** the IPC channels (§11.5), A/B metadata (§11.2, CRC-only), Keymaster IPC
-(§11.6), and `/dev/ghs/snapshot-dbg` (§11.1) remain the most accessible, least-traced attack
-surfaces in this inventory; the VIP channel (§11.7) is already deferred to ELA/GSK.
-
-**For privacy-concerned users:** treat the infotainment system as untrusted for sensitive
-activity, treat GM's own privacy-policy disclosures as the actual scope statement for what is
-collected (this document only establishes what the hardware/hypervisor *could* do), physical
-inspection of the serial UART may reveal more, and a physical camera cover remains the only
-control that doesn't depend on any of the above being true or false.
 
 ---
 
@@ -1066,10 +1097,10 @@ interpretation in [BOOT_TRUST_ANCHOR_AND_KEYS.md §9](BOOT_TRUST_ANCHOR_AND_KEYS
 
 1. **Function count:** radare2 reports 8,209 total functions (Appendix A); the Ghidra project used
    for the §7A.4 address-level trace reports 9,424 (header, "Image identity"). Different tools,
-   different analysis passes; no dated correction reconciles the two. Keep both.
+   different analysis passes; the two are not reconciled. Keep both.
 2. **PCI driver count:** Appendix A's summary block states 22 PCI device drivers; §3's table lists
    21 named rows. Not reconciled — could reflect an unlisted 22nd driver or a stale Appendix A
-   count carried from an earlier pass.
+   count.
 3. **Independent camera-capture / independent-network-transmission capability (§12.1/§12.3-12.4)
    vs. the 2026-11-14 Ethernet-ownership trace (§7A.4):** the capability claim ("GHS can capture
    frames/transmit independently of Android") is an undated inference from function-name presence;
@@ -1090,28 +1121,6 @@ interpretation in [BOOT_TRUST_ANCHOR_AND_KEYS.md §9](BOOT_TRUST_ANCHOR_AND_KEYS
 
 ---
 
-## History
+## Method
 
-- **2026-11-?? (this consolidation):** merged former §13 (Privacy Capability Summary), §14
-  (Recommendations) and §15 (Privacy Capability Assessment) into one §12 — the former §15 banner
-  already said §13/§14 were legacy duplicates; this pass finishes that fold and adds a
-  corroboration column instead of the unscored CRITICAL/HIGH/MEDIUM ratings. Retired
-  `GHS_PRIVACY_CAPABILITY_ANALYSIS.md`'s redirect stub into this section (confirmed its target
-  anchor existed before folding). Dropped the former §2 and §12 (old) stub sections (pure pointers
-  to GBUR) in favor of one-line pointers in the Scope header and §1 — not restated as their own
-  numbered sections, since no other doc was found to cite them by anchor. Folded in the
-  `UPDATE_PROCESS_ANALYSIS.txt` §3.1-3.2 guest-side hypervisor evidence and GHS-partitions table
-  (retired doc; "GHS evidence/partitions" was this doc's assignment per the consolidation plan) and
-  the `SCREEN_RESOLUTION_END_TO_END_WORKFLOW.md` display-path/`EARLY_CALS` footnote (also retired).
-  Folded the 2026-11-17 GPIO-ownership correction and the 2026-11-12 `ABL.secureboot` caveat into
-  their claims in place rather than leaving them as trailing bracketed notes. Section numbers 3-11
-  and all of §7A's subsection anchors are preserved byte-identical to the pre-consolidation
-  headings, since other docs (`GM_INFO37_BOOT_CHAIN_ANALYSIS.md` at minimum) cite `§7A.3` and
-  similar anchors directly.
-- **2026-01-05 → 2026-11-17 (original doc):** see inline History notes under §6 and §7A for the
-  dated corrections carried over from the source document (ABL.secureboot caveat, GPIO ownership,
-  measured E820 map, Ethernet ownership trace).
-
-**Analysis method:** static binary analysis (radare2, Ghidra, strings) across dated passes
-2026-01-05 through 2026-11-17, plus the independent 3-Opus firmware re-derivation (2026-10-10)
-noted on §7A's tagged items.
+Static binary analysis (radare2, Ghidra, strings); live-hardware and firmware-derivation items carry inline evidence tags (see Evidence tags).

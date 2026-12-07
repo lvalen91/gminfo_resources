@@ -1,402 +1,171 @@
 ================================================================================
 GM AAOS VIP CONTROL AND EEPROM MODIFICATION ANALYSIS -- VIP CONTROL SCOPE OVERVIEW
 ================================================================================
-Document Version: 2.0 (consolidated; supersedes research/eeprom-calibration/VIP_CONTROL_ANALYSIS.txt v1.1,
-                   2025-12-28, with its 2026-08-25/2026-09-10/2026-11-12 correction
-                   notes folded into the claims they correct, not kept as a separate
-                   addendum block)
-Purpose: VIP (Renesas RH850/F1K) control-scope overview -- CRC-protection boundaries,
-         I2C software-access potential, DPS capability limits, and the VIP Android-
-         service inventory.
+VIP (Renesas RH850/F1K) control-scope: CRC-protection boundaries, I2C software-access
+potential, DPS capability limits, VIP Android-service inventory.
 
-SCOPE -- what does NOT live here (pointer only, never restated):
-  - EEPROM memory map, framing-byte protocol, M24C64 device specs, full byte-
-    modification catalog, backup-SBI (0x0A80/0x0A81) marker-vs-data question ->
-    EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (ELA) -- the canonical EEPROM owner.
-    (Appendix A below is a narrow exception, kept here only to settle this doc's own
-    open correction -- see "Open Conflicts".)
-  - UDS 27/67 seed exchange, full ADB-bypass signal chain, PROTOKEY/MEC/SBAT
-    semantics -> GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md (GSK) -- the canonical
-    seed/signature owner.
-  - VIP `cal_*` boot-log calibration-value table (30+ keys) -> CALDEF_VIP_CALIBRATION_ANALYSIS.txt (CVC).
-  - VIP-SoC SPI-IPC channel table, Power Level Control (PLC) timers -> ../../platform/vip_ipc_ghs.md.
-  - ELK/reboot trigger (SERIAL_IPC_CONTROL_CHANNEL "Channel-7", RID=0xFF01,
-    VIP `FUN_000641c2`@0x64208) -> GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md (GBUR), the
-    live-tested owner of this fact (also stated, pointer-only, by HHA/GPC/INV).
-  - IS25LP016 SPI-NOR flash identification -> ../../platform/hardware_specs.md.
-  - OTA/SPS EEPROM-restore behavior -> ELA (EEPROM-state side) /
-    ../../platform/ota_programming_roles.md (update-engine side).
-  - Harman-checksum/VIP_APP validator-size dispute -> ANSWERED by
-    VIP_FIRMWARE_Y177_Y181_COMPARISON.md (VFC, carried unchanged) -- cited, not restated.
+SCOPE -- owned elsewhere (pointer only):
+  - EEPROM memory map, framing-byte protocol, M24C64 specs, byte-modification catalog,
+    0x0A80/0x0A81 marker-vs-data -> EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (ELA).
+  - UDS 27/67 seed exchange, ADB-bypass signal chain, PROTOKEY/MEC/SBAT semantics ->
+    GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md (GSK).
+  - VIP cal_* boot-log table -> CALDEF_VIP_CALIBRATION_ANALYSIS.txt (CVC).
+  - VIP-SoC SPI-IPC channel table, PLC timers -> ../../platform/vip_ipc_ghs.md.
+  - ELK/reboot trigger (RID=0xFF01, VIP FUN_000641c2@0x64208) -> GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md.
+  - IS25LP016 SPI-NOR flash -> ../../platform/hardware_specs.md.
+  - VIP_APP validator size -> VIP_FIRMWARE_Y177_Y181_COMPARISON.md (VFC).
 
-Evidence tags: [V]=verified/tested, [C]=confirmed in logs/dumps, [U]=untested/suspected,
-[inferred]=not directly observed.
-
-Related: ELA, GSK, CVC, GBUR, HHA, GPC, CHO, UAV, GDP, VFC (carried unchanged),
-../../platform/vip_ipc_ghs.md, ../../platform/hardware_specs.md, ../../platform/ota_programming_roles.md,
-../../platform/security.md.
+Evidence tags: [V]=verified/tested, [C]=confirmed in logs/dumps, [U]=untested, [inferred].
 
 ================================================================================
-1. EXECUTIVE SUMMARY
+1. ROLE
 ================================================================================
-The GM AAOS infotainment system uses a VIP MCU (Renesas RH850/F1K) as security
-gatekeeper. The VIP reads configuration from an M24C64 I2C EEPROM (8KB; full map ->
-ELA) and controls Android system behavior including ADB authentication (PROTOKEY),
-power management, 30+ system calibrations, ECU diagnostics/programming
-authorization, and boot-sequence coordination with the GHS hypervisor.
-
-KEY FINDINGS OWNED BY THIS DOC:
-  [1] Security flags at 0x0440/0x0A80 are OUTSIDE CRC-protected regions [C] -- see
-      Section 2.
-  [2] DPS CANNOT write EEPROM security addresses directly [C] -- see Section 4.
-  [3] I2C buses /dev/i2c-0 and /dev/i2c-1 are WORLD-ACCESSIBLE [C] -- see Section 3.
-  [4] CRC is NOT ENFORCED AT BOOT (empirically verified) [V] -- see Section 2.4.
-  [5] VIP_BOOT is unsigned but has internal Harman-checksum validation [C] -- see
-      Section 6.
-
-KEY FINDINGS POINTERED OUT (owned elsewhere, not restated here):
-  [6] VIP controls ADB via seed response (0xFF = bypass, real ECUID = secured) -> GSK.
-  [7] 30+ calibration values read from EEPROM control system behavior -> CVC.
-  [8] IS25LP016 SPI flash (2MB) identified on board, secondary storage -> ../../platform/hardware_specs.md.
-  [9] OTA/SPS updates can restore EEPROM values (resets security flags) -> ELA /
-      ../../platform/ota_programming_roles.md.
+The VIP MCU (RH850/F1K) reads configuration from an M24C64 I2C EEPROM (8KB; map -> ELA)
+and gates ADB authentication (PROTOKEY), power management, 30+ system calibrations, ECU
+diagnostics/programming authorization, and boot coordination with the GHS hypervisor.
+ADB seed response: 0xFF = bypass, real ECUID = secured (-> GSK).
 
 ================================================================================
-2. CRC PROTECTION ANALYSIS
+2. CRC PROTECTION
 ================================================================================
 
-2.1 CRC LOCATIONS
-------------------
-| Address | Name           | Value       | Covers                     |
-|---------|----------------|-------------|-----------------------------|
-| 0x16E0  | Primary CRC    | 0xE2890000  | Main config (0x0398-0x07FF) |
-| 0x19E0  | Secondary CRC  | 0xF1890000  | Backup config                |
-| 0x1A80  | Config CRC     | 0x00000107  | Feature flags                |
-| 0x1B40  | Data CRC       | 0x128A0000  | Calibration tables            |
-| 0x1B60  | Block CRC #1   | 0x00000001  | Block validation              |
-| 0x1B80  | Block CRC #2   | 0x00000001  | Block validation              |
+2.1 CRC words
+-------------
+The integrity words at 0x16E0/0x19E0/0x1A80/0x1B40/0x1B60/0x1B80 decode as
+[00][version][hash] structures (e.g. 0x16E0 = 00 00 58 96 98), not flat 32-bit CRCs. Decode
+and byte ranges: ELA §6 (canonical).
 
-(Full EEPROM region/purpose table for these address ranges: see ELA.)
+2.2 CRC-protected vs unprotected regions [C]
+--------------------------------------------
+Unprotected (no CRC recompute to modify):
+  - 0x0000-0x005F header/boot flags
+  - 0x0400-0x045F security flags (ADB bypass)
+  - 0x0800-0x0A7F reserved/padding
+  - 0x0A80-0x0AFF backup security flags (ADB bypass)
+CRC-protected:
+  - 0x0398-0x03BF module IDs
+  - 0x0460-0x07FF radio/audio/VIN data
+  - 0x0E00-0x15FF display/audio calibration tables
 
-2.2 CRC-PROTECTED vs UNPROTECTED REGIONS
------------------------------------------
-CRITICAL FINDING [C]: security flags are UNPROTECTED by CRC.
+The security bytes at 0x0440 and 0x0A80 fall between CRC-protected regions (primary word at
+0x16E0 covers 0x0398-0x07FF but not 0x0400-0x045F). The VIP reads them directly: checks the
+frame byte, reads the value byte, no CRC check. Framing/marker bytes differ between dumps of the
+same EEPROM while the data is identical (cause unknown) -- locate each byte by OFFSET, not marker (ELA).
 
-UNPROTECTED (no CRC recalculation required to modify):
-  - 0x0000-0x005F: Header/boot flags
-  - 0x0400-0x045F: PRIMARY SECURITY FLAGS (ADB bypass)
-  - 0x0800-0x0A7F: Reserved/padding
-  - 0x0A80-0x0AFF: BACKUP SECURITY FLAGS (ADB bypass)
-
-CRC-PROTECTED (require CRC recalculation):
-  - 0x0398-0x03BF: Module IDs
-  - 0x0460-0x07FF: Radio/Audio/VIN data
-  - 0x0E00-0x15FF: Display/Audio calibration tables
-
-2.3 WHY THE ADB BYPASS ESCAPES CRC
-------------------------------------
-The security flags at 0x0440 and 0x0A80 fall BETWEEN CRC-protected regions:
-  - Primary CRC (0x16E0) covers 0x0398-0x07FF BUT NOT 0x0400-0x045F.
-  - The security block uses 0x5A framing (security type); see ELA for the full
-    framing-byte catalog -- note framing/marker bytes vary by firmware build, so
-    locate each security byte by OFFSET, not by marker value (ELA, History).
-  - VIP reads these directly without CRC validation: checks the frame byte,
-    reads the value byte, does not check against any CRC.
-
-2.4 EMPIRICAL CRC TESTING RESULTS [V]
-----------------------------------------
-TESTED: VIN field (0x5C0-0x5D1) set to all 0xFF.
-RESULT: module still booted into AAOS normally -- no factory reset, no boot
-        failure, no observable behavior difference.
-
-IMPLICATIONS:
-  1. CRC is NOT enforced at boot time.
-  2. CRC may only be validated during specific operations (OTA/SPS programming,
-     DPS calibration writes, dealer service modes) -- untested which.
-  3. More EEPROM regions are likely modifiable without CRC recalculation than
-     the protected/unprotected split above implies.
-  4. The "CRC-protected" designation may describe data-integrity-during-
-     programming, not boot-time validation.
-
-REVISED UNDERSTANDING:
-| Region Type             | Boot Validation | Programming Validation |
-|--------------------------|-----------------|-------------------------|
-| Security flags (0x0440)  | NONE [V]         | Unknown                 |
-| VIN (0x5C0)               | NONE [V] (tested)| Likely CRC-checked      |
-| Calibration tables        | NONE [inferred]  | Likely CRC-checked      |
-| Feature flags             | NONE [inferred]  | Unknown                 |
-
-This significantly expands the safe-modification space for experimentation
-relative to what the CRC-protected/unprotected table alone implies.
-
-================================================================================
-3. I2C SOFTWARE ACCESS POTENTIAL
-================================================================================
-
-3.1 I2C BUS PERMISSIONS (/dev/i2c-0..10) [C]
------------------------------------------------
-| Device      | Permissions | Owner        | Minor | Access Level             |
-|-------------|-------------|--------------|-------|---------------------------|
-| /dev/i2c-0  | crw-rw-rw-  | root:root    | 0     | WORLD READABLE/WRITABLE  |
-| /dev/i2c-1  | crw-rw-rw-  | root:root    | 1     | WORLD READABLE/WRITABLE  |
-| /dev/i2c-2  | crw-rw-rw-  | system       | 2     | System access             |
-| /dev/i2c-3  | crw-rw-rw-  | audioserver  | 3     | Audio access              |
-| /dev/i2c-4  | crw-------  | root         | 4     | Root only                 |
-| /dev/i2c-5  | crw-------  | root         | 5     | Root only                 |
-| /dev/i2c-6  | crw-------  | root         | 6     | Root only                 |
-| /dev/i2c-7  | crw-rw----  | system       | 7     | System access             |
-| /dev/i2c-8  | crw-------  | root         | 8     | Root only                 |
-| /dev/i2c-9  | crw-------  | root         | 9     | Root only                 |
-| /dev/i2c-10 | crw-------  | root         | 10    | Root only                 |
-
-CRITICAL: /dev/i2c-0 and /dev/i2c-1 are WORLD-ACCESSIBLE at the device-node level.
-
-3.2 OPEN RESEARCH QUESTIONS [U]
+2.3 Boot-time CRC not enforced [V]
 ----------------------------------
-If the M24C64 EEPROM is on i2c-0 or i2c-1, software modification may be possible
-without physical chip access. Still open (not answered elsewhere in this corpus
-as of this pass):
-  1. Which I2C bus connects to the EEPROM.
-  2. EEPROM I2C address (likely 0x50-0x57; also open at ELA's §2.1).
-  3. Whether SELinux blocks I2C access from a shell context on this specific
-     device node even with world device permissions (see 3.4).
-  4. Whether i2cdetect/i2cget/i2cset are present/usable to test (3).
+VIN field (0x5C0-0x5D1) set to all 0xFF: module booted into AAOS normally -- no factory
+reset, no boot failure, no observed behavior change. CRC is not validated at boot; it may
+apply only during OTA/SPS programming or dealer service (untested which).
 
-Impact if answered favorably: could enable a SOFTWARE-ONLY bypass without
-hardware (desolder) modification.
+| Region | Boot validation | Programming validation |
+|---|---|---|
+| Security flags (0x0440) | NONE [V] | Unknown |
+| VIN (0x5C0) | NONE [V] | Likely CRC-checked [inferred] |
+| Calibration tables | NONE [inferred] | Likely CRC-checked [inferred] |
+| Feature flags | NONE [inferred] | Unknown |
 
-3.3 POTENTIAL SOFTWARE BYPASS COMMANDS (untested, illustrative)
--------------------------------------------------------------------
-```bash
-# Scan for devices (if i2c-tools available)
-i2cdetect -y 0
-i2cdetect -y 1
+================================================================================
+3. I2C SOFTWARE ACCESS
+================================================================================
 
-# If EEPROM found at address 0x50:
-i2cget -y 0 0x50 0x0440 b
+3.1 Bus permissions (/dev/i2c-0..10) [C]
+----------------------------------------
+| Device | Permissions | Owner | Access |
+|---|---|---|---|
+| /dev/i2c-0 | crw-rw-rw- | root:root | world readable/writable |
+| /dev/i2c-1 | crw-rw-rw- | root:root | world readable/writable |
+| /dev/i2c-2 | crw-rw-rw- | system | system |
+| /dev/i2c-3 | crw-rw-rw- | audioserver | audio |
+| /dev/i2c-4,5,6,8,9,10 | crw------- | root | root only |
+| /dev/i2c-7 | crw-rw---- | system | system |
 
-# Write bypass value (DANGEROUS -- test carefully; address/value per ELA's
-# canonical byte table, not restated here)
-```
-BLOCKERS: SELinux may deny access even with world device permissions; shell
-context (untrusted_app or shell) may be restricted; i2c-tools may not be
-installed.
-
-3.4 SELINUX GATING [C]
--------------------------
-Even with world-accessible device nodes, SELinux may block access.
-  Check with: `ls -laZ /dev/i2c-*` -- expected label `u:object_r:i2c_device:s0`.
-  Shell access to `i2c_device` requires a shell-domain allow rule.
-
-CORRECTED 2026-08-25: no stock build runs SELinux permissive (identical
-enforcing init across builds; ../security/KERNEL_CVE_ANALYSIS.txt Appendix E.8,
-also consolidated at ../../platform/security.md). I2C access is SELinux-gated on
-ALL stock builds including Y177 and Y181 -- the original v1.1 text's
-"permissive mode" escape hatch for this bypass does not exist on stock
-firmware. From a stock shell, `i2cdetect` is SELinux-blocked on all builds
-(folds the original Priority-1 research step; see History below).
-
-History: this section's original body (v1.1, 2025-12-28) speculated SELinux
-permissive mode as a possible way around the gating; a 2026-08-25 review note
-corrected this in place (no stock build is permissive) and is now the only
-standing claim -- the superseded speculation is not carried forward.
+3.2 SELinux gating [C]
+----------------------
+No stock build runs SELinux permissive; Y177 and Y181 both run enforcing
+(../security/KERNEL_CVE_ANALYSIS.txt Appendix E.8; ../../platform/security.md). I2C access is
+SELinux-gated on all stock builds: from a stock shell, `i2cdetect`/`i2cget`/`i2cset` are
+SELinux-blocked regardless of the world device-node permissions. Expected node label
+`u:object_r:i2c_device:s0`; shell access needs a shell-domain allow rule.
 
 ================================================================================
 4. DPS CAPABILITIES AND LIMITATIONS
 ================================================================================
 
-4.1 WHAT DPS CAN DO
-----------------------
-READ OPERATIONS [C]:
-  - Read DIDs ($22 service): $F090, $F098, $F099, $F0B4, $F0F0, etc.
-  - Read VIN, serial numbers, module IDs, ECU software versions, calibration
-    identifiers, DTCs from all ECUs, ECUID from VIP ($F0F3).
-  - Request security seed ($27 service) -- exchange detail owned by GSK.
+4.1 DPS can [C]
+---------------
+  - Read DIDs ($22): F090, F098, F099, F0B4, F0F0, VIN, serials, module IDs, SW versions,
+    calibration IDs, DTCs, ECUID (F0F3).
+  - Request security seed ($27; exchange -> GSK).
+  - Flash unsigned modules (Sign Type = NONE): 23 SOC_BOOT, 24 SOC_UTILS, 28 SXM, 29 GPS,
+    51 TUNER, 52 ETH_SWITCH, 55 SOC_ACPIO, 56 SOC_VBMETA (breaks AVB), 57 SOC_PRODUCT,
+    71 VIP_BOOT (*), 72 SOC_ABL (*). (*) internal validation despite no TSS signature (§6).
+    Module 72 naming ("SOC_ABL" vs live "SOC_BOOT") is PLAN.md Open Conflict #2, owned by
+    GM_INFO37_BOOT_CHAIN_ANALYSIS.md.
+  - Create SPAT archives; attempt version downgrades (DPS-layer version check disabled);
+    clear/modify calibration via DID writes; execute $31 routines.
 
-WRITE/FLASH OPERATIONS [C]:
-  Flash UNSIGNED modules (Sign Type = NONE):
-    Module 23 SOC_BOOT, 24 SOC_UTILS, 28 SXM, 29 GPS, 51 TUNER, 52 ETH_SWITCH,
-    55 SOC_ACPIO, 56 SOC_VBMETA (breaks AVB), 57 SOC_PRODUCT, 71 VIP_BOOT (*),
-    72 SOC_ABL (*).
-    (*) VIP_BOOT and SOC_ABL have internal validation despite carrying no TSS
-    signature -- see Section 6.
-    (Module 72 naming -- "SOC_ABL" here vs "SOC_BOOT" per live-radio
-    moduleinfo -- is PLAN.md Open Conflict #2, owned by GM_INFO37_BOOT_CHAIN_ANALYSIS.md
-    and ../../platform/ota_programming_roles.md's Open Conflicts; not re-litigated here.)
-  - Create SPAT archives for programming.
-  - Attempt version downgrades (version check disabled at the DPS layer).
-  - Clear/modify calibration data via DID writes; execute routine controls
-    ($31 service).
+4.2 DPS cannot [C]
+------------------
+  - Write EEPROM security addresses (0x0440, 0x0A80) -- no UDS service exposes EEPROM write;
+    DPS routes through VIP over UDS, and VIP does not expose EEPROM write there.
+  - Access EEPROM via I2C directly.
+  - Issue SBAT tickets, generate security keys, or flash TSS-signed modules without GM keys.
+  - Bypass AVB; access fastboot or Android recovery (GHS owns recovery -> GBUR); modify the
+    GHS hypervisor or unlock the bootloader.
 
-4.2 WHAT DPS CANNOT DO
--------------------------
-EEPROM DIRECT ACCESS [C]:
-  - CANNOT write to EEPROM security addresses (0x0440, 0x0A80).
-  - CANNOT access EEPROM via I2C directly.
-  - No UDS service exposes EEPROM write.
-  Evidence: DPS uses UDS, which routes through VIP; VIP does not expose EEPROM
-  write services via UDS.
-
-CRYPTOGRAPHIC OPERATIONS [C]:
-  - CANNOT issue SBAT tickets without GM authorization.
-  - CANNOT generate security keys (requires GM TSS server).
-  - CANNOT flash TSS-signed modules without GM keys.
-  - CANNOT bypass AVB protection.
-
-OTHER LIMITATIONS [C]:
-  - CANNOT access fastboot mode (not exposed) or Android recovery (GHS owns
-    recovery, not Android recovery -- see GBUR).
-  - CANNOT modify the GHS hypervisor directly or unlock the bootloader.
-
-4.3 DPS PROTOCOL FLOW
-------------------------
-```
-DPS/TIS2WEB --> MDI2 (J2534) --> GMLAN/LS-CAN --> Gateway (0x45)
-                                                      |
-                                              +-------+-------+
-                                              |               |
-                                         VIP (0x80)    Other ECUs
-                                              |
-                                      SPI-IPC to SoC
-```
-The critical limitation: DPS commands reach the EEPROM only via VIP over UDS,
-and VIP firmware does not expose EEPROM write commands over that path. (SPI-IPC
-channel detail: ../../platform/vip_ipc_ghs.md. MDI2 wire-protocol detail: MDP.)
-
-Two PLC timer values and two Key IPC Messages are not carried by
-../../platform/vip_ipc_ghs.md's table despite that doc being this section's
-pointer target, so they are kept here: PLC timers Tx PN Deactivation Timeout
-= 300 ms and Emergency Unmount Timeout = 100 ms; Key IPC Messages
-IPC_ID_RequestStartup (power up) and IPC_ID_NotifyAlarmStatus (wake timer).
+4.3 DPS protocol flow
+---------------------
+DPS/TIS2WEB -> MDI2 (J2534) -> GMLAN/LS-CAN -> Gateway (0x45) -> VIP (0x80) -> SPI-IPC to SoC.
+DPS reaches the EEPROM only via VIP over UDS; VIP exposes no EEPROM write over that path.
+PLC timers (not in ../../platform/vip_ipc_ghs.md): Tx PN Deactivation Timeout = 300 ms,
+Emergency Unmount Timeout = 100 ms. Key IPC messages: IPC_ID_RequestStartup (power up),
+IPC_ID_NotifyAlarmStatus (wake timer).
 
 ================================================================================
-5. VIP SERVICE INVENTORY (APPENDIX B, kept in place per charter)
+5. VIP SERVICE INVENTORY
 ================================================================================
-Android services controlled by/supporting VIP:
-  - gm_protokey (PID 849) -- PROTOKEY authentication (seed/ADB gate; exchange
-    detail -> GSK)
-  - gm_update_engine -- update orchestration
-  - calserviced -- calibration management
-  - vendor.harman.hardware.ame@1.0-service -- Audio/Media Engine
-
-Init scripts:
-  - init.protokey.rc (vendor)
-  - init.protokey_recovery.rc (system)
-  - gm_update_engine.rc
-  - calserviced.rc
+Android services: gm_protokey (PROTOKEY auth; -> GSK), gm_update_engine (update orchestration),
+calserviced (calibration management), vendor.harman.hardware.ame@1.0-service (Audio/Media Engine).
+Init scripts: init.protokey.rc, init.protokey_recovery.rc, gm_update_engine.rc, calserviced.rc.
 
 ================================================================================
-6. VIP FIRMWARE MODIFICATION & RESEARCH PRIORITIES
+6. VIP FIRMWARE VALIDATION
 ================================================================================
+VIP_BOOT (Module 71) is flashable via DPS despite internal validation: Harman checksum
+(proprietary), SHA-256 message digest (cv_Act_Library), application signed-header validation,
+SBA/SBAT ticket validation, HDLC CRC [C]. The Harman checksum algorithm is not recovered.
 
-6.1 VIP_BOOT FIRMWARE-PATCH ATTACK PLAN (Module 71) [research needed]
--------------------------------------------------------------------------
-VIP_BOOT is flashable via DPS (Section 4.1) despite internal validation:
-  - Harman checksum (proprietary algorithm)
-  - SHA-256 message digest (cv_Act_Library)
-  - Application signed-header validation
-  - SBA/SBAT ticket validation
-  - HDLC CRC protection
+The VIP_APP seed/ADB-auth validator at 0x000b67d0 is a full ~906-byte validator in
+Y175/Y177/Y181 alike (VFC §2); no VIP firmware difference between builds gates ADB/seed auth.
 
-Unexecuted attack approach:
-  1. Reverse engineer the Harman checksum algorithm.
-  2. Patch VIP_BOOT to always read security flags as 0xFF, or always return an
-     0xFF seed regardless of EEPROM state.
-  3. Recalculate checksum; flash via DPS `update_ecu(71, ...)`.
-
-Feasibility: MODERATE -- checksum algorithm unknown, signed-header validation
-may block, no hardware fuse protection (unlike Intel ABL/CSE, 6.2).
-
-History: the companion question this doc originally raised here -- whether the
-VIP_APP seed/ADB-auth validator at 0x000b67d0 is a full validator or a "4-byte
-stub" in Y177 specifically -- is ANSWERED by VIP_FIRMWARE_Y177_Y181_COMPARISON.md
-(VFC, carried unchanged, v2.0, 2026-08-25): the function is a full ~906-byte
-validator in Y175/Y177/Y181 alike; the stub claim was a fixed-absolute-address
-misread of shifted/recompiled code and is RETRACTED. No VIP firmware difference
-exists between builds here; the EEPROM SBI gate (this doc) and the validator
-(VFC) gate ADB/seed auth the same way on Y177 and Y181 -- SELinux runtime mode
-is an OS-side (ramdisk/init) matter, unrelated to this gate. See VFC §2 for the
-binary diff; cited here, not restated.
-
-6.2 OTHER RESEARCH PRIORITIES (condensed from this doc's original Section 9)
----------------------------------------------------------------------------------
-  - I2C EEPROM mapping -- see Section 3 above (still open).
-  - VIP_BOOT signed-header format (software key vs hardware-fused? regenerable
-    with a known algorithm?) -- open, folds into 6.1.
-  - Y177 downgrade test, original goal "restore SELinux permissive mode" --
-    CORRECTED 2026-08-25: unattainable on stock firmware (no stock build runs
-    permissive; ../security/KERNEL_CVE_ANALYSIS.txt Appendix E.8 /
-    ../../platform/security.md). This refuted goal and its status tracking is
-    shared with UNTRIED_ATTACK_VECTORS.md (UAV, the status-tracker owner) and
-    GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt (GDP, the downgrade-mechanism owner)
-    -- pointer only, not restated.
-  - SOC_ABL / Intel CSE boot security -- reality check: Intel CSE uses
-    hardware-fused keys, likely a dead end for modification; CSE
-    opcode/state-machine RE owned by CSE_HECI_ORCHESTRATION_ANALYSIS.md (CHO)
-    -- pointer only.
-  - ELK/reboot trigger reachability (can an external DoIP/MDI2 tester, or the
-    uid-2000 Android guest, make the SoC emit Channel-7 RID=0xFF01?) -- open;
-    priority write-up owner HARDWARE_HYPERVISOR_ATTACK_VECTORS.md (HHA) Part 2
-    "RH850 VIP IPC Injection." The SoC-side half of this chain
-    (BootELKSendAblUserCommand over Intel HECI to CSE/ABL) is owned by
-    GORDON_PEAK_CELADON_INTELLIGENCE.md (GPC). The live-tested trigger mechanics
-    themselves (RID=0xFF01, `FUN_000641c2`@0x64208, no $27/session/dev/EEPROM
-    gate at the VIP) are owned by GBUR -- pointer only, not restated here.
-
-6.3 CALDEF SCOPE BOUNDARY
-----------------------------
-CalDef (the Android-side calibration database) does NOT affect VIP-controlled
-ADB security: `DEVICE_REGISTRATION_ENABLE_CHECK_OVERRIDE`,
-`EXPIRATION_ENFORCEMENT`, and `GIS763_PROGRAMMING_ENABLED` only affect
-Android-side registration/programming. VIP-controlled security (EEPROM flags,
-seed/MEC/SBAT) is a separate system. Full CalDef security-relevant-entries
-table: CALDEF_VIP_CALIBRATION_ANALYSIS.txt (CVC) -- pointer only.
+CalDef (Android-side calibration DB) does not affect VIP-controlled ADB security:
+DEVICE_REGISTRATION_ENABLE_CHECK_OVERRIDE, EXPIRATION_ENFORCEMENT, GIS763_PROGRAMMING_ENABLED
+affect only Android-side registration/programming (full table -> CVC).
 
 ================================================================================
-7. EEPROM BYTE-MODIFICATION TABLE (narrow exception -- kept to settle an
-   open correction local to this doc; ELA remains the canonical EEPROM-byte owner)
+7. EEPROM BYTE-MODIFICATION (narrow; ELA is canonical)
 ================================================================================
-This table is retained here (rather than pointered out whole) only because its
-0x0B40/0x0B41 row carried this doc's own unresolved internal correction
-(PLAN.md Open Conflicts item 5); see "Open Conflicts" below for the fix. ELA is
-still the authoritative source for the full EEPROM memory map and any byte not
-listed here.
+| Address | Stock | Bypass | Effect |
+|---|---|---|---|
+| 0x0440 | C3 00 C3 FF (`gm_csm_stock.bin`, `old/gm_csm_stock.bin`) | 5A FF 5A FF (Y181 ADB_enabled LTZ/HC, GM_research `Y181/ADB_enabled.bin`) | Primary ADB bypass [C] |
+| 0x0A80 | FF FF FF FF (`gm_csm_stock.bin`); F0 00 F0 FF (`old/gm_csm_debugging.bin`) | 5A FF 5A FF (LTZ, GM_research); 69 FF 69 FF (HC) | Backup ADB bypass [C] |
+| 0x0B41 | 69 00 69 | 69 01 69 | No demonstrated effect; not a debug-mode bypass [C] |
+| 0x5C0-0x5D1 | VIN ASCII | FF... | Booted normally, no reset [V] |
 
-CONFIRMED WORKING:
-| Address | Stock Value                                    | Bypass Value | Effect                      |
-|---------|-------------------------------------------------|--------------|-------------------------------|
-| 0x0440  | C3 00 C3 FF                                      | 5A FF 5A FF  | Primary ADB bypass [C]        |
-| 0x0A80  | FF FF FF FF (older/uninitialized dumps) or C3 00 C3 (Y181 stock, initialized) -- History: corrected 2026-08-25 against a Y181 stock EEPROM dump (`Y181_stock.bin`, not preserved in this repository; only `eeprom/bins/Y181_ADB_enabled_HC.bin` and `Y181_ADB_enabled_LTZ.bin` are present); GM began actively initializing the backup SBI starting with Y181, so stock value is firmware-state-dependent, not fixed [C] | 5A FF 5A FF  | Backup ADB bypass [C]         |
-| 0x0B41  | 69 00 69                                         | 69 01 69 (byte 0x0B41=0x01) | No demonstrated effect; not a debug-mode bypass [C/U] |
-
-TESTED (NO ADVERSE EFFECT):
-| Address   | Stock Value | Test Value  | Observed Effect                   |
-|-----------|-------------|-------------|-------------------------------------|
-| 0x5C0-5D1 | VIN ASCII   | FF FF FF... | Module booted normally, no reset [V]|
-
-SUSPECTED (UNTESTED):
-| Address | Stock Value | Test Value | Expected Effect     |
-|---------|-------------|------------|-----------------------|
-| 0x0020  | 69 00       | 69 FF      | Unknown toggle [U]     |
-| 0x0E87  | 00          | 01         | Reserved UI flag [U]   |
-| 0x0E88  | 00          | 01         | Reserved UI flag [U]   |
-
-Note: framing/marker bytes vary by firmware build (Y181 stock uses F0 @0x0440,
-C3 @0x0A80) -- locate each security byte by OFFSET, not by marker value.
+Frame/marker bytes differ between dumps with identical data (cause unknown); no Y181-stock dump is
+present among the read dumps. Locate by OFFSET, not marker. Values above are from
+`eeprom/bins/Y181_ADB_enabled_{LTZ,HC}.bin` and `GM_research/csm_eeprom/` dumps.
 
 ================================================================================
-OPEN CONFLICTS
+UNVERIFIED
 ================================================================================
-- CORRECTED 2026-11-18: `0x0B41=0x01` is a byte-format observation, not a
-  verified bypass or debug control. It is loaded through the Y175 Dispatcher A
-  CalGroup-`0xA3` read/validate path, while tests at `0x00`/`0x01`/`0xFF` had no
-  observed ADB, SELinux, UI, or logged effect. The prior "Debug-mode bypass"
-  label is retracted; see EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md §3.
-- NOT OWNED HERE (PLAN.md Open Conflicts item 1 -- MEC=244 semantics): whether
-  MEC=244 means "bypassed/unlocked" (this doc's retired §5.3, and
-  EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md) or "production/locked" (retired
-  DPS_SECURITY_ANALYSIS.txt, retired GM_AAOS_SECURITY_RESEARCH_COMPENDIUM,
-  retired PROJECT_MASTER_CHECKLIST.txt) is unresolved across all four docs.
-  This doc's MEC/PROTOKEY/SBAT content has moved to GSK (Section "SCOPE"
-  above); the conflict itself is tracked in GSK's and ELA's own Open Conflicts
-  sections, not re-opened here.
+- Which I2C bus connects to the M24C64 and at what address (0x50-0x57); whether a software-only
+  I2C bypass is reachable given SELinux enforcing. needs: live bus trace / i2c probe (SELinux
+  currently blocks shell i2c on all stock builds).
+- Bytes 0x0020 (69 00 -> 69 FF), 0x0E87, 0x0E88 (00 -> 01): untested [U]. needs: bench test.
+- VIP_BOOT firmware patch to force a 0xFF seed/flag read: Harman checksum algorithm unknown,
+  signed-header validation unproven; not attempted. needs: checksum RE and a bench flash.
+- MEC=244 semantics: per GM CalDef MEC is compared ==0 (locked); nonzero (incl. 244) is not
+  locked -- "244=production/locked" is contradicted by the A11_CSM_x80 capture (ADB accessible).
+  Per-unit graded value sourcing unknown (-> GSK/ELA Open conflicts).

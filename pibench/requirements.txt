@@ -13,8 +13,8 @@ pydantic>=2
 # pibench.dashboard -> the web deps above, plus multipart form parsing for calibration uploads:
 python-multipart>=0.0.9
 #
-# Future coordinator seams (installed only when that coordinator is wired on the Pi):
+# Optional; not required by the current code (install only when the matching coordinator is used):
 #   pyusb>=1.2 + libusb-package>=1.0   (ELK libusb subprocess -- see tools/bench/bench_can)
-#   pyserial>=3.5                      (UART RX-only reader, if not using a ser2net TCP client)
-#   python-can / can-isotp             (only if a sequence is moved in-process; phase-1 uses
-#                                        raw SocketCAN directly, like canbus.py / can0_radio.py)
+#   (UART RX-only reader needs no package: stdlib termios, pibench/core/coordinators/uart.py:12)
+#   python-can / can-isotp             (not used by the current code, which uses raw SocketCAN
+#                                        directly, like canbus.py / can0_radio.py)

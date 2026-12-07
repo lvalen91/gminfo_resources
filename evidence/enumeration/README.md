@@ -11,16 +11,16 @@ unprivileged shell (uid 2000, SELinux Enforcing). Each set has the same template
 | Set | Date | Firmware | Notes |
 |-----|------|----------|-------|
 | `Y181/` (root) | 2025-12-20 | Y181.3.2 (`W231E-Y181.3.2-SIHM22B-499.3`, kernel 4.19.305) | First Y181 dump |
-| `Y175/` | 2026-01-17 | Y175 (`W213E-Y175.5.2-SIHM22B-383.1`, kernel 4.19.283) | Older build |
+| `Y175/` | 2026-01-17 | Y175 (`W213E-Y175.5.2-SIHM22B-383.1`, kernel 4.19.283) | Earlier firmware build |
 | `Y181/apr2026/` | 2026-04-07 | Y181.3.2 (same) | Adds `network_scan.txt`, `ghs_attack_surface.txt`, `vulnerability_assessment.txt`, `accounts.txt` |
-| `Y181/jun2026/` | 2026-06-21 | Y181.3.2 (same) | **Newest / most authoritative.** Live runtime snapshot; see `CLAIMS_VERIFICATION.md` |
+| `Y181/jun2026/` | 2026-06-21 | Y181.3.2 (same) | Newest; live runtime snapshot; see `CLAIMS_VERIFICATION.md` |
 | `VIP_log_2B.174.4.1_10JUL24.txt` | 2024-07-10 | — | VIP MCU UART boot log |
 
-**Authoritative capture:** `Y181/jun2026/` is the newest and its
+**Latest capture:** `Y181/jun2026/` is the newest; its
 [`CLAIMS_VERIFICATION.md`](Y181/jun2026/CLAIMS_VERIFICATION.md) cross-checks repo claims against
-live evidence (GPU Mesa 21.1.5, Vulkan 1.1.0, c2.android SW decoders, listening ports). Prefer it
-over the older sets when they disagree. For corrected facts across the whole repo, see
-[`../VERIFICATION.md`](../VERIFICATION.md).
+live evidence (GPU Mesa 21.1.5, Vulkan 1.1.0, c2.android SW decoders, listening ports). Where
+capture sets disagree, the jun2026 live values are the measured ones. Repo-wide verified values:
+[`../../VERIFICATION.md`](../../VERIFICATION.md).
 
 ## Notes / caveats
 
@@ -30,8 +30,8 @@ over the older sets when they disagree. For corrected facts across the whole rep
   `plat_sepolicy.cil` (~1.8 MB) / `vendor_sepolicy.cil` (~458 KB) are byte-identical in all three,
   and ~60% of `raw/*` is byte-identical between the Dec-2025 and Jun-2026 sets. Only genuinely
   time-varying files differ (`processes`, `logcat`, `meminfo`, `open_ports`, `all_properties`, …).
-  This is ~8–10 MB of redundancy retained for self-contained snapshots; it has **not** been
-  de-duplicated (doing so would break each set's self-containment — a deliberate open choice).
+  Static-image artifacts are duplicated across the three sets (not de-duplicated) so each set is
+  self-contained.
 - **Permission-limited files** (empty/stub): `dmesg.txt`, `world_writable.txt`,
   `rollback_index.txt`, `usb_devices.txt` are empty or denied because the
   capture shell is unprivileged (uid 2000). (`partitions.txt` is captured in most sets —
@@ -46,8 +46,9 @@ over the older sets when they disagree. For corrected facts across the whole rep
 
 The captures above enumerate the **Android/software** side (ADB, props, packages) of the A11
 Radio. For completeness, the **vehicle's ECU inventory** (the modules the radio talks to over
-CAN/Ethernet) comes from GM service data (ALLDATA *SPS Control Module References* + *Data Link
-References*, 2024 Silverado 2500HD, this VIN). **No UDS/GMLAN diagnostic addresses are published
+CAN/Ethernet) comes from GM service data (ALLDATA — the separate archive `GM_research/AllData`,
+not in-repo; *SPS Control Module References* + *Data Link References*, 2024 Silverado 2500HD).
+**No UDS/GMLAN diagnostic addresses are published
 in ALLDATA** — its "Code" column is the RPO/schematic designator, not a bus address; the repo's
 `0x80` (A11) etc. come from captured DPS bus traffic, not these docs.
 
@@ -63,7 +64,7 @@ Cluster · T1 Accessory AC/DC Power · T3 Audio Amplifier · T22 Wireless Access
 **Bus assignments (sample, from *Data Link References*):** K56 gateway learns the CAN
 module-address list (loss → DTC U1977 / U3000-42); CAN1 500 kbit/s classical … **CAN6 5 Mbit/s =
 diagnostics/programming**, CAN7 = assembly-plant programming only. Ethernet is point-to-point off
-the A11/K56 switches — see [`../platform/ethernet_networking.md`](../platform/ethernet_networking.md#physical-automotive-ethernet-bus-map) §Physical
+the A11/K56 switches — see [`../../platform/ethernet_networking.md`](../../platform/ethernet_networking.md#physical-automotive-ethernet-bus-map) §Physical
 Automotive-Ethernet bus map (Bus 6 = A11↔T3 Bose amp).
 
 **Scan-tool (GDS2) data parameters worth noting** (ALLDATA *Scan Tool Information*):

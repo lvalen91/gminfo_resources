@@ -1,39 +1,42 @@
 # Display and Camera Path
 
-Scope: display signal chain, FPD-Link III link (X7), A22 Radio Control module, and camera video
-input (X9).
+Scope: display signal chain, X7 link, A22 Radio Control module, camera video input (X9).
 Related: [`connectors.md`](connectors.md), [`usb.md`](usb.md) (X8, same shell type),
 [`../module/identity_bom.md`](../module/identity_bom.md), `../../video/display_subsystem.md`.
 
-Confidence tags: **[C]** confirmed · **[I]** inferred.
+`ENUM` = `evidence/enumeration/Y181/{apr2026,jun2026}/raw/`. ALLDATA paths are relative to `GM_research/AllData/2024 Chevy Truck Silverado 2500 4WD V8-6.6L/Diagrams/Connector Views/Component Connector End Views/` (reference only); BBM = `GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`.
 
 ## 1. Signal Chain
 
 ```
 Intel A3960 GPU (HD Graphics 505)
-  → internal display pipe → HWC 2.1 (hwcomposer.broxton), triple-buffered, VSYNC 16.67 ms
-  → TI DS90UH949-Q1 FPD-Link III serializer
+  → HWC (ro.hardware.hwcomposer=broxton)
+  → FPD-Link III serializer (part: unverified)
   → X7 (board silkscreen "LVDS", GY 12-way HSAL-2)
-  → A22 Radio Control (center-stack HMI/display assembly): Chimei panel + touch, 2400×960 @ 60 Hz
-  → LT3899 backlight LED driver (role unconfirmed, see §5)
+  → A22 Radio Control: panel CMN DD134IA-01B, 2400×960 @ 60 Hz
 ```
 
-GM service diagrams label the link "LVDS / INFOTAINMENT DISPLAY SIG". It is FPD-Link III over one
-cable, not parallel LVDS. [C]
+| Element | Evidence |
+|---------|----------|
+| GPU HD Graphics 505 | [`../specs.md`](../specs.md) GPU row |
+| HWC `broxton` | `ENUM/jun2026/raw/all_properties.txt:329` |
+| X7 → A22 X2 circuits | BBM; ALLDATA `A11 Radio X7 (IOK)` |
+| Panel, mode | `ENUM/jun2026/raw/display_info.txt:26,49` |
+
+Service diagram label for the link: "LVDS / INFOTAINMENT DISPLAY SIG" (ALLDATA).
 
 ## 2. X7 Connector
 
-| Item | Value |
-|------|-------|
-| Connector | 12-way M 2.0 mm HSAL-2, GY keying, OEM 13511515 |
-| Board silkscreen | `LVDS` (grey), contacts numbered 6…1 |
-| Shell | Same shell as X8 (USB, BK); keying color is the only difference ([`connectors.md`](connectors.md) §1.6) |
-| Display power/control discretes | On the Stac64 harness ([`connectors.md`](connectors.md) §4.3) |
+| Item | Value | Evidence |
+|------|-------|----------|
+| Connector | 12-way M 2.0 mm HSAL-2, GY keying, OEM 13511515 | ALLDATA `A11 Radio X7 (IOK)` |
+| Board silkscreen | `LVDS` (grey), contacts numbered 6…1 | PCB photo |
+| Shell | Same shell type as X8 (USB, BK); keying color differs ([`connectors.md`](connectors.md) §1.6) | ALLDATA X7/X8 end views |
+| Display power/control discretes | On the harness ([`connectors.md`](connectors.md) §4.3) | BBM |
 
-## 3. A22 Radio Control — [C] link, [I] role
+## 3. A22 Radio Control — [C] link
 
-GM designates the panel assembly `A22 Radio Control`, an addressable center-stack module fed from
-A11 X7. The Body Builder Manual (BBM) gives a point-to-point match:
+Source: BBM; ALLDATA `A11 Radio X7 (IOK)`, `A22 Radio Control X1 (IOK)`, `A22 Radio Control X2 (IOK)`.
 
 | Circuit | Function | A11 X7 (IOK) pin | A22 X2 (IOK) pin |
 |---------|----------|------------------|------------------|
@@ -44,49 +47,47 @@ A11 X7. The Body Builder Manual (BBM) gives a point-to-point match:
 | 7848 | Center Stack LVDS 2 signal [+] | 5 | 4 |
 | 7849 | Center Stack LVDS 2 signal [−] | 6 | 5 |
 
-- These six circuits appear only at A11 X7 and A22 X2 in the 1028-page BBM (dedicated link).
+- These six circuits appear only at A11 X7 and A22 X2 in the 1028-page BBM.
 - A11 X7: 12-way HSAL-2 (GY), OEM 13511515. A22 X2: 6-way M HSAL-2 (BK), OEM 13522802.
-- Two pairs (LVDS and LVDS 2) carry the 2400×960 panel (dual link).
-- A22 X1 (8-way Mini-50, OEM 35068228) is power only: Battery+ p1 (1340 RD/WH), signal ground p8
-  (1051 BK/WH). Fuse F30 (SDM/AOS, 10 A).
-- Role is inferred from the LVDS input and the name "Radio Control"; the BBM contains no prose
-  stating that A22 is the touchscreen/HMI. The dedicated Center-Stack-LVDS link from the head
-  unit is strong evidence it is the remote display/HMI assembly housing the Chimei panel.
+- A22 X1 (8-way Mini-50, OEM 35068228): Battery+ p1 (1340 RD/WH), signal ground p8 (1051 BK/WH). Fuse F30 (SDM/AOS, 10 A).
 
 ## 4. Runtime-Identified Components
 
-Not read at physical teardown; from runtime enumeration (Jun-2026 Y181 capture).
-
-| Item | Value | Source |
-|------|-------|--------|
-| Panel | Chimei Innolux (CMN) DD134IA-01B, 2400×960 @ 60 Hz, ~13.4 in, density 200 | EDID; no marking read off the assembly |
-| Touch controller | Atmel maXTouch, i2c bus 7, address 0x4B | i2c enumeration |
-| GPU stack | Mesa 21.1.5, OpenGL ES 3.2, Vulkan 1.1.0 | Runtime |
+| Item | Value | Evidence |
+|------|-------|----------|
+| Panel | CMN DD134IA-01B, productId 41268, 2400×960, 60.001 fps | `ENUM/jun2026/raw/display_info.txt:26,49` |
+| Density | 200 (`ro.sf.lcd_density`) | `ENUM/jun2026/raw/all_properties.txt:412` |
+| Touch driver | `atmel_mxt_ts` loaded; `irq/145-atmel_m` thread | `ENUM/apr2026/raw/kernel_modules.txt:13`; `ENUM/apr2026/raw/processes.txt:123` |
+| `/dev/i2c-7` | `crw-rw---- system system` | `ENUM/jun2026/raw/i2c_devices.txt` |
+| Mesa | 21.1.5 (git-4bdd81676b) | `strings Y181B_cleanroom/os/vendor/lib64/dri/gallium_dri.so` |
+| OpenGL ES | 3.2 (`ro.opengles.version=196610`) | `ENUM/jun2026/raw/all_properties.txt:347` |
+| Vulkan HAL | `ro.hardware.vulkan=broxton` | `ENUM/jun2026/raw/all_properties.txt:332` |
 
 ## 5. Backlight
 
-The live backlight control path is an in-band I2C write (panel register `0x20`, faceplate
-controller at `0x12`) over the FPD-Link I2C channel through the DS90UH949-Q1 serializer link,
-write-gated by GHS (`video/display_subsystem.md`). No GHS- or native-Linux-controlled backlight
-driver was found on the SoC/I2C side. The LT3899 (dual boost LED driver) function is therefore
-unconfirmed; it may sit on the panel side of the link. The harness discretes named LCD enable /
-backlight enable / dimming ([`connectors.md`](connectors.md) §4.3) are unconfirmed as the live
-enable path.
+Backlight control path: see `video/display_subsystem.md`. Harness discretes named LCD enable / backlight enable / dimming: [`connectors.md`](connectors.md) §4.3 (function unknown).
 
 ## 6. Camera Input (X9)
 
-```
-Camera(s) → coax (OG, X9) → FPD-Link III → TI DS90UB954-Q1 deserializer hub → CSI-2 → A3960 ISP
-```
-
-- Camera video is FPD-Link III, not analog composite. [C]
-- GHS drives the backup/surround overlay directly, so the camera works during an Android reboot.
-- DS90UB954-Q1 identification is teardown-asserted [I]; the lid marking is not legible in the
-  photo set.
-- Options: UV2 (360° mono HD vision), UVN (cargo-bed camera), TRG (trailer inside-rear view).
+X9: 1-way F coax (OG), OEM 33340320, Video Processing Module coax video (ALLDATA `A11 Radio X9`; [`connectors.md`](connectors.md) §1).
 
 ## 7. Sources
 
-- ALLDATA IOK connector views (A11 X7, X9); GM Electrical Body Builder Manual (A22 X1/X2).
+- ALLDATA IOK connector views (A11 X7, X9; A22 X1, X2); BBM.
 - PCB photo: X7 silkscreen `LVDS`.
-- `video/display_subsystem.md`; `hardware/specs.md`.
+- `evidence/enumeration/Y181/{apr2026,jun2026}/raw/`; `video/display_subsystem.md`; `hardware/specs.md`.
+
+## Unverified
+
+- Serializer is TI DS90UH949-Q1 — needs: legible board marking photo or firmware string (0 hits for ds90u/uh949/fpd-link in Y181B vendor/system).
+- HWC 2.1, triple-buffered, VSYNC 16.67 ms — needs: dumpsys SurfaceFlinger.
+- Link is FPD-Link III over one cable, not parallel LVDS; two pairs (LVDS, LVDS 2) carry the panel as dual link — needs: serializer identification and link configuration from firmware/log.
+- A22 is the remote touchscreen/HMI assembly housing the panel (BBM has no prose stating this) — needs: A22 inspection or service description.
+- Panel diagonal ~13.4 in — needs: panel datasheet citation or measurement.
+- Touch controller at i2c bus 7, address 0x4B — needs: sysfs device path or dmesg showing `7-004b`.
+- Vulkan 1.1.0 — needs: dumpsys/vulkaninfo or `ro.vulkan` property capture.
+- LT3899 dual boost LED driver is the backlight driver, panel-side — needs: board/panel inspection.
+- Live backlight path is an in-band I2C write (panel register `0x20`, faceplate controller `0x12`) over the FPD-Link I2C, write-gated by GHS; no SoC-side backlight driver — needs: capture/firmware offset cited in `video/display_subsystem.md`.
+- Camera path coax → FPD-Link III → TI DS90UB954-Q1 → CSI-2 → A3960 ISP; video is not analog composite — needs: board marking or firmware string (0 hits in Y181B vendor/system/GHS isys strings).
+- GHS drives the backup/surround overlay so the camera works during an Android reboot — needs: runtime observation log or GHS binary analysis.
+- Camera options UV2 (360° mono HD vision), UVN (cargo-bed camera), TRG (trailer inside-rear view) — needs: RPO list citation.

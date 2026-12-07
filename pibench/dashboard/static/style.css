@@ -67,3 +67,23 @@ table.tbl { border-collapse: collapse; width: 100%; margin-top: 6px; font-size: 
 table.tbl th, table.tbl td { border: 1px solid var(--line); padding: 2px 5px; text-align: left; }
 table.tbl th { background: var(--soft); }
 a { color: var(--fg); }
+
+/* calibration write: confirmation panel + live run (grayscale; --ok only for an accepted slot) */
+.cal-confirm, .cal-run { border: 2px solid var(--fg); padding: 8px; margin: 8px 0 0; }
+.cal-confirm h3 { font-size: 12px; margin: 0 0 6px; text-transform: uppercase; }
+.cal-confirm ul { margin: 4px 0; padding-left: 18px; }
+.cal-confirm .warn, .cal-verdict .warn { border: 2px solid var(--fg); padding: 4px 6px; margin: 6px 0;
+  font-weight: bold; background: repeating-linear-gradient(45deg, #fff 0 6px, #eee 6px 12px); }
+.cal-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.cal-phase { font-weight: bold; text-transform: uppercase; }
+.bar { position: relative; height: 18px; border: 1px solid var(--fg); background: var(--soft); margin: 6px 0; }
+.bar > div { height: 100%; width: 0; background: #555; transition: width .3s; }
+.bar > span { position: absolute; inset: 0; text-align: center; font-size: 11px; line-height: 16px;
+  color: #fff; mix-blend-mode: difference; font-family: ui-monospace, Menlo, monospace; }
+.cal-run.active .bar > div { background: repeating-linear-gradient(45deg, #444 0 8px, #666 8px 16px); }
+td.st-ok { font-weight: bold; } td.st-ok::before { content: "\2713 "; color: var(--ok); }
+td.st-failed { font-weight: bold; text-decoration: underline; } td.st-failed::before { content: "\2717 "; }
+td.st-writing { font-style: italic; }
+td.st-pending { color: var(--mid); }
+.cal-verdict { margin-top: 6px; white-space: pre-wrap; }
+.cal-verdict p { margin: 4px 0; }

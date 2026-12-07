@@ -1,5 +1,5 @@
-"""Offline checks: bundled data, shared backend, web routes and (where Tk works) the
-desktop UI. Uses only files inside the toolkit."""
+"""Offline checks: bundled data, shared backend, web routes and (where the AppKit/PyObjC
+desktop UI is available) the desktop UI. Uses only files inside the toolkit."""
 from __future__ import annotations
 
 import base64

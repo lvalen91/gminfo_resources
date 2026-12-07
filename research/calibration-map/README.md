@@ -1,9 +1,9 @@
 # Calibration effect map
 
-For the **Y181B AAOS reader audit** of the Y175B bench database, see [CalDef analysis, section 3.3](../eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt). The counts and predictor below describe the earlier Y175 image.
+For the **Y181B AAOS reader audit** of the Y175B bench database, see [CalDef analysis, section 2.2](../eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt). The counts and predictor below describe the Y175 image.
 
 Links every row of the gminfo37 calibration database to what the **Y175** Android image does with it, as far as files
-on disk can show. Written 2026-11-28. The passes share one status ladder:
+on disk can show. The passes share one status ladder:
 
 - **First slice** (100 settings: projection, Wi-Fi, Bluetooth, home screen): hand-traced rules, offline predictor.
 - **Wide pass** (all 2573 image rows plus one bench-only row): automated classification of every name, with hand-traced
@@ -45,6 +45,11 @@ on disk can show. Written 2026-11-28. The passes share one status ladder:
 | name only | 853 | 43 | 538 | 350 |
 | not found outside bulk lists | 1340 | 29 | 249 | 90 |
 | Total | 2574 | 100 | 982 | 505 |
+
+Total 2574 = 2573 image-database rows (`CalSets.db`, direct count) + 1 bench-only row present only in the live database.
+`OverRiden` in the live database (`database/CalSets.db` in `GM_research/aaos/gm_aaos/2024_Silverado_ICE/emmc_dump/Y175_bench/EMMC/Y175B_partitions/calibration.img`) holds the owning slot: 982 nonzero (0=1592, 4=404, 5=194, 15=114, 9=48, 11=41, 6=34, 7=34, 8=30, 10=23, 2=21, 12=20, 13=19); `map.json` `settings[*].bench_slot` equals it for 2574/2574 names. Image databases (Y181B `vendor/calibrations/CalSets.db`, emu `hy/cald/gmv/CalSets.db`) have `OverRiden` = 0 on all 2573 rows.
+Override-XML entries across slots total 983 (982 present in the live database, one override ID absent — see Value
+layers). The 14 applied override payloads on the bench decompress byte-for-byte to the pinned stock LTZ containers.
 
 Of the 170 "read" rows, 165 have a typed getter call in decompiled Java and 5 rest only on the native read-set check
 (`animengine`, `vehiclepanel`).
@@ -526,7 +531,7 @@ has been checked too.
 | `S/i` | `DataPoolDataHandler.kt` | The observable store (view model) |
 | `V/*` | `*BindingImpl.java` | Data-binding classes, one per layout |
 
-Callbacks read for this pass: `Q/C0162h` (cases 2, 3, 4), `Q/C0166l` (case 4), `Q/C0169o` (case 0), `Q/H` (case 3),
+Callbacks read: `Q/C0162h` (cases 2, 3, 4), `Q/C0166l` (case 4), `Q/C0169o` (case 0), `Q/H` (case 3),
 `Q/J` (case 2), `Q/z` (case 2), `Q/w` (case 2). The other `ExtensionFunctions.kt` classes were only checked for which
 use cases they import (none of the calibration-dependent ones beyond those listed) and are not otherwise resolved.
 GMConnections uses the same layout: `V/j` (`SDKManager.kt`), `V/b`, `V/e`, `V/g` (Bluetooth, hotspot, Wi-Fi network
@@ -889,8 +894,8 @@ and the `DEBUG = true` in `GMHttpsConnector` are all hard-coded, not calibration
 ### The seven `RemoteServerSettings` / slot-05 server strings
 
 Stock override slot 5 (part `87846416`) ships six host strings; the image `REMOTESERVERSETTINGS` group holds six
-`*_SERVER_NAME` strings. Naming every one (the "seven" of an earlier note is these six plus `BACKOFFICE_SERVER_NAME`,
-which shares the slot-5 part but belongs to `SFS1_PERSONALIZATIONFRD`, not `REMOTESERVERSETTINGS`):
+`*_SERVER_NAME` strings. Naming every one (a seventh string, `BACKOFFICE_SERVER_NAME`,
+shares the slot-5 part but belongs to `SFS1_PERSONALIZATIONFRD`, not `REMOTESERVERSETTINGS`):
 
 1. `ACCOUNT_AUTHENTICATOR_SERVER_NAME` — `vehicle.api.gm.com` — **read** (GMAuthTokenService auth URL; GMTrailer BO host).
 2. `APP_SHOP_SERVER_NAME` — `sit-gm.cs21.force.com` (live `gm.secure.force.com`) — **read** (GMSubscriptionManager, by GUID).
@@ -957,84 +962,19 @@ settle: when both the telematics Ethernet link and Wi-Fi are up, a binder that l
 path — may bind to the telematics link instead of Wi-Fi. Forcing Wi-Fi to be the only, or the default, INTERNET network
 (telematics data inactive) is the reliable way to keep these connections on the observable path.
 
-### Bottom line for the redirect
+### Destination couplings
 
-Every confirmed-live destination reached by code that is present on the image is behind the GM-root-pinned TLS stack, so
-a bare calibration redirect to a home-lab IP **would be rejected at the TLS handshake**, not silently captured. Making a
-redirect observe real traffic requires, in addition to the address change, installing an owner CA into the GM trust store
-(`/etc/security/gmcerts` or the `gmcerts-added` keychain overlay, root required); the client's disabled hostname check then
-accepts that cert for any redirected host. The no-reader destinations (`SECURITY_EVENT_LOGGING_SERVER_NAME`,
-`SPEECH_REC_*`, `APP_SHOP_*_HOST_PORT`, `OVER_THE_AIR_REFLASH_*`) can be changed with no effect on the Android image.
-Note two couplings before redirecting: `ACCOUNT_AUTHENTICATOR_SERVER_NAME` is the host for **both** the OnStar
-auth-token service and the trailering back-office, and `SECURITY_EVENT_LOGGING_SERVER_HOST_PORT` — despite its name — is
-the trailering back-office **port**, so changing either moves more than one client.
-
-## What this method can and can't do, for next time
-
-Independent of this vehicle. "Static" means firmware images, decompiled code, the calibration database and saved logs,
-with nothing run.
-
-**Reliable**
-
-- Inventory: every row, its group, type, range, default and deployed value, and which override part supplies it.
-- Finding Java readers. Typed getters with a constant key are easy to locate, including through thin wrappers once
-  each wrapper is opened and checked. Sampling 22 of 862 read sites here found no false hit.
-- Tracing an effect when the read and the decision sit in one method (a boolean gating a branch, a switch on an
-  enumeration). One launcher-icon switch file accounts for most of the 94 traced home-screen rows.
-- Proving absence of a mechanism on the image: for example that no code is stored only as `.vdex` (none of the 183
-  packages without `classes.dex` here has a `.vdex` or `.odex`) and that no configuration file carries a row GUID.
-- Showing which native binaries are involved, from strings, pointer tables and imported symbols.
-
-**Reachable with more work, not automatically**
-
-- Native read sites. Strings and imports show involvement; pairing a name with a call needs decompilation of each
-  binary (helpers take the key in a register; Android packed relocations hide GOT targets from `objdump`). The
-  set-level check used here works only when every call loads a distinct imported symbol directly.
-- Effects of anything read into a field or object and used elsewhere. Each needs a manual data-flow trace; budget per
-  setting, not per app.
-- Obfuscated apps. Class and method names are gone, string keys survive, so reads are found but tracing costs more.
-
-**Structurally out of reach**
-
-- Controllers outside Android: the hypervisor side, the vehicle-interface processor, amplifier and tuner firmware.
-  Rows that exist only in the PAL table or in the channel writer are consumed there.
-- Keys built at run time: alias maps, loops over tables, keys passed across a process boundary, by-group or by-index
-  reads. The name appears as data, the read does not.
-- State under `/data` (encrypted at rest): cached calibration copies, user settings that mask a calibration,
-  server-pushed configuration, feature flags.
-- Whether a read value matters: defaults that equal the calibration, code paths not taken in this vehicle
-  configuration, a second component that overrides the first.
-- Values without semantics: equaliser coefficients, register tables, tuning blobs. Locating the reader does not
-  yield a behaviour statement.
-- Anything timing- or sequence-dependent (read once at boot versus on change; reboot or cold cycle needed).
-
-**Traps met here**
-
-- Searching by name only. The by-GUID API and the per-name exported symbols both hide readers from a name search.
-- Catalog packages. Any package embedding the generated constants matches every name.
-- Decompiler constant substitution. In a package that bundles the constant class, jadx prints any equal plain string
-  as `CalId.<name>` (the UI string "Search" became `CalId.Search`). A `CalId` reference without a calibration getter
-  nearby is not evidence.
-- Generic names (`Search`, `Help`, `STREAM_MUSIC`) match unrelated code and binaries; they need a calibration link
-  before they count.
-- Same-shaped getters. `getBoolean(key, default)` is also SharedPreferences and Bundle; resolve the receiver type.
-- Wrappers that read a calibration for some keys and an app preference for others (`RSIApplication.T`).
-- Duplicate logic. The framework and an app can each carry a copy of the same gate with different terms.
-- Logs rarely print calibration names. Saved logs here named 18 of 2573, ten of them generic stream names; they print
-  derived values under the component's own wording, so a log check has to be designed per rule from the code.
-
-**Expected yield.** On this image: 6% of rows traced to an effect, 13% with a located read (cumulative), 15% named in
-app code, 48% tied to some component, 52% with no consumer on the Android side. The traced share grows only by manual
-work and clusters where one file gates many rows. Treat "name only" and "not found" as unknown, never as no effect,
-and plan a bench observation for any row that matters.
+`ACCOUNT_AUTHENTICATOR_SERVER_NAME` is the host for both GMAuthTokenService and the GMTrailer back-office;
+`SECURITY_EVENT_LOGGING_SERVER_HOST_PORT` is the GMTrailer back-office port (`TrailerCalibrationManager:72`). No reader
+on the image for `SECURITY_EVENT_LOGGING_SERVER_NAME`, `SPEECH_REC_*`, `APP_SHOP_*_HOST_PORT`,
+`OVER_THE_AIR_REFLASH_*` (table above).
 
 ## Limits
 
 - `predict.py` assumes every runtime state allows the feature unless `--state` says otherwise. "No difference" means
   no **traced** rule changed.
 - Rules describe the named code path only. Other components can override or duplicate them.
-- Read sites come from pattern matching on jadx 1.5.7 output, not data-flow analysis. Receiver type was resolved for
-  698 of 706 direct reads; the other 8 sit in files that use calibrations.
+- Read sites come from pattern matching on jadx 1.5.7 output, not data-flow analysis.
 - Native evidence comes from `nm`, `objdump` and string scans of x86-64 binaries. One native function was
   disassembled (`Positioning::updateActiveVariants` in `libnavsens_gm.so`, rule `gnss.source_select`); nothing else
   native was decompiled, and build_map.py checks Java anchors only.
@@ -1042,7 +982,7 @@ and plan a bench observation for any row that matters.
 - The scan covers the Y175 image. Y181 values match for shared IDs; Y181 code was not re-scanned.
 - Rule anchors check that text exists, not that the logic is unchanged. Re-read the code for another build.
 - The Settings pass also read apktool output (layouts, `res/raw/eventmap.json`, smali) of GMSettings, GMConnections and
-  CarSettings and `aapt2` manifest dumps of all 318 packages. Rule anchors cover the Java side only; layout and manifest
+  CarSettings and `aapt2` manifest dumps of all packages. Rule anchors cover the Java side only; layout and manifest
   facts are stated in rule notes and in [Settings](#settings).
 - Rebuild inputs (merged values, site lists, jadx trees) are derived from firmware and the bench dump and are not
   stored here.
@@ -1073,3 +1013,9 @@ python3 ../../tools/calibration_toolkit/build_known_effects.py ../..
 `scope.json`, `values.json` and `reads.json` are the first-slice inputs (name list, merged image/override/bench
 values, first-slice read sites). A new wrapper, table or enum catalog goes into `rules.py` with an anchor only after
 its body has been read.
+
+## Unverified
+
+- Receiver type resolved for 698 of 706 direct Java reads; `aapt2` manifest dumps cover 318 packages; 183 packages
+  have no `classes.dex` and none has a `.vdex`/`.odex`; a 22-of-862 read-site sample found no false hit — needs: stored
+  jadx/apktool trees or `sites.json`/`packages.json` outputs to recount (not stored, see Limits).

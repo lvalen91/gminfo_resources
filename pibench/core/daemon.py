@@ -25,6 +25,7 @@ import socket as _socket
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 from . import profile as prof
@@ -46,6 +47,9 @@ from .coordinators import build_coordinators
 DEFAULT_SOCKET = "/run/pibench/core.sock"
 DEFAULT_STATE_DIR = "/var/lib/pibench"
 WATCHDOG_INTERVAL = 8.0
+# cal.write prepare=true: bounded wait for radio_responding after a plain energize. Not a
+# measured boot time -- an upper bound so a radio that never answers refuses at the normal gate.
+PREPARE_RADIO_WAIT_S = 30.0
 
 
 def resolve_socket(args: argparse.Namespace) -> str:
@@ -87,6 +91,36 @@ def resolve_state_dir(args: argparse.Namespace) -> str:
     return DEFAULT_STATE_DIR
 
 
+def _busy_refusal(daemon) -> dict | None:
+    """The in-flight guard shared by every destructive calibration-family op (cal.write,
+    cal.erase, factory.reset, ecu.reset): refuse a second one instead of letting it queue
+    behind the bus lease (the lease waits with no timeout) and run right after the first.
+    The check and the caller's lock assignment have no await between them, so on the single
+    event loop they are atomic."""
+    held = getattr(daemon, "_destructive_lock", None)
+    if not held:
+        return None
+    return {"ok": False, "busy": True, "destructive": True,
+            "error": f"another destructive calibration op ({held}) is already running; "
+                     "refused rather than queued behind the bus lease. Nothing was sent."}
+
+def _token_mismatch(preview: dict, prepared: list) -> dict:
+    return {"ok": False, "requires": "confirm", "destructive": True, "prepared": prepared,
+            "error": "the given token does not match cal.preview's digest for this exact "
+                     "package/container/slots (it may be stale, or the file changed since it "
+                     "was previewed); re-run cal.preview and pass its digest, or pass "
+                     "confirm=true. Nothing was sent.",
+            "preview": preview}
+
+def _package_refusal(preview: dict, prepared: list) -> dict:
+    return {"ok": False, "requires": "package", "destructive": True, "prepared": prepared,
+            "error": "cal.write needs a package_dir (or a single file=) of CSM calibration "
+                     "container(s) that load cleanly: "
+                     + (preview.get("error") or "no loadable container")
+                     + ". Nothing was sent.",
+            "preview": preview}
+
+
 def _truthy(v, default: bool = False) -> bool:
     if v is None:
         return default
@@ -126,6 +160,7 @@ class Daemon:
         self._restore_task: asyncio.Task | None = None
         self.ipc: IpcServer | None = None
         self.coordinators: dict = {}
+        self._destructive_lock: str | None = None   # which destructive cal op (if any) is running
         self._stop = asyncio.Event()
         self._watchdog_task: asyncio.Task | None = None
 
@@ -424,7 +459,15 @@ class Daemon:
                     "error": "the bench is energized but the radio is not answering on can0 (no "
                              "recent frames); the extended session would time out. Nothing was sent. "
                              "Check the radio is powered/awake, then retry."}
-        r = await self.coordinators["cal"].reset(req.get("iface") or self.args.iface)
+        # 4) refuse (not queue) while another destructive cal/factory op holds the bus.
+        busy = _busy_refusal(self)
+        if busy is not None:
+            return busy
+        self._destructive_lock = "ecu.reset"
+        try:
+            r = await self.coordinators["cal"].reset(req.get("iface") or self.args.iface)
+        finally:
+            self._destructive_lock = None
         if r.get("ok"):
             # A deliberate VIP reboot that leaves normal energized operation: withhold the keepalive
             # (deenergize stops keepalive/power-repeat/door and clears state) so the SoC stays down
@@ -505,59 +548,167 @@ class Daemon:
         but no genuine write has been observed through it -- so it is deliberately NOT
         auto-recovered (`recovery: None`, and the note says so) rather than power-cycled on an
         assumption. A failed write is left untouched. The recovery outcome is reported in
-        `recovery` and never changes the write's own `ok`."""
+        `recovery` and never changes the write's own `ok`.
+
+        `prepare=true` (opt-in): if the bench is not already energized, energize it (plain
+        lifecycle.energize(wake=True) -- no force_wake, no plug-cycle escalation, ever) and, once
+        energized, wait up to PREPARE_RADIO_WAIT_S for radio_responding before falling through to
+        the (unchanged) energized/radio-responding gate below. If that gate still fails afterward,
+        cal.write REFUSES exactly as it always has -- prepare only automates the two non-destructive
+        steps a caller would otherwise run by hand (`energize`, then wait); it never weakens or
+        skips the gate. It never stops T1 captures, AVB listen or power.repeat: none of those
+        touch can0 (T1/AVB are Ethernet) and power.repeat already pauses while the write holds the
+        bus lease. Without prepare=true the gate order is exactly as before: confirm -> energized
+        -> radio-responding -> package.
+
+        `token` (in place of confirm=true): must equal the `digest` cal.preview reports for this
+        exact package/container/slots -- a confirm bound to what was previewed, not a free pass.
+        On the token or prepare path the package is classified (non-destructive, no bus) BEFORE
+        anything wakes, so a mismatched token or an unloadable package refuses without energizing.
+        The package is classified again right before the write; on the token path its digest must
+        still match (a file swapped during the prepare wait is caught there too).
+
+        Owns the `cal_write` state key for the whole call: phase (preparing / energizing /
+        waiting-radio / writing / recovering / done / failed / refused) plus run_id, started_at,
+        finished_at, ok, error, recovery. Per-slot progress during `writing` comes from the
+        coordinator's on_progress callback, merged in verbatim. `done` is reported only AFTER the
+        recovery step (if any) has returned. Refuses with `busy: true` -- and leaves the running
+        op's state untouched -- if another destructive cal/factory/ecu op is already running (a
+        second cal.write is refused, not queued behind the bus lease)."""
         package_dir = str(req.get("package_dir") or "") or None
         container = _cal_container(req)
         slots = _slots(req)
+        confirm_direct = _truthy(req.get("confirm"))
+        token = str(req.get("token") or "").strip()
+        token_path = bool(token) and not confirm_direct
+        prepare = _truthy(req.get("prepare"))
         # 1) explicit confirm token: it is a persistent flash write, so never on an implicit request.
-        if not (_truthy(req.get("confirm")) or str(req.get("token") or "").strip()):
+        if not confirm_direct and not token:
             return {"ok": False, "requires": "confirm", "destructive": True,
                     "error": "cal.write persistently overwrites a calibration slot on the real ECU; "
-                             "pass confirm=true (or a token) to proceed. Nothing was sent."}
-        # 2) energized: the keepalive must be holding the SoC awake for the programming session.
-        if not (self.lifecycle and self.lifecycle.energized):
-            return {"ok": False, "requires": "energized", "destructive": True,
-                    "error": "cal.write needs the bench energized (keepalive running so the radio "
-                             "answers the programming session); run `energize` first. Nothing was "
-                             "sent."}
-        # 3) radio actually answering: energized does NOT guarantee the radio is up -- a no-ACK bus
-        #    keeps the keepalive "running" while nothing replies, and UDS would just time out.
-        if not self.manager.radio_responding():
-            return {"ok": False, "requires": "radio-responding", "destructive": True,
-                    "error": "the bench is energized but the radio is not answering on can0 (no "
-                             "recent frames); the programming session would time out. Nothing was "
-                             "sent. Check the radio is powered/awake, then retry."}
-        # 4) a package_dir (or single `file`) that exists and loads (its bytes also decide genuine
-        #    vs modified). Containers are routed by their header slot, so filenames are irrelevant.
-        preview = await self.coordinators["cal"].preview(package_dir, slots=slots,
-                                                         container=container)
-        if not preview.get("ok"):
-            return {"ok": False, "requires": "package", "destructive": True,
-                    "error": "cal.write needs a package_dir (or a single file=) of CSM calibration "
-                             "container(s) that load cleanly: "
-                             + (preview.get("error") or "no loadable container")
-                             + ". Nothing was sent.",
-                    "preview": preview}
-        r = await self.coordinators["cal"].write(package_dir, slots=slots, container=container)
-        # Surface the resolved write path + slots prominently, and make a MODIFIED (0x613/0x614
-        # XCP write) write explicit in the reply (the preview/path must be visible; one confirm token suffices).
-        r["requested_slots"] = slots
-        r["preview"] = {k: preview.get(k) for k in ("genuine", "write_path", "slots",
-                                                    "modified_slots", "note")}
-        if r.get("ok") and preview.get("genuine") is False:
-            # ok + MODIFIED path: the VIP's own apply-reset follows (vip_ipc_ghs 2.5).
-            r["recovery"] = await self._vip_reset_recovery("cal.write (modified)")
-            r["recovery_note"] = ("modified write applied; the VIP's own apply-reset follows "
-                                  "(vip_ipc_ghs 2.5), so VIP-reset recovery ran: "
-                                  + _recovery_summary(r["recovery"]))
-        elif r.get("ok"):
-            r["recovery"] = None
-            r["recovery_note"] = ("genuine/stock write: no auto-recovery ran (a VIP apply-reset "
-                                  "after a genuine write is not bench-captured either way). If "
-                                  "the radio restarts, run `deenergize`, wait a few seconds, "
-                                  "`energize force=true wait=true`, `power.repeat.start mode=run`, "
-                                  "then check `power.repeat.status` for sends_ok advancing.")
-        return r
+                             "pass confirm=true (or a token matching cal.preview's digest) to "
+                             "proceed. Nothing was sent."}
+        busy = _busy_refusal(self)
+        if busy is not None:
+            return busy
+        run_id = uuid.uuid4().hex[:12]
+        self._destructive_lock = f"cal.write:{run_id}"
+        self.state.set("cal_write", {
+            "run_id": run_id, "phase": "preparing", "ok": None, "started_at": time.time(),
+            "finished_at": None, "prepare": prepare, "prepared": [], "total": 0, "done": 0,
+            "current": None, "slots": {}, "slot_errors": {}, "files": {}, "write_path": None,
+            "genuine": None, "modified_slots": [], "error": None, "recovery": None,
+            "recovery_note": None})
+
+        def refuse(out: dict) -> dict:
+            self.state.update("cal_write", phase="refused", ok=False, finished_at=time.time(),
+                              error=out.get("error"), requires=out.get("requires"))
+            return out
+
+        cal = self.coordinators["cal"]
+        try:
+            prepared: list[dict] = []
+            # 1b) token / prepare path: classify the package (no bus, no lease) BEFORE anything
+            #     wakes, so a stale token or an unloadable package never energizes the bench.
+            if token_path or prepare:
+                early = await cal.preview(package_dir, slots=slots, container=container)
+                if token_path and (not early.get("ok") or token != (early.get("digest") or "")):
+                    return refuse(_token_mismatch(early, prepared))
+                if not early.get("ok"):
+                    return refuse(_package_refusal(early, prepared))
+            if prepare:
+                if not (self.lifecycle and self.lifecycle.energized):
+                    self.state.update("cal_write", phase="energizing")
+                    er = await self.lifecycle.energize(wake=True)
+                    prepared.append({"step": "energize", "ok": bool(er.get("ok")),
+                                     "already": er.get("already"), "via": er.get("via"),
+                                     "error": er.get("error")})
+                    self.state.update("cal_write", prepared=list(prepared))
+                if (self.lifecycle and self.lifecycle.energized
+                        and not self.manager.radio_responding()):
+                    self.state.update("cal_write", phase="waiting-radio")
+                    deadline = time.monotonic() + PREPARE_RADIO_WAIT_S
+                    while (time.monotonic() < deadline
+                           and not self.manager.radio_responding()):
+                        await asyncio.sleep(0.5)
+                    prepared.append({"step": "wait_radio_responding",
+                                     "ok": self.manager.radio_responding(),
+                                     "waited_max_s": PREPARE_RADIO_WAIT_S})
+                    self.state.update("cal_write", prepared=list(prepared))
+            # 2) energized: the keepalive must be holding the SoC awake for the programming session.
+            #    (unchanged gate -- prepare=true above only tries to satisfy it first; it never
+            #    bypasses this check, and a failed prepare still refuses here exactly as before.)
+            if not (self.lifecycle and self.lifecycle.energized):
+                return refuse({"ok": False, "requires": "energized", "destructive": True,
+                               "prepared": prepared,
+                               "error": "cal.write needs the bench energized (keepalive running "
+                                        "so the radio answers the programming session); run "
+                                        "`energize` first (or pass prepare=true). Nothing was "
+                                        "sent."})
+            # 3) radio actually answering: energized does NOT guarantee the radio is up -- a no-ACK
+            #    bus keeps the keepalive "running" while nothing replies, and UDS would just time out.
+            if not self.manager.radio_responding():
+                return refuse({"ok": False, "requires": "radio-responding", "destructive": True,
+                               "prepared": prepared,
+                               "error": "the bench is energized but the radio is not answering on "
+                                        "can0 (no recent frames); the programming session would "
+                                        "time out. Nothing was sent. Check the radio is "
+                                        "powered/awake, then retry."})
+            # 4) a package_dir (or single `file`) that exists and loads (its bytes also decide
+            #    genuine vs modified). Containers are routed by their header slot, so filenames are
+            #    irrelevant. Re-classified here (after any prepare wait) right before the write.
+            preview = await cal.preview(package_dir, slots=slots, container=container)
+            if token_path and (not preview.get("ok") or token != (preview.get("digest") or "")):
+                return refuse(_token_mismatch(preview, prepared))
+            if not preview.get("ok"):
+                return refuse(_package_refusal(preview, prepared))
+            files = {m["slot"]: m.get("file") for m in (preview.get("members") or [])
+                     if m.get("present")}
+            pslots = list(preview.get("slots") or [])
+            self.state.update("cal_write", phase="writing", files=files,
+                              write_path=preview.get("write_path"),
+                              genuine=preview.get("genuine"),
+                              modified_slots=preview.get("modified_slots") or [],
+                              total=len(pslots), slots={s: "pending" for s in pslots})
+
+            def _on_progress(p: dict) -> None:
+                self.state.update("cal_write", **p)
+
+            r = await cal.write(package_dir, slots=slots, container=container,
+                                on_progress=_on_progress)
+            # Surface the resolved write path + slots prominently, and make a MODIFIED (0x613/0x614
+            # XCP write) write explicit in the reply (the preview/path must be visible).
+            r["requested_slots"] = slots
+            r["run_id"] = run_id
+            r["prepared"] = prepared
+            r["preview"] = {k: preview.get(k) for k in ("genuine", "write_path", "slots",
+                                                        "modified_slots", "note", "digest")}
+            if r.get("ok") and preview.get("genuine") is False:
+                # ok + MODIFIED path: the VIP's own apply-reset follows (vip_ipc_ghs 2.5).
+                self.state.update("cal_write", phase="recovering")
+                r["recovery"] = await self._vip_reset_recovery("cal.write (modified)")
+                r["recovery_note"] = ("modified write applied; the VIP's own apply-reset follows "
+                                      "(vip_ipc_ghs 2.5), so VIP-reset recovery ran: "
+                                      + _recovery_summary(r["recovery"]))
+            elif r.get("ok"):
+                r["recovery"] = None
+                r["recovery_note"] = ("genuine/stock write: no auto-recovery ran (a VIP apply-reset "
+                                      "after a genuine write is not bench-captured either way). If "
+                                      "the radio restarts, run `deenergize`, wait a few seconds, "
+                                      "`energize force=true wait=true`, `power.repeat.start "
+                                      "mode=run`, then check `power.repeat.status` for sends_ok "
+                                      "advancing.")
+            self.state.update("cal_write", phase="done" if r.get("ok") else "failed",
+                              ok=bool(r.get("ok")), finished_at=time.time(),
+                              error=None if r.get("ok") else r.get("error"),
+                              recovery=r.get("recovery"), recovery_note=r.get("recovery_note"))
+            return r
+        except BaseException as e:   # incl. cancellation: never leave the UI stuck in "writing"
+            self.state.update("cal_write", phase="failed", ok=False, finished_at=time.time(),
+                              error=f"{type(e).__name__}: {e}")
+            raise
+        finally:
+            self._destructive_lock = None
 
     async def _cal_erase(self, req: dict) -> dict:
         """DESTRUCTIVE calibration clear (RID 0249 clearAllOverrides). Gated here exactly like
@@ -585,7 +736,15 @@ class Daemon:
                     "error": "the bench is energized but the radio is not answering on can0 (no "
                              "recent frames); the session would time out. Nothing was sent. Check "
                              "the radio is powered/awake, then retry."}
-        return await self.coordinators["cal"].erase(req.get("iface") or self.args.iface)
+        # 4) refuse (not queue) a second destructive cal/factory op already in flight.
+        busy = _busy_refusal(self)
+        if busy is not None:
+            return busy
+        self._destructive_lock = "cal.erase"
+        try:
+            return await self.coordinators["cal"].erase(req.get("iface") or self.args.iface)
+        finally:
+            self._destructive_lock = None
 
     async def _factory_reset(self, req: dict) -> dict:
         """DESTRUCTIVE + IRREVERSIBLE full AAOS user-data wipe (RID 0x0247). Gated here, in order,
@@ -618,15 +777,23 @@ class Daemon:
                     "error": "the bench is energized but the radio is not answering on can0 (no "
                              "recent frames); the session would time out. Nothing was sent. Check "
                              "the radio is powered/awake, then retry."}
-        r = await self.coordinators["cal"].factory_reset(req.get("iface") or self.args.iface)
-        # Auto-recovery ONLY after a genuinely successful wipe (71 01 02 47) and the lease released.
-        # A refused/failed attempt returns ok=False and is left untouched.
-        if r.get("ok"):
-            r["recovery"] = await self._vip_reset_recovery("factory.reset")
-            r["note"] = ("RID 0x0247 accepted (71 01 02 47); the VIP drives its own apply-reset/"
-                         "reboot (vip_ipc_ghs 2.5), so VIP-reset recovery ran: "
-                         + _recovery_summary(r["recovery"]))
-        return r
+        # 4) refuse (not queue) a second destructive cal/factory op already in flight.
+        busy = _busy_refusal(self)
+        if busy is not None:
+            return busy
+        self._destructive_lock = "factory.reset"
+        try:
+            r = await self.coordinators["cal"].factory_reset(req.get("iface") or self.args.iface)
+            # Auto-recovery ONLY after a genuinely successful wipe (71 01 02 47) and lease released.
+            # A refused/failed attempt returns ok=False and is left untouched.
+            if r.get("ok"):
+                r["recovery"] = await self._vip_reset_recovery("factory.reset")
+                r["note"] = ("RID 0x0247 accepted (71 01 02 47); the VIP drives its own apply-reset/"
+                             "reboot (vip_ipc_ghs 2.5), so VIP-reset recovery ran: "
+                             + _recovery_summary(r["recovery"]))
+            return r
+        finally:
+            self._destructive_lock = None
 
     async def _vip_reset_recovery(self, trigger: str) -> dict:
         """The ONE recovery every VIP-reset-triggering op uses (cal.write on the modified path,

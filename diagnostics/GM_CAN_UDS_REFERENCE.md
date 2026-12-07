@@ -1,7 +1,7 @@
 # GM CAN / UDS Reference
 
 > **Sources:**
-> - DBC files (`gm_global_a_powertrain/chassis/lowspeed.dbc`) — from [comma.ai/opendbc](https://github.com/commaai/opendbc) (MIT License); byte-identical to repo master as of 2026-11
+> - DBC files (`gm_global_a_powertrain/chassis/lowspeed.dbc`) — from [comma.ai/opendbc](https://github.com/commaai/opendbc) (MIT License); byte-identical to an opendbc master snapshot (commit hash not recorded)
 > - `GateKeeperESP_services.h` — © 2018 Surreal Development LLC, GPL-3.0; author Justin Hoogestraat ([surrealdev.com](https://surrealdev.com))
 > - `diagnosticsd` live sweep, protocol, security, routines docs — gminfo_resources `diagnostics/` (this repo)
 > - `ecu_map.json`, `did_map.json` — gminfo_resources `tools/mdi2_client/` (this repo)
@@ -10,7 +10,7 @@
 > **Coverage:** A11 infotainment (Y175/Y181B) Ethernet UDS endpoint + Global A powertrain/chassis CAN buses.  
 > Values confirmed live on the T1 endpoint are marked **[live]**; spec-only entries **[spec]**; CAN-capture only **[CAN]**.
 >
-> **Maintenance note:** The `diagnosticsd` content in this file (principally §1, §3, §4, §6, §8, §9, §11, and the diagnosticsd-related parts of §2, §5 and §10; the rest of §2, §5 and §10 draws on other sources) is a condensed restatement derived from the following `diagnostics/` documents: `ethernet_uds_diagnosticsd.md`, `diagnosticsd_protocol.md`, `diagnosticsd_security_access.md`, `diagnosticsd_dids_and_dtc.md`, `diagnosticsd_routines_and_recovery.md`, `diagnosticsd_network_topology.md`, `diagnosticsd_dos.md`. It is not generated from them and has no automatic sync; it must be updated manually whenever those documents change. On any discrepancy, the source documents are authoritative. **§13 is an exception**: it covers the separate raw-CAN5/ECU-`0x80` transport, is original work (firmware RE + live bench testing, 2026-11-26), and has no `diagnostics/` source document to stay in sync with — see `platform/can_bench_experiments.md` for the live-test methodology it shares with this repo's other bench investigations.
+> **Source documents:** diagnosticsd content (§1, §3, §4, §6, §8, §9, §11, and diagnosticsd-related parts of §2, §5, §10) is a condensed restatement of `diagnostics/{ethernet_uds_diagnosticsd,diagnosticsd_protocol,diagnosticsd_security_access,diagnosticsd_dids_and_dtc,diagnosticsd_routines_and_recovery,diagnosticsd_network_topology,diagnosticsd_dos}.md`; those are authoritative on any discrepancy. §13 (raw-CAN5/ECU-`0x80` transport) has no `diagnostics/` source document; see `platform/can_bench_experiments.md`.
 
 ---
 
@@ -29,7 +29,7 @@
 | ECU address | `0x0084` |
 | Process | `/vendor/bin/diagnosticsd`, PID ~599, runs as root (UID 0) |
 | Session P2 timing | `50 03 00 64 01 F2` → P2=100ms, P2*=4980ms (0x01F2=498 × 10ms per ISO 14229) |
-| CAN5 physical | 500 kbit/s, request `0x14DA80F2`, response `0x145AF280` |
+| CAN5 physical | 500 kbit/s, request `0x14DA80F1`, response `0x14DAF180` (wire-confirmed; raw CAN `sps-tool/Driving/can_2026-12-04T23-04-09Z.log`) |
 
 ---
 
@@ -120,23 +120,22 @@
 
 ### SecurityAccess levels confirmed
 
-Seed shape: 31 bytes all `0xFF`.  Response shape: 12 bytes all `0x00`.  
-(Note: this is the documented degenerate exchange observed on this bench; not a general algorithm description.)
+Captured level-01 exchange (raw CAN `sps-tool/Driving/can_2026-12-04T23-04-09Z.log`, two exchanges 15:24:14 and 15:24:33; reassembled ISO-TP on `14DA80F1`/`14DAF180`):
+- requestSeed `27 01` → `67 01` + 31-byte seed = 16-byte ECU-ID + 15-byte challenge (full PDU 33 bytes). ECU-ID byte-exact to EEPROM ECUID at 0x03A1. Challenge differs per request (live nonce).
+- sendKey `27 02` + 12-byte key (full PDU 14 bytes) → `7F 27 78` (responsePending) then `67 02` (granted).
 
 | Level pair | Grant name | Known extra permissions |
 |------------|-----------|------------------------|
-| `01`/`02` | ETHERNET tier | Programming session gate, 2E F190/F198/F199/F0F4, RID 021E/0200/0205 |
-| `03`/`04` | — | Programming session, 2E F190/F198/F199, RID 0200/0204/0205 |
-| `05`/`06` | — | Programming session, 2E F190/F198/F199, RID 0475 |
+| `01`/`02` | — | Programming session gate, 2E F190/F198/F199/F0F4, RID 021E/0200/0205 |
+| `03`/`04` | — | Programming session, 2E F190/F198/F199, RID 021E/0200/0204/0205 |
+| `05`/`06` | — | Programming session, 2E F190/F198/F199, RID 021E/0475 |
 | `09`/`0A` | Engineering | 22 F0A7, 23 memory gate, 2E E010 |
 | `0B`/`0C` | — | 22 F0A7, 23 memory gate, 2E F0F4 |
 | `0D`/`0E` | — | 22 F0A7, 2E E010 |
-| `11`/`12` | — | 2E F190/F198/F199/F0F4 |
-| `13`/`14` | — | 2E F190/F198/F199, RID 0200/0205 |
+| `11`/`12` | — | 2E F190/F198/F199/F0F4, RID 0200/0205 |
+| `13`/`14` | — | 2E F190/F198/F199, RID 0200/0204/0205 |
 | `15`/`16` | — | 2E F190/F198/F199 |
 | `5F`/`60` | — | Seed request → NRC 25 (path unresolved) |
-
-Trust tier hierarchy: `VIP > ETHERNET > NOTIFICATION`
 
 ---
 
@@ -160,7 +159,7 @@ Sweep: all 65536 DIDs, extended session + SecurityAccess level 09, T1 Ethernet, 
 | `F199` | 4 | — |
 | `F1CB` | 4 | — |
 | `F1CC` | 4 | — |
-| `F1A0` | 1 | VIP state byte (FF=255 normal) **[VIP-correlated]** |
+| `F1A0` | 1 | VIP state byte; in-vehicle read `00` (11× `62F1A0` all `00`, F3 log `sps-tool/Driving/can_2026-12-04T23-04-09Z.log`); `FF` is the bench-only modified-MEC value |
 | `F1B0` | 1 | — |
 | `F1E4` | 39 | — |
 | `F1DE` | 7 | — |
@@ -380,6 +379,15 @@ Protocol: `ProtocolType=GMLAN`, `BusType=CAN`, `UseGMParameterIDs=0`
 **TX overrides (NEO ↔ ASCM arbitration):**  
 `384`, `715`, `789`, `800`, `880`, `1033` can be transmitted by either NEO or K124_ASCM.
 
+**Not this vehicle's radio segment [CAN].** This table is a Global A powertrain DBC. On the test
+vehicle's radio-local CAN segment (passive in-vehicle capture; see
+[`../platform/can_network.md`](../platform/can_network.md#in-vehicle-capture-test-vehicle-2026-12-04))
+`0x0C9`, `0x0F1`, `0x1E5`, `0x1F1`, `0x1F5` and `0x370` do not occur, and every ID that does occur
+contradicts its row here: `0x160` and `0x180` are NM-format frames of DLC 8 (`0x180` radio-transmitted),
+`0x260` b3 (the `ClusterSpeed` byte) shows no speed correlation (other `0x260` bytes do vary with speed), `0x4C1` has b0–b6 = 0 while driving, `0x4E1` is all-zero, and
+`0x514` has DLC 6. Vehicle speed, steering angle and power mode on that segment are `0x229`/`0x22A`, `0x023` and
+`0x284`; gear is a `0x40B` candidate (`0x264` validity bit is 0 in every vehicle frame) ([decodes](../platform/can_network.md#in-vehicle-decoded-fields)).
+
 ---
 
 ### 7b. GM Global A — Chassis Bus
@@ -433,22 +441,30 @@ Tester address: `0xF1`. Request pattern: `0x14DAxxF1` (xx = ECU addr). Response 
 | `0x45` | CGM/gateway | 14DA45F1 | 14DAF145 (anomalous) |
 | `0x58` | IPC | 14DA58F1 | 141AF158 |
 | `0x59` | EBCM | 14DA59F1 | 141AF159 |
-| `0x60` | RCDLR | 14DA60F1 | 145AF160 |
-| `0x68` | HVAC | 14DA68F1 | 145AF168 |
+| `0x60` | RCDLR | 14DA60F1 | 145AF160 (ecu_map.json; wire 14DAF160) |
+| `0x68` | HVAC | 14DA68F1 | 145AF168 (ecu_map.json; wire 14DAF168) |
 | `0x6D` | TCCM | 14DA6DF1 | 141AF16D |
 | `0x75` | SDM (airbag) | 14DA75F1 | 144AF175 |
-| `0x80` | Radio / A11 (infotainment) | 14DA80F1 | **14DAF180** (corrected 2026-11-26; see note below) |
-| `0x81` | AMP | 14DA81F1 | 145AF181 |
-| `0x97` | HUD | 14DA97F1 | 145AF197 |
+| `0x80` | Radio / A11 (infotainment) | 14DA80F1 | 14DAF180 (wire); `ecu_map.json` line 19 holds the D-PDU-declared `0x145AF180`, absent from wire |
+| `0x81` | AMP | 14DA81F1 | 145AF181 (ecu_map.json; wire 14DAF181) |
+| `0x97` | HUD | 14DA97F1 | 145AF197 (ecu_map.json; wire 14DAF197) |
 | `0xA4` | TPMS | 14DAA4F1 | 144AF1A4 |
 | `0xA8` | PDM | 14DAA8F1 | 144AF1A8 |
 | `0xB9` | Camera | 14DAB9F1 | 144AF1B9 |
 | `0xBA` | ParkAssist | 14DABAF1 | 144AF1BA |
 | `0xBD` | TRLM | 14DABDF1 | 142AF1BD |
-| `0xBE` | VGRS | 14DABEF1 | 145AF1BE |
-| `0xBF` | PLGM | 14DABFF1 | 142AF1BF |
+| `0xBE` | VGRS | 14DABEF1 | 145AF1BE (ecu_map.json; wire 14DAF1BE) |
+| `0xBF` | PLGM | 14DABFF1 | 141AF1BF (`ecu_map.json` line 28; wire tester-F3: 141AF3BF) |
 
-**Note:** The Y175 Ethernet endpoint uses a different transport than ISO-TP CAN. On T1 Ethernet (port 49156), tester `0x00F4`, ECU `0x0084`. The table's earlier `0x14DA80F2`/`0x145AF280` CAN5-direct entry was unconfirmed; **confirmed live 2026-11-26** (see §13): request `0x14DA80F1`, response `0x14DAF180` — matching `tools/bench/bench_can/boot_radio_elk.py`'s already-implemented `CanDiagnostics` constants exactly (tester `0xF1`, GMLAN standard response-swap convention, not the `14xAF1xx` pattern the rest of this table's entries use for other ECU classes).
+**Transport:** The Y175 Ethernet endpoint uses GM TCP framing (port 49156, tester `0x00F4`, ECU `0x0084`), not ISO-TP CAN. Raw-CAN5 ECU `0x80`: request `0x14DA80F1`, response `0x14DAF180` (wire-confirmed, `sps-tool/Driving/can_2026-12-04T23-04-09Z.log`; matches `tools/bench/bench_can/boot_radio_elk.py` `CanDiagnostics` constants).
+
+**Response IDs on the radio segment [CAN]** (passive in-vehicle capture, testers `0xF1`/`0xF3`/`0xF4`/`0xF5`;
+see [`../platform/can_network.md`](../platform/can_network.md#in-vehicle-capture-test-vehicle-2026-12-04)):
+`14DAF{tester}{ecu}` for `0x45`, `0x60`, `0x68`, `0x80`, `0x81`, `0x97`, `0xBE`; `141AF3{ecu}` for
+`0x31`, `0x58`, `0x59`, `0x6D`, `0xBF`; `142AF3{ecu}` for `0x11`, `0x18`, `0x1A`, `0x28`, `0x40`, `0x41`, `0xBD`;
+`144AF3{ecu}` for `0x75`, `0xA4`, `0xA8`, `0xB9`, `0xBA`. The `141A`/`142A`/`144A` families match this table.
+`ecu_map.json` `0xBF` = `141AF1BF` (141A family, matches wire family; differs only in tester byte F1 vs wire F3) — not a family exception.
+No `145A…` ID occurs on the wire; the `145AF1xx` `ecu_map.json` entries for `0x60`, `0x68`, `0x80`, `0x81`, `0x97`, `0xBE` do not match wire traffic (all respond on `14DAF{tester}{ecu}`). Module names not re-verified by this capture. Evidence: `repo_audit/claims_verification/pass2/E3/bf_response.md`.
 
 ---
 
@@ -500,7 +516,7 @@ VHAL key properties:
 |-----|-------|
 | 2024 Silverado ICE-specific CAN messages | DBC files are for Bolt EV / ASCM-platform trucks. ICE-specific powertrain messages (TCM, EPS variants) may differ. |
 | DID semantic labels for ~110 DIDs | 42xx/43xx/44xx/47xx/4Fxx/C0xx ranges positive but unlabeled |
-| CAN5 / CAN-F1 bus topology | Physical bus addresses (0x14DA80F2/0x145AF280) documented but full node map unknown |
+| CAN5 / CAN-F1 bus topology | ECU 0x80 addresses 0x14DA80F1/0x14DAF180 wire-confirmed; full node map unknown |
 | VIP/GHS separate diagnostic space | F09A, F0F4, F1DB, F1DC show UART correlation but return NRC 11 at this endpoint |
 | RID 039B finalization | From DPS CAN capture only; no live T1 routing established |
 | IOCID 41E4, 41EF, 41F5 | Present, positive DIDs, function unknown |
@@ -656,29 +672,23 @@ The `gminfo_resources` local files (this repo) are the most complete publicly un
 
 ---
 
-## 13. Raw ISO-TP UDS on CAN5 (ECU `0x80`) — firmware DCM architecture + live findings (2026-11-26)
+## 13. Raw ISO-TP UDS on CAN5 (ECU `0x80`) — firmware DCM architecture + live findings
 
-Everything in §§1-12 above concerns the **T1 Ethernet/diagnosticsd transport** (tester
-`0x00F4`, ECU `0x0084`). This section covers the **separate raw-CAN5 ISO-TP transport**
-(tester `0xF1`, ECU `0x80`, request `0x14DA80F1` / response `0x14DAF180` — see §7d
-correction above), reachable with nothing more than the bench's own CANable adapter
-already on CAN5 (no MDI2 hardware needed — MDI2 is itself just a combined CAN
-adapter + T1 adapter routed to the same two channels this bench already has direct
-access to).
+§§1-12 concern the T1 Ethernet/diagnosticsd transport (tester `0x00F4`, ECU `0x0084`).
+This section covers the separate raw-CAN5 ISO-TP transport (tester `0xF1`, ECU `0x80`,
+request `0x14DA80F1` / response `0x14DAF180`, see §7d).
 
-### 13a. Firmware architecture: VIP_APP is a real AUTOSAR DCM
+### 13a. VIP_APP DCM diagnostic configuration block
 
-Static V850 RE (image `86331656`, same addressing convention as the rest of this repo's
-firmware work: `file_offset + 0x27A7A = runtime`) identifies one central diagnostic
+Static V850 RE (image `86331656`; `file_offset + 0x27A7A = runtime`): diagnostic
 configuration block at file `0x1CC40–0x1D400` (runtime `0x446BA+`):
 
-- **Supported UDS service (SID) list**, file `0x1CCA8` (runtime `0x44722`): count byte
-  `0x12` (18) then `10 11 14 19 22 23 27 28 2A 2C 2E 2F 31 34 36 37 3E 85` — notably
+- **Supported UDS service (SID) list**, count byte `0x12` (18) at file `0x1CCAA` (runtime `0x44724`;
+  `0x1CCA8`–`0x1CCA9` = `00 00`), then `10 11 14 19 22 23 27 28 2A 2C 2E 2F 31 34 36 37 3E 85` — notably
   includes `0x23`/`0x2A`/`0x2C` (ReadMemoryByAddress, periodic-DID read, dynamically-define
-  DID), which the T1/diagnosticsd converter's 13-pair native bimap does **not** map —
-  one piece of evidence the two transports are separate code paths, not one shared handler.
-- **DID table** (service `0x22`/`0x2E`), file `0x1CCE0–0x1CE96` (runtime
-  `0x4475A–0x44910`), 220 entries, sorted ascending for binary search. A second,
+  DID), which the T1/diagnosticsd converter's 13-pair native bimap does not map.
+- **DID table** (service `0x22`/`0x2E`), file `0x1CCE0–0x1CE99` (runtime
+  `0x4475A–0x44913`), 221 entries × 2 B, ascending `0x41D6`…`0xF3F0` (count-prefix word `0x00DD`=221 at runtime `0x44758` / file `0x1CCDE`; recomputed from VIP_APP binary; corroborated by GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md and can_bench_experiments.md), sorted ascending for binary search. A second,
   independently-extracted 77-entry page of this same table sits at file `0x1CE00`
   (runtime `0x4487A`) and matches live raw-CAN results 1:1, including every gap
   (e.g. `F082/F083/F088/F08A/F08E-F094/F096-F099` all return NRC `0x31` live, exactly as
@@ -692,50 +702,33 @@ configuration block at file `0x1CC40–0x1D400` (runtime `0x446BA+`):
   **`F085`, `F086`, `F087`, `F095` are absent from this NvM set** — i.e. they are
   live-computed from RAM/signals, not stored, which is exactly why they are reactive.
 
-### 13b. The T1-vs-CAN5 divergence, resolved
+### 13b. T1-vs-CAN5 DID exposure divergence
 
-The two transports are **not one shared handler with identical exposure** — confirmed
-two independent ways: (1) live, a full sweep of all 220 firmware DIDs over T1 (2026-11-26,
-using the dashboard's existing `/api/uds/read`) got 139 positive / 63 `NRC 31` / 13
-`NRC 22` / 4 `NRC 11` / 1 `NRC 33`, with **`F085` and `C019-C01C` specifically in the
-rejected set** — exactly matching this section's raw-CAN results below, and consistent
-with the 2026-11-14 exhaustive 65536-DID T1 sweep in §4 (which also never lists `F085` as
-positive); (2) identity/NvM-backed DIDs (`F180/F181/F182/F190/F0F0-F0F3/F198/F199`) read
-**identically on both transports** (same backing store), while live-computed
-vehicle-state DIDs (`F085`, `F095`, the `C0xx` telemetry block) are **raw-CAN/`0x80`
-only** and return `NRC 31` on T1/`0x0084`. **Practical rule: identity-DID findings
-transfer between transports; live-state-DID findings do not — always re-verify a
-live-state DID on the transport you actually intend to use.**
+The two transports expose different DID sets:
+- T1 sweep of 220 of 221 firmware-table DIDs: 139 positive / 63 `NRC 31` / 13 `NRC 22` / 4 `NRC 11` / 1 `NRC 33`; `F085` and `C019-C01C` in the rejected set (consistent with §4 65536-DID T1 sweep, which does not list `F085` positive).
+- Identity/NvM-backed DIDs (`F180/F181/F182/F190/F0F0-F0F3/F198/F199`) read identically on both transports (same backing store). Live-computed vehicle-state DIDs (`F085`, `F095`, `C0xx` telemetry block) are raw-CAN/`0x80` only and return `NRC 31` on T1/`0x0084`.
 
-### 13c. Live-reactive DIDs found on raw-CAN (new; not in §4/§11b, which cover T1 only)
+### 13c. Live-reactive DIDs on raw-CAN (not in §4/§11b, which cover T1 only)
 
 All reads: `22 <DID>` on `14DA80F1`, response on `14DAF180`. Reactivity confirmed by
-changing a known CAN input and re-reading, same method as this doc's existing UART
-correlation tests.
+changing a known CAN input and re-reading.
 
 | DID | Response | Meaning | Reactivity evidence |
 |---|---|---|---|
 | **`F085`** | `62 F085 00` (CAN `284`=`000000000000`, documented Off) / `62 F085 02` (CAN `284`=`000000001000`, documented Run, held via sustained `529`) | Power-mode mirror. **Certain, live-confirmed both directions.** | Changed `284` Off→Run→Off, re-read each time, value tracked it exactly |
 | **`F095`** | `00` immediately after power-Off; recovers to `01` only ~5s after Run resumes | A **second, new** power-correlated DID with hysteresis — not a pure `F085` mirror, likely a derived accessory/ready sub-state | Confirmed reactive with a timer-delayed recovery, distinct from F085's instant response |
 | `F086`/`F087`/`F08C` | `01`/`00`/`01`, unchanged across the same Off/Run test | Live-computed (near the power block) but **do not track power mode** — some other input (candidates: door `4DA` b7 bit0, reset-gate `20D` byte4) | Confirmed power-*invariant*; not yet characterized |
-| `C007`/`C008`/`C009` | 6×BE16 words (`100`s / `999`s, sensor-default-looking) | Previously-unswept live telemetry block | Values read, not yet correlated to a specific input |
+| `C007`/`C008`/`C009` | 6×BE16 words (`100`s / `999`s, sensor-default-looking) | Live telemetry block | Values read, not yet correlated to a specific input |
 | `C019`-`C01C` | `01` each | 1-byte status flags, new | Not yet correlated |
 | `F129` | `00 00 0C 0E DE` | Counter-like (odometer/runtime candidate) | Not yet confirmed by re-reading over time |
 
-**Caution carried over unchanged from §9/§11d**: the destructive-routine list there
-applies identically on this transport — `0247`/`0248`/`0249`/`F000`/`FF00`/`FF01` were
-**not** sent in the course of this investigation; only `0x22` reads, `0x3E`, `0x10`
-session-entry, and the already-documented degenerate `0x27 0D/0E` SecurityAccess grant
-(§3) were used.
+Destructive RIDs `0247`/`0248`/`0249`/`F000`/`FF00`/`FF01` (§9/§11d) apply identically on this transport.
 
-### 13d. Display backlight is not reachable via UDS either
+### 13d. Display backlight not reachable via UDS
 
-See `platform/can_bench_experiments.md`'s "Display backlight: not a CAN/UDS-reachable
-mechanism" section for the full writeup — display-on/off is a one-way SoC→VIP IPC flag
-(`RequestDisplayOnOff`, VIP RAM `0xFEBD3675`), not a UDS DID, RID, or CAN message on
-either transport. No DID in the §13a table, and no routine in its RID list, controls it.
+Display-on/off is a one-way SoC→VIP IPC flag (`RequestDisplayOnOff`, VIP RAM `0xFEBD3675`), not a UDS DID, RID, or CAN message on either transport. No DID in §13a and no routine in its RID list controls it. See `platform/can_bench_experiments.md`.
 
-### 13e. ECUReset `11 01` on raw CAN5 (live, 2026-11-27)
+### 13e. ECUReset `11 01` on raw CAN5
 
 | Session | Request | Response |
 |---|---|---|
@@ -743,13 +736,14 @@ either transport. No DID in the §13a table, and no routine in its RID list, con
 | extended (`02 10 03` → `06 50 03 00 64 01 F4`) | `02 11 01` | `02 51 01`; VIP reboots (UART tick restart, `BRR_RESET_REASON_VIP_SOFTWARE`) |
 
 The rebooted VIP enters `BackgroundSleepTimeout` and sleeps about 21.5 s later unless a
-startup frame window follows. Full evidence: `platform/can_bench_experiments.md`,
-"ECUReset 11 01 over raw CAN5". Dashboard: `POST /api/uds/can5/ecu-reset/plan` then
-`/execute` (Tier-2), Controls tab "ECU reset" card; it starts `startup-keepalive` after a
-positive `51 01` by default.
+startup frame window follows. Evidence: `platform/can_bench_experiments.md`, "ECUReset 11 01 over raw CAN5".
 
 ---
 
-*Last updated: 2026-11-27 (v5 — added §13e, ECUReset on raw CAN5). Earlier v4 2026-11-26 (added §13, raw-CAN5/ECU-0x80 DCM architecture and
-live findings; corrected the §7d response-ID entry for ECU `0x80`). Earlier note,
-v3 2026-11-21 (source attribution pass). DBC files © comma.ai contributors, MIT License (https://github.com/commaai/opendbc). GateKeeperESP_services.h © 2018 Surreal Development LLC, GPL-3.0. All other analysis and live-sweep results are original work documented in this repository.*
+DBC files © comma.ai contributors, MIT License (https://github.com/commaai/opendbc). GateKeeperESP_services.h © 2018 Surreal Development LLC, GPL-3.0.
+
+## Unverified
+- SecurityAccess degenerate exchange: 31-byte all-`0xFF` seed → 12-byte all-`0x00` key → `67 02` grant — needs: retained bench pcap of FF-seed/zero-key with per-level `67` responses; only captured SA (`14DA80F1`) uses non-FF challenge + non-zero key, contradicting a degenerate path (see `repo_audit/claims_verification/pass2/E1/uds_from_raw_can.md`).
+- SecurityAccess levels `03/05/09/0B/0D/11/13/15` granted via degenerate exchange — needs: per-level capture; only level 01 seen on the wire.
+- Trust tier hierarchy `VIP > ETHERNET > NOTIFICATION` and "ETHERNET tier" grant label — needs: no `VIP`/`ETHERNET`/`NOTIFICATION` tier string in the diagnosticsd binary (`rabin2 -z`); per-level allowed-SID table at 0x151d0 exists but is unnamed.
+- §4 exhaustive 0000-FFFF DID sweep counts (135 positive, 65376 NRC31, 21 NRC22, 4 NRC11; 4FF0=3960 bytes) — needs: retained raw 65536-request sweep capture/logcat (no sweep output file on any evidence root).

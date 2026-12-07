@@ -1,169 +1,108 @@
 # GM IOK EEPROM Dump and Calibration Tables
 
-**File Analyzed:** `ADB_enabled.bin`
-**File Size:** 8,192 bytes (8KB)
-**EEPROM Chip:** ST M24C64 (64-Kbit I²C EEPROM)
-**Analysis Date:** December 2025
+**File:** `ADB_enabled.bin` — 8,192 bytes, ST M24C64 (64-Kbit I²C EEPROM). This dump has the ADB
+bypass applied (both MEC data bytes `0xFF`).
 
----
+Mechanism, marker-byte, MEC/ADB-bypass, AUTOSAR NvM descriptor, CRC-algorithm and address-map
+analysis are in `research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` ("ELA"). This
+file retains the raw numeric calibration appendix and facts not carried in ELA.
 
-## Scope of this file (updated 2026-11-21)
+Platform: GM Infotainment 3 with Google Built-In (RPO IOK), Harman INFO3.7-3.8 CSM module. For the
+MEC/ADB-bypass mechanism and marker/CalGroup analysis see ELA (header, §2–§3).
 
-This file is the GM IOK/Harman INFO3.7-3.8 EEPROM dump record for `ADB_enabled.bin`. The mechanism,
-marker-byte, SBI/ADB-bypass, AUTOSAR NvM descriptor, CRC-algorithm, and address-map analysis that used
-to be duplicated here now lives in `research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` ("ELA") — see ELA
-for current, more rigorously verified versions of that material. What remains here, kept because ELA
-references these values but does not reproduce them, is:
+## Hardware identification
 
-- the raw numeric calibration-table appendix (brightness/color LUT values, backlight-dimming LUT
-  values, UI-flag byte dump and per-offset breakdown, UI/display-timing raw values);
-- facts, addresses, and correction notes that are not currently stated in ELA at all (flagged
-  below as "not in ELA").
+Address map for VIN, MTC, programming date, shop code, reprogram date, HW part numbers and the
+VIN-tail residual field: ELA §5.3. Programming date payload at `0x0581–0x058A`: `20.02.2025`
+(dump `ADB_enabled.bin` `0x0580`: `F0 32 30 2E 30 32 2E 32 30 32 35 F0`; ELA §5.3).
 
-Each section below is marked **[Pointer]** (content verified present in ELA — kept short, cite ELA
-section), or **[Kept]** (unique content, not in ELA, preserved in full/compact form).
+**MTC digit derivation** (not in ELA): the 16-digit Manufacturing Traceability Code assembles as
+`0x04E1` (1 digit, "Line") + `0x0561` (1, "Shift") + `0x0541` (2, "Year") + `0x0521` (3, "Doy") +
+`0x0501` (9, "Tn"); `0x0500` stores the trailing 9-digit "Tn" tail. `0x04E1` (ASCII `'4'`) is the
+MTC "Line" digit, not a region code. Byte values from dump `ADB_enabled.bin`: `0x04E1`=`34` (`'4'`),
+`0x0561`=`32` (`'2'`), `0x0541`=`3235` (`'25'`), `0x0521`=`303531` (`'051'`), `0x0501-0x0509`=
+`'170003205'`; MTC tail digit-exact vs SPSVCS.LOG `mtc`/`infokey` per ELA §5.3. Sub-field labels
+("Line"/"Shift"/"Year"/"Doy") unverified — see Unverified.
 
----
+**VIN-tail residual (`0x14A0`)** (not in ELA): three real dumps show three states —
+`ADB_enabled.bin` (LTZ unit, never re-VINed) reads its own current VIN tail; an external HC dump
+reads the previous vehicle's VIN tail; `Y181_ADB_enabled_HC.bin` reads all-zero. Firmware strings
+`cal_vin_relearn_en` / `Theftlocked` (present in VIP_APP) indicate a VIN-relearn/theft-lock
+retention mechanism. Module ECUID `004B41DC0000160006104145610114AC` matches across the compared
+SPS sessions.
 
-## Executive Summary [Pointer]
+**Unit Serial, `0x0680`** (unreconciled): this file reads `0x0680` as "Unit Serial" (`<SN_REDACTED>`).
+ELA §5.3 reads `0x0680-0x0689` as the shop/dealer code (UDS DID `F198`, `shopcode` = `9999988888`,
+a 10-char truncation of the logged 11-digit value). Not reconciled.
 
-GM Infotainment 3 with Google Built-In (RPO **IOK**), Harman INFO3.7-3.8 CSM module. For platform
-identification, the SBI/ADB-bypass mechanism, and marker/CalGroup analysis, see ELA (header block and
-§2-§3). This dump has the ADB security bypass applied (both SBI data bytes set to `0xFF`).
+### System specifications (IOK platform)
 
----
+| Field | Value | Evidence |
+|-------|-------|----------|
+| CPU | Intel Atom x7-A3960 | `hardware/specs.md:20` |
+| GPU | Intel HD 505 | `hardware/specs.md:28,61` |
+| RAM | 8 GB LPDDR4 physical; GHS grants guest 7830 MiB; kernel `MemTotal` 5530 MiB | `hardware/specs.md:31,87,89` |
+| OS | Android Automotive 12 (API 32) | `VERIFICATION.md` |
+| Storage | 64 GB Samsung KLMCG4JEUD eMMC | `hardware/specs.md:32` |
+| Display | 2400×960 Chimei Innolux DD134IA-01B | `hardware/specs.md:34` |
 
-## Hardware Identification
+Interpretation conflicts between this report and `teardown.md` (same bytes, different meaning):
+`0x1A80` ("config CRC" vs "MEC NVM value"), `0x1B60`/`0x1B80` ("block CRC" vs "reflash/programming
+counters"), `0x05A0` ("Serial Number" vs "Calibration file ID"). Tracked in ELA §6 and §5.3
+(UNVERIFIED either way).
 
-Full address map for VIN, MTC, programming date, shop code, reprogram date, HW part numbers, and the
-VIN-tail residual field is in ELA §5.3 — **[Pointer]**.
+## Memory map
 
-- **[Kept — not in ELA]** Vehicle decoded from VIN: 2024 Chevrolet Silverado 2500HD. Programming date at `0x0580`: `20.02.2025` (ELA §5.3 lists the field without the sample value).
+ELA §5 identifies fields; the [Y181 physical layout table](../evidence/decompiled/vip_y181_eeprom_layout.tsv)
+covers every address. Labels from the original box diagram not individually in ELA:
+`0x12E0-0x13FF`, `0x1400-0x15FF`, `0x0398-0x03BF`, `0x0600-0x07FF`, `0x0800-0x0A7F` (`0xFF`
+padding), `0x0EC0-0x0EFF`. See ELA §5.4 (`0x0A00` is a structure base inside the `0x0800-0x0A7F`
+span) and §5.6 (`0x0EC0-0x0F7F` display calibration tables).
 
-**[Kept — not in ELA]** Two items from this file's own prior analysis are more granular than ELA's
-one-line entries for the same addresses and are preserved here:
+Boot region `0x0060–0x0397`: 824 bytes including the two surrounding management bytes; both BOOT
+views read the 822-byte payload at `0x0061–0x0396`; every payload byte is zero in the tracked LTZ
+dump (ELA §5.1).
 
-> **MTC digit derivation (not in ELA, which states only "0x0500 = MTC traceability-code tail, digit-
-> exact vs SPSVCS.LOG `mtc`/`infokey`" without the sub-field breakdown):** the full 16-digit
-> Manufacturing Traceability Code assembles as `0x04E1` (1 digit, "Line") + `0x0561` (1, "Shift") +
-> `0x0541` (2, "Year") + `0x0521` (3, "Doy") + `0x0501` (9, "Tn"); `0x0500` stores only the trailing
-> 9-digit "Tn" tail. The old "Part Number" label for `0x0500` and "Region Code" label for `0x04E1`
-> (ASCII `'4'`, decimal 34) predate this derivation and are superseded by it — `0x04E1` is the MTC
-> "Line" digit, not a region code.
+## Framing protocol
 
-> **VIN-tail residual (`0x14A0`) chain-of-custody detail (not in ELA, which states only the one-line
-> "mirrors whichever VIN was active when its NvM block was last written; can go stale"):** three
-> distinct real dumps show three different states at this address — `ADB_enabled.bin` (this file's
-> subject, the LTZ unit) reads its own current VIN tail (live, never re-VINed); an external dump
-> (the HC unit) reads the *previous* vehicle's VIN tail (stale); `Y181_ADB_enabled_HC.bin` (a third,
-> separately-sourced HC dump) reads all-zero (blank). Do not treat "always retains the old VIN" as a
-> guaranteed behavior. Corroborating evidence: firmware strings `cal_vin_relearn_en` / `Theftlocked`
-> (present in VIP_APP) point to a VIN-relearn/theft-lock retention mechanism; same physical module
-> ECUID `004B41DC0000160006104145610114AC` confirmed across the compared SPS sessions.
+The Y181 Ea reader classifies the leading and trailing management bytes as a pair (ELA §7).
+Different records share the same marker value; use the physical offset and Ea layout to identify a
+field. Observed values in this dump:
 
-> **Unit Serial, `0x0680` (0x680) — unreconciled with ELA:** this file reads `0x0680` as "Unit Serial"
-> (`<SN_REDACTED>`). ELA §5.3 instead reads `0x0680-0x0689` as the shop/dealer code (UDS DID `F198`,
-> `shopcode` = `9999988888`, a 10-char truncation of the logged 11-digit value) `[C]`. The two
-> readings are not reconciled against each other here — **[Kept, flagged conflict]**.
+| Frame byte | Observed at | Note |
+|------------|-------------|------|
+| `0x5A` | Security/VIN region framing | not a dedicated "security" marker (ELA §2) |
+| `0x69` | Config-region framing | not a dedicated "config" marker |
+| `0xF0` | String/table-region framing | not a dedicated "data" marker |
+| `0xC3` | Calibration-block framing | not a dedicated "calibration" marker |
 
----
+Structure: `[FRAME_BYTE] [DATA...] [FRAME_BYTE]` (e.g. `5A FF 5A` = data byte `0xFF` framed by
+`0x5A`). Framing bytes vary per read/write of the same EEPROM; cause unknown.
 
-### System Specifications (IOK Platform) [Kept — not in ELA]
-- **CPU:** Intel Atom A3960
-- **GPU:** Intel HD 500
-- **RAM:** 6 GB
-- **Storage:** 64 GB
-- **OS:** Android Automotive 10-12
-- **Display:** 13.4" HD Touchscreen
+## Manufacturer Enable Counter
 
-> **CORRECTION (added during review; original values above left for archival fidelity; not covered by
-> ELA, which does not discuss hardware specs):** the Dec-2025 spec block is stale. Ground truth — GPU
-> = Intel **HD 505** (not 500); RAM = **8 GB LPDDR4** physical, GHS grants the guest 7830 MiB, kernel
-> `MemTotal` 5530 MiB / 5.40 GiB (not 6 GB); OS = **Android Automotive 12 (API 32)** (not "10-12");
-> Storage = 64 GB **Samsung KLMCG4JEUD** eMMC; Display = 2400×960 **Chimei Innolux DD134IA-01B**. See
-> `hardware/teardown.md` and `VERIFICATION.md`.
->
-> **EEPROM doc set (updated 2026-11-21):** this report = raw 8 KB calibration/UI-flag numeric
-> appendix only, plus facts not carried elsewhere (mechanism and address-map narrative now lives in
-> `research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`); `eeprom/README.md` = the hands-on flip procedure
-> (minipro/XGecu); `eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md` = retired pointer (its raw data and correction
-> trail are in ELA §13); `hardware/teardown.md` §EEPROM = consolidated headlines + extra
-> structured-region readings.
+The Y181 VIP firmware maps the stored MEC to `0x0441` (NvM block `0x18`). `0x0A81` belongs to a
+separate diagnostic-state block. [EEPROM layout audit §2](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting).
 
-**[Pointer — in ELA §6/§5.3]** Interpretation conflicts between this report and `teardown.md` (same
-bytes, different meaning, not settled from bytes alone) are tracked in ELA: **0x1A80** ("config CRC"
-vs. "MEC NVM value"), **0x1B60/0x1B80** ("block CRC" vs. "reflash/programming counters"), **0x05A0**
-("Serial Number" vs. "Calibration file ID"). See ELA §6 and §5.3 for current status (still UNVERIFIED
-either way).
+Owners reported changes in ADB authentication after some Android OTA updates. A stock calibration
+write on 2026-11-10 retained ADB access. The trigger for the reported changes is unverified.
 
----
+## Feature flags
 
-## Memory Map Overview [Pointer, with exceptions kept]
+Observed toggle-flag addresses (value read from this dump; purpose not established by code):
 
-ELA §5 identifies fields. The [Y181 physical layout table](../evidence/decompiled/vip_y181_eeprom_layout.tsv)
-covers every address, including slots whose application use is unknown. The original box diagram
-also proposed these field assignments:
+| Address | Frame | Value | State |
+|---------|-------|-------|-------|
+| `0x0C00` | `0xF0` | `0x01` | on |
+| `0x15C0` | `0xF0` | `0x00` | off |
+| `0x1A00` | `0xC3` | `0x00` | off |
+| `0x1AC0` | `0xF0` | `0x00` | off |
 
-- **[Kept — not in ELA]** `0x12E0-0x13FF` ("Device Capabilities & Communication") and `0x1400-0x15FF`
-  ("Runtime Data & Additional Flags") are not individually covered in ELA's §5 tables.
-- **[Kept — not in ELA]** Original box-diagram labels with no individual ELA entry: `0x0398-0x03BF` Module Identification Codes (ELA §5.1 covers the narrower `0x03A0-0x03B1`), `0x0600-0x07FF` Additional Configuration, `0x0800-0x0A7F` Reserved (`0xFF` padding), `0x0EC0-0x0EFF` Calibration Block A. These are original labels; see ELA §5.4 (`0x0A00` is a structure base inside the `0x0800-0x0A7F` "Reserved" span) and §5.6 (`0x0EC0-0x0F7F` display calibration tables) for the more precise per-field entries.
-- **Boot region corrected 2026-12-03.** `0x0060–0x0397` spans 824 bytes including the
-  two surrounding management bytes. Both BOOT views read the 822-byte payload at
-  `0x0061–0x0396`. Every payload byte is zero in the tracked LTZ dump. ELA §5.1 records
-  the sample difference and the limits of the earlier patterned read.
-
----
-
-## Framing Protocol [Pointer — superseded by ELA §2]
-
-**Corrected 2026-12-03, per ELA §7.** The Y181 Ea reader classifies the leading and
-trailing management bytes as a pair. Different records can share the same marker value.
-Use the physical offset and Ea layout to identify a field. The table describes observed
-values in this dump.
-
-| Frame Byte | Observed in this dump at | Caveat |
-|------------|---------------------------|--------|
-| **0x5A** | Security/VIN region framing | not a dedicated "security" marker — see ELA §2 |
-| **0x69** | Config-region framing | not a dedicated "config" marker |
-| **0xF0** | String/table-region framing | not a dedicated "data" marker |
-| **0xC3** | Calibration-block framing | not a dedicated "calibration" marker |
-
-Structure: `[FRAME_BYTE] [DATA...] [FRAME_BYTE]`, e.g. `5A FF 5A` = a data byte of `0xFF` framed by
-`0x5A` markers.
-
----
-
-## Manufacturer Enable Counter [Pointer]
-
-The Y181 VIP firmware maps the stored MEC to `0x0441` (NvM block `0x18`). The EEPROM
-at `0x0A81` belongs to a separate diagnostic-state block. See [EEPROM layout audit §2](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting).
-
-Owners reported changes in ADB authentication after some Android OTA updates. A stock
-calibration write on 2026-11-10 retained ADB access. The trigger for the reported changes
-remains unverified.
-
----
-
-## Feature Flags
-
-### Identified Toggle Flags
-
-`0x0000`, `0x0020` (boot flags), `0x0440`/`0x0A80` (SBI, see above), `0x0B40`/`0x0B41` (CalGroup `0xA3`
-member, not a debug flag), `0x0BC0`, `0x1500` are covered in ELA §5.1/§5.4/§5.8 — **[Pointer]**.
-The Y181 trace assigns `0x0B80` and `0x0BA0` to the language and time-format records.
-Their payloads are at `0x0B81` and `0x0BA1`, respectively. See ELA §5.4.
-
-**[Kept — not in ELA]** The following toggle-flag addresses from this file's original survey are not
-individually listed in ELA:
-
-| Address | Frame | Current Value | Status | Suspected Purpose |
-|---------|-------|---------------|--------|-------------------|
-| **0x0C00** | 0xF0 | **0x01** | **ON** | Unknown (ACTIVE) |
-| 0x15C0 | 0xF0 | 0x00 | OFF | Unknown feature |
-| 0x1A00 | 0xC3 | 0x00 | OFF | Calibration flag |
-| 0x1AC0 | 0xF0 | 0x00 | OFF | Unknown feature |
-
-The remaining rows are untested guesses with no code or empirical confirmation.
+`0x0000`, `0x0020`, `0x0440`/`0x0441` (MEC marker/data; `0x0A80`/`0x0A81` is the separate
+diagnostic-state record), `0x0B40`/`0x0B41` (CalGroup `0xA3` member), `0x0BC0`, `0x1500` are in ELA
+§5.1/§5.4/§5.8. `0x0B80`/`0x0BA0` are the language and time-format records; payloads at `0x0B81`/
+`0x0BA1` (ELA §5.4). `0x0B40` was operator-tested across `0x00`/`0x01`/`0xFF` with no observed
+effect (ELA §5.4).
 
 ### Mixed audio and UI settings (0x0E80-0x0EAF)
 
@@ -173,71 +112,28 @@ The remaining rows are untested guesses with no code or empirical confirmation.
      Frame                   Data                   Frame
 ```
 
-The Y181 APP trace of 2026-12-02 resolves the first three payload bytes. The remaining
-per-offset interpretations below are hypotheses. See ELA §5.5.
+First three payload bytes resolved against Y181 APP static trace (ELA §5.5); remaining per-offset
+purposes unverified.
 
-| Offset | Hex | Binary | Status | Likely Purpose |
-|--------|-----|--------|--------|----------------|
-| **0xE81** | 0x03 | 00000011 | Mode 3 | Amplifier mode `[C, static, Y181]` |
-| **0xE82** | 0x01 | 00000001 | Mode 1 | Microphone 1 status monitoring mode `[C, static, Y181]` |
-| **0xE83** | 0x01 | 00000001 | Mode 1 | Microphone 2 status monitoring mode `[C, static, Y181]` |
-| **0xE84** | 0x01 | 00000001 | ON | UI sound effects |
-| **0xE85** | 0x01 | 00000001 | ON | Transition animations |
-| **0xE86** | 0x01 | 00000001 | ON | Auto-brightness / Night mode |
-| **0xE87** | 0x00 | 00000000 | OFF | Reserved (hidden feature?) |
-| **0xE88** | 0x00 | 00000000 | OFF | Reserved (hidden feature?) |
-| **0xE89** | 0x2C | 00101100 | Bitfield | Feature mask (3 of 8 bits enabled) |
-| **0xE8A** | 0x01 | 00000001 | ON | Input mode / gesture control |
-| **0xE8D** | 0x01 | 00000001 | ON | Unknown toggle |
+| Offset | Hex | Binary | Purpose |
+|--------|-----|--------|---------|
+| `0xE81` | `0x03` | `00000011` | Amplifier mode `[C static Y181]` |
+| `0xE82` | `0x01` | `00000001` | Microphone 1 status monitoring mode `[C static Y181]` |
+| `0xE83` | `0x01` | `00000001` | Microphone 2 status monitoring mode `[C static Y181]` |
+| `0xE84` | `0x01` | `00000001` | unverified |
+| `0xE85` | `0x01` | `00000001` | unverified |
+| `0xE86` | `0x01` | `00000001` | unverified |
+| `0xE87` | `0x00` | `00000000` | unverified |
+| `0xE88` | `0x00` | `00000000` | unverified |
+| `0xE89` | `0x2C` | `00101100` | bitfield, bits 2/3/5 set; unverified |
+| `0xE8A` | `0x01` | `00000001` | unverified |
+| `0xE8D` | `0x01` | `00000001` | unverified |
 
-Rows without a firmware confirmation retain `[I]`/`[U]` status.
+## Display calibration tables
 
-#### Feature Mask Byte (0xE89 = 0x2C) [Kept — not in ELA]
+ELA §5.6 identifies these ranges but does not reproduce the values.
 
-```
-Bit:  7  6  5  4  3  2  1  0
-      0  0  1  0  1  1  0  0  = 0x2C (44 decimal)
-            │     │  │
-            │     │  └── Bit 2: ENABLED
-            │     └───── Bit 3: ENABLED
-            └────────── Bit 5: ENABLED
-```
-
-#### UI Flag Experiments [Kept — not in ELA; untested suggestions]
-
-**Low risk (toggle existing features OFF):**
-| Address | Current | Change To | Expected Effect |
-|---------|---------|-----------|-----------------|
-| 0xE84 | 0x01 | 0x00 | Disable UI sounds |
-| 0xE85 | 0x01 | 0x00 | Disable animations (may improve performance) |
-
-**Medium risk (enable hidden features):**
-| Address | Current | Change To | Expected Effect |
-|---------|---------|-----------|-----------------|
-| 0xE87 | 0x00 | 0x01 | Enable reserved feature #1 |
-| 0xE88 | 0x00 | 0x01 | Enable reserved feature #2 |
-| 0xE89 | 0x2C | 0xFF | Enable all bits in feature mask |
-
-**Higher risk (change behavior):**
-| Address | Current | Change To | Expected Effect |
-|---------|---------|-----------|-----------------|
-
-#### Accessing UI Settings via Software [Kept — not in ELA]
-
-Some settings may be accessible without EEPROM modification:
-1. **Hidden Diagnostic Menu**: Press `CONFIG + TONE` for 6 seconds
-2. **Developer Mode**: Settings → About → tap Build Number repeatedly
-3. **Service Menu**: Press `Home + << + Power + >> + Back` simultaneously
-
----
-
-## Display Calibration Tables [Kept — raw LUT values not reproduced in ELA]
-
-ELA §5.6 identifies these ranges ("Brightness LUT (11-point)", "Color/ambient calibration") but does
-not reproduce the numeric values. Preserved here as the primary numeric appendix content:
-
-### Brightness Levels (0x0F00)
-11-point lookup table for display brightness:
+### Brightness levels (0x0F00) — 11-point LUT
 
 | Level | Value | Percentage |
 |-------|-------|------------|
@@ -253,17 +149,15 @@ not reproduce the numeric values. Preserved here as the primary numeric appendix
 | 9 | 85 | 85% |
 | 10 | 100 | 100% |
 
-### Secondary Brightness (0x0F80)
-22-point fine-grained brightness curve:
+### Secondary brightness (0x0F80) — 22-point curve
 ```
 0, 5, 9, 13, 17, 21, 25, 29, 33, 37, 40, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 0
 ```
 
-### Color Calibration (0x0F40)
-Ambient light response color temperature adjustment:
+### Color calibration (0x0F40)
 
-| Index | RGB Value | R | G | B |
-|-------|-----------|---|---|---|
+| Index | RGB | R | G | B |
+|-------|-----|---|---|---|
 | 0 | 0x000000 | 0 | 0 | 0 |
 | 1 | 0x000CCD | 0 | 12 | 205 |
 | 2 | 0x002666 | 0 | 38 | 102 |
@@ -276,285 +170,135 @@ Ambient light response color temperature adjustment:
 | 9 | 0x00D999 | 0 | 217 | 153 |
 | 10 | 0x00FFFF | 0 | 255 | 255 |
 
----
+## Backlight/display-dimming calibration tables
 
-## Backlight/Display-Dimming Calibration Tables [Kept — raw LUT values not reproduced in ELA]
+ELA §5.7 confirms these ranges are backlight-dimming (byte-matched in shape against VIP_APP LUT
+defaults at `0xf8414-0xf8500`); raw values kept here.
 
-Corrected 2026-10-15; **was** mislabeled "Audio Calibration Tables" in every prior pass. ELA §5.7
-confirms these ranges are backlight-dimming (byte-matched *in shape* against VIP_APP firmware LUT
-defaults at `0xf8414-0xf8500`) but does not reproduce the raw table values — kept here:
+### Dimming curve (0x0FE0)
 
-### Dimming curve (0x0FE0, was "Volume Curve")
-Non-linear dimming response curve:
+| Level | Raw value |
+|-------|-----------|
+| 0 | 66 |
+| 1 | 328 |
+| 2 | 655 |
+| 3 | 983 |
+| 4 | 1311 |
+| 5 | 1966 |
+| 6 | 2621 |
+| 7 | 3932 |
+| 8 | 6554 |
+| 9 | 9830 |
+| 10 | 13107 |
 
-| Level | Raw Value | Interpretation |
-|-------|-----------|----------------|
-| 0 | 66 | Base level |
-| 1 | 328 | +5 dB |
-| 2 | 655 | +10 dB |
-| 3 | 983 | +15 dB |
-| 4 | 1311 | +20 dB |
-| 5 | 1966 | +25 dB |
-| 6 | 2621 | +30 dB |
-| 7 | 3932 | +35 dB |
-| 8 | 6554 | +40 dB |
-| 9 | 9830 | +45 dB |
-| 10 | 13107 | Max |
+### Dimming curve (0x1160)
 
-### Dimming curve (0x1160, was "Audio EQ/DSP Bands")
-Frequency-response-shaped calibration:
+| Index | Value |
+|-------|-------|
+| 0 | 3277 |
+| 1 | 3932 |
+| 2 | 5898 |
+| 3 | 9175 |
+| 4 | 13107 |
+| 5 | 16384 |
+| 6 | 19661 |
+| 7 | 22937 |
+| 8 | 26214 |
+| 9 | 29491 |
+| 10 | 32768 |
 
-| Band | Value | Approximate Frequency |
-|------|-------|----------------------|
-| 0 | 3277 | Sub-bass |
-| 1 | 3932 | Bass |
-| 2 | 5898 | Low-mid |
-| 3 | 9175 | Mid |
-| 4 | 13107 | High-mid |
-| 5 | 16384 | Presence |
-| 6 | 19661 | High |
-| 7 | 22937 | Brilliance |
-| 8 | 26214 | Air |
-| 9 | 29491 | Ultra-high |
-| 10 | 32768 | Max |
-
-### Dimming curve (0x1100, was "Fade/Balance Steps")
+### Dimming curve (0x1100)
 22-point linear curve (channel 4 of the backlight-dimming LUT set).
-
----
 
 ## Lifecycle and display settings (0x0E00-0x0E7F)
 
-ELA §5.5 describes this as a single ~34-field struct and confirms only the **last 7** fields against
-named VIP_APP firmware constants (`cal_str_min_temp_threshold`, `soc_min_threshold_1-3`,
-`max_suspend_time_1-3` @ `0xf8126-0xf8141`) — i.e. at least partly power/thermal/suspend-timer
-calibration, not purely display/UI. **The other 27 fields below, including every raw value, remain
-unconfirmed `[I]` per ELA, and `cal_startup_delay_wait_timeout_msec` was specifically tested and found
-wrong** — treat the "Setting" labels as unverified guesses; only the raw byte values and addresses are
-solid. All values are 16-bit little-endian.
+ELA §5.5 describes this as a single ~34-field struct; only the last 7 fields are confirmed against
+named VIP_APP constants (`cal_str_min_temp_threshold`, `soc_min_threshold_1-3`,
+`max_suspend_time_1-3` @ `0xf8126-0xf8141`). The other 27 fields' labels are unverified `[I]`
+(`cal_startup_delay_wait_timeout_msec` was tested and found wrong); only the raw values and
+addresses are confirmed. 16-bit little-endian.
 
-### Timing & Threshold Settings
+| Address | Value | Label (unverified unless noted) |
+|---------|-------|---------------------------------|
+| `0xE01` | 30 | screen timeout A (s) |
+| `0xE05` | 60 | screen timeout B (s) |
+| `0xE09` | 35 | brightness threshold |
+| `0xE0D` | 1 | step increment |
+| `0xE0F–0xE12` | 10 | background-sleep timeout (s) `[C Y181 APP]` |
+| `0xE13` | 900 | display width (scaled px) |
+| `0xE17` | 600 | display height (scaled px) |
+| `0xE1B` | 600 | active area height |
+| `0xE1F` | 200 | backlight max |
+| `0xE23` | 15 | DIM threshold |
+| `0xE27` | 30 | DIM timeout (s) |
+| `0xE31` | 500 | touch timeout (ms) |
+| `0xE35` | 1 | touch enable |
+| `0xE39` | 30 | gesture timeout (s) |
+| `0xE41` | 30 | animation speed (ms/frame) |
+| `0xE45` | 60 | fade duration (ms) |
+| `0xE49` | 30 | popup timeout (s) |
+| `0xE4D` | 10 | button repeat count |
 
-| Address | Value | Setting | Unit | Notes |
-|---------|-------|---------|------|-------|
-| 0xE01 | 30 | Screen timeout A | seconds | Primary screen-off timer |
-| 0xE05 | 60 | Screen timeout B | seconds | Secondary/extended timer |
-| 0xE09 | 35 | Brightness threshold | level | Auto-brightness trigger |
-| 0xE0D | 1 | Step increment | units | Brightness step size |
-| 0xE0F–0xE12 | 10 | Background-sleep timeout | seconds | Confirmed in Y181 APP, 2026-12-02. |
+## Checksums and data integrity
 
-### Display Parameters
+Structure/algorithm analysis (the `[00][version][hash]` block structure, the split CRC verdict, the
+`0x9896`/`0xAD9B` split-hash refutation evidence, the confirmed `0x1DC0` CRC-16/CCITT-FALSE match)
+is in ELA §6. Raw sample values (not in ELA):
 
-| Address | Value | Setting | Notes |
-|---------|-------|---------|-------|
-| 0xE13 | 900 | Display width | Scaled pixels |
-| 0xE17 | 600 | Display height | Scaled pixels |
-| 0xE1B | 600 | Active area height | Touch-active region |
-| 0xE1F | 200 | Backlight max | Maximum brightness level |
-| 0xE23 | 15 | DIM threshold | Night mode trigger level |
-| 0xE27 | 30 | DIM timeout | Seconds until dim |
+| Address | Name | Value | Note |
+|---------|------|-------|------|
+| `0x16E0` | primary integrity block | `0xE2890000` | ELA §6 |
+| `0x19E0` | secondary integrity block | `0xF1890000` | ELA §6 |
+| `0x1A80` | config CRC | `0x00000107` | ELA §6 — unresolved vs teardown's MEC NVM reading |
+| `0x1B40` | third integrity block | `0x128A0000` | ELA §6 |
+| `0x1B60` | block CRC #1 | `0x00000001` | ELA §6 — unresolved vs teardown's counter reading |
+| `0x1B80` | block CRC #2 | `0x00000001` | ELA §6 — unresolved vs teardown's counter reading |
 
-### Touch & Animation Settings
+The algorithm covering `0x16E0`/`0x19E0`/`0x1B40` is unknown. `0x1DC0`'s algorithm is confirmed
+(CRC-16/CCITT-FALSE); modifying data it covers without recalculating may cause boot failures or
+factory-reset behavior (ELA §6).
 
-| Address | Value | Setting | Notes |
-|---------|-------|---------|-------|
-| 0xE31 | 500 | Touch timeout | ms - touch debounce |
-| 0xE35 | 1 | Touch enable | Boolean flag |
-| 0xE39 | 30 | Gesture timeout | Seconds |
-| 0xE41 | 30 | Animation speed | ms per frame |
-| 0xE45 | 60 | Fade duration | ms for transitions |
-| 0xE49 | 30 | Popup timeout | Seconds until auto-dismiss |
-| 0xE4D | 10 | Button repeat | Count before repeat |
+## Notes
 
-### Modifiable Timing Values [Kept — not in ELA]
+- OTA updates: owner-reported reset of security flags to `0x00`, re-enabling ADB authentication
+  requirements; not universal (a 2026-11-10 stock calibration write retained ADB). The reset
+  trigger is unidentified (see `eeprom/README.md`).
+- ELA §8 empirically confirms CRC is not boot-time enforced for at least the VIN region. Setting
+  the VIN field to all `0xFF` booted into AAOS with no observable change (ELA §8).
+- AUTOSAR NvM `copies`-field analysis, the 12-byte block-descriptor table, the `0x0400/0x0420`
+  REDUNDANT-pair finding, and the distinction from the `0x0440`/`0x0441` MEC record are in ELA §7.
+  Both `0x0400` and `0x0420` contain payload `1900e4a4` (dump `ADB_enabled.bin` `0x0400`/`0x0420`:
+  `69 19 00 E4 A4 69`, payload `0x0401-0x0404`/`0x0421-0x0424`; ELA §7 `copies=2` REDUNDANT pair).
 
-These can be adjusted to change UI behavior:
+## Tools
 
-| Modification | Address | Default | Suggested | Effect |
-|--------------|---------|---------|-----------|--------|
-| Faster screen off | 0xE01 | 30 | 10 | Quicker power saving |
-| Slower screen off | 0xE01 | 30 | 120 | Longer display time |
-| Brighter max | 0xE1F | 200 | 255 | Increased max brightness |
-| Faster animations | 0xE41 | 30 | 10 | Snappier UI feel |
-| Disable animations | 0xE41 | 30 | 0 | Instant transitions |
-
----
-
-## Checksums and Data Integrity
-
-Full structure/algorithm analysis (the `[00][version][hash]` block structure, the split CRC verdict,
-the `0x9896`/`0xAD9B` refutation evidence, the confirmed `0x1DC0` CRC-16/CCITT-FALSE match) is in
-ELA §6 — **[Pointer]**. **[Kept — raw sample values for 0x16E0/0x19E0/0x1B40 not given in ELA, which
-lists "—" for these]:**
-
-| Address | Name | Value | Purpose |
-|---------|------|-------|---------|
-| 0x16E0 | Primary integrity block | 0xE2890000 | See ELA §6 for structure |
-| 0x19E0 | Secondary integrity block | 0xF1890000 | See ELA §6 for structure |
-| 0x1A80 | Config CRC | 0x00000107 | ELA §6 — unresolved vs. teardown's MEC NVM reading |
-| 0x1B40 | Third integrity block | 0x128A0000 | See ELA §6 for structure |
-| 0x1B60 | Block CRC #1 | 0x00000001 | ELA §6 — unresolved vs. teardown's counter reading |
-| 0x1B80 | Block CRC #2 | 0x00000001 | ELA §6 — unresolved vs. teardown's counter reading |
-
-**Warning (per ELA §6):** the algorithm covering 0x16E0/0x19E0/0x1B40 is unknown — do not attempt to
-recalculate those fields. `0x1DC0`'s algorithm is confirmed (CRC-16/CCITT-FALSE); modifying data it
-covers without recalculating may cause boot failures or factory-reset behavior.
-
----
-
-## Potential Modification Candidates
-
-### High-Confidence Toggles
-
-| Address | Current | Try | Expected Effect |
-|---------|---------|-----|-----------------|
-| 0x0020 | 0x00 | 0xFF | Enable unknown feature #1 |
-| 0x0B40 | 0x00 | 0xFF | **Corrected 2026-11-12:** operator-tested across the full value range (`0x00`/`0x01`/`0xFF`) with no observed effect — see ELA §5.4 (`0x0B40`/`0x0B41`; originally in the now-retired `eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md` §"0x0B41"). Not a useful candidate for further testing. |
-| 0x0BC0 | 0x00 | 0xFF | Unknown feature |
-
-**[Kept — not in ELA]** The `0x0B40` tested-no-effect finding (sourced from
-`RETIRED_EEPROM_FLAG_ANALYSIS.md`, now retired into ELA §5.4/§13) is preserved as-is above.
-
-### Calibration Adjustments
-These tables can be modified to change display/audio behavior:
-
-| Table | Address | Modification |
-|-------|---------|--------------|
-| Brightness | 0x0F00 | Adjust curve points for brighter/dimmer response |
-| Dimming | 0x0FE0 | Adjust backlight dimming curve (not audio — corrected 2026-10-15, see above) |
-| Color | 0x0F40 | Adjust ambient light color temperature |
-
----
-
-## Factory Reset / Data Clear Triggers (UNVERIFIED) [Kept — not in ELA]
-
-> **DISCLAIMER:** The following analysis is based on reverse engineering patterns common to automotive EEPROMs and has **NOT been verified** on actual hardware. These are educated guesses based on byte patterns and industry conventions. **Test at your own risk** and always maintain a backup of your original EEPROM.
-
-None of this section's addresses or hypotheses are currently discussed in ELA; preserved in full.
-
-### Boot State Flag (Most Likely Reset Trigger)
-
-| Address | Current | Change To | Expected Effect |
-|---------|---------|-----------|-----------------|
-| **0x001** | 0x01 | **0x00** | Virgin/reset state - full initialization |
-| 0x001 | 0x01 | 0xFF | Corrupted state - may trigger recovery |
-
-```
-Common automotive boot state pattern:
-  0x00 = Virgin/First-boot state → Triggers full initialization, clears user data
-  0x01 = Normal operation → Preserves all settings (CURRENT)
-  0xFF = Corrupted/Erased → May trigger recovery mode
-  0x02 = Recovery mode (speculative)
-```
-
-### Initialization Flag
-
-| Address | Current | Change To | Expected Effect |
-|---------|---------|-----------|-----------------|
-| **0x021** | 0x00 | 0xFF | Force re-initialization |
-
-### CRC/Checksum Invalidation
-
-Corrupting checksums may force the system into recovery or factory reset:
-
-| Address | Name | Current | Corrupt To | Risk Level |
-|---------|------|---------|------------|------------|
-| 0x16E1-0x16E4 | Primary CRC | 0xE2890000 | 0x00000000 | HIGH |
-| 0x19E1-0x19E4 | Backup CRC | 0xF1890000 | 0x00000000 | HIGH |
-
-### VIN Clearing
-
-| Address | Current | Change To | Expected Effect |
-|---------|---------|-----------|-----------------|
-| 0x5C1-0x5D1 | VIN ASCII | All 0x00 | VIN reprogram mode, possible theft-lock |
-
-> **Note:** ELA §8 reports that setting the VIN field to all `0xFF` booted into AAOS normally with no
-> observable change — see ELA §8 for that empirical result, which bears on (but does not directly
-> test) the all-`0x00` clearing hypothesis above.
-
-### Data Valid Flag (Speculative)
-
-| Address | Current | Change To | Expected Effect |
-|---------|---------|-----------|-----------------|
-| 0x1AE7 | 0x01 | 0x00 | May invalidate data partition only |
-
-### Header Magic Corruption
-
-| Address | Current | Change To | Expected Effect |
-|---------|---------|-----------|-----------------|
-| 0x000 | 0x69 | 0xFF | EEPROM appears virgin/invalid |
-
-### Recommended Test Order (Least to Most Destructive)
-
-1. **0x001 → 0x00** - Boot state reset (likely clears user data, preserves VIN)
-2. **0x021 → 0xFF** - Init flag (may trigger first-run wizard)
-3. **0x1AE7 → 0x00** - Data valid flag (speculative, may clear data partition)
-4. **0x16E1 → 0x00000000** - CRC invalidation (aggressive, may need dealer recovery)
-5. **Full 0xFF erase** - Complete virgin state (requires full reprogramming)
-
-### Recovery Notes
-
-- Always backup original EEPROM before modifications
-- VIN, serial numbers, and calibration data may need dealer reprogramming if corrupted
-- The system likely has recovery mechanisms in flash memory, not EEPROM
-- OTA updates may restore corrupted EEPROM data automatically
-
----
-
-## Warnings and Considerations
-
-1. **[Kept — not in ELA] OTA Updates**: Android OTA updates have been owner-reported to reset security
-   flags to 0x00, re-enabling ADB authentication requirements — **corrected 2026-11-12: not
-   universal** (a 2026-11-10 stock calibration write retained ADB); the actual reset trigger is
-   unidentified (see `eeprom/README.md`).
-
-2. **[Pointer — ELA §8] Checksum Validation**: ELA §8 empirically confirms CRC is not boot-time
-   enforced for at least the VIN region; do not assume other fields are safe to corrupt without
-   recalculation.
-
-3. **[Pointer — ELA §7] Redundancy**: the AUTOSAR NvM `copies`-field analysis, the 12-byte
-   block-descriptor table, the `0x0400/0x0420` REDUNDANT-pair finding, and the distinction from the
-   `0x0440/0x0A80` SBI application-level mirror pair are all in ELA §7 in more detail than this file
-   previously carried — see ELA §7 rather than this file for that analysis. **[Kept — not in ELA]** Both `0x0400` and `0x0420` currently contain `1900e4a4`.
-
-4. **Factory Reset Risk**: Invalid EEPROM data may trigger a factory reset or brick the module.
-
-5. **Vehicle Safety**: Modifying infotainment settings should not affect vehicle safety systems, but proceed with caution.
-
----
-
-## Tools Used
-
-- **Programmer**: XGecu with minipro software
-- **Chip**: ST M24C64 TSSOP8
-- **Analysis**: Python struct, xxd hex dump
+XGecu with minipro; ST M24C64 TSSOP8; Python struct, xxd.
 
 ## References
 
-**[Pointer — ELA's own "External sources / references"]** AUTOSAR_SWS_NVRAMManager, AUTOSAR_SWS_CRCLibrary,
-Renesas AN R01AN2296EJ, Renesas R20UT2846EJ, CVE-2025-32058/Black Hat Asia 2025, and the Willem Melching
-DEF CON 30 Toyota-header research are all cited with the same detail in ELA's references section — see
-there rather than duplicating.
+AUTOSAR_SWS_NVRAMManager, AUTOSAR_SWS_CRCLibrary, Renesas AN R01AN2296EJ, Renesas R20UT2846EJ,
+CVE-2025-32058 / Black Hat Asia 2025, and the Willem Melching DEF CON 30 Toyota-header research are
+cited in ELA's references section.
 
-**[Kept — not in ELA]**
-
-### Technical Documentation
 - [ST M24C64 Datasheet](https://www.st.com/resource/en/datasheet/m24c64-f.pdf)
-- [NHTSA TSB - IOK Radio Software Y175](https://static.nhtsa.gov/odi/tsbs/2025/MC-11014087-0001.pdf)
+- [NHTSA TSB — IOK Radio Software Y175](https://static.nhtsa.gov/odi/tsbs/2025/MC-11014087-0001.pdf)
 - [Chevrolet Infotainment Support](https://www.chevrolet.com/support/vehicle/entertainment/displays-radio/infotainment)
+- [XDA Forums — GM Google Built-In](https://xdaforums.com/t/general-motors-google-built-in-tinkering.4668105/)
+- [CameraLoops — ADB Access on gminfo 3.7-3.8](https://www.cameraloops.ru/forums/topic/6151-adb-access-on-gminfo-37-38-global-b/)
+- [GM-Trucks — Developer Mode Enabled](https://www.gm-trucks.com/forums/topic/245317-developer-mode-enabled/)
 
-### Community Research
-- [XDA Forums - GM Google Built-In Tinkering](https://xdaforums.com/t/general-motors-google-built-in-tinkering.4668105/)
-- [CameraLoops - ADB Access on gminfo 3.7-3.8](https://www.cameraloops.ru/forums/topic/6151-adb-access-on-gminfo-37-38-global-b/)
-- [GM-Trucks - Developer Mode Enabled](https://www.gm-trucks.com/forums/topic/245317-developer-mode-enabled/)
-- [ZR2zone - MyLink Hidden Developer Menu](https://zr2zone.com/mylink-hidden-developer-and-diagnositic-menu-t268.html)
-- [G8Board - DIY VIM Unlock Discussion](https://www.g8board.com/threads/updated-discussion-on-real-diy-vim-unlock-radio-tweaks-eeprom-gmlan.260993/)
+## Unverified
 
-### VIN Decoding
-- [Stat.vin - Chevrolet Silverado VIN Decoder](https://stat.vin/vin-decoding/chevrolet/silverado)
-
----
-
-*Report generated from reverse engineering analysis of GM IOK EEPROM dump. Mechanism/marker/address-map
-narrative now owned by `research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`; this file retains the raw
-numeric calibration appendix and facts not currently carried there.*
+- Vehicle model 2024 Chevrolet Silverado 2500HD — needs: a non-VIN evidence source (currently
+  VIN-decode only; VIN excluded from repo).
+- MTC sub-field labels "Line"/"Shift"/"Year"/"Doy" for `0x04E1`/`0x0561`/`0x0541`/`0x0521` — needs:
+  firmware or SPS-log field-name mapping (only the raw byte values and the MTC tail digit-exact
+  match at `0x0500` are confirmed).
+- Toggle-flag purposes for `0x0C00`, `0x15C0`, `0x1A00`, `0x1AC0` — needs: firmware code reading
+  each offset.
+- Per-offset purposes for `0x0E84`–`0x0E8D` and the 27 unconfirmed `0x0E00-0x0E7F` struct field
+  labels — needs: named VIP_APP constant or runtime correlation (only the last 7 struct fields and
+  the three `0xE81-0xE83` bytes are confirmed).
+- `0x05A0` Serial Number vs Calibration file ID; `0x1A80` config CRC vs MEC NVM; `0x1B60`/`0x1B80`
+  block CRC vs reflash counters; `0x0680` Unit Serial vs shop code — needs: joint re-read against
+  the Ea/NvM map (ELA §6/§5.3).

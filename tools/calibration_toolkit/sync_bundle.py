@@ -31,11 +31,14 @@ DOCS = [
     "calibration_glossary.md",
 ]
 LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
+# Reference-style link definitions: `[label]: <target>` or `[label]: target`, at line start.
+REFDEF = re.compile(r"^(\[[^\]]+\]:)\s*<?([^>\s]+)>?(.*)$", re.MULTILINE)
 
 
 def _localize(text: str) -> str:
     """Keep links between bundled docs; turn links that would leave the bundle into
-    plain text naming the repo path."""
+    plain text naming the repo path. Covers both inline `[l](t)` links and
+    reference-style `[l]: t` definitions."""
     def repl(m):
         label, target = m.group(1), m.group(2)
         if target.startswith(("#", "http://", "https://", "mailto:")):
@@ -45,7 +48,21 @@ def _localize(text: str) -> str:
             return m.group(0)
         full = posixpath.normpath(posixpath.join(RESEARCH, path))
         return f"{label} (not bundled: `{full}`)"
-    return LINK.sub(repl, text)
+
+    def repl_ref(m):
+        head, target, rest = m.group(1), m.group(2), m.group(3)
+        if target.startswith(("#", "http://", "https://", "mailto:")):
+            return m.group(0)
+        path = target.split("#")[0]
+        if path in DOCS:
+            return m.group(0)
+        frag = target[len(path):]
+        full = posixpath.normpath(posixpath.join(RESEARCH, path)) + frag
+        # Neutralize the definition (backtick destination is not a valid URL, so the
+        # `[label]` usages render literally) while naming the real repo path.
+        return f"{head} `{full}` (not bundled){rest}"
+
+    return REFDEF.sub(repl_ref, LINK.sub(repl, text))
 
 
 def expected_files(repo: Path) -> dict[Path, bytes]:

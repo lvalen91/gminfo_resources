@@ -244,6 +244,7 @@ def run(args):
                 if "error" in replay_error:
                     raise replay_error["error"]
                 print(f"replay admitted (confirmed={totals.admitted}); bus is live", flush=True)
+                print("@@calprog " + json.dumps({"ev": "prep_replay_admitted"}), flush=True)
 
                 transport = Can0CalDiagnostics(args.iface)
 

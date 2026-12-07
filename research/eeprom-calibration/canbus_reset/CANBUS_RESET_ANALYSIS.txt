@@ -1,173 +1,76 @@
 GM SPS Type4 CAN Bus Radio Reset Application Analysis
 ======================================================
-Date: 2024-12-30
-Files: 10017908.dll (GbPowerModeList.dll), 10017909.cfx (config XML)
+Files: 10017908.dll (GbPowerModeList.dll), 10017909.cfx (config XML).
+Located: /Volumes/stuff/misc/research/GM_research/module_dumps/10017909_canbus_reset/10017908.dll.
 
-EXECUTIVE SUMMARY
------------------
-This is a GM Type4 UDS Application for resetting the A11 Radio module via CAN bus.
-It uses the tisvcsv4.dll (TIS Vehicle Communication Software v4) library to abstract
-the diagnostic communication layer. The actual CAN arbitration IDs are managed by
-the VCS infrastructure based on vehicle configuration, not hardcoded in the DLL.
+A GM Type4 UDS application for resetting the A11 Radio module via CAN, using tisvcsv4.dll (TIS VCS
+v4) for the diagnostic communication layer. CAN arbitration IDs are managed by the VCS layer from
+vehicle configuration, not hardcoded in the DLL.
 
 FILE DETAILS
 ------------
-1. 10017909.cfx (Configuration XML):
-   - Action ID: 2068
-   - Text ID: 881 ("Reset ECU")
-   - Simple config defining the reset action
+1. 10017909.cfx: Action ID 2068, Text ID 881 ("Reset ECU").
+2. 10017908.dll: 32-bit Windows PE DLL, 1,071,648 bytes uncompressed; exports CMessage, GetResult,
+   Launch, SetInternal; imports tisvcsv4.dll.
 
-2. 10017908.dll (GbPowerModeList.dll):
-   - Type: 32-bit Windows PE DLL
-   - Size: ~1MB (1,071,648 bytes uncompressed)
-   - Exports: CMessage, GetResult, Launch, SetInternal
-   - Key Import: tisvcsv4.dll (GM TIS VCS v4)
+VCS INTERFACE FUNCTIONS (imported from tisvcsv4.dll)
+----------------------------------------------------
+- CBuildService::constructor(IVcsUI&)
+- CBuildService::SetInitToType4Mode()
+- CBuildService::BuildRequestedService(eProtocol, serviceID, &retCode)  (serviceID 16-bit unsigned)
+- CServiceInterface::GetInterface(ISerUdsExp2**)
+- CMessage::CheckConstruction()
 
-VCS INTERFACE FUNCTIONS
------------------------
-The DLL imports these functions from tisvcsv4.dll:
-
-1. CBuildService::constructor(IVcsUI&)
-   - Initializes the service builder with VCS interface
-
-2. CBuildService::SetInitToType4Mode()
-   - Configures the application for Type4 mode
-   - CONFIRMS this is a Type4 Application
-
-3. CBuildService::BuildRequestedService(eProtocol, serviceID, &retCode)
-   - Builds UDS service requests
-   - Protocol enum includes GMLAN, HS-CAN, etc.
-   - ServiceID is 16-bit unsigned
-
-4. CServiceInterface::GetInterface(ISerUdsExp2**)
-   - Gets the UDS communication interface
-
-5. CMessage::CheckConstruction()
-   - Validates message construction
-
-UDS SERVICES DETECTED
----------------------
-1. DiagnosticSessionControl (0x10):
-   - Used for session management
-   - Likely uses Extended Session (0x10 0x03) for reset operations
-
-2. ECUReset (0x11):
-   - 0x11 0x01 - hardReset
-   - 0x11 0x02 - keyOffOnReset
-   - 0x11 0x03 - softReset
-   Found at multiple locations in binary
-
-3. SecurityAccess (0x27):
-   - Functions: getUnlockResponse, generate27Response
-   - CONFIRMS Security Access is REQUIRED before reset
-   - Uses seed-key authentication
-
-4. RoutineControl (0x31):
-   - 0x31 0x01 - startRoutine
-   - 0x31 0x02 - stopRoutine
-   - 0x31 0x03 - requestRoutineResults
-
-   Detected Routine IDs:
-   - 0x3208 (unverified candidate; not established by the saved CAN trace)
-   - 0x10E7, 0x10FF, 0x1000
-   - 0x008B, 0x00C9, 0x00C2
-   - 0x3266, 0x320A
-
-PREREQUISITES / VALIDATION
+UDS SERVICES IN THE BINARY
 --------------------------
-1. BCM Power Mode Check:
-   - Error: "Unable to validate power mode. Please verify that the Body
-            Control Module (BCM) is updated to the latest software and calibrations."
-   - Requirement: "Ensure the vehicle is in power mode 'Run' or Service Mode."
+- DiagnosticSessionControl (0x10).
+- ECUReset (0x11): 0x01 hardReset, 0x02 keyOffOnReset, 0x03 softReset.
+- SecurityAccess (0x27): getUnlockResponse, generate27Response (seed-key).
+- RoutineControl (0x31): 0x01 startRoutine, 0x02 stopRoutine, 0x03 requestRoutineResults.
+  Routine IDs referenced in the binary: 0x10E7, 0x10FF, 0x1000, 0x008B, 0x00C9, 0x00C2, 0x3266,
+  0x320A, 0x3208.
 
-2. Extended Mode:
-   - Error: "Extended mode error"
-   - Must establish Extended Diagnostic Session
+PREREQUISITES (error strings in the DLL)
+----------------------------------------
+- BCM power-mode check: "Unable to validate power mode. Please verify that the Body Control Module
+  (BCM) is updated to the latest software and calibrations." Requires power mode Run or Service Mode.
+- Extended session: "Extended mode error".
+- User warning: "WARNING! This procedure will reset all user settings in the Radio!"
 
-USER WARNING
-------------
-"WARNING! This procedure will reset all user settings in the Radio!"
-
-PROBABLE RESET SEQUENCE
------------------------
-Based on analysis, the likely UDS message sequence is:
-
-1. DiagnosticSessionControl - Enter Extended Session
-   Request:  0x10 0x03
-   Response: 0x50 0x03 ...
-
-2. SecurityAccess - Request Seed
-   Request:  0x27 0x01
-   Response: 0x67 0x01 [seed bytes]
-
-3. SecurityAccess - Send Key
-   Request:  0x27 0x02 [calculated key]
-   Response: 0x67 0x02
-
-4. RoutineControl - Start Reset Routine
-   Request:  0x31 0x01 0x32 0x08 [optional params]
-   Response: 0x71 0x01 0x32 0x08 ...
-
-5. ECUReset - Perform Reset
-   Request:  0x11 0x01 (or 0x11 0x03)
-   Response: 0x51 0x01 (or 0x51 0x03)
+UDS RESET SEQUENCE (service pattern implemented by the DLL)
+----------------------------------------------------------
+1. 0x10 0x03 extendedDiagnosticSession → 0x50 0x03.
+2. 0x27 0x01 requestSeed → 0x67 0x01 [seed].
+3. 0x27 0x02 [key] → 0x67 0x02.
+4. 0x31 0x01 [RID] startRoutine → 0x71 0x01 [RID].
+5. 0x11 0x01 (or 0x03) ECUReset → 0x51 0x01 (or 0x51 0x03).
 
 CAN ADDRESSING
 --------------
-The CAN arbitration IDs are NOT hardcoded in this DLL. They are managed by
-the tisvcsv4.dll VCS layer based on:
-- Vehicle configuration (from TIS2Web/SPS)
-- Target module (A11 Radio)
-- Protocol selection (HS-CAN, GMLAN, etc.)
+Arbitration IDs are not hardcoded in the DLL; tisvcsv4.dll selects them from vehicle configuration,
+target module, and protocol. The physical A11 radio IDs used by the DLL are not established here.
 
-For GM vehicles, typical A11 Radio addressing:
-- GMLAN: May use physical addressing via Serial Gateway
-- Direct HS-CAN: Likely 0x641 (Tx) / 0x249 (Rx) or similar
+OWNER-OBSERVED BENCH RESET
+--------------------------
+On the isolated bench, after extended session and level-1 SecurityAccess with CAN20D byte4 bits5-7
+holding power mode 2 (other harness/payload bits preserved), a factory reset occurred: the radio
+restarted, displayed wipe activity, F085 read 02, and after boot the owner confirmed user data was
+wiped and the radio was in its default post-reset state. Original 20D restored afterward; no
+calibration-clear or VIP RAM write. This is distinct from an 11 01 hard reboot. Addresses, source
+hashes, and negative controls: `../../mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md`.
 
-The Type4 Application abstracts these details - SPS handles the routing.
+Reset RID 0x0247 (user-data wipe): established by static firmware and live bench capture.
+`os/system/priv-app/DelayedWKSApp/DelayedWKSApp.apk` (Y181B, sha256 `8a4fd60d…`) dex contains class
+`com/gm/server/diagnostics_service/diagnostics/handle/globalb/common/rid/RID0247Handler` with
+`wipeUserData`/`rebootWipeUserData`. The 10017908.dll firmware references `0x44 (1, 0x0247, …)`
+(MDI2 guide L1). Live bench (`../../mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md` L1-10): after
+extended session + level-1 SecurityAccess (all-FF seed, `67 02`), `31 01 02 47` → `7F 31 78`
+(pending) → `71 01 02 47` (positive). The SPS programming CAN capture shows `31 01 02 49`, not
+`02 47` (audit CBR-01, `pass2/E1/uds_from_raw_can.md`).
 
-SERIAL GATEWAY VS DIRECT
-------------------------
-Based on the user's note, this reset function:
-- Previously required VCI Code unlock via Serial Gateway Module
-- May now work directly to A11 Radio via shortcut path
-- The DLL itself doesn't distinguish - VCS handles routing
-
-SECURITY CONSIDERATIONS
------------------------
-1. Security Access (0x27) is REQUIRED
-   - Uses seed-key algorithm
-   - Algorithm likely in tisvcsv4.dll or vehicle-specific
-
-2. BCM validation prevents unauthorized reset
-   - Must have proper power mode
-   - BCM software must be current
-
-3. Type4 applications require SPS/TIS2Web infrastructure
-   - Cannot be executed standalone
-   - VCI (Vehicle Communication Interface) required
-
-CONCLUSION
+Unverified
 ----------
-The Type4 application provides a factory-reset workflow, but SPS/TIS2Web and
-MDI2 are not prerequisites for issuing the underlying reset routine. Correction
-2026-11-17: direct CAN on the isolated bench accepted 31 01 02 47 after extended
-session and level1 SecurityAccess while CAN20D byte4 bits5–7 held power mode2.
-The rest of the captured harness and all other payload bits were preserved.
-Radio F085 became02; the reply was71 01 02 47. Android logged successful vehicle
-settings restoration and the owner observed the factory reset occurring.
-Original20D restored afterward; no calibration-clear or VIP RAM write used.
-Final post-wipe completion was not verified. See MDI2_RAW_UDS_BYPASS_GUIDE for
-addresses, source hashes, negative controls and the distinction from11 01.
-
-Correction 2026-11-07: the old SPS trace stopped before the wipe and did not
-establish 0x3208. Later Type 4 disassembly identified candidate RID 0x0247.
-With Service Mode and SecurityAccess, live CAN 31 01 02 47 returned pending
-then 71 01 02 47. The radio restarted and displayed wipe activity; after boot the owner confirmed
-user data was wiped and the radio was in its default post-reset state. See MDI2_RAW_UDS_BYPASS_GUIDE.
-This is separate from an 11 01 hard reboot.
-
-For manual execution outside SPS, you would need:
-1. The Security Access seed-key algorithm
-2. Proper CAN arbitration IDs for your specific vehicle
-3. UDS-capable diagnostic tool
+- RID 0x3208 as the reset routine: referenced in the binary but not established on the wire. needs:
+  wire capture.
+- Standalone manual execution requires the SecurityAccess seed-key algorithm, the physical CAN IDs,
+  and a UDS-capable tool; none established standalone here.

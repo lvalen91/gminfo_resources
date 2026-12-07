@@ -73,7 +73,7 @@ SAFETY_WARNING = (
     "elevated-caution -- it governs chime/alert/driver-workload/safety-volume/security-"
     "logging behavior, not a cosmetic feature. (Some entries in this category of group ARE "
     "already present in stock calibrations; being shipped is not what makes this risky.) "
-    "See CALIBRATION_CUSTOMIZATION_GUIDE.md §3 before proceeding. This toolkit will not add "
+    "See CALIBRATION_CUSTOMIZATION_GUIDE.md §2 before proceeding. This toolkit will not add "
     "or edit an entry in this group unless you explicitly acknowledge that warning "
     "(--i-understand-the-safety-risk on the CLI, or the confirmation dialog in the web UI)."
 )

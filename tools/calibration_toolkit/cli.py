@@ -249,7 +249,7 @@ def main():
     s.add_argument("value")
     s.add_argument("--i-understand-the-safety-risk", action="store_true",
                     help="required to edit an entry from an elevated-caution chime/safety CalDef group "
-                         "(see caltool.caldef.SAFETY_RESTRICTED_GROUPS and CALIBRATION_CUSTOMIZATION_GUIDE.md §3)")
+                         "(see caltool.caldef.SAFETY_RESTRICTED_GROUPS and CALIBRATION_CUSTOMIZATION_GUIDE.md §2)")
     s.set_defaults(func=cmd_set)
 
     s = sub.add_parser("add", help="add a CalID absent from the JSON file (scalar types only via CLI)", allow_abbrev=False)
@@ -258,7 +258,7 @@ def main():
     s.add_argument("value")
     s.add_argument("--i-understand-the-safety-risk", action="store_true",
                     help="required to add an entry from an elevated-caution chime/safety CalDef group "
-                         "(see caltool.caldef.SAFETY_RESTRICTED_GROUPS and CALIBRATION_CUSTOMIZATION_GUIDE.md §3)")
+                         "(see caltool.caldef.SAFETY_RESTRICTED_GROUPS and CALIBRATION_CUSTOMIZATION_GUIDE.md §2)")
     s.set_defaults(func=cmd_add)
 
     s = sub.add_parser("pack", help="serialize an ingested JSON file back to XML or a full container", allow_abbrev=False)

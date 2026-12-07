@@ -1,24 +1,9 @@
 # SOC_ABL Load/Verify Decompilation
 
-> **CORRECTION (2026-11-18, later pass):** The checksum finding below is for the **kernelflinger
-> ELF's `ipk.` handler** — the Android bootloader component, **NOT** the GHS loader. The actual
-> OS/GHS loader is the **SlimBootloader Stage2 inside IBBP** (`0x8b01c`–`0xcc01c`), which does
-> **verified boot with RSA signature + SHA-256 against `oem.key`/`BPM.met`** and sets a green/yellow
-> boot state (strings `signature:`, `authentic…`, `oem.key`, `get key from FIT`, `sha256`,
-> `retrieve hash`, `Set yellow`/`green`, `iasImage`, `native func+`, `virtual_`, `@jump`,
-> `entry point`). So **GHS is signature-verified, not checksum-only.** See "Corrected chain" at end.
-> codex's "IBB/SlimBootloader → GHS" was essentially right; the kernelflinger ELF is the Android
-> loader, not the GHS loader.
-
-
-
-**Date:** 2026-11-18 · **Tags:** `[C]` confirmed-from-binary, `[U]` unverified
-**Source:** `bootloader_a` partition of the Y175 eMMC dump (`emmc_user_wifi.bin` @ LBA 313344, 30 MiB),
+Tags: `[C]` confirmed-from-binary, `[U]` unverified.
+Source: `bootloader_a` partition of the Y175 eMMC dump (`emmc_user_wifi.bin` @ LBA 313344, 30 MiB),
 an `ipk.` package (`gm_part_number` = SOC_ABL/85738845 class). The x86 OS-loader ELF is at
-container offset **`0x301288`** (matches the repo's prior SOC_ABL note).
-
-Settles the previously-`[U]` question: *is GHS cryptographically authenticated by SOC_ABL, or
-integrity-checked?* **Open Conflict #1 / the "Verifies GHS signature" label.**
+container offset `0x301288`.
 
 ## Artifacts in this folder
 - `soc_abl.elf` — carved OS-loader (ELF32 x86, base `0x12800000`, 1047228 B, stripped, Multiboot1).
@@ -27,7 +12,7 @@ integrity-checked?* **Open Conflict #1 / the "Verifies GHS signature" label.**
 - `ipk_handler_fcn12808b00.disasm.txt` — full disasm of the ipk/multiboot container handler.
 - `ipk_checksum_loop.disasm.txt` — the checksum routine.
 
-## Key facts (all `[C]`)
+## Confirmed from binary `[C]`
 - **GOT base = `0x128fd8d5`** (PIC/GOTOFF addressing; 1559 agreeing `add ebx,imm32` sites). Needed
   to resolve any data reference in this binary.
 - **Format dispatch table @ `0x128dc2e8`** (.rodata) recognizes three image magics:
@@ -36,7 +21,7 @@ integrity-checked?* **Open Conflict #1 / the "Verifies GHS signature" label.**
   `call dword [handler+8]`.
 - **The `ipk.` container handler is `fcn.12808b00`** (`0x128088e6`–`0x12808f02`).
 
-## The verification is a checksum, not a signature  `[C]`
+## SOC_ABL `ipk.` container gate is a 32-bit checksum  `[C]`
 `fcn.12808b00` validates the `ipk.` container with a **32-bit additive checksum**, computed with SSE:
 
 ```
@@ -57,23 +42,19 @@ Corroborating structural facts from the dump:
 - SOC_ABL *does* link libavb (`avb_slot_verify.c` @ `0x128f5a08`) and BoringSSL RSA/SHA-256, but that
   machinery is on the **Android `boot_a`** path, not the GHS container load.
 
-## Conclusion & status
-**The SOC_ABL step that loads GHS authenticates the GHS container with a dword-sum checksum only —
-integrity, not cryptographic authentication.** This *contradicts* the architectural label
-"SOC_ABL verifies GHS signature" (`GHS_BOOT_…:323`) and resolves Open Conflict #1 toward
-**integrity-gated, not signature-gated**, at the SOC_ABL→GHS boundary.
+Boot order: **CSE/Boot Guard → IBB Stage1 (loads `bootloader_a`/`osloader.bin`) → SOC_ABL → GHS →
+`boot_a` → AAOS** — matches `platform/boot_chain.md`.
 
-### Honest caveat (`[U]` — not yet closed)
-The checksum is confirmed as the *container-level* gate. Not yet exhaustively ruled out:
-1. a GHS image hash stored in a **signed manifest** checked elsewhere in the boot flow (e.g. an RBE
-   `$MN2`/`RbeVerifyHashSha256` path — that string lives in the CSE portion of `bootloader_a`, not in
-   `soc_abl.elf`), or
-2. a hash check in the indirect `call [handler+8]` leaf loader not yet traced.
+## SOC_ABL checksum scope
+The 32-bit additive checksum is the SOC_ABL `ipk.` container-level gate only. GHS image signature
+verification (RSA-2048/SHA-256 rooted in the Boot-Guard-signed OBB / SlimBootloader Stage2 inside
+IBBP) is a separate stage; owner `../../../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md`
+(enforcement measured via a 1-byte signature-corrupt boot test).
 
-If neither exists, GHS is integrity-only → a modified `ghs_isys` with a corrected checksum would pass
-SOC_ABL. The decisive confirmations: finish the caller/leaf-handler trace, **or** the empirical
-bench test (flash a 1-byte-modified `ghs_isys_a`; boots ⇒ integrity-only).
-
-Boot order confirmed this pass (independent of the above): **CSE/Boot Guard → IBB Stage1
-(loads `bootloader_a`/`osloader.bin`) → SOC_ABL → GHS → `boot_a` → AAOS** — matches `boot_chain.md`,
-not "IBB → GHS → bootloader_a".
+## Unverified `[U]`
+- Whether the SOC_ABL→GHS boundary is integrity-only (a modified `ghs_isys` with corrected checksum
+  passing the full boot flow) — needs: caller/leaf-handler trace of `call [handler+8]` on the carved
+  `soc_abl.elf`, or a 1-byte-modified `ghs_isys_a` bench test.
+- SlimBootloader Stage2 inside IBBP at container range `0x8b01c`-`0xcc01c` (signature-verify stage strings `signature:`, `oem.key`, `get key from FIT`, `sha256`, `Set yellow`/`green`) — needs: re-derivation against the IBBP/IFWI image (offsets not re-verified).
+- Whether a GHS image hash is stored in a signed manifest checked elsewhere (e.g. RBE
+  `$MN2`/`RbeVerifyHashSha256`, a string in the CSE portion of `bootloader_a`, not in `soc_abl.elf`).

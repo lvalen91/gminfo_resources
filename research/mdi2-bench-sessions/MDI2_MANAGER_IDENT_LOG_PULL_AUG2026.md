@@ -55,12 +55,10 @@ a live-current claim:
   `{"data":<session_id>,"has_data":true,"id":2,"target":"session"}` or it dangles. A few dangled
   sessions exhaust the session table — after which 9052 stops answering and `session_open` returns
   no id. This is **session-table exhaustion, not a hardware wedge**; recovery is to stop connect
-  loops and let the table drain (USB power-cycle is the last resort, not the first).
-  *(History: originally documented 2026-08-26 as "→ USB power-cycle"; corrected 2026-11-14 once the
-  drain behavior was observed.)* §4.10.
+  loops and let the table drain (USB power-cycle is the last resort, not the first). §4.10.
 - **No device-side activation/arming step exists.** A cold-boot USB+network capture on the real
-  Bosch Manager (§5, "cold-arming") proved macOS's generic RNDIS gadget is sufficient; the earlier
-  "dormant device" readings were connection-pool/session exhaustion from rapid test connects, not a
+  Bosch Manager (§5, "cold-arming") proved macOS's generic RNDIS gadget is sufficient; the
+  "dormant device" appearance was connection-pool/session exhaustion from rapid test connects, not a
   missing Bosch-specific control transfer.
 - **Confirmed live end-to-end, 2026-11-14:** discovery → key derivation → 9052 handshake →
   `session_open` returns a session id → `pull_logs` returns the `messages` stream, byte-exact
@@ -69,13 +67,11 @@ a live-current claim:
   enumerates as `en17` with a `/32` mask that must be reset to `/24` after every USB replug;
   discovery keys off the subnet, not the interface name.
 
-**Date:** investigation ran 2026-08-25/26, corrected inline 2026-11-12 and 2026-11-14 (folded above,
-not left as separate strikethrough/banner pairs). Source material: full Ghidra disassembly
+**Date:** investigation 2026-08-25/26. Source material: full Ghidra disassembly
 (`gm_dps/disassembly/pseudocode_mdi2mgr/`), prior binary analysis at
 `gm_dps/docs/GM_MDI_IDENT_EVIDENCE_protocol.txt`, and live testing against real MDI2 hardware
 (bench-local `192.168.171.2`) on a Win11 Surface Pro host (`192.168.171.30`) running the real Bosch
-VCI Manager 9.1.2752.177. A separate, concurrent session installed the actual MDI2 Manager under
-Wine; that installation work is not duplicated here.
+VCI Manager 9.1.2752.177.
 
 ---
 
@@ -85,12 +81,10 @@ Two instances of one binary run concurrently:
 - `8098` — "GM MDI Software\GM MDI Identification Service" instance
 - `8125` — "Bosch\VTX-VCI\VCI Software (GM)\VCI Identification Service" instance
 
-**Bind address (corrected in place 2026-08-25, same live-capture session as the original claim):** both instances bind **`0.0.0.0`**, confirmed via
+**Bind address:** both instances bind **`0.0.0.0`**, confirmed via
 `Get-NetTCPConnection -State Listen` on the running Surface (`LocalAddress 0.0.0.0`, ports
 8098/8125) — they are reachable from the host's other subnets, though the Manager itself still
-dials them via `127.0.0.1`. *(History: first read as "127.0.0.1 only, confirmed unreachable from
-the device side and from macOS by direct live probe"; the same-session `Get-NetTCPConnection`
-capture showed `0.0.0.0`, so that reading is superseded.)*
+dials them via `127.0.0.1`.
 
 No TLS — plain custom binary protocol over raw `WS2_32` sockets (also a named pipe,
 `\\.\pipe\VTX_Identification_Service`). Wire framing: length-prefixed segments
@@ -111,10 +105,10 @@ Everything outside the IDENT/WIFI/USB block is relayed to "the VCI/protocol_stac
 handled locally — the ident service is a thin local multiplexer in front of the real device-facing
 protocol stack (`bvtx_vci_rt*.dll`).
 
-## 2. Correction propagated to MDP: 0x8d1/0x8d2 is VCI WiFi AP pairing, not a 10123 credential
+## 2. 0x8d1/0x8d2 is VCI WiFi AP pairing, not a 10123 credential
 
-This section **supersedes** an earlier finding in `MDI2_DPDU_API_PROTOCOL_AUG2026.md` §12 (that
-doc has been corrected to point here; this is the owning account — do not restate it there).
+The owning account of 0x8d1/0x8d2 is here; `MDI2_DPDU_API_PROTOCOL_AUG2026.md` §12 points here and
+does not restate it.
 
 Traced end-to-end `[FW]`: `GM_MDI_Ident.exe`'s `CClientConnectionMgr::OnDataReceived` 0x8d1 branch
 logs `"SID_WIFI_CREDENTIALS_SEND"`, deserializes a `CWifiCredentials_Send` object, and routes to
@@ -126,21 +120,20 @@ items literally named `"SSID"`/`"Passphrase"` (config IDs `0x12`/`0x13`, via
 (`ifm::ValidateWifiConfig`), never generated or looked up from any registry/DPAPI/backend store.
 
 **This is the VCI's own WiFi access-point passphrase, unrelated to TCP/10123 authorization.** The
-real capture that originally motivated the 10123-credential theory used the same Ethernet-gadget
+real capture used the same Ethernet-gadget
 transport replayed from macOS (`capinfos` → `"Ethernet 2"` on Windows), not WiFi, ruling out a
 WiFi-vs-USB transport mismatch as the explanation too. **Net effect, still open `[U]`: the actual
 port-10123 gate remains unexplained** — this is tracked in MDP, not resolved here.
 
 ## 3. The FTPS log path — a real but separate route, not the *Get Log Files* button
 
-**This whole section documents a path that is superseded for the general Dmesg/Varlog/VCIHistory
-pull** (the live capture in §4 is the authoritative account of that button) **but remains valid for
-a different route** — the AAOS/Android head-unit reprogramming-log flow (`DevMgr::RunAndroidDevice
-Update`/`DevMgr::end_reprogramming`), which really does use it.
+The FTPS path is not the general Dmesg/Varlog/VCIHistory pull (that is §4's live capture of the
+button), but it is used by a different route — the AAOS/Android head-unit reprogramming-log flow
+(`DevMgr::RunAndroidDeviceUpdate`/`DevMgr::end_reprogramming`).
 
-Motivation for the original theory: three real pulled log files existed on disk with no
-corresponding network capture (the pull happened before any of six known Aug-24 pcaps start, and a
-content search for distinctive strings was a confirmed zero-hit across all six).
+Context: three real pulled log files existed on disk with no
+corresponding network capture (the pull happened before any of six known Aug-24 pcaps start; a
+content search for distinctive strings was a zero-hit across all six).
 
 **FTP facts (live-confirmed, independent of the port-10123 problem) `[C]`:** the device runs a real
 FTP server on port 21 (`220 Global VCI FTP Server`, vsftpd 3.0.3, `UNIX Type: L8`). Credentials are
@@ -231,10 +224,9 @@ encodes a per-port service/type; §0's handshake-direction note (device sends fi
 
 The encrypted body shows repeating 16-byte ciphertext blocks across repeated identical pulls — a
 block cipher in ECB mode, 16-byte block granularity (**ciphertext shape only**; §4.7 identifies the
-actual algorithm). *(History: an early pass guessed "AES-ECB, 16-byte block" from the repeat alone.
+actual algorithm). *(The 16-byte repeat is two concatenated Blowfish blocks, not an AES block;
 §4.7's construction-level trace of `bvtx_vci_rt_j.dll` shows the primitive is Blowfish-ECB with an
-8-byte block; the 16-byte repeat is two concatenated Blowfish blocks, not an AES block. The AES guess
-never held and is not a live claim.)*
+8-byte block.)*
 
 ### 4.3 *Get Log Files* button → port 9052, encrypted stream
 
@@ -246,7 +238,7 @@ Click → 28-byte request on 9052:
 
 Server replies with the log payload as a stream of 1460-byte (MSS) segments, Blowfish-ECB
 encrypted, ~81 KB per pull. The 16-byte token is constant across pulls in one session and changes
-across sessions — it functioned as the de facto session/auth handle during this investigation
+across sessions — it is the de facto session/auth handle
 (before the JSON `session_open` layer in §4.9 was decoded). The Manager writes the decrypted result
 to `C:\ProgramData\Bosch\VTX-VCI\VCI Software (GM)\Logs\Categories\` as
 `GM {Dmesg,Varlog,VCIHistory} <ISO-ts>-D<serial>.txt` — this captured ciphertext↔plaintext pair is
@@ -271,14 +263,13 @@ device link; the multicast beacon (§4.6) is independent of the UI's logical con
 
 ### 4.6 Device discovery beacon
 
-The MDI2 continuously multicasts `192.168.171.2:42178 → 225.1.1.1:8194`, ~1/s. *(History: original
-reading called this a 106-byte payload; corrected 2026-11-12: 106 is the **UDP length field**
-including the 8-byte header, so the real payload is 98 bytes — first u32 `0x62`, then `0x86d`,
-serial as LE u32 at payload offset 9. A shorter 41-byte-payload/49-byte-UDP-length variant also
-appears in the same captures — not a contradiction of the 98-byte reading, just a second observed
-beacon size; `tools/mdi2_client/mdi2/const.py`'s "observed 41-byte beacon" comment refers to that
-variant. That 41-byte variant's payload carries `module_type 0x1c = MDI_2` inline, not just the
-serial.)* A client can passively discover the device and confirm liveness by joining
+The MDI2 continuously multicasts `192.168.171.2:42178 → 225.1.1.1:8194`, ~1/s. The 106-byte value
+is the **UDP length field** including the 8-byte header, so the real payload is 98 bytes — first
+u32 `0x62`, then `0x86d`, serial as LE u32 at payload offset 9. A shorter
+41-byte-payload/49-byte-UDP-length variant also appears in the same captures — not a contradiction
+of the 98-byte reading, just a second observed beacon size; `tools/mdi2_client/mdi2/const.py`'s
+"observed 41-byte beacon" comment refers to that variant. That 41-byte variant's payload carries
+`module_type 0x1c = MDI_2` inline, not just the serial. A client can passively discover the device and confirm liveness by joining
 `225.1.1.1:8194` — no handshake, no auth required. This beacon is the idle keepalive/"watchdog"
 mechanism — there is no separate TCP-level watchdog.
 
@@ -326,10 +317,8 @@ static, live == on-disk); `base_key[MDI_2]` =
 The addend is **not** a literal in the binary (0 occurrences); it is computed at connect and is the
 device's serial number as a raw `uint32` — `blowfish_key[i] = base_key[module_type][i] +
 device_serial`, confirmed by recomputing and matching the live-extracted session key exactly for
-the test unit (full 56 bytes, 100% match). *(History: §5's derivation hunt first produced
-`addend = serial − 0x200` from an off-by-one reading of the test unit's serial digits. Recomputing with the
-correct serial shows the addend **is** the raw serial, no offset; "−512" was an arithmetic slip,
-not a second valid formula.)*
+the test unit (full 56 bytes, 100% match). *(The addend is the raw serial with no offset; a
+"−512" addend is an off-by-one reading of the serial digits, not a second valid formula.)*
 
 **Result:** the Blowfish key is computable with no Windows and no live extraction — a native
 client reads the device serial (from the beacon, §4.6, or from ident/logs), takes the static
@@ -362,10 +351,9 @@ Full pull sequence: `session_open` → `poll` → get-logs → parse records; `n
 enumerated (only enough samples to drive the client) — the log path itself is fully reproduced
 regardless.
 
-### 4.10 Session lifecycle and the robustness fixes that made repeated pulls work
+### 4.10 Session lifecycle and robustness fixes
 
-Four facts closed the client's reliability, folded together here (originally found and corrected
-across several passes — see §5 for the dead ends that preceded each):
+Four facts determine the client's reliability (see §5 for the dead ends that preceded each):
 
 1. **Counter must have bit31 set.** The `[u32be 0][u32be len][u32 counter][body]` counter is not a
    plain 1..N sequence — values with bit31 clear make the device abort the response after
@@ -435,34 +423,31 @@ tried and why each route failed, so the same dead ends are not re-run.
   `#DB` single-step storm plus an exception handler that swallows all exceptions made per-hit
   identification infeasible without further work) — not viable on the production rig without
   destabilizing it. Headless GUI automation of the Manager (SSH + `SetForegroundWindow` + scripted
-  Connect/Disconnect) was built as a side effect of this effort and remained useful for later,
-  non-destructive capture work.
-- **"Addend = serial − 512" (arithmetic slip, corrected same investigation).** The first successful
-  decode of the derivation formula (`FUN_10268960`: base key + per-dword addend) misread the test
-  unit's serial digits, producing an addend that looked like `serial − 0x200`. Recomputing with the
-  correct serial value showed the addend **is** the raw serial — see §4.8's final formula.
+  Connect/Disconnect) is available for non-destructive capture work.
+- **"Addend = serial − 512" (arithmetic slip, not a valid formula).** A misread of the test
+  unit's serial digits in the derivation formula (`FUN_10268960`: base key + per-dword addend)
+  produced an addend that looked like `serial − 0x200`; with the correct serial the addend **is**
+  the raw serial — see §4.8's final formula.
 - **"Device needs Bosch-specific activation/arming" (ruled out by a cold-capture test).** Moving the
   MDI2 to macOS produced an apparently dormant device (control frames ACKed, no data on any
-  channel) that was first read as a missing USB-driver/ident "arming" step the generic macOS RNDIS
-  gadget doesn't perform. A full cold-boot USB (USBPcap) + network capture on the Surface showed
+  channel). A full cold-boot USB (USBPcap) + network capture on the Surface showed
   standard RNDIS enumeration (VID `0x0ca0`/PID `0x1301`: `GET_DESCRIPTOR` x3 + `SET_CONFIGURATION`,
   `OID_GEN_CURRENT_PACKET_FILTER`, `SET 802_3_MULTICAST_LIST`; no `OID_GEN_RNDIS_CONFIG_PARAMETER`)
   and initialization with **no vendor control transfers, no vendor OID, no
   arming message** — the device gets zero host→device packets until the 900x TCP connect itself.
   The dormancy was connection-pool/session exhaustion from rapid repeated test connects (§0, §4.10),
-  not a missing activation step; this is the current, correct account.
+  not a missing activation step.
   Static corroboration `[S]`: the live install's `boschvci-v3.inf` binds the inbox Microsoft `rndismp6.sys` (VID `0x0ca0`, PID `0x1201`-`0x1222`, no custom Bosch `.sys`), and the RT and PDU-Vtx DLLs import none of winusb, setupapi or hid. The PID observed in the cold capture, `0x1301`, is outside that INF's listed range; the reason is not determined `[U]`. Source: external DoIP/VCI driver evidence notes ("INF / USB IDENTITY").
 
 ---
 
 ## Open conflicts
 
-- **Keyring table identity mismatch (unresolved in source, not closed by a later dated
-  correction).** Two different tables are used to classify this same MDI2 unit's module type: the
+- **Keyring table identity mismatch (unresolved).** Two different tables are used to classify this same MDI2 unit's module type: the
   six-entry static keyring (`DAT_10302ac8`, §5) classes the hardware as `MODULE_TYPE_ID_M_VCI`
   (id `2`), while the final, live-confirmed derivation formula (`FUN_10268960`, §4.8) reads
   `module_type = 0x1c` (`MODULE_TYPE_ID_MDI_2`) out of a *different*, larger table
   (`DAT_10309d60`). The source material never reconciles why the same physical unit maps to two
   different ids in two different tables, or how the two tables relate to each other — it simply
-  moves on once the `DAT_10309d60`/`0x1c` path is confirmed to produce the byte-exact key. Kept open
-  here rather than silently assumed to be "two unrelated lookup tables that happen to both apply."
+  moves on once the `DAT_10309d60`/`0x1c` path is confirmed to produce the byte-exact key. This
+  remains open; it is not assumed to be "two unrelated lookup tables that happen to both apply."

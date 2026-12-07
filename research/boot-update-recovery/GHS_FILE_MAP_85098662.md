@@ -14,10 +14,11 @@ restatements back here).
 ## Evidence legend
 `[C]` confirmed live, `[V]` verified (static re-derivation), `[FW]`/`[S]` static firmware,
 `[inferred]`, `[U]` unverified, `[X]` external. Unless noted otherwise, every entry below is
-`[V]` — re-derived byte-by-byte from the file itself by four independent cartographer passes
-(ranges A `0x0–0x3C0000`, B `–0x780000`, C `–0xB40000`, D `–EOF`), each of which parsed the ELF
-and walked its range directly; coverage is contiguous, 0 gaps, reaches EOF. The two explicitly
-`[U]` items (Android key, signature block) are flagged inline.
+`[V]` — re-derived byte-by-byte from the file itself in four passes, each parsing the ELF and walking
+its range (A `0x0–0x3C0000`, B `–0x780000`, C `–0xB40000`, D `–EOF`); coverage is contiguous (0 gaps, reaches EOF).
+The offsets in this doc are relative to the wrapped `85098662` SOC_HOSTOS form (GM ipk wrapper, ELF
+at `0x27C`); the raw `ghs_isys_a/b.img` partition form (ELF at IPK offset `0x5c`) differs by the +0x220
+wrapper delta (see [`BOOT_TRUST_ANCHOR_AND_KEYS.md`](BOOT_TRUST_ANCHOR_AND_KEYS.md) §6/§8).
 
 ## Related
 `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` (boot/recovery/ELK), `GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md`
@@ -28,7 +29,7 @@ passthrough mechanism documented here), `../../platform/vip_ipc_ghs.md`, `../../
 ## Module identity
 `…/Y181B/USB_Files/85098662`, **14,929,956 B (0x0–0xE3D024)**, sha256 `317ae85c…`.
 
-## Container & format (re-derived, not trusted)
+## Container & format
 - `0x0–0x27C` (636 B): GM **ipk wrapper** — `BM`@0x0a, `1SHG`@0x24 with length field, 128-bit hex
   digest@0x8c.
 - `0x27C`→: a single **ELFCLASS32 / EM_386** image, `ET_EXEC`, entry 0x200000. **145 program headers**
@@ -44,9 +45,8 @@ passthrough mechanism documented here), `../../platform/vip_ipc_ghs.md`, `../../
   2020.18.19, Core 23739.
 
 ## Edge-to-edge map (file offset → section → purpose)
-Segment/section granularity; interior alignment padding is all-zero and omitted for brevity (all
-four cartographer passes confirmed every gap is zero-fill or interior WAV/BMP/const data — no
-unaccounted bytes).
+Segment/section granularity; interior alignment padding is all-zero and omitted for brevity (every
+gap is zero-fill or interior WAV/BMP/const data; no unaccounted bytes).
 
 | file range | section (vaddr) | kind | purpose (traced) |
 |---|---|---|---|
@@ -90,10 +90,10 @@ unaccounted bytes).
 | `0xE3ACE4–0xE3BF04` | **program-header table** | headers | 145 × 32 B (authoritative) |
 | `0xE3BF04–0xE3CC9C` | GHS ext 64-bit segment-address table | headers | 62 × 56 B full LOAD vaddrs |
 | `0xE3CC9C–0xE3CCB0` | — | string | ASCII `"current_android_key\n"` |
-| `0xE3CCB0–0xE3CDB0` | — | **key (opaque)** `[U]` | 256 B — RSA-2048-modulus-sized Android key (exposed to Guest1 via `AndroidKeyVMR`). Content UNVERIFIED |
+| `0xE3CCB0–0xE3CDB0` | — | **key** | 256 B — the `current_android_key` RSA-2048 public modulus (exposed to Guest1 via `AndroidKeyVMR`); byte-verified in [`BOOT_TRUST_ANCHOR_AND_KEYS.md`](BOOT_TRUST_ANCHOR_AND_KEYS.md) §6 |
 | `0xE3CDB0–0xE3CE20` | — | trailer + fill | `01 00 01 00`, tag `c6 db 19 50` (not a reproducible CRC), then 0xFF fill |
-| `0xE3CE20–0xE3D020` | — | **signature (opaque)** `[U]` | 512 B — RSA-4096-sized signature block. Content UNVERIFIED |
-| `0xE3D020–0xE3D024` | — | trailer | `01 00 01 00` |
+| `0xE3CE20–0xE3D020` | — | **signature + modulus** | 512 B = [256-B RSA-2048 signature][256-B RSA-2048 modulus], byte-verified via BOOT_TRUST §8 (the +0x220 wrapper delta maps `0xe3cc00`→`0xe3ce20` and `0xe3ce00`→`0xe3d020`). **Not** an RSA-4096 blob |
+| `0xE3D020–0xE3D024` | — | signature exponent | `01 00 01 00` = 65537 (LE) — the RSA-2048 signature's public exponent (BOOT_TRUST §8); not an opaque trailer |
 
 ## USB — what GHS actually does (traced in `.vmm1`, links @0x200000/0x400000/0x600000)
 GHS does **not** run a device/role stack; it owns the two real USB PCI functions and exposes them to
@@ -118,12 +118,13 @@ the Android guest as a **mediated (para-virtual) passthrough**:
   `intel_xhci_usb_sw`, `role-switch`, `cbc-signals`, `dwc3`, `gadget` — all the role/gadget logic is
   Android-side; see `USB_ADB_SESSION_FINDINGS_2026-10-10.md` for that side of the boundary.
 
-## Opaque-byte accounting (the honest residue)
-Of 14,929,956 B, the only bytes whose content could not be read are **768 B**: the 256 B Android
-key (0xE3CCB0) + the 512 B signature (0xE3CE20) at the tail. Everything else is traced, including the
-TEE "high-entropy" blocks (standard AES T-tables + SHA constants) and all co-processor firmware
-(identified by magic/header). Correction: the earlier "~13 KB opaque" estimate counted the TEE crypto tables
-(identified) with the tail; the opaque payload is 768 B.
+## Opaque-byte accounting
+Of 14,929,956 B, the tail **768 B** — the 256 B Android key (0xE3CCB0) + the 512 B signature
+block (0xE3CE20) — are **byte-verified** by BOOT_TRUST §6/§8 (RSA-2048 `current_android_key`
+modulus `0xE3CCB0–0xE3CDB0`, exponent `01 00 01 00` @ `0xE3CDB0`; 256-B RSA-2048 signature + 256-B modulus
+`0xE3CE20–0xE3D020`, exponent `01 00 01 00` @ `0xE3D020`; file Y181B `85098662`, 14,929,956 B, xxd). Everything else is traced,
+including the TEE high-entropy blocks (standard AES T-tables + SHA constants) and all co-processor
+firmware (identified by magic/header). Opaque payload: 0 B.
 
 ## One-line structure summary
 GHS INTEGRITY monolith = **x86-64 microkernel** (incl. a full host-side USB/xHCI stack) + **~20
@@ -135,6 +136,7 @@ is mediated passthrough of the real Intel xHCI/xDCI to the Android guest, with t
 the guest uses for role-switch. No Android-side role/gadget logic lives here.
 
 ## Open conflicts
-None. No corpus-wide or doc-local contradiction touching this file's byte map was flagged by the
-reader pass or by the plan's "Open conflicts" list (see `PLAN.md`) — none of the 8 cross-doc items
-there name GFM as a routing target.
+None. No corpus-wide or doc-local contradiction touching this file's byte map is flagged in the
+corpus-wide "Open conflicts" list (see [`../README.md`](../README.md) → Open conflicts) — none of
+its cross-doc items name GFM as a routing target. (The tail key/signature interpretation above is
+consistent with BOOT_TRUST §6/§8.)

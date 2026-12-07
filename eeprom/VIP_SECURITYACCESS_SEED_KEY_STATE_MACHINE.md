@@ -1,49 +1,33 @@
 # VIP SecurityAccess Seed and Key State Machine
 
-**Question:** Which VIP diagnostic levels share the SecurityAccess seed/key state machine?
+Scope: which VIP diagnostic levels share the SecurityAccess seed/key state machine.
 
-The Y181 EEPROM counter at `0x0441` and diagnostic-state byte at `0x0A81` belong to separate
-NvM blocks. The reported MEC is used by Android's ADB certificate policy. [EEPROM layout audit §2](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
+`0x0441` is the stored MEC; `0x0A81` is a separate diagnostic-state byte. The reported MEC is
+used by Android's ADB certificate policy.
+[EEPROM layout audit §2](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
 
-**Verdict (medium-high confidence, partially open):** Field evidence (independent of this session's static analysis) already shows the
-VIP hands out the degenerate all-`0xFF` seed for a standard CAN UDS `$27` request, not just the
-ADB/PROTOKEY-over-SoC-IPC path. Static analysis in this session independently confirms the
-VIP's SecurityAccess seed/key logic is architecturally **one shared, level-parameterized state
-machine** (`FUN_ram_000b67d0` @ `0xb67d0`), not N separate per-level implementations — which
-structurally supports (but does not by itself prove) that a shared defect would propagate to
-all levels processed through it. **The exact point where the EEPROM SBI byte is read and turned
-into the degenerate seed value was not located** in this session — see "What remains open" below.
+The VIP's SecurityAccess seed/key logic is one shared, level-parameterized state machine
+(`FUN_ram_000b67d0` @ `0xb67d0`), not N per-level implementations. Field evidence shows the VIP
+hands out the all-`0xFF` seed for a standard CAN UDS `$27` request, not only the ADB/PROTOKEY path.
+The code that reads the MEC byte and produces the degenerate seed value was not located (§3).
 
 ---
 
-## 0. Toolchain note — which Ghidra project is authoritative
+## 0. Ghidra project
 
-The task briefing pointed at project `vip_app_proj` / program `vip_app.bin`. That project's
-existing analysis is **incomplete**: after a forced full re-analysis, address `0xecd84` (cited
-as the one provenance-audit-verified anchor) still had **no disassembled instructions** — only
-raw undefined bytes — and a forced disassembly at that address produced garbage (decoded a
-spurious 4-byte `jr` back into a neighboring function, then reverted to undefined bytes),
-indicating the region is genuinely un-analyzed in that project, not that the address is wrong.
-
-The actual project that produced the verified `out_vip_app` decompile pile (per
-`headless_vip_app.log`, which records the original `extract_crc.java` run) is a **different**
-project: **`86331656_ghidra`**, program **`/86331656`**, at the same
-`ghidra_projects` directory (just not the one named in the task briefing — it appears to be a
-leftover/incomplete import). Opening `86331656_ghidra`/`86331656` reproduces
-`FUN_000ecd84` exactly (`prepare {r28,r29,lp},0x6; ... jarl 0x000f5cb8,lp; ...`), matching the
-verified pile byte-for-byte. **All findings below are from `86331656_ghidra`/`86331656`.**
-If any future session opens `vip_app_proj`/`vip_app.bin` instead, expect the same
-disassembly gaps encountered here.
+Findings below are from project `86331656_ghidra`, program `/86331656`, which reproduces the
+verified `out_vip_app` decompile pile (`headless_vip_app.log`, `extract_crc.java`):
+`FUN_000ecd84` = `prepare {r28,r29,lp},0x6; ... jarl 0x000f5cb8,lp; ...`, byte-for-byte match.
+In project `vip_app_proj`/`vip_app.bin`, `0xecd84` and the functions below sit in regions the
+project left as undefined bytes.
 
 ---
 
-## 1. `FUN_000ecd84` is NOT itself "the seed function" — it's a generic paired primitive
+## 1. `FUN_000ecd84` is a generic paired primitive
 
-`FUN_000ecd84` has **285 distinct call sites** across the firmware (verified via
-`ReferenceManager.getReferencesTo`), spanning dozens of unrelated subsystems (CAN handling in
-the `0xa6xxx`–`0xa9xxx` range, feature init in `0x84xxx`, etc.). Its sibling `FUN_000ecdac` has
-**261** call sites and is called in the same paired pattern (`ecd84(id) ... ecdac(id)`)
-everywhere it appears — e.g. inside the security state machine itself:
+`FUN_000ecd84` has **411 call sites**, `FUN_000ecdac` **428** (Ghidra get_function_xrefs on
+VIP_APP sha256 dbdbb9da). They are called as an acquire/release pair (`ecd84(id) ... ecdac(id)`),
+each taking a small integer resource id — e.g. inside the security state machine:
 
 ```c
 FUN_ram_000ecd84(0x1e);
@@ -51,27 +35,13 @@ DAT_ram_febd3e05 = DAT_ram_febd3e05 | 0x40;
 FUN_ram_000ecdac(0x1e);
 ```
 
-This lock/unlock-by-resource-id pairing (both take a small integer "module/resource id" as
-first argument) is consistent with a generic mutex-acquire/release or critical-section-by-ID
-primitive, not a security- or seed-specific function. **The provenance audit's earlier framing
-of `0xecd84` as the head of "the VIP validation fn chain" undersells what it actually is: a
-generic infrastructure primitive used throughout the firmware, including inside the security
-code, but not unique or specific to it.** This is a refinement, not a contradiction, of the
-provenance audit's "verified real" status for `0xecd84` — the address is real, but it is not by
-itself evidence of security-specific logic.
+This is a generic mutex/critical-section-by-ID primitive, used throughout the firmware including
+inside security code; it is not security- or seed-specific.
 
-## 2. The real seed/key state machine: `FUN_ram_000b67d0` (0xb67d0) — VERIFIED, and it is SHARED/parameterized
+## 2. Seed/key state machine: `FUN_ram_000b67d0` (0xb67d0)
 
-This directly reproduces and **upgrades the status of** the chain the provenance audit flagged
-as `INFERRED / UNSUPPORTED as measured` (cluster 1, item 8: "chain 0xecd84/0xb6652/0xaee28...
-only 0xecd84 exists in shipped decompilation; 0xb67d0/0xb6652/0xaee28 from a non-shipped
-external r2 pass"). That audit appears to have been run against the same incomplete
-`vip_app_proj` project this session initially (and mistakenly) tried first. Against the correct
-`86331656_ghidra` project, **all of `0xb67d0`, `0xb6652`, `0xaee28`, `0xb6680`, `0xb6690` exist
-as real, fully-decompilable functions**, and `0xb67d0` is exactly 906 bytes — matching the size
-the audited document cited for the "Y181" variant.
-
-Decompiled signature and structure of `FUN_ram_000b67d0`:
+`0xb67d0`, `0xb6652`, `0xaee28`, `0xb6680`, `0xb6690` are real, fully-decompilable functions;
+`0xb67d0` is 906 bytes.
 
 ```c
 int FUN_ram_000b67d0(byte param_1,int param_2,int param_3,int param_4,char param_5,
@@ -84,7 +54,7 @@ int FUN_ram_000b67d0(byte param_1,int param_2,int param_3,int param_4,char param
   uVar5 = (byte at [param_2+0xf]) & 0xf;
   uVar2 = FUN_ram_000b6652(uVar8);              // level-range mapping/validation
   if ((param_1==1) || (param_1==0xff) || (param_1-2 > 0x12)) {
-      FUN_ram_000aee28(0x10);                   // zero a state bank
+      FUN_ram_000aee28(0x10);
       DAT_ram_febd38ea = 0;
       *param_7 = 0x31;                          // UDS NRC 0x31 requestOutOfRange
       return 1;
@@ -96,167 +66,102 @@ int FUN_ram_000b67d0(byte param_1,int param_2,int param_3,int param_4,char param
       return 1;
   }
   FUN_ram_000b6680(); FUN_ram_000b6690();       // two more state-readiness gates
-  ... on success, copies 0x10+0x20+0x10 = 0x40 bytes from the caller-supplied
-      param_2/param_3/param_4 buffers into a per-session RAM staging area at
-      0xfebda50f.. and sets DAT_ram_febd38ea = 1 (state: seed/key material accepted) ...
+  ... on success, copies 0x10+0x20+0x10 = 0x40 bytes from param_2/param_3/param_4 into a
+      per-session RAM staging area at 0xfebda50f.. and sets DAT_ram_febd38ea = 1 ...
 }
 ```
 
-Key facts this establishes:
+- `param_1` accepted over `0x02`–`0x14`, each validated by the same path through
+  `FUN_ram_000b6652`. A 19-level SecurityAccess bitmask sits on top: one bit per level via
+  `1<<(level-2)` for levels 2..20 (0x02–0x14 = 19 values), full-unlock tested as
+  `mask & 0x7FFFF == 0x7FFFF`. A live MDI2 `$27` sweep shows some levels unlocked and others
+  locked — per-bit state in this mask, not a single global flag (§7). Verified at `0xb6a4c`
+  (radare2): `addi -2,r25,r14; mov 1,r13; shl r14,r13,r19; or r19,r17/r16` (ledger D1-007).
+- Returns UDS NRCs (`0x31`, `0x22`) in `*param_7`.
+- `FUN_ram_000b0416`/`FUN_ram_000b015a` show the key-verified side: a table lookup
+  (`_DAT_ram_febe71e4 * 8 + -0x1418930`, same arithmetic as in `0xb67d0`) selects one of four
+  shared state bytes (`DAT_ram_febd38ea`, `_ed`, `_eb`, `_ec`) by slot/level range
+  (1–0xf, 0x10–0x11, 0x12, 0x13).
+- `FUN_ram_000af112` (security init, called at boot) zeroes the state pool
+  (`febe71f1..febe71fb`, `febd38cb..febd38e9`); with `FUN_ram_000b7ad4` (`DAT_ram_febd3e06 = 0`)
+  it is the only writer of `DAT_ram_febd3e06` besides `0xb67d0` reading it. `DAT_ram_febd3e06` is
+  a "security module initialized" readiness flag (1 = init complete, 0 = reset), read at `0xb67e4`
+  (`movhi -323,r0,r9; ld.bu 15878[r9]; cmp 1; bne`) and gating the function (ledger D1-008). It is
+  not the processed MEC/EEPROM value.
 
-- `param_1` is accepted over the range **0x02–0x14 (18 distinct values)**, each validated by
-  the SAME code path through `FUN_ram_000b6652`'s range-mapping logic. This is a single,
-  parameterized function servicing many security-level/slot values — **not** N separate
-  per-level implementations. **(2026-09-10 correction:** a follow-up disasm pass on
-  `FUN_000b67d0` recovered the actual access-control structure sitting on top of this range
-  check: a **19-level SecurityAccess bitmask**, one bit per level via `1<<(level-2)` for
-  levels 2..20 inclusive (0x02–0x14 = 19 values, not 18 — the earlier count was off by one),
-  with full-unlock tested as `mask & 0x7FFFF == 0x7FFFF`. This is why a live MDI2 `$27` sweep
-  shows some levels unlocked and others still locked — it is per-bit state in this mask, not a
-  single global locked/unlocked flag. See §7 below.)
-- The function returns genuine UDS-style negative response codes (`0x31`, `0x22`) written into
-  `*param_7`, strongly indicating this is the VIP's actual `$27` SecurityAccess seed/key
-  processing core (or immediately adjacent to the wire-protocol handler), not something ADB-specific.
-- A second, related function `FUN_ram_000b0416` (and `FUN_ram_000b015a`) shows the same
-  architecture from the "key verified" side: a table lookup (`_DAT_ram_febe71e4 * 8 +
-  -0x1418930`, the *same* table-indexing arithmetic seen inside `FUN_ram_000b67d0`) selects
-  **one of four shared state bytes** (`DAT_ram_febd38ea`, `_ed`, `_eb`, `_ec`) depending on
-  which numeric slot/level range the request falls in (1–0xf, 0x10–0x11, 0x12, 0x13). Four
-  level-groups, one shared processing routine each side (seed-accept vs key-verify) — again a
-  shared/parameterized architecture, not per-level separate code.
-- `FUN_ram_000af112` (the security module's init/reset function, called at boot) zeroes this
-  entire state pool in one place (`febe71f1..febe71fb`, `febd38cb..febd38e9`, etc.) and is the
-  only function (together with the trivial one-line `FUN_ram_000b7ad4`, which just does
-  `DAT_ram_febd3e06 = 0`) that touches `DAT_ram_febd3e06` besides `0xb67d0` itself reading it.
-  **Correction: `DAT_ram_febd3e06`
-  is a generic "security module initialized" readiness flag (1 = init complete, 0 = reset),
-  not itself the processed SBI/EEPROM value.** The claim in the now-retired RETIRED_EEPROM_FLAG_ANALYSIS.md (history in ELA §13.3)
-  that RAM address "0x3e06" is "the processed EEPROM value loaded during boot, corresponds to
-  SBI 0x0440/0x0A80" is **not confirmed** by what this session found — treat that specific claim
-  as still unverified/likely mischaracterized, pending someone locating the real EEPROM-read
-  code (see open items below).
+## 3. Static-analysis limits
 
-## 3. Historical static-analysis limits (August 2026; current scope in §§4–7)
+- Callers of `FUN_ram_000b67d0` not found: `getReferencesTo` returns zero; a raw 4-byte-pointer
+  scan across the 1.9 MB image returns zero. The function is reached through an indirect/computed
+  call the default analysis did not resolve (consistent with the `* 8 + -0x1418930` indexed-table
+  arithmetic). Resolving it requires defining the dispatch table in Ghidra; not done.
+- Where the seed bytes (including the all-`0xFF` value) are written into `param_2`/`param_3`/
+  `param_4` before `0xb67d0` was not located. That upstream sourcing code is unresolved; whether
+  it is shared across callers or per-caller is unknown.
+- Full decompile of 6,253 functions, grepped for `PROTOKEY`, `OTA_DIAG`, `AME_DIAG`,
+  `Seed`/`seed`, `Challenge`, `ICUSB`: zero functions reference these rodata strings in decompiled
+  output. V850/RH850 loads absolute addresses via split `movhi`/`movea` pairs, so a 4-byte literal
+  scan is blind to that addressing. Pivoting from the strings to call sites requires reversing the
+  log-ID table.
+- Debug strings `Seed %d taken from GMLAN` / `Receives invalid seed [%d] from BCM` indicate the
+  PROTOKEY seed is fetched from the Body Control Module over GMLAN, not computed in the VIP.
+- Runtime: on Y175 (`evidence/enumeration/Y175/Y175_VIP.log`) the `[PROTOKEY]` strings print at
+  boot, so they are the live seed path, not dead rodata.
 
-- **Callers of `FUN_ram_000b67d0` could not be found.** `ReferenceManager.getReferencesTo`
-  returns zero hits (no CALL, no DATA, no computed-call reference), and a raw byte scan for the
-  address as a literal 4-byte pointer across the entire 1.9 MB image also returns zero hits.
-  This means the function is reached through an **indirect/computed call Ghidra's default
-  analysis did not resolve** — most likely a security-level or UDS-SID dispatch table using
-  relative/packed offsets rather than raw absolute pointers (consistent with the `* 8 +
-  -0x1418930`-style indexed table arithmetic seen nearby). **This is the single piece of
-  evidence that would most directly answer the operator's question** — if the ADB/ICUSB-PROTOKEY
-  path, the CAN `$27` diagnostic path, and the calibration-programming `$27` path all resolve to
-  calls into this same dispatch table feeding `0xb67d0`, that is a definitive "shared" answer.
-  Resolving it requires manually locating and typing the dispatch table in Ghidra (defining it as
-  an array of pointers/offsets so the "Create Address Tables" analyzer or a manual script can
-  attach references), which was not completed in this session.
-- **Where the actual seed bytes (including the all-`0xFF` degenerate value) get written into the
-  `param_2`/`param_3`/`param_4` buffers before they reach `0xb67d0` was not located.** That
-  upstream code — wherever it reads GMLAN/BCM-sourced seed material or substitutes it based on
-  the EEPROM SBI flag — is architecturally the more likely place the actual bypass check lives,
-  and it is *upstream* of the shared state machine described above. Whether that upstream
-  sourcing code is itself shared across callers/levels or duplicated per-caller is unknown.
-- **A full-binary decompile of all 6,253 functions**, grepped for `PROTOKEY`, `OTA_DIAG`,
-  `AME_DIAG`, `Seed`/`seed`, `Challenge`/`challenge`, `ICUSB` (the exact debug-string prefixes
-  that anchor GM's own GetSeed/PROTOKEY logging, confirmed present as rodata strings — e.g.
-  `[PROTOKEY] Seed %d taken from GMLAN`, `[PROTOKEY] Receives invalid seed [%d] from BCM`,
-  `[OTA_DIAG] Get Seed request failed`) found **zero functions whose decompiled output
-  references these strings**, and a raw pointer scan for the string addresses themselves found
-  zero real hits (two apparent hits landed inside an unrelated GPIO pin-init function and are
-  almost certainly coincidental byte collisions, not real references — V850 loads absolute
-  addresses via split `movhi`/`movea` half-word pairs, which will not appear as a contiguous
-  4-byte little-endian literal, so this method is inherently blind to that addressing style).
-  Combined with the dozens of `Unable to resolve constructor` p-code errors Ghidra logged while
-  decompiling elsewhere in this same binary, the most likely explanation is that the actual
-  PROTOKEY GetSeed/ICUSB code lives in a **currently mis-disassembled or unreached region** of
-  this same image (not necessarily a different firmware component); a different overlay/segment
-  not covered by this flat binary cannot be ruled out. This is a named gap: the debug strings that
-  would let you directly find and read the GetSeed function by name are architecturally disconnected from
-  static analysis as currently run, and closing it needs either (a) manual jump-table/dispatch
-  recovery in Ghidra, or (b) dynamic tracing (e.g. UART debug log capture during a live SecurityAccess
-  exchange, since the `[PROTOKEY]`/`[OTA_DIAG]` strings are clearly meant to be printed to a debug
-  console) to locate the calling code by correlating printed output to program counter.
-- An independently-derived architectural fact that does not resolve the main question: the debug strings themselves ("Seed %d taken from **GMLAN**",
-  "Receives invalid seed [%d] from **BCM**") indicate PROTOKEY's seed does not originate as a
-  VIP-internal computation — it is fetched/cached from the Body Control Module over GMLAN and then
-  relayed. If true, "the seed algorithm" is partly external to the VIP entirely, and the SBI bypass
-  may work by suppressing/faking that GMLAN fetch rather than by patching a local crypto routine —
-  which would still be consistent with the bypass having broad effect (any caller that goes through
-  the same fetch-or-fake path gets the same fake data), but changes where to keep looking.
+## 4. Captured target behavior
 
-  **Live runtime evidence (2026-11-12, bench radio Y181 `W231E-Y181.3.2-SIHM22B-499.3`):** these strings do print at runtime, which
-  supports reading them as the real seed path rather than dead rodata: `viplog.log`+`viplog.log.rot` contain 7113 `[PROTOKEY] Receives
-  invalid seed [1|2] from BCM` lines versus 9 `Seed %d taken from GMLAN`, i.e. on a bench unit with no BCM the fetch almost never succeeds
-  (read: counts; inferred: no BCM present). This corroborates the "seed is sourced from the BCM, not computed in the VIP" reading only; it does
-  **not** locate the calling code and does not close the static-analysis gap in (b) above, since no program-counter correlation was captured.
+`SPS_radioCal_and_OS_UpdateCHeck.pcapng` has two complete level-1 exchanges on radio ECU `0x80`:
+31-byte seed → 12-byte response → `67 02`. The fixed 16-byte prefix matches DID `F0F3`; the
+remaining 15 bytes vary. Seed/key/identity values omitted.
+[Capture timeline](../research/mdi2-bench-sessions/AUG24_SESSION_FULL_PCAP_TIMELINE.md).
 
-  **Reconciliation note (2026-11-12):** the 7113/9 figures above are one counting method (raw grep,
-  `viplog.log`+`viplog.log.rot` combined; 9 = forensic count in `viplog.log` only). A second,
-  header-stripped forensic count gives 7114 total for the invalid-seed lines (`viplog.log` 2245 +
-  `viplog.log.rot` 4869; `[1]`=3556, `[2]`=3558) against 10 `Seed %d taken from GMLAN` lines (10 in
-  `viplog.log`, 0 in `.rot`). Both counting methods are retained here rather than reconciled to a
-  single number; see `research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` ~§3 (near line 479) for the
-  fuller breakdown.
+`DPS+SPS.pcapng` programs amplifier ECU `0x81` (three containers); radio `0x80` has DID reads and
+seed-only DoIP probes there.
 
-## 4. Captured target behavior (corrected 2026-11-11)
-
-Fresh reconstruction of `SPS_radioCal_and_OS_UpdateCHeck.pcapng` identifies two complete
-level-1 exchanges on **radio ECU `0x80`**: **31-byte normal seed → 12-byte response →
-`67 02`**. The fixed 16-byte prefix matches the radio's DID `F0F3`; the remaining 15 bytes
-vary. Seed/key/identity values are deliberately omitted here. See
-[the capture timeline](../research/mdi2-bench-sessions/AUG24_SESSION_FULL_PCAP_TIMELINE.md).
-
-`DPS+SPS.pcapng` instead programs **amplifier ECU `0x81`** (three containers); radio `0x80`
-has DID reads and seed-only DoIP probes there. Do not turn other-ECU observations into
-radio programming or cross-ECU key-sharing proof.
-
-The target's separately bench-reported degenerate state is **31 all-FF seed bytes**.
-The client sends **12 zero bytes**, receives `67 02`, and completed a 14-container
-**stock signed** LTZ calibration write on 2026-11-10 with post-reset readback and ADB retained.
-This establishes this exact response in that state, not acceptance of any arbitrary key.
-[Bench report and code](../tools/mdi2_client/README.md).
+Bench-reported target state: 31 all-`0xFF` seed bytes. The client sends 12 zero bytes, receives
+`67 02`, and completed a 14-container stock signed LTZ calibration write with post-reset readback
+and ADB retained. This establishes this response in that state, not acceptance of any arbitrary
+key. [Bench report](../tools/mdi2_client/README.md).
 
 ## 5. Security boundaries
 
-The stored MEC, outgoing MEC status, and the UDS SecurityAccess state machine
-are separately identified in the Y181 firmware.
+The stored MEC, outgoing MEC status, and the UDS SecurityAccess state machine are separately
+identified in the Y181 firmware.
 
-ADB opens through **VIP MEC reporting → SoC `gm_adb_auth_init` / `is_secure_mode`**:
-MEC 1–255 bypasses the GM client certificate requirement; zero, query failure, and
-out-of-range values fail closed. The all-FF UDS seed is not consumed to open ADB.
-ProtoKey's status-plus-16-byte-key IPC and the Signature Bypass Ticket are separate
-mechanisms. See [EEPROM audit §0.10–0.14](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md).
+ADB opens through VIP MEC reporting → SoC `gm_adb_auth_init` / `is_secure_mode`: MEC 1–255
+bypasses the GM client certificate requirement; zero, query failure, and out-of-range fail closed.
+The all-`0xFF` UDS seed is not consumed to open ADB. ProtoKey's status-plus-16-byte-key IPC and the
+Signature Bypass Ticket are separate mechanisms.
+[EEPROM audit §0.10–0.14](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md).
 
-The parameterized validator and internal 19-bit mask described above do not establish
-which wire subfunctions map to each internal slot. They do not prove arbitrary calibration
-acceptance, root, SELinux changes, or signature bypass.
+The parameterized validator and 19-bit mask do not establish which wire subfunctions map to each
+internal slot. They do not establish arbitrary calibration acceptance, root, SELinux changes, or
+signature bypass.
 
-## 6. What the DLL and static analysis establish
+## 6. DLL and static analysis
 
-The archived S84.dll analysis identifies Crypto++ AES/CMAC code and the
-`generate27Response` / `generateMAC` exports. The runtime key-provisioning client is also
-documented. These are DLL capabilities; the actual target selection and exact seed-input,
-subfunction, derivation-stage and truncation shaping still require a target known-answer
-check with a known secret and an accepted response.
+The archived S84.dll analysis identifies Crypto++ AES/CMAC code and the `generate27Response` /
+`generateMAC` exports, and the runtime key-provisioning client. These are DLL capabilities; target
+selection, exact seed-input, subfunction, derivation stage and truncation shaping require a target
+known-answer check with a known secret and an accepted response. SHA-256/CRC constants in a
+firmware analysis do not establish the target key derivation.
 
-SHA-256 or CRC constants in a firmware analysis do not alone establish the target's
-SecurityAccess key derivation. The earlier claim that this proves a SHA-256-based scheme
-is withdrawn. Likewise the earlier 32-byte normal-seed claim and one-stage
-`CMAC(master, ECUID || challenge)[:12]` assertion are superseded as target conclusions.
-The current client implements that candidate shaping but labels it unverified on hardware.
+## 7. Unknowns
 
-## 7. Remaining unknowns
+No target master secret has been recovered; the key map is a template and the Frida capture hook
+was not run. The target response formula, applicable DLL branch, provisioning scope, and
+cross-module/cross-vehicle key sharing are unresolved. The legacy `dllsecurity.dll` 16-bit-seed VM
+is a different scheme, not applicable to the 31-byte target.
 
-No usable target master secret has been recovered in this research: the key map is a
-template, and the documented Frida capture hook was not run. The exact target response
-formula, selection of the applicable DLL branch, provisioning scope, and cross-module or
-cross-vehicle key sharing are unresolved. The legacy `dllsecurity.dll` 16-bit-seed VM
-is a different scheme and cannot be applied to this 31-byte target by analogy.
-
-All 14 examined CSM calibration containers have independently verified RSA signatures.
-That establishes signed package format; it does not isolate the active UDS verifier or
-prove that a particular edited-transfer NRC was caused by signature rejection.
-Current evidence, scope and source links:
+All 14 examined CSM calibration containers have verified RSA signatures. This establishes signed
+package format; it does not isolate the active UDS verifier.
 [GM seed/key and calibration signatures](../research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md).
 
+## Unverified
+
+- Y181 bench `viplog.log`/`viplog.log.rot` counts (7113/7114 `Receives invalid seed [n] from BCM`
+  vs 9/10 `Seed %d taken from GMLAN`; seed[1]=3556, seed[2]=3557/3558) — needs: the bench log
+  files, not present in any evidence root (`find` for `viplog.log*` returns nothing). Mechanism
+  (seed sourced from BCM, unanswered on a bench with no BCM) is corroborated in a different build
+  by `evidence/enumeration/VIP_log_2B.174.4.1_10JUL24.txt` (37 invalid-seed, 2 GMLAN lines), which
+  does not reproduce the W231E-Y181.3.2 counts.

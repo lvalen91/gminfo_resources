@@ -3,8 +3,7 @@
 How the GM Info 3.7 radio (gminfo37, Y175 bench) gets and keeps its wall clock, and the
 **bench-confirmed** result that the AAOS date/time can be set **over CAN alone** by the UTC
 calendar frame `0x535`. Covers the four time-related CAN IDs, the VIP→AAOS path, the AAOS-side
-acceptance logic (the `TimeVerifier` rule that was the key), the preconditions, and a full bench
-test log including the negatives.
+acceptance logic (`TimeVerifier`), the preconditions, and the bench test log including negatives.
 
 Provenance markers follow the repo convention: **[C]** directly verified (bench observation or
 firmware disassembly), **[?]** inferred / unresolved. Native addresses are ELF virtual addresses in
@@ -15,7 +14,7 @@ analysis (`Y181B_aaos_datetime_analysis.txt`). The bench observations are from Y
 
 ---
 
-## 0. Headline result (bench-confirmed 2026-12-02)
+## 0. Headline result
 
 **A CAN frame can set the AAOS wall clock.** Injecting `0x535` (UTC vehicle calendar) with an
 **advancing** timestamp drove the Android system clock from the `2024-06-27` RTC default to the
@@ -44,10 +43,9 @@ radio's normal factory state**, not on any other message:
    selects this; with a wiped/empty calibration the source is not active and 0x535 is ignored. [C]
 
 On an untouched, factory-calibrated radio both are already satisfied, so **0x535 injection alone
-sets the clock**. On the bench we had disturbed both (wiped calibration, toggled `auto_time` off
-during earlier tests), so ADB + a full-calibration UDS write were used only to **restore normal
-state** — and ADB additionally only to *read back* the clock for verification (the display shows it
-anyway).
+sets the clock**. When the bench radio has a wiped calibration or `auto_time=0`, ADB and a
+full-calibration UDS write restore the two preconditions; ADB otherwise serves only to read back the
+clock for verification (the display shows it anyway).
 
 ### TimeVerifier requires an advancing sample
 
@@ -83,13 +81,19 @@ is in §2. pibench op `time.set` (implemented): §7; op table in `../pibench/REA
 ## 2. The four time-related CAN IDs
 
 All four are standard 11-bit IDs with an 8-byte payload. VIP_APP has **receive** descriptors for all
-four (Y175: `0x4AC34` local, `0x4AC28` UTC, `0x4B630` GPS, `0x4B06C` sync). B0 is the first data
-byte; bit 7 is a byte's MSB. In the "A + B" notation A holds the most-significant slice.
+four. In the 25Jun19 build (image A, VIP_APP `dbdbb9da`) the four 12-byte RX descriptors are at
+`0x4AC34` (`0x534` local), `0x4AC28` (`0x535` UTC), `0x4B630` (`0x26B` GPS), `0x4B06C` (`0x4A9` sync),
+IDs little-endian in the struct. In the Y175 build (`85759599`, `d729fa4b`) the same four sit `0x18`
+earlier (`0x4AC1C`/`0x4AC10`/`0x4B618`/`0x4B054`). B0 is the first data byte; bit 7 is a byte's MSB.
+In the "A + B" notation A holds the most-significant slice. [verified: `APPLY_CORRECTIONS.tsv` D3-021]
 
-Important: the VIP also **transmits** `0x534`/`0x535` as an outgoing broadcast of its own RTC (the
-VIP log "Date Time on CAN" at `0x9B000`). On the bench the VIP reported its RTC (`[J6_CDD] RTC
-Date/Time : 2024/6/27 …`) and ignored injected `0x534`/`0x535` *as RTC input* — the input path that
-matters is the AAOS-side consumption of the decoded UTC (§3), not the hardware RTC. [C]
+Important: the radio **receives** `0x534`/`0x535`; they are RX slot-3 descriptors (`0x4AC34`/`0x4AC28`),
+not transmitted by the VIP. The FW181 (`86331656`) TX table at `0x23D1E` (58 entries) contains no
+`0x534`/`0x535`/`0x26B`/`0x4A9`. In-vehicle captures show `0x534`/`0x535` inbound only, DLC 8,
+~1000 ms median (`can_2026-12-04T22-44-48Z.log` 768 each; `sps-tool/Driving/can_2026-12-04T23-04-09Z.log`
+285/286). On the bench the VIP reported its own RTC (`[J6_CDD] RTC Date/Time : 2024/6/27 …`) and ignored
+injected `0x534`/`0x535` *as RTC input* — the consuming path is the AAOS-side decoding of the received
+UTC (§3), not the hardware RTC. [C]
 
 ### 2.1 `0x534` local calendar / `0x535` UTC calendar
 
@@ -182,7 +186,7 @@ half-hour-offset rounding that yields the zone id) is in
 [`../research/calibration-map/README.md`](../research/calibration-map/README.md) ("time" rules),
 which independently corroborates this. [C — Y181B §3; calibration-map README]
 
-### `TimeVerifier` acceptance (the rule that mattered)
+### `TimeVerifier` acceptance
 
 1. A valid sample opens a **120 000 ms** acceptance window. With no previously verified time,
    agreement with the RTC within **3000 ms** permits immediate acceptance.
@@ -233,7 +237,7 @@ that check. The Y181 RTC initializer's fallback is `2025-06-19 00:00:00`. The
 
 ---
 
-## 5. Bench test log (2026-12-02)
+## 5. Bench test log
 
 | Attempt | Frame / conditions | Result |
 |---|---|---|
@@ -254,9 +258,9 @@ Supporting diagnostics:
   sample, so 0 hits with the **full** cal (attempt 4) means "nothing accepted yet", NOT "source
   inactive" — the full cal has `GPS_DATA_SOURCE=2`, so the source is selected and listening, which
   attempt 5 proved. The 0 hits with the **minimal** cal is the genuine gating (that cal does not
-  select the vehicle source). So the full-cal failure at attempt 4 was the static timestamp alone.
-- The decisive change from attempt 4 → 5 was **static → advancing** timestamp (the Y181B
-  `TimeVerifier` rule), nothing else.
+  select the vehicle source).
+- With the full calibration, the difference between a rejected set (attempt 4) and an accepted set
+  (attempt 5) is the `0x535` timestamp being **static vs advancing** (the Y181B `TimeVerifier` rule).
 
 Verification transport: ADB was used only to read the clock. USB ADB (`CJUD4R243a5edf`) and **ADB
 over T1 on port 9040** (source-bound to `.104`, see
@@ -306,7 +310,7 @@ leaves an explicitly started `time.set` window in place. Disable with `--no-auto
 `time.stop` are unchanged. Unit tests: `pibench/core/test_lifecycle_timesync.py`. Not yet run
 live (virtual bus + unit tests only).
 
-This supersedes the unreliable ADB time-set: no USB, no T1, no UDS. ctl:
+CAN-only time set (no USB, no T1, no UDS). ctl:
 `python -m pibench.core.ctl time.set` (sync to host now) or
 `time.set utc=2027-01-15T12:00:00 local=none`.
 
@@ -327,3 +331,12 @@ This supersedes the unreliable ADB time-set: no USB, no T1, no UDS. ctl:
   rounding), independently derived; corroborates §3.
 - Related: [`vehicle_network.md`](vehicle_network.md) (VLAN plane, `.112` telematics/CGM),
   [`vip_ipc_ghs.md`](vip_ipc_ghs.md) (VIP↔SoC IPC).
+
+---
+
+## Unverified
+
+- The 2026-12-02 bench session (headline results §0 and the §5 attempt log, including the injected `2029-06-15` target and the real-time/`America/Anchorage` set) is a bench observation; no capture file is retained — needs: a saved CAN + logcat capture of the session.
+- Whether `0x535` sets the clock with `auto_time=0` — needs: a bench run with automatic time off (§6).
+- Cross-build: the CAN `0x535` layout and live set are Y175 bench-confirmed; the AAOS-side names/addresses (`GmVehicleTimeSource`, `TimeVerifier`, property IDs, `rtcd`) are Y181B static analysis — needs: a Y181 live set confirming the mechanism on that build (§6).
+- pibench auto-timesync on keepalive start: virtual-bus + unit tests only, not run live — needs: a live bench run (§7).

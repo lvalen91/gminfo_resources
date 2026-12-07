@@ -18,6 +18,12 @@ running in the core). Destructive ops forward confirm=true ONLY when the request
   GET  /api/buttons; POST /api/buttons/{name}/press; POST /api/buttons/mute/hold-reset   (D)
   POST /api/cal/upload (multipart); GET /api/cal/uploads; DELETE /api/cal/uploads/{id}
   POST /api/cal/preview|test|verify; POST /api/cal/write (D); POST /api/cal/erase (D)
+       cal/write also takes prepare=true (energize-if-needed + wait for the radio, core-side) and
+       token=<cal.preview digest> (a confirm bound to exactly what was previewed)
+  WS   /ws/state                                  core "state" topic, projected to cal_write /
+                                                  can / radio, coalesced to <= ~6.7 Hz
+                                                  (staterelay.py); closes 1011/1012 when the core
+                                                  is unreachable or restarts, 1013 over the tab cap
   GET  /api/elk/probe; POST /api/elk/check; POST /api/elk/enter (D)
   POST /api/ecu/reset (D); POST /api/factory-reset/test; POST /api/factory-reset (D, irreversible)
   GET  /api/adb/devices; POST /api/adb/tcp-enable
@@ -30,7 +36,7 @@ running in the core). Destructive ops forward confirm=true ONLY when the request
   WS   /ws/avb/audio?positions=0,1                live csm_amp as S16_LE 48 kHz stereo (audio.py)
   GET  /api/uart/status; GET /api/uart/tail?n=&since=
   GET  /api/plug; POST /api/plug/on; POST /api/plug/off|toggle|cycle (D)
-  (D) = destructive, core-gated on confirm=true.
+  (D) = destructive, core-gated on confirm=true (cal/write: or a matching preview token).
 """
 from __future__ import annotations
 
@@ -44,7 +50,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from . import audio, files
+from . import audio, files, staterelay
 from .ipc import Core, CoreTimeout, CoreUnavailable
 
 core = Core()
@@ -59,7 +65,10 @@ BUTTONS = ("mute", "volume_down", "volume_up", "favorites_down", "favorites_up",
 T_DEFAULT = 15.0
 T_LONG = {
     "energize": 60.0, "button.mute.hold.reset": 240.0,
-    "cal.preview": 60.0, "cal.test": 90.0, "cal.verify": 180.0, "cal.write": 480.0,
+    "cal.preview": 60.0, "cal.test": 90.0, "cal.verify": 180.0,
+    # cal.write: WRITE_TIMEOUT_S 300 + recovery, plus (prepare=true) a full energize/wake and
+    # the core's 30 s wait for the radio.
+    "cal.write": 600.0,
     "cal.erase": 240.0, "ecu.reset": 240.0, "factory.reset": 360.0, "factory.reset.test": 180.0,
     "elk.check": 90.0, "elk.enter": 180.0, "adb.tcp.enable": 120.0, "adb.devices": 30.0,
     "avb.analyze": 180.0, "avb.listen.stop": 30.0, "avb.listen.start": 30.0,
@@ -310,6 +319,9 @@ class CalTarget(Confirm):
     package_dir: str | None = None   # or a path already on the Pi
     file: str | None = None
     slots: str | None = None         # "02,0A"; omitted = every detected slot
+    # cal.write only (ignored by preview/verify):
+    prepare: bool = False            # core energizes if needed + waits for the radio first
+    token: str | None = None         # cal.preview's digest; the core refuses it on mismatch
 
 
 def _cal_args(body: CalTarget):
@@ -352,7 +364,14 @@ async def api_cal_verify(body: CalTarget):
 @app.post("/api/cal/write")
 async def api_cal_write(body: CalTarget):
     args, err = _cal_args(body)
-    return err or await _core("cal.write", **args, **_confirm(body))
+    if err:
+        return err
+    extra = _confirm(body)
+    if body.token and not extra:
+        extra = {"token": body.token}   # bound to the preview digest, checked by the core
+    if body.prepare:
+        extra["prepare"] = True
+    return await _core("cal.write", **args, **extra)
 
 
 @app.post("/api/cal/erase")
@@ -649,6 +668,47 @@ async def ws_avb_audio(ws: WebSocket, positions: str = ""):
             with contextlib.suppress(BaseException):
                 await asyncio.shield(_core_env("avb.stream.stop"))
         audio_gate.release()
+
+
+# ----- live state (core "state" topic -> projected + throttled) ------------------------------
+_state_ws_clients = 0
+
+
+@app.websocket("/ws/state")
+async def ws_state(ws: WebSocket):
+    """Relay the core's state topic to the page, projected to staterelay.STATE_KEYS and coalesced
+    (staterelay.relay). The browser sends nothing; a second task watches for it going away.
+    Core unreachable -> 1011; core closed the stream (restart) -> 1012; over the tab cap -> 1013.
+    The page's own reconnect-with-backoff + /api/status polling takes over in every case."""
+    global _state_ws_clients
+    await ws.accept()
+    if _state_ws_clients >= staterelay.MAX_CLIENTS:
+        return await _ws_end(ws, 1013, f"too many /ws/state clients "
+                                       f"(max {staterelay.MAX_CLIENTS}); polling instead")
+    _state_ws_clients += 1
+    try:
+        async with core.subscribe(["state"]) as events:
+            async def client_gone() -> None:
+                with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+                    while True:
+                        msg = await ws.receive()
+                        if msg.get("type") == "websocket.disconnect":
+                            return
+
+            pump = asyncio.ensure_future(staterelay.relay(events, ws.send_json))
+            gone = asyncio.ensure_future(client_gone())
+            try:
+                await asyncio.wait([pump, gone], return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for t in (pump, gone):
+                    t.cancel()
+                await asyncio.gather(pump, gone, return_exceptions=True)
+            if pump.done() and not pump.cancelled() and pump.exception() is None:
+                await _ws_end(ws, 1012, pump.result())       # core side ended
+    except CoreUnavailable as e:
+        await _ws_end(ws, 1011, str(e))
+    finally:
+        _state_ws_clients -= 1
 
 
 # ----- UART (RX-only VIP console) -----------------------------------------------------------

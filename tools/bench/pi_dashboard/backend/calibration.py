@@ -209,7 +209,7 @@ async def run_can0_cal(mode: str, package_dir: Path, slots: list[str] | None = N
 
 
 # --- DPS Type4 write workflow descriptor (doc-grounded, never auto-fired) --------
-# research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md:209-262.
+# research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md §4 (full custom-package trials).
 DPS_WRITE_WORKFLOW = {
     "name": "DPS Type4 custom-calibration write (CAN613/614 VIP-RAM write, over XCP)",
     "destructive": True,

@@ -6,9 +6,9 @@ static/RAM-shadow/physical test procedures, backup/rollback/recovery, and the 5 
 UDS/DID bench-test recipes (frame-level bytes).
 
 **Explicitly NOT here:** which EEPROM byte is the real `$27` gate, the EEPROM memory map,
-and the SBI/ADB-bypass mechanism — all owned by
+and the MEC/ADB-bypass mechanism — all owned by
 [`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`](EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md) (ELA), the
-canonical, continuously-corrected source for flag identity. Do not re-derive or restate
+canonical source for flag identity. Do not re-derive or restate
 that debate here; this doc only supplies the *procedure* to test whatever byte ELA names.
 
 Evidence tags: `[C]` confirmed live, `[V]` verified, `[FW]`/`[S]` static firmware,
@@ -21,25 +21,13 @@ Evidence tags: `[C]` confirmed live, `[V]` verified, `[FW]`/`[S]` static firmwar
 and [`../../diagnostics/diagnosticsd_dids_and_dtc.md`](../../diagnostics/diagnosticsd_dids_and_dtc.md)
 (live T1 SecurityAccess/DID-sweep detail the UDS tests below defer to).
 
----
-
-## History
-
-This doc originally targeted four hypothesized flags (`0x04A0`/`0x04C0`/`0x0A40`/`0x0BE0`)
-as the `$27` gate. A 2026-08-26 full-coverage RH850 disassembly (VIP_APP + VIP_BOOT) plus
-owner bench witness **refuted all four** — their xref counts were grep noise and the
-"IPC Security" naming was a misread of the `[IPC_S]` serial-transport log tag. **Superseded,
-see ELA §0–§0.8** for the refutation and ELA's current flag-identity findings (confirmed
-ADB/SBI bytes, trim/theme candidates, the 0x0A80-vs-0x0A81 marker/data correction, etc.).
-The sections below that named those four flags by number (former §1 Hypothesis, §4
-Physical test order, §7 Decision tree, §8 Summary answers) have been reduced to one line
-each; the generic methodology they wrapped (T0–T3 ladder, static/RAM-shadow procedure,
-observation checklist, backup/rollback) is unaffected by which byte turns out to be the
-gate and is kept in full below.
+Flag identity (which EEPROM byte is the `$27` gate) is owned by ELA; this doc supplies the
+byte-agnostic test procedure. The candidates `0x04A0`/`0x04C0`/`0x0A40`/`0x0BE0` are not the
+gate (ELA §5.2/§5.4).
 
 ---
 
-## 0. Governing principle: do NOT desolder first
+## 0. Governing principle: do not desolder first
 
 Each physical reprogram cycle is expensive and adds bricking risk. The protocol is tiered
 so that **most of the answer is obtained with zero destructive actions**, and physical
@@ -60,12 +48,10 @@ outright.
 
 ---
 
-## 1. Flag hypothesis — superseded
+## 1. Flag identity
 
-The original per-flag hypothesis table (region/role/confidence/brick-risk for
-`0x04A0`/`0x04C0`/`0x0A40`/`0x0BE0`) is **superseded, see
-[`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`](EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md)**. Byte
-identity and current-best gate candidate are tracked there, not here.
+Byte identity and the current gate candidate are tracked in
+[`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`](EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md), not here.
 
 ---
 
@@ -118,14 +104,12 @@ with zero destructive cost. **Do as much of the matrix here as the hardware allo
 
 ---
 
-## 4. Physical test order (T2/T3) — superseded
+## 4. Physical test order (T2/T3)
 
-The original fixed physical-test ordering (`0x04A0` → `0x04C0` → `0x0A40` → `0x0BE0`) is
-**superseded, see ELA**. The *rule* survives independent of which bytes it applies to:
-order remaining candidates lowest-info-risk first, test late-region/checksum/lock-tail
-bytes last and only with a proven independent recovery path staged (per §6), and never
-flip two bytes in the same reprogram cycle unless T0 proved they are a required pair.
-One variable per cycle — flip → observe (§5) → decide → revert-or-keep before the next.
+Order candidates lowest-info-risk first; test late-region/checksum/lock-tail bytes last and
+only with a proven independent recovery path staged (per §6); never flip two bytes in the same
+reprogram cycle unless T0 proved they are a required pair. One variable per cycle — flip →
+observe (§5) → decide → revert-or-keep before the next.
 
 ---
 
@@ -199,11 +183,7 @@ debug/write access):
 
 ---
 
-## 7. Decision tree — superseded
-
-The original decision tree was keyed to the four refuted flags by number
-(`0x04A0`/`0x0BE0` branch labels, etc.). **Superseded, see ELA** for current flag
-identity. The flow itself is unchanged and byte-agnostic:
+## 7. Decision tree (byte-agnostic)
 
 ```
 START
@@ -245,11 +225,9 @@ START
 
 ---
 
-## 8. Summary — superseded
+## 8. Methodology summary
 
-The original (a)-(d) summary answers named the four refuted flags directly. **Superseded,
-see ELA** for the current answer to "which byte is the gate." The methodology-level
-answers survive unchanged:
+Which byte is the gate: see ELA. Method:
 - **Order:** T0 static → T1 RAM-shadow (all candidates, reversible) → physical,
   lowest-risk-first, late-region/lock-tail bytes last and gated on a proven recovery path.
 - **Observe:** `$27` seed/key response and cal-service access; boot/UART log deltas and
@@ -262,7 +240,7 @@ answers survive unchanged:
 
 ---
 
-## UDS FRAME LIST — the 5 SBI/`$27`/DID bench tests (2026-08-26)
+## UDS FRAME LIST — the 5 MEC/`$27`/DID bench tests
 
 Target ECU = **`0x80`** (CSM). Portable part is the **UDS PDU**; the
 `gm_dps/misc/Aug24_session/ecu80_READ.Txt` on-wire form wraps it as `0E F5 0A 80 <UDS>`
@@ -276,24 +254,25 @@ flowing every ~2 s or the session/unlock drops.
 3E 80                                 TesterPresent (suppressResponse) — keep-alive
 ```
 
-### Test 1 — MEC read, SBI set vs cleared
+### Test 1 — MEC read, MEC set vs cleared
 ```
 10 03
-22 F1 A0   → 62 F1 A0 FF   SBI-set (MEC=255 → adb cert bypassed)
+22 F1 A0   → 62 F1 A0 FF   MEC-set (MEC=255 → adb cert bypassed)
            → 62 F1 A0 00   stock   (MEC=0   → adb cert required)
 22 F1 90   → 62 F1 90 <17 ASCII VIN>   (sanity)
 NRC: 7F 22 31 requestOutOfRange · 7F 22 33 securityAccessDenied
 ```
-MEC value semantics (whether nonzero means bypassed vs. production) is an open
-corpus-wide conflict — see `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` and ELA's Open
-Conflicts sections, not restated here.
+MEC is compared `== 0` per GM CalDef (0 = production/adb cert required; nonzero = bypass).
+`A11_CSM_x80` reads MEC 244 with ADB accessible, contradicting any "244 = locked" reading.
+The MEC increment/decrement mechanism is code-identified (VIP_APP `FUN_0009ee42`); only the
+triggering condition for the increment (the `0x9c730` call site's reachability) is open. See
+ELA Open conflicts item 1.
 
-### Test 2 — level-1 response format (corrected 2026-11-14)
+### Test 2 — level-1 response format
 
-The verified degenerate exchange has a **31-byte seed and a 12-byte submitted response**.
-A prior equal-length/all-FF-key recipe was incorrect and is not reproduced here. On direct
-T1 use logical tester F4, target `0x0084`, and the exact custom framing in the
-[owning diagnostic reference](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14).
+The verified degenerate exchange has a **31-byte seed and a 12-byte submitted response**. On
+direct T1 use logical tester F4, target `0x0084`, and the exact custom framing in the
+[owning diagnostic reference](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).
 
 ```
 10 03                 -> 50 03 ...       extended session
@@ -302,7 +281,7 @@ T1 use logical tester F4, target `0x0084`, and the exact custom framing in the
 10 01                 -> 50 01 ...       restore default session
 ```
 
-The earlier invalid-tester NRC `0x10` did not establish SBI-inactive state. One accepted
+An invalid-tester NRC `0x10` does not establish MEC-inactive state. One accepted
 zero response does not prove arbitrary-key acceptance, all-FF key acceptance, any other
 security level, programming writes, or root access. Do not send a fabricated key for a
 real/non-degenerate seed.
@@ -314,9 +293,9 @@ real/non-degenerate seed.
 27 11 ExtendedReflash(17)   27 13 ExtendedAssembly(19)  27 15 ExtendedOTA(21)   27 5F EndOfLife(95)
 ```
 Each supported level may return `67 <sf> <seed>`. An all-FF seed alone does not prove a
-grant or establish its key format. A later 2026-11-14 T1 read sweep validated 09/0A and
+grant or establish its key format. A 2026-11-14 T1 read sweep validated 09/0A and
 0B/0C using the 31-FF/12-zero format from Test 2; other higher levels remain untested. See
-the [read-sweep results](../../diagnostics/diagnosticsd_dids_and_dtc.md#bounded-read-only-sweep-and-uart-reset-follow-up-2026-11-14).
+the [read-sweep results](../../diagnostics/diagnosticsd_dids_and_dtc.md#bounded-read-only-sweep-and-uart-reset-follow-up).
 Do not extrapolate to every level or arbitrary key content. NRC `7F 27 12`
 subFunctionNotSupported = level absent.
 
@@ -350,16 +329,16 @@ resolved here.
 ### Test 5 — DID-18 Signature-Bypass Ticket (real DID unknown; "18" = service-manual, enum `mGBMessageId=2`)
 ```
 # 5A (preferred) CAPTURE during an OTA poll:
-  Trigger a dev-signed VIP package install (or a programming session) → DelayedWKSApp calls isSBISet()
+  Trigger a dev-signed VIP package install (or a programming session) → DelayedWKSApp calls isMECSet()
   → VIPRequestManager emits the ticket request on CAN toward the VIP. Sniff CAN for the req/resp pair,
-  once with SBI set and once cleared → payload>0 vs 0 identifies the message + its bus ID.
+  once with MEC set and once cleared → payload>0 vs 0 identifies the message + its bus ID.
 
 # 5B (fallback) $22 sweep to ECU 0x80 AND the VIP target:
   candidates:  22 00 12 · 22 00 18 · 22 F1 18 · 22 F1 12 · 22 00 02
-  block:       22 F1 00 … 22 F1 FF     (the ticket DID = the one whose payload flips 0↔nonzero with SBI)
+  block:       22 F1 00 … 22 F1 FF     (the ticket DID = the one whose payload flips 0↔nonzero with MEC)
 ```
 
 **Sweep note** (for `mdi2_client`, Python): iterate single DIDs (`for lo in range(0x100):
 send(bytes([0x22,0xF1,lo]))`, then `hi in (0x00,0x01,0x02)`); many ECUs reject multi-DID
-`$22`, so one DID per request, read response, compare SBI-set vs cleared. Space `$27`
+`$22`, so one DID per request, read response, compare MEC-set vs cleared. Space `$27`
 retries — attempt limit + lockout (`7F 27 37`).

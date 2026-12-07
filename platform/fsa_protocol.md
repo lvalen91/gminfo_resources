@@ -13,8 +13,7 @@ security findings (parser bugs, auth model, injection surfaces). Vehicle-telemet
 rides this transport (`DisplaysCoordination`) is in scope here because the transport framing,
 not the signal list, is this doc's subject.
 
-**Evidence legend:** `[C]` confirmed live (ADB/bench/tap); `[U]` update/correction superseding
-earlier text in this doc; `[P]` protocol/catalog finding reconciling static vs. live data;
+**Evidence legend:** `[C]` confirmed live (ADB/bench/tap); `[U]` reconciled against later live/static data; `[P]` protocol/catalog finding reconciling static vs. live data;
 `[?]` unverified/open; `[F-*]` named security finding, cross-referenced to the offensive-audit
 ranking doc.
 
@@ -42,9 +41,7 @@ Buffers** payload. Service discovery uses SOME/IP-SD multicast to
 `239.192.0.1`. The discovery **port** is contested between two evidence
 sources (live Y181 network scan: UDP **30490**; decompiled `FSACatalog.java`
 constant: UDP **3000**) and is not reconciled — see
-[Open Conflicts](#open-conflicts). (Earlier text in this doc called the
-`:3000` reading "superseded" by the live scan, but the `[F-udp]` finding below
-calls the same discrepancy unresolved; "superseded" is not established.)
+[Open Conflicts](#open-conflicts).
 
 ---
 
@@ -68,8 +65,7 @@ All multi-byte integers are **big-endian**. The constant `0x5AA5` at offset 10
 is a frame sync/magic value written on send (matches the cluster wire
 format documented in `cluster_navigation.md`). **It is never checked on
 receive — not a framing gate** (jadx RE, confirmed by the live anonymous-peer
-test under [Security Notes](#security-notes); History: corrected 2026-11-12,
-earlier text implied it was validated). The 20-byte header size is
+test under [Security Notes](#security-notes)). The 20-byte header size is
 confirmed by the runtime log `FSA: Read Header size 20`.
 
 > **Reserved field (offset 12).** `0` in the CSM (Android) implementation, but
@@ -121,7 +117,7 @@ The system domain server (`com.gm.domain.server.delayed`,
 each partition FSA service. Partition FSA servers enforce a single-client limit,
 which is why an ADB-shell connection to a *partition* FSA port is accepted then
 immediately closed. The Android guest's **own** FSA servers (192.168.1.100) keep
-additional connections open and are fully queryable from the shell.
+additional connections open and are queryable from the shell within an established session; availability is session-dependent (see OPEN_QUESTIONS_2026-11-23.md item 5). Evidence: jun2026 logcat shows FSANetCommsService on 9016; ports 9002/9010/9016 LISTENING in jun2026/raw/open_ports.txt.
 
 ### Verified interaction (shell → Android guest FSA servers)
 
@@ -249,7 +245,7 @@ accepts only its vlan4 source IP (172.16.4.112).
 > **TCP dual-homed on vlan4 (2026-07-01).** With the telematics module's
 > cellular antenna connected, `172.16.4.1` (MAC identical to `192.168.1.102`,
 > confirming same physical module) now also answers on 9010
-> (`DeviceInformation`) and 9012 (`RemoteReflash`) — previously dead on bench,
+> (`DeviceInformation`) and 9012 (`RemoteReflash`) — not observed responding on bench,
 > see [`ethernet_networking.md`](ethernet_networking.md).
 > Same accept-then-close single-client behavior as the vlan5 face; a raw
 > `rmIdentification`/RemoteModuleHMI frame (wrong serviceId for this port) got
@@ -266,8 +262,7 @@ accepts only its vlan4 source IP (172.16.4.112).
 > gateway's `OnStarFunctions`/`RemoteReflash` ports. [?] Cadence not characterized beyond a
 > single capture window (retry-backoff vs. steady poll not distinguished); whether standing
 > up a listener elicits a Subscribe/Heartbeat FSA handshake is untested. See
-> `source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §8.3 in the
-> `Y175_2026-11-02` analysis tree.
+> `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §8.3 (external archive, not in repo).
 
 ### NetworkAccessManager (NAM — serviceId 1026, instance 1, CSM port 9016)
 
@@ -297,13 +292,13 @@ subscribe `08 AC 14` → `{functionID:2604, successful:true}`, no events in 10 s
 (varint 2604 = `0xAC 0x14`, not `0xCC 0x14`). `getControlledECUList` (fn2607,
 GET) returned empty — Android NAM controls no ECUs. The initial `networkRequest`
 (fn2601, CELLULAR/WIFI, APID="CSM") got no Response, but the payload used an
-not checked against the corrected required fields (see protobuf correction below);
+not checked against the full required fields (see protobuf field layout below);
 missing fields are another explanation, so off-network state alone is not established.
 
-**History (2026-11-15 follow-up, on-radio over USB ADB):** with the corrected
+**Live test (on-radio over USB ADB):** with the full
 request layout, NAM9016/RemoteModuleHMI9002/DeviceInformation9010 all accepted
 instance-1 heartbeat subscriptions and streamed heartbeats; NAM2602 with the
-corrected APID-string request again returned the single `None`/NAM_NONE entry,
+the APID-string request returned the single `None`/NAM_NONE entry,
 2607 again returned an empty controlled-ECU list, HMI705 returned an empty
 app-list status. Correctly formed NAM2601 Wi-Fi and cellular acquire/release
 pairs (temporary probe APID, synthetic network name) all four received
@@ -371,7 +366,7 @@ the navigation-glyph / maneuver-enum rendering pipeline that rides this service.
 
 **Confirmed shell session (acting as a fake IPC client):**
 
-1. Subscribe (fn120) → heartbeat ✓; event subs (fn701–720) silently rejected
+1. Subscribe (fn120) → heartbeat received; event subs (fn701–720) silently rejected
    (events push to all registered clients, not subscribe-based).
 2. `rmIdentification` (fn706, RequestResponse, empty variantID) →
    frame `03ef 0001 02c2 02a2 0002 5aa5 00000000 00000000`,
@@ -428,13 +423,9 @@ Not connected on bench (needs active cellular modem).
 
 ## Recovered Protobuf Definitions
 
-From the FSA-annotated message classes in `DelayedWKSApp.apk`. **History:**
-2026-11-15, re-pulled against the current Y175 `DelayedWKSApp` build (SHA-256
-`5916ad9f7d40d2683e4dac49b7cc5086104dd27042c7fc32716fc3094288e241`) — confirmed
-in both the Protos and the active legacy Nano serializer; the tables below are
-from that build, not the older cached `8a4fd60d…78cfb9` APK the fields were
-originally pulled from. The `NetworkRequest_request_response` layout changed
-as a result (see below); all other message shapes were unaffected.
+From the FSA-annotated message classes in the Y175 `DelayedWKSApp` build (SHA-256
+`5916ad9f7d40d2683e4dac49b7cc5086104dd27042c7fc32716fc3094288e241`), confirmed in
+both the Protos and the active legacy Nano serializer.
 
 **`NetworkRequest_request_response`:**
 
@@ -449,7 +440,7 @@ as a result (see below); all other message shapes were unaffected.
 | 7 | sourcePort, uint32 |
 
 Active `NAMFsaMessenger` requires fields 2/3/4/5 present before calling the
-network tracker. (The earlier four-field networkType/APID/priority/handle
+network tracker. (The prior four-field networkType/APID/priority/handle
 layout, used in the first NAM test pass above, was incorrect.)
 
 **`ProvideNetworkList_request_response` / `_response`:** request field 1 is
@@ -526,29 +517,19 @@ not a VIP-side log pull).
   default data NIC). Full writeup:
   [`../research/mdi2-bench-sessions/AE_RESEARCH_HANDOFF.md`](../research/mdi2-bench-sessions/AE_RESEARCH_HANDOFF.md).
 
-  **History (corrected 2026-11-11, per the Y175_2026-11-02 external Bus 2 tap
-  bench finding):** the emulator result above was captured on `gm_emu`, which
-  runs the real FSA/Android binaries but has no default data NIC ("no real bus
-  and no real peers", `research/mdi2-bench-sessions/AE_RESEARCH_HANDOFF.md:184`) and so does not
-  reproduce the physical radio's kernel-level `iptables` firewall. A live Y175
-  bench tap (full 1–65535 scan from the external wire, 2026-11-02) found 9002
-  and 9016 on the **real radio** are gated by a source-IP allowlist
-  (`{.106,.109,.112}` and `{.102,.112}` respectively) — a non-allowlisted
-  source gets no TCP reply at all, before any FSA frame is parsed. The two
-  results do not contradict: the FSA **protocol itself** has zero app-layer
-  authentication, true on both emulator and real radio (this file's own
-  frame-format analysis confirms it independent of either test); but the
-  **physical radio** additionally fronts the exposed FSA ports with a
-  network-layer (netfilter) source-IP gate that the emulator does not model.
-  Net effect: "any client that can reach a CSM FSA port can speak it" remains
-  true as a protocol statement, but is no longer true as a *real-radio network
-  reachability* statement for 9002/9016 specifically — reaching those two ports
-  from the external wire now requires an allowlisted source IP. Whether other
-  FSA-hosting ports/instances (vlan4, other partitions) carry the same gate is
-  unverified; see `research/security/GM_AAOS_Y181_SECURITY_ANALYSIS.txt` and
-  `T1_RADIO_NETWORK_STRUCTURE.txt` (external bench corpus, not in this repo;
-  path recorded in `research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md:382`)
-  for the full allowlist table.
+  **Real-radio network gate (bench, Y175 2026-11-02 T1 tap):** a full 1–65535 scan
+  from the external wire found 9002 and 9016 on the real radio are gated by a
+  source-IP allowlist (`{.106,.109,.112}` and `{.102,.112}` respectively) — a
+  non-allowlisted source gets no TCP reply before any FSA frame is parsed. The FSA
+  protocol itself has zero app-layer authentication (true on both emulator and real
+  radio); the physical radio additionally fronts the exposed FSA ports with a
+  network-layer (netfilter) source-IP gate that the emulator does not model. So
+  "any client that can reach a CSM FSA port can speak it" holds as a protocol
+  statement, but reaching 9002/9016 from the external wire requires an allowlisted
+  source IP. Whether other FSA-hosting ports/instances (vlan4, other partitions)
+  carry the same gate is unverified; see `research/security/GM_AAOS_Y181_SECURITY_ANALYSIS.txt` and
+  `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/T1_RADIO_NETWORK_STRUCTURE.txt`
+  (external archive, not in repo) for the full allowlist table.
 
 ### [F-inject] Cluster-injection surface
 
@@ -558,20 +539,13 @@ gate beyond the service/instance check above: `712` `CLIENTFOCUS` (moves
 cluster focus), `700`/`714` asset state, `707`/`708`/`710`/`711`/`713`/`715`
 widget data, `720`/`721` activity indicator. Any anonymous peer that can reach
 `9002` can drive the instrument cluster, pending each individual method's
-protobuf field validation (not yet examined per-method).
+protobuf field validation (not yet examined per-method). Dispatch is via the method
+handler on `REQUEST`/`REQUESTRESPONSE` (`opType=0x02a2=674`) only; `opType 1032`
+(Event) in the router drives `OfferService`/discovery multicast and never reaches
+`ClusterViewManager` (deobfuscated FSA service library RE `com/gm/fsa/service/`,
+router `f/d.java`, `f/h.java`, `h/b.java`).
 
-**History (corrected 2026-09):** prior revisions of this doc (and of
-`vehicle_network.md`, `emulator.md`, `research/mdi2-bench-sessions/AE_RESEARCH_HANDOFF.md`) stated
-this surface fires via `EVENT`/`opType=1032`. That was wrong. Deobfuscated FSA
-service library RE (`com/gm/fsa/service/`, cross-checked against
-ClusterService's router `f/d.java`, `f/h.java`, `h/b.java`) shows `opType 1032`
-(Event) in the router only ever drives `OfferService`/discovery multicast
-logic — it never reaches `ClusterViewManager`. The cluster methods dispatch via
-the method handler on `REQUEST`/`REQUESTRESPONSE` only, matching this doc's own
-live-verified shell session above (`rmIdentification`/`clientFocus` both used
-`opType=0x02a2=674`).
-
-Ranked severity and Phase-2 plan:
+Ranked severity:
 [`research/security/AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md`](../research/security/AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md).
 
 ### [F-udp] UDP/multicast discovery-listener crash (AIOOBE) — HIGH, unauthenticated
@@ -650,9 +624,8 @@ The FSA catalog above is a **static compiled-in table**, not a live picture of
 what runs. `ProgrammingMaster` (serviceId 1006, fktId cluster 201–231, catalog
 port 9011) is compiled into the CSM image but the class is **never
 instantiated** in any decompiled app on this build, and port 9011 is never
-bound — a live scan sees only `9002`/`9010`/`9016` LISTEN. This resolves the
-earlier "why doesn't the live scan show a 9011 server?" contradiction between
-the static catalog and the live-scan port list: Global-B demoted infotainment
+bound — a live scan sees only `9002`/`9010`/`9016` LISTEN. The static catalog
+lists a 9011 server the live-scan port list does not: Global-B demoted infotainment
 from Programming Master to HMI-only (see
 [`ota_programming_roles.md`](ota_programming_roles.md)), and the catalog
 was never pruned of the dead entry. Independently corroborated (not
@@ -667,7 +640,7 @@ section as the source finding.
 - **SOME/IP-SD discovery port: 30490 vs 3000.** The intro and Service Catalog
   state UDP **30490** (live Y181 network scan, confirmed empirically on the
   real radio). The `[F-udp]` finding's code citation (`FSACatalog.java:97,115`,
-  decompiled) hard-codes UDP **3000**. No dated correction reconciles these —
+  decompiled) hard-codes UDP **3000**. These are not reconciled —
   it is unresolved which value the live radio actually binds for discovery
   vs. what the inspected code constant says, or whether the constant is
   overridden by config/build variant. Confirm empirically (packet capture on
@@ -681,7 +654,7 @@ section as the source finding.
   firewall reference (service→address mapping stays in this doc; general
   network topology lives there)
 - [`projection/cluster_navigation.md`](../projection/cluster_navigation.md) —
-  RemoteModuleHMI cluster nav pipeline, maneuver enum, CT5/QNX inter-VM FSA
+  RemoteModuleHMI cluster nav pipeline, maneuver enum
 - [`vip_ipc_ghs.md`](vip_ipc_ghs.md) — GHS INTEGRITY hypervisor, VP crash
   decode/semantics (raw bytes and full analysis live there, not here)
 - [`ota_programming_roles.md`](ota_programming_roles.md) — who actually
@@ -689,3 +662,7 @@ section as the source finding.
 - [`diagnostics/ethernet_uds_diagnosticsd.md`](../diagnostics/ethernet_uds_diagnosticsd.md)
   — the separate (non-FSA) UDS-over-TCP diagnostic channel on port 49156
 - Source data: `evidence/enumeration/Y181/jun2026/raw/{logcat,open_ports,binder_services}.txt`
+
+## Unverified
+
+- OnStar/`RemoteReflash` gateway-port cadence (`[?]` above): not characterized beyond a single observation — needs: a timed capture of the gateway's `OnStarFunctions`/`RemoteReflash` traffic.

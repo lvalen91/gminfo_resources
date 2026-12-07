@@ -3,8 +3,7 @@
 Scope: this doc is the **open-items/status tracker** for automotive-Ethernet / diagnostic-surface
 research on the Y181 Silverado radio (emulator-as-harness + real-radio diag captures as ground
 truth). It owns three things no other doc owns: (1) the forward work-plan-per-link, (2) the
-redaction hard rule, (3) session/bench state (access, log locations, fidelity status) as of the
-dates below. It does **not** own emulator internals, FSA wire format, UDS/diagnosticsd detail, or
+redaction hard rule, (3) bench/access state (access, log locations, fidelity status). It does **not** own emulator internals, FSA wire format, UDS/diagnosticsd detail, or
 OTA/rollback verdicts — those are restated here only as far as needed to keep the work plan
 readable; follow the pointers for the facts themselves.
 
@@ -17,7 +16,7 @@ readable; follow the pointers for the facts themselves.
 [`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`](../eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md) (GSK) ·
 [`GM_INFO37_BOOT_CHAIN_ANALYSIS.md`](../boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md) (GIB)
 
-## Access & assets (session state)
+## Access & assets
 
 - **Emulator:** Mac Pro on the home LAN, reachable over the active VPN (ask the owner for the
   temp SSH password — never store it); `sudo` is passwordless there. SSH **ControlMaster**
@@ -50,34 +49,33 @@ readable; follow the pointers for the facts themselves.
   no-network-install conclusion) → [`../../platform/ota_update_stack.md`](../../platform/ota_update_stack.md)
   and [`../../platform/ota_programming_roles.md`](../../platform/ota_programming_roles.md).
 
-Two corrections below are reproduced in full rather than pointered, because at the time of this
-pass neither correction was confirmed to have landed in the owner doc it summarizes (see ledger —
-flagged for the planner to verify against `fsa_protocol.md` and `ethernet_uds_diagnosticsd.md`).
+The two items below are reproduced in full rather than pointered; verify each has landed in its
+owner doc (`fsa_protocol.md`, `ethernet_uds_diagnosticsd.md`) before treating these copies as
+redundant.
 
-### Correction: cluster-injection routing is REQUEST/REQUESTRESPONSE, not EVENT
+### Cluster-injection routing: REQUEST/REQUESTRESPONSE, not EVENT
 
-**History (corrected 2026-09):** prior revisions of this doc misattributed the FSA
-cluster-injection surface to `EVENT` (opType 1032). Deobfuscated FSA service-lib RE
+Deobfuscated FSA service-lib RE
 (`com/gm/fsa/service/`, cross-checked against `ClusterService`'s router `f/d.java`/`f/h.java`/
 `h/b.java`) shows opType 1032 (Event) in the router only ever drives OfferService/discovery
-multicast, never `ClusterViewManager`. The correct routing: REQUEST/REQUESTRESPONSE (opType
+multicast, never `ClusterViewManager`. Routing: REQUEST/REQUESTRESPONSE (opType
 641/674) via the method handler for fktId ≥700 dispatches straight into `ClusterViewManager` —
 712 CLIENTFOCUS (moves cluster focus), 700/714 asset state, 707/708/710/711/713/715 widget data,
 720/721 activity indicator. Any anonymous vlan5 peer can drive the instrument cluster (pending
 each method's protobuf field validation, not yet examined). Full FSA wire format and the two
 parser bugs: [`fsa_protocol.md`](../../platform/fsa_protocol.md).
 
-### Correction: `ProxyOfExtComp` attribution withdrawn (Link-2)
+### `ProxyOfExtComp` attribution withdrawn (Link-2)
 
-**History (corrected 2026-11-11):** `diagnosticsd` uses the custom 8-byte GM UDS header, not ISO
+`diagnosticsd` uses the custom 8-byte GM UDS header, not ISO
 DoIP. Target shell and Bus-2 probes receive NRC `0x10` before a seed is issued; socket
 reachability does not establish programming authority. The former `ProxyOfExtComp` symbol
-attribution and asserted external forwarding topology were **withdrawn** by the diagnostic-source
-correction — that external-forwarding route remains unproven. On the authorized target CAN path,
+attribution and asserted external forwarding topology are **withdrawn**; that
+external-forwarding route is unproven. On the authorized target CAN path,
 fresh radio `0x80` reconstruction shows 31-byte normal seeds (16-byte fixed ID + 15-byte varying
 suffix), 12-byte responses, and `67 02`. `DPS+SPS.pcapng` programs amplifier `0x81`, not the
 radio; its radio observations are DID reads and seed-only probes. An SPS host error banner does
-not establish why the ECU returned an all-FF seed. Full detail and the SBI/ADB-cert distinctions:
+not establish why the ECU returned an all-FF seed. Full detail and the MEC/ADB-cert distinctions:
 [`ethernet_uds_diagnosticsd.md`](../../diagnostics/ethernet_uds_diagnosticsd.md) and
 [GSK](../eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md).
 
@@ -104,7 +102,7 @@ crash** and **connectionless injection** findings (build a UDP sender — the ex
 image (it is a `/vendor/bin` daemon tied to the real vendor firmware; may be absent), then stand
 up a `.107` RTOS stub that answers the 8-byte GM-header UDS frames. Top payoff: the documented
 worker-starvation DoS on `:49156`; `IDiagnosticsInternalService` vndbinder-bypass (biggest open
-gap in `ethernet_uds_diagnosticsd.md`). The SBI/`$27` fail-open itself is resolved (see the
+gap in `ethernet_uds_diagnosticsd.md`). The MEC/`$27` fail-open itself is resolved (see the
 correction above) but not modelable on this emulator without a synthetic VIP endpoint (the
 compare lives off-SoC). NAM EAP-AKA (Link-4/telematics).
 
@@ -146,15 +144,11 @@ Conflicts section; this doc does not attempt to settle it.
 
 ## Open items for the planner
 
-- The two corrections reproduced in full above (cluster-injection opType fix; `ProxyOfExtComp`
-  withdrawal) were folded inline in the *source* `AE_RESEARCH_HANDOFF.md` at the time of this
-  pass. This tracker doc may currently be **the only place both corrections are recorded** —
-  neither was confirmed, during this writing pass, to have also landed in
-  `platform/fsa_protocol.md` (cluster-injection) or `../../diagnostics/ethernet_uds_diagnosticsd.md`
-  (`ProxyOfExtComp`), both of which this doc names as the authoritative owners of that content.
-  Planner: verify both owner docs carry the corrected claim, not the pre-correction one, before
-  treating this doc's copies as merely redundant.
-- The `192.168.171.0/24` DoIP-tester-subnet-vs-radio-link correction (source doc's "NOT a radio
-  link" note) should also be checked against `platform/ethernet_networking.md` for the same
-  reason; not reproduced here in full since it is pure network-topology fact with no tracker role
-  of its own, but flagged in case it too hasn't propagated.
+- The two items reproduced in full above (cluster-injection opType; `ProxyOfExtComp`
+  withdrawal) may be recorded only here. Verify that the owner docs
+  `platform/fsa_protocol.md` (cluster-injection) and `../../diagnostics/ethernet_uds_diagnosticsd.md`
+  (`ProxyOfExtComp`) carry the current claim, not the superseded one, before
+  treating these copies as redundant.
+- The `192.168.171.0/24` DoIP-tester-subnet-vs-radio-link item ("NOT a radio
+  link") should also be checked against `platform/ethernet_networking.md`; it is pure
+  network-topology fact with no tracker role of its own, not reproduced here in full.

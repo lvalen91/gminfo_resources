@@ -1,21 +1,12 @@
 # Calibration Key Catalog
 
-Pure reference data, research-only: the full 404-entry calibration-key catalog (key /
-description / type / value / CalID, 26 named groups, exactly 404 `OverrideValue` entries)
-reverse-engineered from the A11 LTZ slot04 override and extracted verbatim from
-`DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md` (source lines 547-1112, which now carries only a
-one-line pointer here). This doc does not cover live RPO codes, `getprop` values, or
-`CalSets.db` facts — those belong to `platform/vehicle_config.md`, which should carry a
-one-line pointer to this doc for the full RE'd key catalog (not done by this writer — see
-ledger).
-
-No evidence-tag legend applies below: this is a single static RE snapshot (dated 2026-11-07
-inline), not a live/firmware-split claim set. Group/online-method/public-context caveats below
-are reproduced verbatim from the source and still apply.
+The 404-entry calibration-key catalog (key / description / type / value / CalID, 26 named
+groups, exactly 404 `OverrideValue` entries) for the A11 LTZ slot04 override, static RE from
+stock LTZ part `85045371`. Live RPO/`getprop`/`CalSets.db` facts: `platform/vehicle_config.md`.
 
 ---
 
-## A11 LTZ slot 04 calibration glossary (2026-11-07)
+## A11 LTZ slot 04 calibration glossary
 
 Scope: all 404 `OverrideValue` entries in stock LTZ part `85045371`, including GMTrim.
 Names, group names and enum labels come from the local Y177 `CalSets.db`; values and types come
@@ -26,20 +17,6 @@ marked per entry and the description may not describe the exact installed revisi
 text is documentation, not a live behavior test. Complex values are summarized; inspect the
 original XML for their fields. String values are omitted. Do not infer undocumented units or
 semantics.
-
-Online method: a separate quoted exact-name-plus-calibration query was submitted for each of the
-404 names using the available search engine (101 four-query requests). Ninety requests returned
-no results; the 11 remaining requests returned mixed results, including unrelated uses of generic
-names and Android documentation. This does not establish that every possible public source was
-searched or that any individual GM-specific definition is absent. Android stream constants are
-documented, but that does not prove how GM maps them.
-
-Public context: [GM guidance on calibration-selected welcome animation](https://gm-techlink.com/wp-content/uploads/2020/12/GM_TechLink_23_December_2020.pdf),
-[Chevrolet HUD guidance](https://www.chevrolet.com/support/vehicle/dashboard-lights-and-signals/how-to-use-the-head-up-display),
-[Android Automotive volume management](https://source.android.com/docs/automotive/audio/volume-management),
-[Android AudioManager stream constants](https://developer.android.com/reference/android/media/AudioManager), and
-[ADASIS objectives](https://adasis.org/objectives/). These explain feature families, not the
-exact behavior of GM's internal keys.
 
 Calibration groups provide useful context: `GIS500_UI` is identity/trim; `GIS501_HOMESCREENUI`
 is application visibility and ordering; `GIS631_CONFIGCHIMEPROD` is chime configuration;

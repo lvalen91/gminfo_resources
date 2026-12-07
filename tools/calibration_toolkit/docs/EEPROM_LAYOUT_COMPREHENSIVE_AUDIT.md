@@ -14,7 +14,7 @@ descriptor-table structure the firmware uses.
 - The guest-side ADB/MEC/certificate chain (`GMAuthManagerService`, `gm_adb_auth_init`,
   `is_secure_mode`, MEC per-unit readings, root/registration limits) →
   GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md §2.3.7 (not bundled: `research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`).
-- The live T1/Ethernet SecurityAccess (`$27`) correction for the calibration gate →
+- The live T1/Ethernet SecurityAccess (`$27`) result for the calibration gate →
   `../../diagnostics/diagnosticsd_security_access.md` (not bundled: `diagnostics/diagnosticsd_security_access.md`).
 - `SIGNATURE_BYPASS_TICKET` / `SECURE_UNLOCK_LEVEL` / dev-signed VIP firmware installs: kept in
   §10.1 below — `../../platform/ota_update_stack.md` / `../../platform/ota_programming_roles.md` do
@@ -29,23 +29,14 @@ descriptor-table structure the firmware uses.
 - Step-by-step bench test tiers/procedure (Tier 0-3), backup/rollback, the 5 live UDS/DID test
   recipes → `EEPROM_SECURITY_FLAG_TEST_PROTOCOL.md` (methodology only; this doc is "which byte,"
   that doc is "how to test it").
-- Platform's `../../platform/eeprom_i2c_security.md` is meant to keep only a one-line pointer to this
-  doc for the deep RE/attack-surface content — the forensic depth here is research-only, not
-  platform-owner material. **Fixed 2026-11-21:** the prior pass had left `eeprom_i2c_security.md`
-  carrying the substantive SBI-reset mechanism (the `FUN_ram_000c6564` bulk-restore finding, §2
-  above) and a full prose duplicate of the EEPROM memory map / I2C / GPIO / serial content instead
-  of a pointer back here. That file is now trimmed to a short pointer plus its own live `[C]`
-  capture citations; every fact it previously carried that was not already present here has been
-  folded into this doc (§2, §5.1, §5.2, §5.4, §7, §8, §8.1) — see those sections and this doc's
-  History (§12, 2026-11-21 entry) for what moved where. The duplication this note used to flag is
-  resolved.
+- Deep RE/attack-surface content for the EEPROM is owned here; `../../platform/eeprom_i2c_security.md`
+  holds a pointer plus its own live `[C]` device-node capture citations.
 
 ## Evidence legend
 `[C]` confirmed (disassembly + CAN/empirical corroboration, or byte-exact match to an external
 log/firmware constant) · `[S]` static/structural (firmware- or spec-derived, not independently
 byte-matched) · `[I]` inferred (pattern/heuristic, not code- or byte-confirmed) · `[U]` unverified/
-untested hypothesis · `[inferred]` same as `[I]`. Tags follow each claim; a dated correction
-overrides an earlier tag on the same claim.
+untested hypothesis · `[inferred]` same as `[I]`. Tags follow each claim.
 
 **Related:** `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`, `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`,
 `VIP_CONTROL_ANALYSIS.txt`, `CALDEF_VIP_CALIBRATION_ANALYSIS.txt`, `EEPROM_SECURITY_FLAG_TEST_PROTOCOL.md`,
@@ -58,19 +49,23 @@ overrides an earlier tag on the same claim.
 
 - Chip: ST M24C64, 8192×8 bit, I2C, typical bus address `0x50`, 5ms write cycle, 4M write-cycle
   endurance `[S]` (compendium §3.3).
-- **The VIP_APP firmware is the EEPROM reader, not VIP_BOOT.** A full-coverage RH850 disassembly of
-  VIP_BOOT (`85056831`, 3193 functions, every byte classified) found it is a dual-bank on-chip flash
-  updater with **zero** I2C/EEPROM read path — `RH850-IIC`/`RH850-CSIH` descriptor strings are inert
-  Smart-Configurator BSP boilerplate with zero xrefs from any of its 3193 functions `[C]`. The actual
-  physical I2C driver and write-path callers were never located even at full VIP_APP coverage (12,939
-  functions, ~90% classified) — they sit behind computed-jump dispatch tables and ~10% of tabular
-  residue that recursive-descent disassembly cannot fully carve. **Static RE is exhausted on this
-  question**; the mechanism is proven empirically (3-year owner-reproducible bench recipe, below),
-  not by a located read routine.
-- The UDS `$27` SecurityAccess SendKey handler is `FUN_000b6708`/`0xb67d0` (906 bytes, present as a
-  full function — not a stub — in Y175/Y177/Y181 alike, per `VIP_FIRMWARE_Y177_Y181_COMPARISON.md`
-  §2, carried-unchanged, cited not restated). **It validates the CAN `$27` seed/key, it does NOT gate
-  ADB** — an early hypothesis attributing the ADB gate to this function is retracted; see §2 and §9.
+- **VIP_APP, BOOTLOADER and UPDATER all access the external EEPROM** `[C, static, 2026-12-02]`.
+  The Y181 APP (`86331656`) uses AUTOSAR NvM jobs and the EEPROM Abstraction (Ea) layer to
+  reach the device at seven-bit address `0x50`. Its addressed read, write and page-step
+  routines are at `0x103268`, `0x10335C` and `0x1033A2` in the mapped APP. Both views of
+  `VIP_BOOT` (`85056831`) open the I²C driver and have local read and compare/update callers.
+  See the boot file map (not bundled: `research/boot-update-recovery/VIP_BOOT_FILE_MAP_85056831.md`)
+  for their address bases.
+- Transfers use a two-byte word address, high byte first. The device uses 32-byte pages.
+  The APP page writer preserves untouched bytes during partial-page updates. Examined
+  J6 handlers consume cached values or request NvM jobs. A generic remote EEPROM read
+  service remains unverified because indirect dispatch was only partly resolved.
+- The UDS `$27` SecurityAccess SendKey handler is a ~906-byte full function (not a stub) in
+  Y175/Y177/Y181 alike, per `VIP_FIRMWARE_Y177_Y181_COMPARISON.md` §2 (cited, not restated). Its
+  entry sits at Ghidra/file-offset `0xb6708` (Y175), `0xb67d4` (Y177), `0xb67d0` (Y181) — this is the
+  file-offset space of the per-build VIP_APP images, distinct from the mapped-APP ROM addresses
+  (`0x103268`/`0x10335C`/`0x1033A2`) in the device-facts bullet above; ROM = file offset + 0x27A7A.
+  **It validates the CAN `$27` seed/key; it does not gate ADB** (see §2 and §9).
 
 ## 2. Y181 MEC storage and reporting
 
@@ -93,26 +88,24 @@ reporting input. A received MEC value identifies the report, and the stored coun
 independent observation. The APP-side report to J6 is traced. Its receipt by the Android service
 and the relationship to the diagnostic MEC read require end-to-end confirmation. Android's
 certificate decision is covered in
-[the ADB authentication analysis](../../../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#237-mec-adb-certificate-authentication-root-and-registration).
+the ADB authentication analysis (not bundled: `research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`).
 
-**Source and correction (2026-12-04).** *VIP firmware reconstruction*, External EEPROM access
-(2026-12-02 and 2026-12-03), and its reconstructed Ea/NvM address map. The original EEPROM dump
-is byte-identical to the repository’s `Y181_ADB_enabled_LTZ.bin`. Earlier reports labeled the
-MEC and diagnostic records a primary/backup SBI pair. The descriptor map and APP consumers
-establish separate blocks and separate uses. Earlier dump comparisons record observed states;
-they do not establish a mirrored counter or a shared authentication gate.
+Source: VIP firmware reconstruction (External EEPROM access, 2026-12-02/03) and its reconstructed
+Ea/NvM address map; the reconstruction dump is byte-identical to `Y181_ADB_enabled_LTZ.bin`. The
+`0x0441` (block `0x18`) and `0x0A81` (block `0x15`) records are separate NvM blocks with separate
+uses; the descriptor map and APP consumers do not establish a mirrored counter or a shared
+authentication gate.
 
 ## 3. VIP read/dispatch pipeline (CalGroup) — what static RE did and didn't find
 
-**Y175 exact-build baseline revalidation — 2026-11-18:** fresh PyGhidra
+PyGhidra
 analysis of the signed Y175 VIP_APP module `85759599` (payload SHA-256
 `c6b214a75b2139e344e796da46fb6a6ca23f2ca91a8a6b2ee9cf33fda389be55`)
 found 1,301 direct references to the generic accessor at `0xC8F6A`, from 170
 caller functions. Decompilation resolves 1,300 literal accesses covering 1,060
 distinct EEPROM cell IDs. The sole non-literal call is `FUN_00066CE4`, which
 chooses cell `0xDA0` or `0xDA1` from its Boolean parameter; including those
-two cells yields **1,062 directly recovered cells**. Earlier 1,050-cell counts
-are superseded for this exact build.
+two cells yields **1,062 directly recovered cells**.
 
 The table beginning at `0x2475A` has **181 valid 12-byte EEPROM descriptors**
 in this module; the two following 12-byte records are not EEPROM descriptors.
@@ -123,11 +116,10 @@ and 5,611 have neither a direct-reader nor valid-descriptor ownership result.
 Those categories must remain distinct while the computed read/write dispatch
 is resolved.
 
-**Caller-path correction — 2026-11-18:** the prior “computed caller
-unresolved” conclusion was a Ghidra auto-analysis gap. Raw RH850 disassembly
+Raw RH850 disassembly
 recovers Dispatcher A: **106 direct `jarl` cases** from `0xB9FDA` through
 `0xBA494`. They invoke 106 recovered accessors and cover **989 byte-cells**.
-For example, the dispatcher calls the SBI CalGroup-`0x3B` accessor
+For example, the dispatcher calls the MEC CalGroup-`0x3B` accessor
 `FUN_00091AEC` at `0xBA316`; CalGroup `0x44` at `0xBA05E`; CalGroup `0x01` at
 `0xBA46C`; and the `0x0B41`-containing CalGroup `0xA3` at `0xBA48A`.
 
@@ -183,36 +175,30 @@ mode; it must not be filled with inferred labels from EEPROM value differences.
 - The MEC-consuming path is the NvM path in §2. These CalGroup traces do not establish
   that UDS SecurityAccess changes the counter or drives Android’s ADB certificate decision.
 
-**History (mechanism resolved, 2026-08-25):** the SBI's observed self-reset (value flips back
-with no `$2E` write and no unsolicited message) is explained by a separate VIP firmware trace.
-`FUN_ram_00091938` (the SBI accessor) is **read-only** — no per-cell SBI writer exists anywhere
-in `vip_app.bin`. The value only changes via a **bulk restore-to-ROM-defaults** routine
-(`FUN_ram_000c6564`), reached from a re-init state machine, consistent with standard AUTOSAR NvM
-behavior: a CRC/validity failure on the SBI CalGroup triggers a factory-default restore into the
-RAM shadow, which the CAL layer then persists back to EEPROM `[C]`. One gap remains unresolved:
-the precise trigger condition (power-on vs. a specific session/RoutineControl transition) — the
-re-init handler is reached via an unresolved computed jump `[U]`. (This is the canonical home for
-this mechanism; `../../platform/eeprom_i2c_security.md` no longer carries a prose duplicate — fixed
-2026-11-21, see §12 History.)
+**Write-path scope.** The CalGroup accessor is read-only and performs a bulk restore of
+defaults into the calibration shadow. The Y181 Ea/NvM trace reaches additional readers and
+a managed update of a separate diagnostic state record.
+The new trace distinguishes stored state, the working value and the effective
+value reported to the SoC. Neither trace establishes the exact trigger for the
+observed reversion after SPS operations.
 
-- A previously-circulated claim that a specific calibration file (`85783460`) targets and resets
-  the SBI cells is **REFUTED** (2026-08): those bytes live inside a gzip-compressed CalOvride XML
-  stream, not an EEPROM address:value table. SBI values change only via the bulk
-  restore-to-ROM-defaults routine above, not a targeted cal payload.
+- Calibration file `85783460` does not target or reset the MEC cells: those bytes live inside a
+  gzip-compressed CalOvride XML stream. The file does not establish a targeted EEPROM writer `[X]`.
   Content of `85783460`, consistent with that refutation: 34 `OverrideValue` entries (12 Boolean, 1 Integer, 21 `BinaryFile`). `[X]` byte-level extraction, source: external calibration-file extraction notes, §2.
-  **Naming corrected 2026-11-21:** the earlier claim that these `CalID`s are "opaque EMF/Rhapsody GUIDs" whose names were "inferred, not extracted" is withdrawn. The XML carries no names, but **all 34 CalIDs resolve by exact CalID match** in the local GIS-646 CalDef database (11 in `BluetoothFeatureEnables`, 2 in `BluetoothHMIPerformance`, 21 in `HandsFree`), so the Bluetooth-profile and hands-free-tuning names are **extracted from GM's CalDef files, not inferred**; none is opaque. The 21 `.scd` BinaryFile payloads are CalDef-described as "Default voice parameters for app based VoIP calling" / "Tuning Parameter for SSE_HF_GM_INFO3_<use case>"; the stronger "echo-cancellation (SSE, Speech Signal Enhancement)" gloss is **not** in the CalDef text and is not relied on here. Full per-entry catalog and slot context: [`CALIBRATION_SLOT_MAP.md`](CALIBRATION_SLOT_MAP.md) (slot 07) and the external `module_map/85783460.md`.
+  The XML carries no names; **all 34 CalIDs resolve by exact CalID match** in the local GIS-646 CalDef database (11 in `BluetoothFeatureEnables`, 2 in `BluetoothHMIPerformance`, 21 in `HandsFree`), so the Bluetooth-profile and hands-free-tuning names are **extracted from GM's CalDef files, not inferred**; none is opaque. The 21 `.scd` BinaryFile payloads are CalDef-described as "Default voice parameters for app based VoIP calling" / "Tuning Parameter for SSE_HF_GM_INFO3_<use case>"; the stronger "echo-cancellation (SSE, Speech Signal Enhancement)" gloss is **not** in the CalDef text and is not relied on here. Full per-entry catalog and slot context: [`CALIBRATION_SLOT_MAP.md`](CALIBRATION_SLOT_MAP.md) (slot 07) and the external `module_map/85783460.md`.
 
-**Candidate SBI-carrying DIDs (read-attempt result, not a confirmed mapping):** four DIDs were
-probed for SBI content and all four failed in a read-only GCI session: `F0F4` ->
+**Candidate MEC-carrying DIDs (read-attempt result, not a confirmed mapping):** four DIDs were
+probed for MEC content and all four failed in a read-only GCI session: `F0F4` ->
 `7F 22 22` conditionsNotCorrect; `F0F8`, `E0B2`, `E0B5` -> `7F 22 31` requestOutOfRange `[U]`.
 The NRCs mean these DIDs need a higher session/security context than a plain GCI read provides —
-not evidence either way that any of the four actually carries SBI content.
+not evidence either way that any of the four actually carries MEC content.
 
 ## 4. EEPROM utilization map — what the VIP actually reads the EEPROM for
 
-34 named calibration items, string-verified (per-byte caller wiring stays behind the dispatch wall
-above; only 2 of 48 candidate cal-string addresses have real code xrefs, so the *string list* is
-solid but *which function reads each item* is unresolved) `[S]`:
+The older string inventory identified 34 candidate items `[S]`. The Y181 descriptor and
+caller trace now confirms several physical field assignments. See §5 for verified offsets
+and values and §7 for allocation coverage. The remaining names retain their string-level
+evidence:
 
 - **`[SS_SWC]` × 32 — power/sleep/offmode vehicle-lifecycle configuration:** sleep/suspend/offmode/
   startup/flush timeouts, `cal_max_suspend_time_{1,2,3}`, `cal_str_mode_soc_min_threshold_{1,2,3}`,
@@ -220,8 +206,10 @@ solid but *which function reads each item* is unresolved) `[S]`:
   `cal_critical_state_of_charge_ignore`, `cal_cluster_animation_ignore`/`cal_rsi_animation_ignore`/
   `*_hmiready_ignore`, `cal_local_valet_timeout_sec`, `cal_master_offmode_active_timeout_min`,
   `cal_remote_reflash_programming_complete_timeout_sec`, etc. This is the EEPROM's primary VIP role.
-- **`[J6_CDD]` × 2 — HMI/display:** `LngSelSignal` (language), `TimeDispFormat` (time format).
-- **Security region:** the two SBI records (§2) plus the `0x40F-0x45A` calItem block (empirically the
+- **`[J6_CDD]` × 2 — HMI/display:** `LngSelSignal` and `TimeDispFormat` use NvM blocks
+  `0x97` and `0x98`. The APP startup path checks the job status and consumes the
+  RAM mirrors. See §5.4 for the record and payload offsets `[C, static]`.
+- **Security region:** the MEC and diagnostic-state records (§2) plus the `0x40F-0x45A` calItem block (empirically the
   ADB-adjacent gate region).
 - **Write path:** 15 string copies of `[CAL] EEPROM Write Failure for CalGroup-%d` — all with zero
   recoverable code xrefs (§3).
@@ -231,11 +219,9 @@ is not re-mistaken) `[C]`.
 
 ## 5. Complete address/parameter table
 
-Consolidated and corrected against: this doc's own §0-era code audit and empirical dump diffs, the
-2026-10-15 `EEPROM_MAPPING_FABLE_REPORT.md` verification pass (findings A-H applied below — see §12),
+Consolidated against: this doc's code audit and empirical dump diffs, `EEPROM_MAPPING_FABLE_REPORT.md`,
 `VIP_CONTROL_ANALYSIS.txt` §2/Appendix A, `GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt` §3.3/§7, and
-`AOSP_REPLACEMENT_RESEARCH.txt` Appendix B. Retracted rows from the pre-code-audit era are **removed**
-here, not struck through — see §12 History for what was dropped and why.
+`AOSP_REPLACEMENT_RESEARCH.txt` Appendix B. Each row carries its own evidence tag.
 
 ### 5.1 Boot/init (0x0000-0x03FF)
 | Address | Field | Evidence |
@@ -243,18 +229,18 @@ here, not struck through — see §12 History for what was dropped and why.
 | 0x0000 | Boot complete flag, `0x69` marker + `0x01` data | `[I]` |
 | 0x0001 | Boot state byte (absorbed from platform doc, 2026-11-21): `0x00`=virgin, `0x01`=normal, `0xFF`=corrupted | `[U]` — unsourced in the originating doc, not independently byte-matched here |
 | 0x0020 | Secondary boot flag, `0x69` marker | `[I]` |
-| 0x0060-0x0397 | 822-byte region a firmware descriptor says is all-zero; actually reads a deterministic 9-bit-period "walking-zero" bit pattern | `[U]` — read-glitch vs. an actual EEPROM cell/row fault undetermined; re-dump on physical hardware recommended if this unit is accessible |
+| `0x0060–0x0397` | 824-byte Ea record: two management bytes around an 822-byte payload at `0x0061–0x0396` | `[C, 2026-12-03]` Both BOOT views read the entire payload. The tracked LTZ dump has 822 zero payload bytes. The tracked HC dump differs. The cause of the earlier patterned read remains unverified. |
 | 0x03A0-0x03B1 | ECU-ID, 16 bytes, `0x69`-framed | `[C]` byte-exact vs SPSVCS.LOG `ECUID`, confirmed in two independent SPS sessions |
 
 ### 5.2 Security configuration (0x0400-0x04FF)
 | Address | Field | Evidence |
 |---|---|---|
 | **0x0441** (markers 0x0440/0x0442) | **Manufacturer Enable Counter**, NvM block `0x18`, one byte | `[C]` — see §2 |
-| 0x0460-0x0465 | HW part number (`ssecuhn`), BE u32 `85086705` | `[C]` byte-exact vs SPSVCS.LOG `ssecuhn` — **not** "Radio/Audio Settings" as earlier docs guessed |
+| 0x0460-0x0465 | HW part number (`ssecuhn`), BE u32 `85086705` | `[C]` byte-exact vs SPSVCS.LOG `ssecuhn` |
 | 0x0480 | A second part-number-shaped BE u32 (`84999439`) | `[U]` — not found in any available source log |
-| 0x04A0, 0x04C0 | ~~"IPC Security Config #1/#2"~~ — **retracted, not security flags** | `[C]` retraction: `[IPC_S]` is the IPC *serial-transport* HDLC log tag ("IFRAME Rx", "HDLC: CRC Failed"), not "IPC Security"; the cited 17/11 firmware xref counts do not reproduce (actual instruction-level refs: 2-3) — grep/byte-pattern noise, not semantic xrefs. Ordinary calibration-group bytes. |
+| 0x04A0, 0x04C0 | Ordinary calibration-group bytes; **not security flags** | `[C]` `[IPC_S]` is the IPC *serial-transport* HDLC log tag ("IFRAME Rx", "HDLC: CRC Failed"); instruction-level firmware refs: 2-3. |
 
-**0x0400-0x045F as a whole (absorbed from platform doc, 2026-11-21):** this range is the
+**0x0400-0x045F as a whole:** this range is the
 security-configuration region and is deliberately outside CRC protection — modifications within it
 are not detected by the (already not-boot-enforced, §8) CRC mechanism `[I]`.
 
@@ -273,25 +259,52 @@ are not detected by the (already not-boot-enforced, §8) CRC mechanism `[I]`.
 ### 5.4 Diagnostic state & feature flags (0x0A00-0x0BFF)
 | Address | Field | Evidence |
 |---|---|---|
-| 0x0A00 | Structure base address — **not a flag** | `[C]` retraction of an earlier "871 xref" claim (fabricated/non-reproducible) |
+| 0x0A00 | Structure base address — **not a flag** | `[C]` no reproducible xref to a flag at this address |
 | **0x0A81** (markers 0x0A80/0x0A82) | **Diagnostic-state byte**, NvM block `0x15` | `[C]` — see §2 |
-| 0x0A40, 0x0AC0, 0x0BE0 | ~~"Feature enable" / "late-region flag (danger zone)"~~ — **retracted** | `[C]` retraction: all three cells read all-`0xFF` (unwritten) in *both* stock and ADB-enabled dumps — no stored data at all, and the cited 28/14/24 xref counts do not reproduce. Not OTP, not a lock, not a flag. |
+| 0x0A40, 0x0AC0, 0x0BE0 | Not a feature-enable/lock flag | `[C]` 3-byte reads across `eeprom/bins/Y181_ADB_enabled_LTZ.bin` (= `VIP_co-EEPROM.bin`, sha256 `f6d6e57f…`), `Y181_ADB_enabled_HC.bin`, and `GM_research csm_eeprom/EEPROM/gm_csm/Y181/ADB_enabled.bin`: 0x0A40 = `FF FF FF` in all three; 0x0AC0 = `00 00 00` in all three; 0x0BE0 = `FF FF FF` in LTZ/GM_research, `00 00 00` in HC. Constant across stock vs ADB-enabled; no 28/14/24 xref counts reproduce. Not OTP, not a lock, not a flag. |
 | 0x0AA0, 0x0AE5 | Candidate trim/model byte pair (channel (b), §9) — HC=`0xF0`, LTZ=`0xC3`, stock=`0x69` | `[U]` unconfirmed bench hypothesis; not a clean verbatim 1/16 GMTrim-enum decode, possibly obfuscated. Weak independent corroboration: a separate stock-vs-ADB-enabled diff recorded `0x0AA0: 69 00 xx → C3 00 xx` ("frame type change") in a different dump pair — consistent with a non-security, unit-varying byte at this offset, not confirmation of the trim hypothesis. |
-| 0x0B00 | Feature structure base — **not a flag** | `[C]` retraction of an earlier "311 xref" claim |
+| 0x0B00 | Feature structure base — **not a flag** | `[C]` no reproducible xref to a flag at this address |
 | **0x0B41** (marker 0x0B40) | Member of five-cell CalGroup `0xA3` (`0x0B3E–0x0B42`), not a “Debug Mode” field | `[C]` raw Y175 Dispatcher A calls `FUN_0009414A` at `0xBA48A`; that function copies `0x0B41` to a temporary group buffer at `param+6` and returns a generic validity status. The per-group reconciliation path then writes that status to VIP RAM `0xFEBD39BF` (Dispatcher B case `0xBAA6A`). `FUN_000BB0FE` consumes it through ordinal→status accessor `FUN_000B866C`, compares generic validity states, and invokes generic validation/repair dispatchers. No instruction in the traced path branches on the byte or maps it to debug/ADB/SELinux; no export of this RAM status to eMMC-side software was recovered. `[O]` tests at `0x00`/`0x01`/`0xFF` observed no ADB, UI, or logged change. Its semantic field purpose remains unknown; its demonstrated end result is CalGroup read/validation/repair-state handling only. |
 
-### 5.5 Display/UI & power-thermal struct (0x0E00-0x0EAF)
-A single ~34-field struct. Only the **last 7** fields are confirmed against named VIP_APP firmware
-constants (`cal_str_min_temp_threshold`, `soc_min_threshold_1-3`, `max_suspend_time_1-3` @
-`0xf8126-0xf8141`) `[C]` — i.e. this struct is at least partly power/thermal/suspend-timer
-calibration, **not** purely display/UI as first guessed. The other 27 fields (screen timeout `0x0E01`,
-brightness threshold `0x0E09`, touch/gesture/animation timers, etc.) are **unconfirmed** `[I]`, and at
-least one specific mapping (`cal_startup_delay_wait_timeout_msec`) was tested and is **wrong**.
+The Y181 reconstruction resolves the following records `[C, static, 2026-12-02]`.
+Offsets are zero-based. Snapshot values are from the tracked LTZ dump.
 
-- 0x0E80-0x0EAF — UI Flags Block, sample `5A 03 01 01 01 01 01 00 00 2C 01 00 00 01 00 00` `[I]`.
-  Candidate individual-bit guesses (untested, `[U]`, from `AOSP_REPLACEMENT_RESEARCH.txt` Appendix B):
-  `0xE82` touch input, `0xE83` haptic feedback, `0xE84` UI sound effects, `0xE85` transition
-  animations, `0xE86` auto-brightness, `0xE87`/`0xE88` reserved (possible hidden feature).
+| Field | Ea record base | Payload | NvM block | Ea key | LTZ value |
+|---|---:|---:|---:|---:|---:|
+| PLC boot counter | `0x0B60` | `0x0B61–0x0B64` | `0x96` | — | 791 |
+| Language selection | `0x0B80` | `0x0B81` | `0x97` | `0x015A` | `0x00` |
+| Time-display format | `0x0BA0` | `0x0BA1` | `0x98` | `0x015C` | `0x00` |
+
+The APP packs seven bits of the language selector and one bit of the time-format
+preference into J6 status signals. The time preference has a separate path from the
+RTC calendar report (not bundled: `platform/can_datetime_and_clock.md`).
+
+### 5.5 Display/UI & power-thermal struct (0x0E00-0x0EAF)
+These bytes form a ~34-field struct. Its **last seven**
+fields match named VIP_APP firmware constants (`cal_str_min_temp_threshold`, `soc_min_threshold_1-3`, `max_suspend_time_1-3` @
+`0xf8126-0xf8141`) `[C]` — i.e. this struct is at least partly power/thermal/suspend-timer
+calibration. The Y181 trace adds the two lifecycle fields below. Proposed screen,
+brightness and gesture mappings still lack code or test support `[I]`. A bench
+test refuted the proposed `cal_startup_delay_wait_timeout_msec` mapping.
+
+- `0x0E0F–0x0E12`: background-sleep timeout. The APP uses 10 seconds if the
+  read fails or the value exceeds 1,800 seconds `[C, static, Y181]`.
+- `0x0E2C`: suspend-to-RAM eligibility input. A nonzero value admits the remaining
+  eligibility checks `[C, static, Y181]`.
+- `0x0E5D–0x0E60`: HMI-inactive suspend/flush limit. The LTZ value is 24. The APP
+  scales it by 360,000 for comparison with its running counter `[C, static, Y181]`.
+- `0x0E65–0x0E70` and `0x0E71–0x0E7C`: three little-endian battery-charge thresholds
+  and three duration values, respectively. The LTZ pairs are 90/84 h, 75/24 h and
+  60/16 h. The APP compares processed battery charge against these thresholds and
+  sets zero hours below the lowest one `[C, static, Y181]`. Exact raw sensor cutoffs
+  and intermediate durations remain unverified.
+- `0x0E80–0x0EAF`: mixed settings. Y181 traces identify `0x0E81` as amplifier
+  mode and `0x0E82` and `0x0E83` as microphone 1 and 2 monitoring modes,
+  respectively. The firmware checks the complete mode values. In the LTZ snapshot,
+  mode 1 skips the microphone 1 monitoring path and selects the microphone 2
+  monitoring path. Audio capture activity remains unverified. Display-mode, touch
+  and haptic assignments at these three offsets are not supported by code `[U]`.
+  The UI guesses for `0x0E84–0x0E88` remain unverified `[U]`.
 
 ### 5.6 Display calibration tables (0x0EC0-0x0F7F)
 | Address | Field | Evidence |
@@ -300,8 +313,7 @@ least one specific mapping (`cal_startup_delay_wait_timeout_msec`) was tested an
 | 0x0F40-0x0F7F | Color/ambient calibration | `[S]` |
 
 ### 5.7 Backlight/display-dimming calibration tables (0x0FE0-0x12DF)
-Corrected 2026-10-15; **was** mislabeled "Audio/Radio Tuning Tables" (Volume Curve / Fade-Balance /
-EQ-DSP) in every prior pass. Byte-matched in *shape* (not byte-identical — different numeric
+Byte-matched in *shape* (not byte-identical — different numeric
 encoding) against VIP_APP firmware LUT defaults at `0xf8414-0xf8500`: 4 channels sharing one input-%
 axis, each with its own output gamma curve (0-65535) `[S]`.
 
@@ -312,11 +324,11 @@ axis, each with its own output gamma curve (0-65535) `[S]`.
 | 0x10A0-0x12DF | "EQ/DSP Calibration" | Backlight dimming curve, 4-channel, 576 bytes |
 
 ### 5.8 Other untested/unconfirmed offsets (completeness only)
-From `AOSP_REPLACEMENT_RESEARCH.txt` Appendix B, carried over from an earlier pre-code-audit analysis
-and never individually tested: `0x0B80` (frame `0xF0`), `0x0BC0` (frame `0x69`), `0x1500` (frame
-`0x69`) — "unknown feature" guesses with no code or empirical confirmation `[U]`. Not prioritized;
-most of this region's higher-confidence candidates from the same era (`0x04A0`/`0x04C0`/`0x0A40`/
-`0x0BE0`) are the ones retracted in §5.2/§5.4 above.
+From `AOSP_REPLACEMENT_RESEARCH.txt` Appendix B, not individually tested: `0x0BC0` (frame `0x69`). See §5.4 for the resolved
+language and time-format records. The Y181 trace also identifies `0x1500` as a
+record base for persistent diagnostic-reporting state. Its originating writer
+remains unresolved. Not prioritized. `0x04A0`/`0x04C0`/`0x0A40`/`0x0BE0` from the same
+source are resolved as non-flag bytes in §5.2/§5.4.
 
 Additional untested offsets, retired from `eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md` (folded in
 2026-11-21): `0x0040` ("Hardware revision marker"), `0x0C00` ("Unknown, ACTIVE in sample dump"),
@@ -349,11 +361,10 @@ or an application-level SWC.
   carrying *different* stored hash bytes, `0x9896` vs `0xAD9B` — one CRC input cannot produce two
   outputs) `[C]` by refutation. This is the **highest-priority open item blocking safe edits** to
   anything these three blocks cover — the only known-safe approach is template preservation: edit a
-  known-good dump, touch only the SBI data bytes, leave these fields byte-for-byte as shipped (known
+  known-good dump, touch only the MEC data bytes, leave these fields byte-for-byte as shipped (known
   to work for the single-byte `0x0441` flip).
-  - Note: the shared version word above is the same two bytes (`00 58`) that earlier passes labeled
-    inconsistently as `0x5800` vs `0x0058` (opposite endianness readings of the same bytes, from
-    different docs). The structural conclusion (0x16E0 and 0x1B40 share it, 0x19E0 differs) holds
+  - Note: the shared version word above is the same two bytes (`00 58`), readable as `0x5800` or
+    `0x0058` depending on endianness. The structural conclusion (0x16E0 and 0x1B40 share it, 0x19E0 differs) holds
     under either reading; this doc standardizes on `0x5800` (big-endian-of-storage reading) to match
     its own §5.7-adjacent conventions, but a reader should treat the two labels as the same evidence.
 - **Version/generation word:** clusters tightly across blocks but not in exact lockstep (±1 drift
@@ -361,26 +372,41 @@ or an application-level SWC.
   shared calibration-generation counter; not pinned to a specific meaning `[I]`.
 - **0x1DC0-0x1DD3 timestamps:** the gap between the two 32-bit fields is **not** a fixed Δ=1 — an
   independent brute-force check across 5 real EEPROM images found the gap varies 11-13799 seconds; one
-  unit's dump happened to show Δ=1, which is not representative `[C]` by refutation of the earlier
-  "sequence pair" reading.
+  unit's dump happened to show Δ=1, which is not representative `[C]`; the two fields are not a
+  fixed-offset "sequence pair".
 
 ## 7. AUTOSAR NvM block-descriptor structure (firmware-side, governs how the EEPROM is organized)
 
-The VIP_APP firmware carries a 183-entry, 12-byte-stride descriptor table at `0x2475A-0x24FEE`:
-`[u32 LE rel_addr][u16 LE payload_len][u8 type_byte][u8 copies][u32 0]`.
+The Y175 flat offset table in §3 and the Y181 reconstruction use different builds
+and coverage methods. The Y181 view resolves the Ea partition and
+physical-slot tables separately from the logical NvM descriptors
+`[C, static, 2026-12-02]`. Ea selects a partition by key and adds the partition base
+to the descriptor's relative offset. The join associates 161 of 183 Ea keys with
+logical NvM descriptors. Runtime consumers remain partly traced.
 
-| Field | AUTOSAR parameter | Status |
-|---|---|---|
-| `rel_addr` (u32 LE) | role only resembles `NvMNvBlockBaseNumber` | Implementation-specific byte offset, not a spec-defined byte-address formula; all 183 entries have high 16 bits = `0x0000` (flat address, no embedded block ID) |
-| `payload_len` (u16 LE) | `NvMNvBlockLength` | Stored payload length |
-| `type_byte` (u8) | **none — vendor constant** | Invariant `0x01` across all 183 entries (including `copies=2` entries) — cannot carry management type; likely a format-version/valid flag |
-| `copies` (u8) | `NvMNvBlockNum` (ECUC_NvM_00480) | **The real management-type discriminator**: `1`=NATIVE, `2`=REDUNDANT, `1..255`=DATASET (per AUTOSAR_SWS_NVRAMManager R22-11 `nvm.txt:7929-7940`). Caveat: `copies=2` alone is ambiguous between REDUNDANT and a 2-entry DATASET block without `NvMBlockManagementType`, which is **not** in this 12-byte descriptor. |
-| trailing `u32 0` | unassigned, possibly `NvMRomBlockDataAddress`=NULL | Constant zero in every entry |
+| APP partition | Dump range | Ea descriptors | Physical slots |
+|---:|---|---:|---:|
+| 0 | `0x0000–0x03FF` | 5 | 5 |
+| 1 | `0x0400–0x0BFF` | 55 | 56 |
+| 2 | `0x0C00–0x1F3F` | 121 | 121 |
+| 3 | `0x1F40–0x1FFF` | 2 | 2 |
+
+The physical layout table (not bundled: `evidence/decompiled/vip_y181_eeprom_layout.tsv`)
+lists 839 consecutive inclusive ranges. It accounts for 3,167 payload bytes,
+10 NvM check bytes, 368 management bytes, 4,487 bytes of slot padding and 160 bytes
+outside the recovered slots. The layout describes allocation. A slot can contain erased
+bytes or lack a recovered caller. The table is a structural projection of the Y181 VIP
+reconstruction, with the source APP hash recorded in the
+boot chain analysis (not bundled: `research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md`).
+
+The 184 physical slots include one two-copy descriptor. The leading and trailing
+management bytes are interpreted together by the APP Ea reader. The reconstructed
+classifier distinguishes erased, recognized and unrecognized pairs. The payload
+path depends on the resulting class and the recovery checks that precede it. The marker values
+do not establish a field's application meaning.
 
 - **AUTOSAR defines no numeric values** for `NvMBlockManagementType` (ECUC_NvM_00062) — only symbolic
   literals `NVM_BLOCK_NATIVE`/`REDUNDANT`/`DATASET`; there is no "SINGLE" literal (the term is NATIVE).
-  An earlier revision of this analysis invented a "SINGLE=0, REDUNDANT=1, DATASET=2" mapping — that is
-  **wrong** and is retracted.
 - **AUTOSAR defines no C struct** for the descriptor table; `NvM_BlockDescriptorType` is
   implementation-defined. The 12-byte layout's *size* (not its field semantics) is consistent with
   Renesas CC-RH natural struct packing (R20UT2846EJ ABI).
@@ -401,7 +427,7 @@ The VIP_APP firmware carries a 183-entry, 12-byte-stride descriptor table at `0x
   doc `[U]`; it is not confirmed against code and should not be treated as more than a naming
   convention someone applied to the observed marker quartet. §2 records that marker values are not a fixed signature (they vary by unit and CalGroup). It is consistent with, but adds no
   independent confirmation to, the marker-framing quartet finding below.
-- **SBI `0x00`/`0xFF` polarity is a cross-platform RH850 convention, not Harman-specific** — matches
+- **MEC `0x00`/`0xFF` polarity is a cross-platform RH850 convention, not Harman-specific** — matches
   the Nissan Leaf RH850 Virgin status byte (RAM `0xFEDE0C03`, same `0x00`=locked/`0xFF`=bypass)
   documented in CVE-2025-32058 (Black Hat Asia 2025). The INC-protocol port map (base `0xc700`,
   `NET_BROADCAST=0xc70f`, `DOWNLOAD=0xc70b`) is independently confirmed in VIP_BOOT at 4 instruction
@@ -411,11 +437,11 @@ The VIP_APP firmware carries a 183-entry, 12-byte-stride descriptor table at `0x
 
 ## 8. I2C bus access & hardware attack surface
 
-**Bus permissions** (from `/dev` enumeration, absorbed from `VIP_CONTROL_ANALYSIS.txt` §8):
+**Bus permissions** (from `/dev` enumeration, absorbed from `VIP_CONTROL_ANALYSIS.txt` §3.1):
 
 | Device | Permissions | Owner | Access |
 |---|---|---|---|
-| `/dev/i2c-0` | `crw-rw-rw-` | root:root | **WORLD READABLE/WRITABLE**; general purpose; candidate bus for the EEPROM (M24C64 at `0x50`) — **unconfirmed**, see the open question below `[U]` |
+| `/dev/i2c-0` | `crw-rw-rw-` | root:root | **WORLD READABLE/WRITABLE**; general purpose. The M24C64 is read/written by the RH850 VIP only; Android requests EEPROM content from the VIP (owner-observed). This guest node is not a confirmed in-band SoC path to the M24C64; its physical slave population is unknown `[U]` |
 | `/dev/i2c-1` | `crw-rw-rw-` | root:root | **WORLD READABLE/WRITABLE**; general purpose, ELMOS antenna controller |
 | `/dev/i2c-2` | `crw-rw-rw-` | system:system | system access; system bus |
 | `/dev/i2c-3` | `crw-rw-rw-` | audioserver:audioserver | audio access; TDF8532 codec control |
@@ -424,32 +450,37 @@ The VIP_APP firmware carries a 183-entry, 12-byte-stride descriptor table at `0x
 
 **SELinux labels and live confirmation (absorbed from platform doc, `[C]` live-Y175 2026-10-05,
 `dev_listing.txt`):** `i2c-0` `u:object_r:saturnhd_device:s0`; `i2c-1/2` `i2c_device`; `i2c-3`
-`dirana3_device`; `i2c-7` `display_panel` (**not** `i2c_device`, correcting some prior copies'
-implication). All of `i2c-0/1/2/3` confirmed mode `0666`; `i2c-4/5/6/8/9/10` confirmed
+`dirana3_device`; `i2c-7` `display_panel` (**not** `i2c_device`). All of `i2c-0/1/2/3` confirmed mode `0666`; `i2c-4/5/6/8/9/10` confirmed
 `crw-------` root; `i2c-7` confirmed `crw-rw---- system`. **Additional device:** a faceplate
 controller at `0x12` sits on `i2c-7`, the same bus as the touchscreen; no GYRO/ACCEL sensors are
 present on this platform.
 
-**Live-capture limits:** the EEPROM-at-`0x50` contents, CRC-not-enforced, and SBI-flag claims in this document remain **UNVERIFIABLE-FROM-LIVE** — the originating disk-only audit did not (and must not) i2c-probe the live device. The `[C]` live-Y175 evidence in this document covers only device-node modes/labels, Android properties/shell context, and world-writable-node enumeration — not EEPROM contents or the VIP/MEC chain.
+**Live-capture limits:** the EEPROM-at-`0x50` contents, CRC-not-enforced, and MEC-flag claims in this document remain **UNVERIFIABLE-FROM-LIVE** — the originating disk-only audit did not (and must not) i2c-probe the live device. The `[C]` live-Y175 evidence in this document covers only device-node modes/labels, Android properties/shell context, and world-writable-node enumeration — not EEPROM contents or the VIP/MEC chain.
 
-**Open question, never closed:** which bus (if either world-accessible one) connects to the M24C64,
-and at what I2C address (candidate `0x50-0x57`) — raised independently by `VIP_CONTROL_ANALYSIS.txt`
-§8.2, `HARDWARE_HYPERVISOR_ATTACK_VECTORS.md`'s EEPROM-I2C table, and
-`T1_NETWORK_AND_EEPROM_CAL_CONVERGENCE_AUG2026.md` §4 — all three treat it as the key unresolved
-software-bypass question and none closes it `[U]`.
+**Bus master (owner-observed):** the M24C64 is read/written by the RH850 VIP only; Android
+requests EEPROM content from the VIP, not over a guest I²C bus. VIP_APP (SHA-256
+`dbdbb9da…e0f87acc`) performs addressed M24C64 I²C transfers via `FUN_000db7ee`/`FUN_000db8e2`/
+`FUN_000de4f4`; device-address byte at file `0x4B706` = `0xA0` (7-bit `0x50`). No positive
+evidence of a direct SoC→M24C64 bus was found in firmware or enumeration.
 
-**SELinux correction (supersedes all three source docs' original "may be permissive" framing):** no
+**Still open:** what the world-accessible guest node `/dev/i2c-0` physically connects to (its slave
+population, including whether `0x50` is present) — no `i2cdetect`/`0x50`-probe artifact exists in the
+evidence roots `[U]`. The M24C64 is reached only by the VIP, per the master layout above; the
+"world-accessible bus" framing in `VIP_CONTROL_ANALYSIS.txt` §8.2, `HARDWARE_HYPERVISOR_ATTACK_VECTORS.md`'s
+EEPROM-I2C table and `T1_NETWORK_AND_EEPROM_CAL_CONVERGENCE_AUG2026.md` §4 is not supported.
+
+**SELinux mode:** no
 stock build runs SELinux permissive — Y177 and Y181 both run **ENFORCING** (`security/KERNEL_CVE_
 ANALYSIS.txt` Appendix E.8, carried by the kernel-CVE security tree outside this corpus). I2C device
 access is SELinux-gated on all stock builds; `i2cdetect`/`i2cget`/`i2cset` from a shell are expected to
 be denied regardless of the world-writable device-node permissions above. World-accessible node
 permissions are therefore **necessary but not sufficient** for a software-only bypass.
 
-**CRC is not boot-time-enforced (empirical, `VIP_CONTROL_ANALYSIS.txt` §3.4):** setting the VIN field
+**CRC is not boot-time-enforced (empirical, `VIP_CONTROL_ANALYSIS.txt` §2.3):** setting the VIN field
 (`0x05C0-0x05D1`) to all `0xFF` still booted into AAOS normally — no factory reset, no boot failure, no
 observable behavior change. CRC validation, if it exists at all for that region, is not checked at
 boot; it may only apply during OTA/SPS programming or dealer service modes. This is consistent with,
-and corroborates, §2's finding that the single-byte `0x0441` SBI flip needed no CRC recompute.
+and corroborates, §2's finding that the single-byte `0x0441` MEC flip needed no CRC recompute.
 
 **EEPROM-I2C attack-vector catalog** (absorbed from `HARDWARE_HYPERVISOR_ATTACK_VECTORS.md`'s EEPROM
 I2C table; that doc keeps a pointer here and retains its own priority-matrix/tool-shopping-list
@@ -463,25 +494,19 @@ framing):
 | Write-blocking interposer (suppress EEPROM writes) | Medium | Prevents the VIP from re-asserting lock bytes after a session — persistent unlock across reboots |
 | Byte-mutation profiling of structure-base regions | Medium | Systematically mutate one byte per session via emulator to map the `0x0A00`/`0x0B00` structure-base regions (§5.4) without firmware source |
 
-Note: the above table's framing of "the `0x0A00` mystery" / "871-ref data structure" predates this
-doc's own §5.4 retraction of that reference count as fabricated; `0x0A00`/`0x0B00` are structure-base
-addresses, not single flags — the sniff/profiling value above still holds, just against a
-mapping-the-structure goal, not a single-byte-flag goal.
+Note: `0x0A00`/`0x0B00` are structure-base addresses, not single flags (§5.4); the sniff/profiling
+value above holds against a mapping-the-structure goal, not a single-byte-flag goal.
 
 **Physical reference:** chip is located near the VIP MCU on the PCB; a Pomona-clip-class programmer
 (e.g. XGecu) is sufficient for offline read/write without a logic-analyzer tap.
 
-### 8.1 GPIO, serial, and kernel attack-surface findings (absorbed from platform doc, 2026-11-21)
+### 8.1 GPIO, serial, and kernel attack-surface findings
 
-This subsection folds in the platform-tree doc's GPIO/serial/kernel findings for the DAC-level
-local hardware attack surface (I2C/GPIO/serial), which this doc previously did not cover. All
-builds examined (Y175/Y177/Y181) run SELinux **enforcing** — an earlier "Y177 permissive" premise
-is retracted; the DAC-level (file-mode) exposures below exist on all builds regardless of SELinux
-mode, which instead constrains which SELinux *domains* may reach them.
+GPIO/serial/kernel findings for the DAC-level local hardware attack surface (I2C/GPIO/serial). All
+builds examined (Y175/Y177/Y181) run SELinux **enforcing**; the DAC-level (file-mode) exposures below
+exist on all builds regardless of SELinux mode, which instead constrains which SELinux *domains* may reach them.
 
-**GPIO (MCU reset/boot-mode control, `gpio458/460/464/466`):** originally claimed world-writable,
-letting any user-space process force the VIP MCU into reset/bootloader mode. **REFUTED on
-captured evidence** (`[C]` live-Y175 2026-10-05): the GPIO char devices `/dev/gpiochip0-3` are
+**GPIO (MCU reset/boot-mode control, `gpio458/460/464/466`):** the GPIO char devices `/dev/gpiochip0-3` are
 `crw-------` root (0600) — root-only, not world-writable. The `gpio458/459/460/463/464/466`
 entries under `/sys/class/gpio/` are themselves **symlinks** (`lrwxrwxrwx`), and symlink mode bits
 are always `0777` with no access meaning. `world_writable.txt` enumerates exactly two
@@ -495,10 +520,10 @@ process cannot toggle these pins; second-agent concurrence obtained 2026-10-05 (
 - `/dev/ttyS1` (1 Mbps, HDLC v16, 20 IPC channels to the VIP MCU — channel-count/speed detail
   itself `[U]`/unverifiable-from-live): owner `root:root`, SELinux `ipc_serial_device` confirmed,
   but mode is **`crw-------` (0600, root-only)** `[C]` live-Y175 2026-10-05 — **not**
-  world-accessible as an earlier pass had documented; the IPC link to the VIP is DAC-closed.
+  world-accessible; the IPC link to the VIP is DAC-closed.
 - `/dev/ttyACM1`: `crw-rw-rw-` (0666, world-rw) confirmed, owner root, but SELinux label is
-  **`sxm_device`** (SiriusXM tuner serial) `[C]` live-Y175 2026-10-05 — an earlier "Debug UART"
-  label for this node is **REFUTED**. No `/dev/ttyACM0` is present on this unit.
+  **`sxm_device`** (SiriusXM tuner serial) `[C]` live-Y175 2026-10-05 — not a "Debug UART".
+  No `/dev/ttyACM0` is present on this unit.
 
 **Kernel exploitation surface (pointer only — owned by `../../platform/security.md`'s Key CVEs
 section, not restated here):** unpatched-kernel exposure (CVE-2024-53104, -36971, -53150, -53197)
@@ -508,13 +533,13 @@ domain restrictions apply to the BPF verifier bypass (CVE-2023-2163) on all buil
 `CONFIG_SECURITY_YAMA` is not set, so ptrace scope is unrestricted at the YAMA layer on all builds;
 SELinux domain rules still apply on top of that.
 
-**Persistence:** EEPROM SBI state persistence is already covered in §2 (bulk restore-to-ROM-defaults
+**Persistence:** EEPROM MEC state persistence is already covered in §2 (bulk restore-to-ROM-defaults
 path can re-lock the cells after re-validation) and `0x0B41`'s non-debug-mode disposition is
 covered in §5.4 — not restated here.
 
 ## 9. Trim/theme calibration channel (channel b) — SoC side, code-verified
 
-A second, independent EEPROM-adjacent channel exists alongside the SBI/ADB channel (a): the vehicle's
+A second, independent EEPROM-adjacent channel exists alongside the MEC/ADB channel (a): the vehicle's
 trim/model/brand drives the AAOS boot animation and UI theme. Code-traced SoC chain: `calserviced`
 (HIDL `vendor.gm.calibrations@1.0::ICalibrationService`, backed by `VIPCALPAL` over IPC — **it gets
 GMTrim/GMModel/GMBrand from the VIP, not from this EEPROM directly**) → `/system/bin/animengine`
@@ -526,8 +551,8 @@ GMBrand only (make-level — High Country and LTZ share the Chevrolet theme) `[C
 Enum values (from `/vendor/calibrations/CalSets.db`): GMTrim HighCountry=1, LTZ=16; GMModel
 Silverado=4; GMBrand Chevrolet=3 `[S]`.
 
-**The EEPROM→GMTrim translation, if it exists, is on the VIP side** (same unlocated-reader territory
-as §3) — the SoC only receives the already-resolved GMTrim over IPC, and a raw `(1,16)` GMTrim byte
+**The EEPROM→GMTrim translation, if it exists, is on the VIP side.** Its
+input-to-output mapping remains unverified (§3) — the SoC only receives the already-resolved GMTrim over IPC, and a raw `(1,16)` GMTrim byte
 pair appears nowhere in an 8KB dump, confirming the enum is not stored verbatim here `[C]`. The
 candidate offset pair `0x0AA0`/`0x0AE5` (§5.4) remains an unconfirmed bench hypothesis for this
 channel.
@@ -558,15 +583,9 @@ One EEPROM-relevant fact worth stating at this seam: the VIP's DID `0xF1A0` (the
 transmits) does **not** appear in the extracted `vip_app_strings.tsv` INT_DID list (which runs
 `F0F3/F0F4/F190/F198/F199/F1CB/F1CC/F1DB/F1DC/F0AB/41EB/4782/4787/F09A/F0B4`) — the "`0xF1A0` =
 Manufacturer Enable Counter" binding rests on the RH850 boot-UART log evidence cited at
-GBUR §2.3.7, not on this firmware string export (`EEPROM_MAPPING_FABLE_REPORT.md` finding E, applied
-here as a caveat rather than a contradiction — the boot-log evidence is independent corroboration, not
-undermined by the string-table gap).
+GBUR §2.3.7, not on this firmware string export.
 
 ### 10.1 `SIGNATURE_BYPASS_TICKET` / `SECURE_UNLOCK_LEVEL` reflash-security primitives
-
-This detail was previously pointered to GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md §2.3.7 and
-`../../platform/ota_update_stack.md`/`ota_programming_roles.md`; neither target carries it, so it
-is kept here.
 
 `SIGNATURE_BYPASS_TICKET` (DID CUSTOM 18, CAN) is issued by the VIP via `VIPRequestManager` and
 trusted **presence-only** by the OTA installer: `isSignatureBypassTicketPresent()` returns
@@ -584,20 +603,18 @@ if (moduleId == 1 || moduleId == 71) {
 a debug-build-only SQLite flag, a separate mechanism from `UpdateService`'s own unrelated
 dev-signing flag of the same name (do not conflate the two).
 
-Empirically (`ecu80_READ.Txt`): the CSM's own `$27` seed comes back all-`0xFF` in the SBI-bypass
-state. Closing the loop: EEPROM SBI flip (§2) trivializes the VIP's `$27` response -> the
+Empirically (`ecu80_READ.Txt`): the CSM's own `$27` seed comes back all-`0xFF` in the MEC-bypass
+state. Closing the loop: EEPROM MEC flip (§2) trivializes the VIP's `$27` response -> the
 ticket-present check passes with no cryptographic gate -> a development-signed `VIP_APP`/
-`VIP_BOOT` package is accepted by the OTA installer. This is a reflash-security claim about the
-OTA/update-engine path, not an EEPROM fact per se, which is why it was pointered out in the
-first place — but since no OTA-topic doc currently carries it, it stays here until one does.
+`VIP_BOOT` package is accepted by the OTA installer.
 
 ## 11. Calibration `$27` gate — open question (pointer)
 
-Whether the ADB SBI flip (§2) also opens the calibration/diagnostic UDS `$27` SecurityAccess gate
+Whether the ADB MEC flip (§2) also opens the calibration/diagnostic UDS `$27` SecurityAccess gate
 (the lever behind calibration writes such as `SCREEN_RESOLUTION`) remains **open**. What is
 established:
 
-- ADB path: VIP PROTOKEY module, reads EEPROM SBI, returns all-`0xFF` seed when SBI=bypass — confirmed
+- ADB path: VIP PROTOKEY module, reads EEPROM MEC, returns all-`0xFF` seed when MEC=bypass — confirmed
   by disasm + CAN capture (§2).
 - Calibration path: SoC `diagnosticsd`'s own SecurityAccess handler — **a different code path**, not
   proven to share a single EEPROM-stored flag with the ADB path (`CALDEF_VIP_CALIBRATION_ANALYSIS.txt`
@@ -605,108 +622,26 @@ established:
   (`DEVICE_REGISTRATION_ENABLE_CHECK_OVERRIDE`, `EXPIRATION_ENFORCEMENT`, `GIS763_PROGRAMMING_ENABLED`,
   `SECURITY_EVENT_LOGGING_ENABLED`) do **not** affect ADB authentication — a one-way confirmation, not
   a mechanism-sharing proof).
-- The historically-proposed "different flag" candidates for the calibration gate (`0x04A0`, `0x04C0`,
-  `0x0A40`, `0x0BE0`) are the same four retracted in §5.2/§5.4 — they hold no data at all, so they
-  cannot be the answer.
-- The live-T1 Ethernet correction for this specific gate (31-byte all-FF seed, 12-zero-byte response
+- The "different flag" candidates for the calibration gate (`0x04A0`, `0x04C0`, `0x0A40`, `0x0BE0`)
+  are the four addressed in §5.2/§5.4: they hold no stored feature data (§5.4), so they are not the
+  gate.
+- The live-T1 Ethernet result for this specific gate (31-byte all-FF seed, 12-zero-byte response
   accepted with `67 02`) is owned by
   `../../diagnostics/diagnosticsd_security_access.md` (not bundled: `diagnostics/diagnosticsd_security_access.md`) —
   do not restate it here.
 - In-band path if proven: if either world-writable I2C bus (§8) reaches the M24C64, an ADB shell
-  (obtained via the §2 SBI flip) could probe for a separate calibration-gate flag without a hardware
+  (obtained via the §2 MEC flip) could probe for a separate calibration-gate flag without a hardware
   programmer — contingent entirely on the unresolved bus-mapping question in §8.
 
-**Practical implication:** do not assume the ADB SBI flip opens the calibration gate. They share the
+**Practical implication:** do not assume the ADB MEC flip opens the calibration gate. They share the
 VIP/EEPROM anchor layer, not a proven single flag.
 
-## 12. History (consolidated — replaces this doc's earlier scattered inline correction notes)
+## 13. Appendix: marker-rotation and `$27`/ICUSB raw data
 
-The 2026-12-04 correction in §2 supersedes historical claims in this section and §13
-that describe a primary/backup SBI pair or identify both bytes as the stored MEC.
-
-This doc was originally four merged sources (Dec-2025 raw byte map, Jan-Feb-2026 firmware-xref pass,
-and two Aug-2026 convergence docs) and was corrected in place many times since. Each dated entry below
-states what changed and why; it replaces roughly a dozen repeated parenthetical "[corrected
-2026-11-12: ...]" notes that had accumulated at the point of use throughout the prior revision instead
-of being fixed once.
-
-- **2026-08-17** — Original audit assembled from 4 sources; heavy speculative "security flag" taxonomy
-  (0x0440/0x0A80 as fixed ADB addresses, 0x04A0/0x04C0/0x0A40/0x0BE0/0x1A00 as additional "security flags"
-  with firmware xref counts).
-- **2026-08-25** — Code audit falsifies most of that taxonomy: xref counts (871/311/17/11/28/24) do not
-  reproduce (actual instruction-level refs: 2-3); `[IPC_S]` is a serial-transport log tag, not "IPC
-  Security"; "disasm-confirmed" for 0x0440/0x0A80 is unsupported — only ordinary calibration handling
-  found at those literal addresses.
-- **2026-08-26** — VIP_BOOT fully disassembled and ruled out as the EEPROM reader (§1); VIP_APP's
-  CalGroup dispatcher found and decoded (§3); the real SBI isolated empirically via dump diff
-  (`0x0441: 00→FF`, §2); the ADB-chain attribution corrected from the VIP `$27` validator (`0xb67d0`)
-  to the SoC-side MEC/`is_secure_mode` path (propagated from here into `AOSP_REPLACEMENT_RESEARCH.txt`
-  §5.2, `GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt` §3.3, `CALDEF_VIP_CALIBRATION_ANALYSIS.txt` §6.1, and
-  `PROJECT_MASTER_CHECKLIST.txt`, all dated 2026-09-26); channel (b) trim/theme pipeline traced (§9);
-  the EEPROM-utilization map (§4) and the static-RE-exhausted conclusion (§3) reached.
-- **2026-09-10** — ELK/reboot trigger (VIP Channel-7, RID `0xFF01`, `FUN_000641c2`@`0x64208`) located
-  during a fresh RH850 pass; owned by `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`/
-  `HARDWARE_HYPERVISOR_ATTACK_VECTORS.md` — noted here only because the same disassembly pass touched
-  this EEPROM's security region.
-- **2026-10-15** — `EEPROM_MAPPING_FABLE_REPORT.md` verification pass (findings A-H) plus an
-  independent clean-room triple-pass dump verification (§5.1/§5.3 offset corrections: 0x14A0 VIN-tail
-  not firmware ID, 0x0FE0-0x12DF backlight not audio, 0x0460 HW part number not radio/audio, new
-  0x03A0/0x0680/0x06A0/0x06E0 offsets) and the AUTOSAR NvM descriptor-table decode (§7, Melching
-  hypothesis refuted). **Finding A (the governing correction for this revision): the backup SBI data
-  byte is `0x0A81`, not `0x0A80`; `0x0A80`/`0x0A82` are its marker bytes.** The prior revision's own
-  "CONFIRMED ADB RECIPE" line had drifted back to the wrong address and self-contradicted its own
-  AUTOSAR/clean-room sections — **this is Open Conflict item 4 in the reorg plan's routing list, and it
-  is settled by this entry**: §2 above states the corrected, final form directly, with no surviving
-  "earlier text said X" parenthetical. Findings B/C/D/F/H concern documents outside this corpus
-  (a GM_research sibling-tree copy, an `icloud_eeprom/` stale copy, a `diagnostics/gm_dps/` copy, and a
-  V850-vs-RH850 symbol-drift note in a write-trace doc) and are not actionable from this file — noted
-  in the ledger, not fixed here. Finding E (MEC acronym) is applied at §10. Finding G (endianness
-  label) is applied at §6.
-- **2026-10-16** — CRC algorithm split-verdict reached: `0x1DC0` confirmed CRC-16/CCITT-FALSE
-  (independently re-verified the same window by the Fable report's own Python recomputation); `0x16E0`/
-  `0x19E0`/`0x1B40` proven *not* that algorithm over the version word alone — still unresolved (§6),
-  the Fable report's own "highest-priority open question."
-- **2026-11-12** — Y181 VIP boot-log line-count recount corrected (internal arithmetic fix, not a
-  finding change); the scattered "0x0A80" labels that had not yet inherited the 2026-10-15 correction
-  were patched in place at the time, then re-collapsed into §2's single clean statement in this
-  revision.
-- **2026-11-14** — Live T1 Ethernet SecurityAccess correction for the calibration `$27` gate lands in
-  `../../diagnostics/diagnosticsd_security_access.md`; this doc's §11 updated to point there instead of
-  carrying the (now-superseded) NRC `0x10`/invalid-tester-ID reading.
-- **2026-11-21** — Resolved the duplication this doc had flagged (§0 "Known discrepancy"):
-  `../../platform/eeprom_i2c_security.md` is trimmed to a short pointer plus its own live `[C]`
-  capture citations (SELinux device-node labels, Android security posture). Every fact it
-  previously carried that was not already present here was folded in: the `0x0441`/`0x0A81`
-  address-identity error that platform copy still carried (`0x0A80` cited as the backup SBI data
-  byte, rather than its marker) is not propagated here — this doc's own Finding A (2026-10-15,
-  above) already stated the corrected `0x0A81` identity and remains authoritative. New material
-  absorbed: the `0x0001` boot-state byte guess (§5.1), the `0x0400-0x045F` CRC-exclusion framing
-  (§5.2), backup-SBI sample record values across stock/bypass/post-reflash states (§5.4), the
-  marker-byte "type" naming convention (§7), SELinux device-node labels and the faceplate
-  controller/no-GYRO note for the I2C table (§8), and a new §8.1 covering GPIO, serial
-  (`ttyS1`/`ttyACM1`), and kernel-exploitation findings that this doc did not previously carry.
-
-**Dropped/out-of-scope corrections noted for completeness (not applied here):**
-`EEPROM_MAPPING_FABLE_REPORT.md` findings B, C, D, F, H all name defects in documents outside this
-reorg's 49-file research/ corpus (an external sibling tree, a stale copy in another external
-location, a third external copy, and a V850/RH850 symbol-drift note) —
-see the ledger for the full list; they are not fixed by this pass.
-`AUG24_25_DOC_REVIEW_CORRECTIONS_AUG2026.md` item 2 (2026-08-25) proposed that the dual-SBI,
-both-bytes-must-match mechanism had zero code references and that the real storage was a single
-14-byte CalGroup block (`0x43a-0x447`) — this was an intermediate, code-RE-only reading that the later
-empirical dump-diff work (2026-08-26, §2 above) and the owner's reproducible bench recipe superseded:
-both data bytes genuinely matter on Y181. Noted here only as a historical dead end, not carried forward
-as live doubt.
-
-## 13. Historical appendix: retired `EEPROM_UNDOCUMENTED_FLAGS_ANALYSIS.md` (folded in 2026-11-21)
-
-`eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md` (Jan-Feb 2026, "10 undocumented flags" framing) is
-retired to a thin pointer at that path. Its live conclusions are already carried above (§2, §5.2,
-§5.4, §5.8) and in `eeprom/Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md`. This section preserves the
-raw data from that file that has no other home in this corpus or in
-`Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md`: the marker-rotation raw tables (§13.1), a few
-RE subroutine addresses from the VIP `$27`/ICUSB chain not otherwise recorded here (§13.2), and a
-compact correction/provenance trail (§13.3).
+Raw data from `eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md` that has
+no other home in this corpus: marker-rotation sample tables (§13.1) and VIP `$27`/ICUSB subroutine
+addresses (§13.2). Its live conclusions are carried in §2, §5.2, §5.4, §5.8 and in
+`eeprom/Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md`.
 
 ### 13.1 Marker-rotation raw data (Feb 2026, Y181 USB reflash of identical firmware PN `86331656`)
 
@@ -720,13 +655,12 @@ post-Y181-reflash / ADB_enabled) — copied verbatim from the retired file. The 
 | 0x0B40 | `0x69` | `0x5A` | `0x69` |
 | 0x1A00 | `0x69` | `0x69` | — |
 
-Marker Transition Map — old-marker → new-marker pairs observed across the same reflash, with
-occurrence counts and affected regions (table copied verbatim, including the retired file's own
-column-count mismatch between header and data rows):
+Marker transition map — marker-pair transitions observed across the same reflash (`SBI` term
+normalized to MEC), with occurrence counts and affected regions:
 
-| Old Marker | New Marker | Count | Affected Regions |
-|-----------|-----------|-------|-----------------|
-| `0xC3` → `0x69` | 4 | Primary SBI, display/color calibration |
+| Marker transition | Count | Affected regions |
+|-----------|-------|-----------------|
+| `0xC3` → `0x69` | 4 | Primary MEC, display/color calibration |
 | `0x5A` → `0xF0` | 8 | VIN, display settings, brightness, volume, VIN suffix |
 | `0x69` → `0x5A` | 3 | Secondary serial, debug mode, touch version |
 | `0xF0` → `0x5A` | 4+ | Unknown toggle, all audio tables (0x1040-0x1280) |
@@ -762,10 +696,9 @@ USB update package manifest (Y181, no SPS calibration files present):
 | 85098662 | SOC_HOSTOS | 14 MB | — |
 | + 8 more | GPS, Tuner, SXM, etc. | — | — |
 
-**CRC-block sample, 2026-10-15 clean-room triple-pass on `dump.bin` (a `26_HC_A11` session dump)** — raw 5-byte blocks: `00 00 58 96 98` (`0x16E0`), `00 00 57 F2 74` (`0x19E0`), `00 00 58 9B AD` (`0x1B40`). Upper words (stored bytes `58 00`/`57 00`/`58 00`, LE u16 = `0x0058`/`0x0057`/`0x0058`) cluster tightly with ±1 drift, matching the `[00][upper version word][lower hash/CRC word]` structure in §6. An earlier single-dump pass that read the whole payload as one monotonic ~5.8M counter is superseded by this structural reading.
+**CRC-block sample, clean-room triple read of `dump.bin` (a `26_HC_A11` session dump)** — raw 5-byte blocks: `00 00 58 96 98` (`0x16E0`), `00 00 57 F2 74` (`0x19E0`), `00 00 58 9B AD` (`0x1B40`). Upper words (stored bytes `58 00`/`57 00`/`58 00`, LE u16 = `0x0058`/`0x0057`/`0x0058`) cluster tightly with ±1 drift, matching the `[00][upper version word][lower hash/CRC word]` structure in §6.
 
-### 13.2 VIP `$27`/ICUSB subroutine addresses (raw RE detail, not found in this corpus or in
-`Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md` during this retirement pass)
+### 13.2 VIP `$27`/ICUSB subroutine addresses
 
 - `0xb6652`: level-range mapping/validation, called from the `$27` validator at `0xb67d0`.
 - `0xaee28`: slot/state clear, called from the same validator.
@@ -773,75 +706,39 @@ USB update package manifest (Y181, no SPS calibration files present):
 - `0xb6690`: debug-state check — loads RAM `0x71ed`, checks if zero.
 - ICUSB enable logic in VIP_APP at `0x9ce22`: loads RAM `0x714f`, compares to `1`, and on match
   calls ICUSB init at `0x97d78`. RAM `0x714f` is described as holding the processed ICUSB-enable
-  state fed by the primary SBI plus the `0xb67d0` validation result.
+  state fed by the MEC value plus the `0xb67d0` validation result.
 
-These addresses are carried here without independent re-verification in this pass — ELA's §1
-deliberately defers VIP `$27`-validator subroutine detail to `VIP_FIRMWARE_Y177_Y181_COMPARISON.md`/
-`VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md` rather than restating it, but this specific ICUSB-chain detail
-was not found in either of those during this pass, so it is preserved here rather than dropped.
-
-### 13.3 Correction / provenance trail (what the retired file claimed vs. what replaced it)
-
-- **"10 undocumented security flags"** (`0x04A0`, `0x04C0`, `0x0A40`, `0x0A60`, `0x0AC0`, `0x0B20`,
-  `0x0BE0`, plus `0x0A20` ("System State Timer Configuration", "126 refs", MEDIUM; inferred from proximity to `[SS_SWC]`/`[GYROACCL]` debug strings; listed "do not modify — may affect power states"), plus "base addresses" `0x0A00`/`0x0B00`), ranked by "N firmware refs" string-proximity
-  counts → **refuted (Aug-Sep 2026)**: the ref counts (as claimed in the retired file: `0x04A0`=17, `0x04C0`=11, `0x0A20`=126, `0x0A40`=28, `0x0A60`=15, `0x0AC0`=14, `0x0B20`=7, `0x0BE0`=24; the file's diagram also labeled `0x0B60` "Security counter", `0x0AE0` "Additional security" and `0x0BA0` "Feature enable #2" as "documented") do not reproduce and were never real code
-  cross-references. A real Ghidra pass found zero genuine code reference for `0x04A0`/`0x0A40`/
-  `0x0BE0`/`0x0A60`/`0x0AC0`/`0x0B20`, and all read `0xFF` (unwritten) in both stock and
-  ADB-enabled dumps. `0x04C0` alone is touched by a real handler (CalGroup `0x44`,
-  `FUN_ram_00091f82`), but the cell itself is still empty. `0x0A00`/`0x0B00` are structure-base
-  addresses, not flags. See §5.2/§5.4 above and `Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md` §2-5/§9.
-- **Calibration files `85783460`/`87846384`** claimed to carry an "encrypted EEPROM reset payload"
-  → **retracted 2026-09-10**: a full byte-level decode showed ordinary `calserviced` CalOvride XML
-  overrides with zero EEPROM/SBI/security references. See §3 above.
-- **Y177 VIP `$27` validator at `0xb67d0`** claimed to be a stub (a removed security check) →
-  **refuted 2026-08-25** (three-way VIP_APP diff): the full ~906-byte validator is present,
-  byte-identical, in Y175/Y177/Y181 alike. See §1 and §12's 2026-08-26 entry above.
-- **RAM `0x3e06`** claimed to be "the processed EEPROM SBI value" → **corrected**: it is a generic
-  "security module initialized" readiness flag, not the SBI data byte itself. See §2 above.
-- **`0x0B41` "Debug Mode"** claimed to toggle a developer/debug mode, on a single-value (`0x01`)
-  test → **closed as behaviorally inert, 2026-10-15**, after a full-range operator test
-  (`0x00`/`0x01`/`0xFF`, no observed effect); the "Debug Mode" name is unconfirmed. See §5.4 above.
-- **"Zero literal marker patterns in firmware"**, claimed as proof markers are pure
-  runtime-generated noise → **corrected 2026-08-17**: a hex scan of the shipped `86331656` found
-  `69 00 69` ×3 and `C3 00 C3` ×4 (only `5A FF 5A` = 0); the broader runtime-generation conclusion
-  still holds on other evidence, but "zero literal patterns" is false.
-- **VIP PN `86331656`** bound to md5 hash `c381ed1c507d6ac6381c315fe94d9114` → **unverified,
-  2026-08-17**: does not match the actual shipped-package md5 (`e47928d9f409834083abc9a068ce65e0`);
-  the marker-rotation observation itself (bytes changed, data identical) is unaffected.
-- **CRC algorithm for `0x16E0`/`0x19E0`/`0x1B40`**, claimed reproducible as CRC-16/CCITT-FALSE of
-  the version word alone, "independently reproduced by brute-force across 5 images" → **retracted
-  2026-10-15**: the same version word (`0x0058`) maps to different stored hashes at `0x16E0` vs
-  `0x1B40`, ruling that out; only `0x1DC0` is confirmed CRC-16/CCITT-FALSE. See §6 above.
-- **"N firmware refs" self-disagreement**, noted at time of retirement: the retired file quoted
-  different counts for the same two addresses in its own §2.2 vs §10.2 (`0x0A00` = 871 vs 854;
-  `0x0B00` = 311 vs 305) — kept here only as evidence the counts were never a stable, reproducible
-  measurement.
-- **`0x04A0`/`0x04C0`** framed as "IPC Security Configuration" based on proximity to `[IPC_S]` debug
-  strings → **retracted**: those strings are an ordinary HDLC serial-transport log tag ("IFRAME
-  Rx", "UART read failed"), confirmed to live in a different part of the binary with no code link
-  to the CalGroup handlers that actually touch `0x04A0`/`0x04C0`. See
-  `Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md` §3-4.
+These addresses are not independently re-verified. §1 defers VIP `$27`-validator subroutine detail to
+`VIP_FIRMWARE_Y177_Y181_COMPARISON.md`/`VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md`; this ICUSB-chain
+detail is not present in either of those or in `Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md`.
 
 ## Open conflicts
 
-1. **MEC value semantics — nonzero = bypassed/unlocked, or production/locked?** This doc and
-   `VIP_CONTROL_ANALYSIS.txt` §5.2 ("MEC increases to 244 after bypass") treat a nonzero MEC as the
-   bypass/unlocked state, consistent with the Y181 boot-log evidence in §10 (MEC `0xFF` = SBI-set
-   bench unit) and with `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.6-7's per-unit MEC table (values
-   207/227/241/244/0 observed across Y175/Y181/Y181B units). Several retired source docs (a
-   `DPS_SECURITY_ANALYSIS.txt`-derived reading, `GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt`, and
-   `PROJECT_MASTER_CHECKLIST.txt`'s own pre-correction note) instead labeled MEC 244 specifically
-   "production/locked" — a label that contradicts the very capture it was drawn from (ADB was
-   accessible at MEC 244 in that capture). No source closes what, if anything, *graded* values like
-   244 (vs. a plain nonzero) mean beyond "not zero, not a cert-required fail-closed `-1`" (§10's binary
-   consumer behavior is itself the strongest evidence that no grading exists downstream, but the
-   per-unit *source* of specific values like 244 vs 255 is not explained). Routed here and to
-   `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` per the reorg plan; not settled by either doc.
-
-No other open conflicts are carried in this doc: the 0x0A80/0x0A81 identity (reorg-plan item 4) is
-settled in §2/§12 above, and the 0x0B40/0x0B41 debug-flag write-value question (reorg-plan item 5) is
-`VIP_CONTROL_ANALYSIS.txt`'s own open conflict to settle in its Appendix A — this doc's §5.4 already
-states the corrected `0x0B41=0x01` write value with no internal inconsistency.
+1. **MEC value semantics — ADB gate settled; increment trigger open.** The ADB-gate
+   condition is code-verified: any nonzero MEC in `[1,255]` makes `adbd` skip GM's ADB
+   client-cert check (bypass); MEC 0, a query failure, or MEC ≥256 fail closed (cert check
+   enforced). Static evidence in `eeprom/README.md` lines 42-51; code-verified 2026-08-26 in
+   `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.7. It is a binary condition, not graded, so the
+   "MEC 244 = production/locked" label is wrong per this evidence (ADB accessible at MEC 244)
+   and is not a live contradiction. This doc, `VIP_CONTROL_ANALYSIS.txt` (§7 bypass table),
+   the §10 Y181 boot-log evidence (`0xFF` = MEC-set bench unit), and
+   `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.6-7's per-unit table (207/227/241/244/0 across
+   Y175/Y181/Y181B) are all consistent with it; §10's binary consumer behavior confirms no
+   grading exists downstream. The value's rate of change is also code-identified (VIP_APP
+   `FUN_0009ee42`, file 0x9EE42): when event flag `DAT_febd373b == 2`, mirror
+   `DAT_febd83d1 != 0`, and pending `DAT_febe715d != 0xff`, it increments the pending counter
+   (`DAT_febe715d++`, capped 0xff); that amount is then applied as a decrement
+   `min(mirror, pending)` to the persisted mirror `DAT_febd83d1` via `FUN_0009ed2e` →
+   `FUN_0008c85c`, with reset via `FUN_0009ec2e` (0x9ec2e). The condition that sets
+   `DAT_febd3725 = 2` (which `FUN_0009ee42` reads via `FUN_0008ef88` to gate the increment) is
+   traced to one writer function, `FUN_0008d99a`, with two call sites: `FUN_0009c5fc` always
+   writes 0, never 2; the other is a `jarl` call to `FUN_0008d99a` at VIP_APP `0x9c730` —
+   byte-verified (raw bytes `bf ff 6a 12` carry the `bf ff` `jarl` signature; Ghidra tags it
+   UNCONDITIONAL_CALL to `FUN_0008d99a`) — but which lies outside any defined function (gap
+   `0x9c658`-`0x9c7e7`) with zero verified inbound references, so its reachability is
+   unestablished in current analysis.
+   ## Unverified: whether the `0x9c730` call site (and thus the `DAT_febd3725 = 2` write) is reachable — the call-instruction identity (`jarl` → `FUN_0008d99a`) is byte-verified, but needs: Ghidra function definition and reachability analysis at VIP_APP 0x9c730 (no function boundary defined; zero inbound references in current analysis)
+   Per-unit values reflect each unit's accumulated increment-then-decrement count.
 
 ## External sources / references
 
@@ -852,6 +749,6 @@ states the corrected `0x0B41=0x01` write value with no internal inconsistency.
   CCITT-FALSE for flash-block CRC verification.
 - **Renesas R20UT2846EJ (CC-RH ABI)** — natural struct packing explaining the 12-byte descriptor size.
 - **CVE-2025-32058 / Black Hat Asia 2025** — Nissan Leaf RH850 Virgin status byte and INC-protocol port
-  map, cross-platform corroboration for the SBI 0x00/0xFF convention.
+  map, cross-platform corroboration for the MEC 0x00/0xFF convention.
 - **Willem Melching, DEF CON 30 Automotive Village (2022)** — Toyota EPS RH850 NvM header research;
   block-ID-first hypothesis tested and refuted against this platform's descriptor table.

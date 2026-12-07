@@ -6,21 +6,16 @@
 transport with no hardware-level lock, and **can carry arbitrary UDS commands** when driven
 directly, via open-source libraries.
 
-> **CORRECTION (superseded by the 2026-08-24+ D-PDU capture work in
-> `MDI2_DPDU_API_PROTOCOL_AUG2026.md` and the AUG24-25 disassembly review):** the specific
-> mechanism claimed below in Route A — sending raw UDS through the J2534 `PassThruWriteMsgs()` /
-> `PassThruReadMsgs()` read/write API — is **not** how UDS actually reaches the wire on this
-> stack. In the full DPS/Manager disassembly and live captures, only
-> `PassThruOpen`/`ReadVersion`/`Connect`/`Ioctl`/`Disconnect`/`Close` are ever observed on the
-> J2534 layer (`bvtx4j32.dll`); the `PassThru*Msgs` read/write pair is never used to move
-> diagnostic payload. Real UDS is tunnelled underneath, over the MDI2's **proprietary
-> ISO-22900-2 D-PDU API channel on TCP/10123** (`PDUStartComPrimitive`, fully documented in
-> `MDI2_DPDU_API_PROTOCOL_AUG2026.md`), or — when a DPS session is configured with the
-> `DoIP (Optimal)` subtype — over **raw ISO-13400 DoIP via `GM_DOIP_32.dll`**. Route B (DoIP +
-> open-source `udsoncan`) below therefore remains a viable raw-UDS path; **Route A's
-> "PassThruWriteMsgs/PassThruReadMsgs" framing does not, and its "confirmed J2534 exports" claim
-> is withdrawn.** The hardware-has-no-lock thesis stands; the transport used is D-PDU/DoIP, not
-> J2534 PassThru message read/write.
+> **Transport note:** raw UDS does not reach the wire through the J2534 `PassThruWriteMsgs()` /
+> `PassThruReadMsgs()` read/write API on this stack. In the full DPS/Manager disassembly and live
+> captures, only `PassThruOpen`/`ReadVersion`/`Connect`/`Ioctl`/`Disconnect`/`Close` appear on the
+> J2534 layer (`bvtx4j32.dll`); `PassThru*Msgs` is never used to move diagnostic payload. Real UDS
+> is tunnelled underneath, over the MDI2's **proprietary ISO-22900-2 D-PDU API channel on
+> TCP/10123** (`PDUStartComPrimitive`, documented in `MDI2_DPDU_API_PROTOCOL_AUG2026.md`), or —
+> when a DPS session is configured with the `DoIP (Optimal)` subtype — over **raw ISO-13400 DoIP
+> via `GM_DOIP_32.dll`**. Route B (DoIP + open-source `udsoncan`) below is a viable raw-UDS path;
+> **Route A's `PassThruWriteMsgs/PassThruReadMsgs` framing is not.** The hardware-has-no-lock
+> finding stands; the transport is D-PDU/DoIP, not J2534 PassThru message read/write.
 
 ---
 
@@ -56,13 +51,12 @@ directly, via open-source libraries.
 
 ### Route A: Windows J2534 Client (Direct USB/WiFi/BT)
 
-**Capability (WITHDRAWN — see the correction in the Summary above):** this route was written on
-the assumption that raw UDS could be sent via `PassThruWriteMsgs()` + `PassThruReadMsgs()`. Those
-message read/write calls are **not** observed on this stack's J2534 layer (`bvtx4j32.dll` uses
-only `Open`/`ReadVersion`/`Connect`/`Ioctl`/`Disconnect`/`Close`); real UDS moves over the
-proprietary D-PDU API on TCP/10123 (or raw DoIP), not through `PassThru*Msgs`. Prefer Route B, or
-the D-PDU flow in `MDI2_DPDU_API_PROTOCOL_AUG2026.md`. The steps below are retained only as the
-original (now-refuted) framing.
+**Capability (not valid on this stack — see the transport note in the Summary above):**
+`PassThruWriteMsgs()` + `PassThruReadMsgs()` are **not** observed on this stack's J2534 layer
+(`bvtx4j32.dll` uses only `Open`/`ReadVersion`/`Connect`/`Ioctl`/`Disconnect`/`Close`); real UDS
+moves over the proprietary D-PDU API on TCP/10123 (or raw DoIP), not through `PassThru*Msgs`.
+Prefer Route B, or the D-PDU flow in `MDI2_DPDU_API_PROTOCOL_AUG2026.md`. The steps below describe
+the J2534 PassThru framing, which does not apply on this stack.
 
 **Approach:**
 1. Write a Win32 C/C++ program using the J2534 API (or use an existing open-source J2534 client).
@@ -100,7 +94,7 @@ pip3 install udsoncan doipclient python-can
 #!/usr/bin/env python3
 """
 Bench test: send $27 SecurityAccess via MDI2 DoIP to CSM (0x745F, radio module).
-Expects all-0xFF seed if EEPROM SBI is flipped to bypass.
+Expects all-0xFF seed if the EEPROM MEC is flipped nonzero (bypass).
 """
 
 from doipclient import DoIPClient
@@ -176,15 +170,15 @@ python3 mdi2_seed_test.py
 
 ## 3. Calibration Write Flow (After `$27` Bypass)
 
-> **Implementation correction 2026-11-07:** the current live adapter and gated CLI are in
+> **Implementation state (2026-11-07):** the live adapter and gated CLI are in
 > `tools/mdi2_client/mdi2/live_calibration.py` and `live_programming_transport.py`; simulator-only
 > status notes below describe earlier stages. A nested wire-header bug in the live one-shot
-> sender has been fixed and covered by a capture-byte regression. The earlier `0x2830`
-> rejection does not prove a power-mode or resource-lock cause. The live preflight now permits
-> the documented High Country source profile (the radio previously matched it 14/14) or LTZ,
+> sender is fixed and covered by a capture-byte regression. A `0x2830`
+> rejection does not prove a power-mode or resource-lock cause. The live preflight permits
+> the documented High Country source profile (the radio matched it 14/14) or LTZ,
 > without relaxing the fourteen target LTZ hashes. BCM OFF checks, an acknowledged hard reset,
 > fresh identity/source verification and one post-reset voltage sample precede programming.
-> These implementation checks do not establish that a live write has succeeded. The corrected
+> These implementation checks do not establish that a live write has succeeded. The
 > transport still needs live revalidation; consult the client README for current behavior.
 >
 > **LIVE EXECUTION 2026-11-10:** this transport performed and completed a full live LTZ
@@ -199,7 +193,7 @@ python3 mdi2_seed_test.py
 > not re-verified against that source] for specifics: a missing `0x85`/`0x28` prefix-length entry
 > plus a required `28 03 01` communicationType byte, and a required `10 01` default-session
 > link-bounce before `10 03` at finalization). The SecurityAccess exchange used in this write was
-> the degenerate all-FF path (this module is SBI-flipped); the example below remains unverified
+> the degenerate all-FF path (this module's MEC is flipped nonzero); the example below remains unverified
 > as written, and the real-seed CMAC path is still unverified on any hardware.
 >
 > **2026-11-07 correction — example below is not a validated programming client.** The all-FF
@@ -208,7 +202,7 @@ python3 mdi2_seed_test.py
 > complete pre/post-programming sequence. Signature and checksum claims below are unverified for
 > the captured CSM containers. Do not execute this example as a flash procedure.
 > **Update 2026-11-10:** the degenerate all-FF exchange IS now shown to grant programming-level
-> authorization on this SBI-flipped module — see the live-execution note above. The example code
+> authorization on this module with its MEC flipped nonzero — see the live-execution note above. The example code
 > itself (block size, pending handling, timeout, full sequence) remains distinct from, and less
 > complete than, the client that actually performed the live write.
 >
@@ -301,7 +295,7 @@ python3 mdi2_seed_test.py
 > it must not replay stale captured keys or vehicle-specific identifier writes.
 > **Resolved live 2026-11-10:** `mdi2_client`'s live transport is this correct client — it
 > performed a real reboot (`11 01`/`51 01`), derived the live SecurityAccess exchange (degenerate
-> all-FF, since this module is SBI-flipped), preserved the vehicle's own VIN, waited for pending
+> all-FF, since this module's MEC is flipped nonzero), preserved the vehicle's own VIN, waited for pending
 > responses, and handled errors (see the two live-caught bugs noted above and in the client
 > README). It did not replay a stale captured key.
 > On 2026-11-07, radio display confirmed on (owner-observed) with engine and accessory mode off; a subsequent
@@ -386,9 +380,13 @@ dl_request = services.RequestDownload.Request(
 client.send_request(dl_request)
 
 # 2. Transfer data ($36)
-#    Send the actual calibration blob in chunks (typically 4KB per frame)
+#    Send the actual calibration blob in chunks. NOTE: the UDS block cap on this
+#    stack is 4093 DATA bytes (4095 incl. service + block counter), per the
+#    2026-11-10 note above (line ~219) and MDP §7 — NOT 4096. This example is
+#    illustrative pseudocode (not a validated flash path); the chunk size is set
+#    to the real 4093-byte cap.
 print(f"[*] Sending $36 (TransferData) for {len(cal_blob)} bytes...")
-chunk_size = 4096
+chunk_size = 4093
 for i in range(0, len(cal_blob), chunk_size):
     chunk = cal_blob[i:i+chunk_size]
     transfer_request = services.TransferData.Request(
@@ -421,14 +419,14 @@ with unchanged XML/digest/length was rejected, and the original SXM edit returne
 PEC0015 before stock recovery. The matching VIP header-verification failure
 branch sets0015 and its first-block caller returns NRC72 before SoC calibration
 init. A separate validated-SBA-ticket exception exists in code but has not been
-activated. See the [confirmed verification record](../eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-direct-can5-repeat-and-header-signature-rejection-confirmed).
+activated. See the [confirmed verification record](../eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#direct-can5-repeat-and-header-signature-rejection-confirmed).
 This is not an accepted custom-calibration deployment recipe.
 
 ---
 
-## 4. Documentation of MDI2 Capabilities (Correcting Prior Statements)
+## 4. MDI2 Capabilities
 
-| Claim | Prior | Corrected | Evidence |
+| Claim | Accurate | Actual | Evidence |
 |---|---|---|---|
 | "MDI2 is locked to DPS/SPS" | ✗ | MDI2 is a full J2534 device; **DPS constrains itself to SPS policy, not the hardware** | `GM_DOIP_32.dll` disasm, `MDI2_LINUX_MACOS_ANALYSIS.md` |
 | "Can only send signed SPS bundles via MDI2" | ✗ | Via the D-PDU API (TCP/10123) or DoIP you can move raw UDS frames outside DPS's SPS policy | `MDI2_DPDU_API_PROTOCOL_AUG2026.md`, `udsoncan` proof-of-concept |
@@ -440,7 +438,7 @@ This is not an accepted custom-calibration deployment recipe.
 ## 5. Bench Test Checklist for `SCREEN_RESOLUTION`
 
 - [ ] **MDI2 DoIP connectivity:** ping the MDI2's Ethernet IP, verify `DoIPClient()` connects to 13400.
-- [ ] **Seed test:** run the Python script above, confirm seed is all-0xFF (if SBI is flipped).
+- [ ] **Seed test:** run the Python script above, confirm seed is all-0xFF (if MEC is flipped nonzero).
 - [ ] **Key acceptance:** send `$27 02` with any 4-byte key, confirm no security reject.
 - [ ] **Cal blob structure:** extract a real SCREEN_RESOLUTION cal from `CalSets.db`, hand-edit the enum (e.g. 2→3), recompute checksum + SHA-256.
 - [ ] **Download + transfer:** use `$34/$36/$37` to send the blob to the CSM on `eth0:49156` (via `diagnosticsd`), or to the SoC on a CAN interface if you have one.
@@ -476,7 +474,7 @@ with no working ADB transport, returned `7F 31 31`; no ADB connection appeared.
 The cleanroom APK's RID dispatcher and absent `RID0332Handler` provide a
 static explanation for the Android route. Exact live results, unchanged MEC
 guards and the distinction from the local RDMS ADB Binder service are
-maintained in the [owning diagnostic record](../../diagnostics/diagnosticsd_routines_and_recovery.md#post-reboot-direct-t1-adb-enable-trial-2026-11-15).
+maintained in the [owning diagnostic record](../../diagnostics/diagnosticsd_routines_and_recovery.md#post-reboot-direct-t1-adb-enable-trial).
 This does not turn the prior CAN failures into proof of a missing VIP routine.
 
 
@@ -484,7 +482,7 @@ This does not turn the prior CAN failures into proof of a missing VIP routine.
 (`https://surrealdev.com/the-abcs-of-global-b/`; canonical bibliography:
 [`../../platform/qualcomm_cadillac_platform.md`](../../platform/qualcomm_cadillac_platform.md) → Sources).
 Describes a UDS `RoutineControl` request claimed to toggle Android ADB, distinct from the
-`$27`/SBI seed bypass above. The author proposes **UDS over DoIP or CAN** and interprets it as
+`$27`/MEC seed bypass above. The author proposes **UDS over DoIP or CAN** and interprets it as
 an escape hatch for bench or in-vehicle testing, while stating the SDGM or radio blocks it.
 **Correction 2026-11-07:** The article does not supply the domain byte or show a successful
 request/response; this is a reported mechanism, not an independently verified live result. Note the
@@ -522,7 +520,7 @@ ISO-TP responses from radio `0x80`, then obtained level-1 SecurityAccess with
 and after the grant in extended session. Default session was restored and
 ADB remained disconnected. This independently establishes the negative result
 for the tested direct CAN5 contexts; see the CAN reference linked above and
-[the SecurityAccess validation](../../diagnostics/diagnosticsd_security_access.md#live-direct-can5-securityaccess-validation-2026-11-15).
+[the SecurityAccess validation](../../diagnostics/diagnosticsd_security_access.md#live-direct-can5-securityaccess-validation).
 
 **Historical CAN report, 2026-11-07:** With the radio rebooted and USB debugging reported off,
 native Python through the MDI2 addressed ECU 0x80. Extended session `10 03` returned `50 03`;
@@ -598,7 +596,7 @@ available A11 calibration payloads contain decompressible CalOvride XML. An in-m
 those 14 XML streams found no literal `ADB`, `debug`, `developer`, domain-ID, COMPID, DATAID or
 `0332` strings. CalIDs are opaque, so this is not proof that no calibration affects ADB. No
 calibration was flashed, and these artifacts do not provide a domain mapping for RID 0x0332.
-Owner clarification: a calibration/programming operation can restore a secured MEC/SBI state
+Owner clarification: a calibration/programming operation can restore a secured MEC state
 and thereby prevent access by a non-GM Secure ADB client; it need not contain an ADB-labelled
 field. The exact reset trigger and mechanism are not established by this search. This
 authorization state is distinct from the Android USB-debugging toggle and USB enumeration.
@@ -681,9 +679,9 @@ results query establishes completion or failure of the wipe.
 **Post-wipe ADB and power-mode checks:** Factory-default radio state owner-confirmed; developer
 options and USB debugging manually re-enabled by the owner. The Mac then obtained an authorized
 ADB shell (`uid=2000`); it remained available after Service Mode was turned off. This confirms
-access for the existing host after this wipe, not whether EEPROM SBI bytes or the GM certificate
+access for the existing host after this wipe, not whether EEPROM MEC bytes or the GM certificate
 policy changed. `F1A0` read `F1` before the wipe, `F0` during and after boot, and `EF` after
-Service Mode was turned off; the cause and relation to SBI or authentication are unproven.
+Service Mode was turned off; the cause and relation to MEC or authentication are unproven.
 `F081` remained six zero bytes; `F0F1` and `F0F2` remained two zero bytes each. BCM `F085`
 read `00` after Service Mode was turned off. Earlier observed values were `01` with accessory
 mode reported, `04` with the engine running, and `02` with Service Mode reported. These are
@@ -703,7 +701,7 @@ reported rejection on the Android diagnostics path, not a test of ECU 0x80 via M
 it does not establish routine support, the correct domain, or the reason for rejection.
 **Correction 2026-11-14:** the old blanket T1 rejections used an invalid
 logical tester. F4 plus extended session now completes level-1 SecurityAccess
-(31-FF seed, 12-zero response, `67 02`); see [validated T1 sequence](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess-correction-2026-11-14). The complete candidate was subsequently tested as described below.
+(31-FF seed, 12-zero response, `67 02`); see [validated T1 sequence](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess). The complete candidate was subsequently tested as described below.
 
 **What this does and does not prove:**
 - It identifies a **candidate external UDS `RoutineControl` request** for a privileged action.
@@ -744,14 +742,14 @@ authenticated root `adb`.
 > lines ~197, ~255, ~416, ~419, ~436) exist anywhere in this repo (`find`/`rg` over the full
 > tree returns no match) and none are listed in `INVENTORY.md`. Treat the specific claims
 > these citations were meant to back (D-PDU prefix-length/`28 03 01` fix detail, cross-platform
-> DoIP usage, the `udsoncan` template source, the ADB/SBI scope claim) as uncited pending
+> DoIP usage, the `udsoncan` template source, the ADB/MEC scope claim) as uncited pending
 > relocation or recreation of the source doc, not as independently false.
 
 - `DPS_MASTER_REFERENCE.md` — J2534 architecture and DPS layers. **[file not found in repo, 2026-11-12]**
 - `MDI2_LINUX_MACOS_ANALYSIS.md` — DoIP interface and cross-platform usage. **[file not found in repo, 2026-11-12]**
 - `OPENSOURCE_ECU_RESET_ANALYSIS.md` — `udsoncan` Python templates (already proven working). **[file not found in repo, 2026-11-12]**
-- `EEPROM_CALIBRATION_MAPPING.md` — UDS seed bypass scope (ADB + programming `$27` both use SBI). **[file not found in repo, 2026-11-12]**
-- `SBI_SECURITY_SCOPE_ANALYSIS.md` — Confirms SBI affects UDS `$27` responses. **[file not found in repo, 2026-11-12]**
+- `EEPROM_CALIBRATION_MAPPING.md` — UDS seed bypass scope (ADB + programming `$27` both use MEC). **[file not found in repo, 2026-11-12]**
+- `SBI_SECURITY_SCOPE_ANALYSIS.md` — Confirms MEC affects UDS `$27` responses. **[file not found in repo, 2026-11-12]**
 
 ---
 

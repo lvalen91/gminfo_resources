@@ -1,750 +1,168 @@
 ================================================================================
 GM AAOS Y181 KERNEL CVE ANALYSIS
 ================================================================================
-Analysis Date: 2026-01-04
-Kernel Version: 4.19.305
-Local Version: -240125T145315Z (compiled January 25, 2024)
-Build Date: Tue Jul 22 07:45:29 EDT 2025  (image build date, ro.build.date)
-Kernel Build: Tue Jul 22 07:52:16 EDT 2025 (uname -v)
-[LIVE-VERIFIED 2026-11-12, adb read-only probes on Y181.3.2 (W231E-Y181.3.2-SIHM22B-499.3, user/release-keys):
- uname -r = 4.19.305-240125T145315Z-g..., security_patch = 2025-06-05, Android 12, ro.build.date as above,
- getenforce = Enforcing, /sys/fs/selinux/enforce = 1, ro.boot.selinux = permissive (cmdline token, inert).
- Boot logs (decompressed 2026-11-12 /cache dumps): 3596 avc lines, all permissive=0.
- The 07:52:16 kernel build time is read from uname; the earlier header carried only the 07:45:29 image time.
- [Corrected 2026-11-12: prior text said 8270; the owning forensic reference (gminfo37_update_cache_FORENSIC_LLM.txt,
- lines 31/743/843) counts ALL 3596 runtime avc records permissive=0 (194 kernel + 1055 main + 2347 events). 8270 does
- not appear in that source and is not reproduced anywhere else in it.]
-Security Patch Level: 2025-06-05
-Compiler: Clang 12.0.7 (Android NDK r416183b1)
-================================================================================
+Build: W231E-Y181.3.2-SIHM22B-499.3 (user/release-keys), Android 12 (API 32)
+Kernel: 4.19.305-240125T145315Z (compiled 2024-01-25), Clang 12.0.7 (NDK r416183b1)
+Image build date: 2025-07-22 (ro.build.date)
+Security patch level: 2025-06-05
+SELinux runtime: Enforcing (getenforce=Enforcing, /sys/fs/selinux/enforce=1)
+Boot cmdline carries androidboot.selinux=permissive (token present, inert; live ro.boot.selinux=permissive at raw/all_properties.txt:254)
 
-TABLE OF CONTENTS
------------------
-1. Executive Summary
-2. Kernel Configuration Security Analysis
-3. High-Priority CVEs (Potentially Applicable)
-4. CVEs NOT Applicable (Mitigated by Config)
-5. Actively Exploited CVEs
-6. Exploitation Difficulty Assessment
-7. Recommendations
+Evidence (runtime, read-only adb):
+ evidence/enumeration/Y181/jun2026/CLAIMS_VERIFICATION.md (2026-06-21): uname -r,
+   getenforce=Enforcing, SPL 2025-06-05, buildvariant user.
+ Boot-log avc: gminfo37_update_cache_FORENSIC_LLM.txt lines 31/743/843 count 3596
+   runtime avc records, all permissive=0 (194 kernel + 1055 main + 2347 events).
 
 ================================================================================
-1. EXECUTIVE SUMMARY
+1. KERNEL CONFIGURATION (evidence/enumeration/Y181/jun2026/raw/kernel_config.txt)
 ================================================================================
 
-The Y181 infotainment system runs Linux kernel 4.19.305 with a security patch
-level of 2025-06-05. While the kernel is relatively up-to-date with patches,
-several CVEs disclosed in late 2024 and 2025 may affect this system.
+Mitigations enabled:
+  CONFIG_STACKPROTECTOR=y
+  CONFIG_STACKPROTECTOR_STRONG=y
+  CONFIG_HARDENED_USERCOPY=y
+  CONFIG_SECURITY_DMESG_RESTRICT=y
+  CONFIG_SECURITY_PERF_EVENTS_RESTRICT=y
+  CONFIG_SECURITY_SELINUX=y
+  CONFIG_SECURITY_SELINUX_BOOTPARAM=y
+  CONFIG_SECURITY=y
 
-KEY FINDINGS:
+Attack-surface symbols not set:
+  # CONFIG_USER_NS is not set
+  # CONFIG_USERFAULTFD is not set
+  # CONFIG_NF_TABLES is not set
+  # CONFIG_BPFILTER is not set
+  io_uring: no symbol present (entirely absent; no "is not set" line)
 
-PROTECTED AGAINST (by kernel config):
-- CVE-2024-1086 (nf_tables UAF): NF_TABLES disabled
-- User namespace exploits: USER_NS disabled
-- Userfaultfd race conditions: USERFAULTFD disabled
-
-POTENTIALLY VULNERABLE:
-- CVE-2024-53104 (UVC driver OOB write): USB_VIDEO_CLASS enabled
-- CVE-2024-36971 (net dst_cache UAF): Network stack enabled
-- CVE-2024-53150/53197 (USB subsystem): USB enabled
-- BPF verifier issues: BPF_SYSCALL enabled
-
-EXPLOITATION DIFFICULTY: HIGH
-- SELinux enforcing blocks most local triggering paths
-- Physical USB access required for UVC exploit
-- No unprivileged user namespaces (blocks many POCs)
-- Strong stack protection enabled
-
-================================================================================
-2. KERNEL CONFIGURATION SECURITY ANALYSIS
-================================================================================
-
-2.1 SECURITY MITIGATIONS ENABLED
---------------------------------
-CONFIG_STACKPROTECTOR=y              - Stack buffer overflow protection
-CONFIG_STACKPROTECTOR_STRONG=y       - Strong stack protection
-CONFIG_HARDENED_USERCOPY=y           - Bounds checking on copy_to/from_user
-CONFIG_SECURITY_DMESG_RESTRICT=y     - Restrict dmesg access
-CONFIG_SECURITY_PERF_EVENTS_RESTRICT=y - Restrict perf_event access
-CONFIG_SECURITY_SELINUX=y            - SELinux enabled
-CONFIG_SECURITY_SELINUX_BOOTPARAM=y  - SELinux bootparam support
-CONFIG_SECURITY=y                    - Security subsystem enabled
-
-2.2 DANGEROUS FEATURES DISABLED
--------------------------------
-# CONFIG_USER_NS is not set          - No unprivileged user namespaces
-# CONFIG_USERFAULTFD is not set      - No userfaultfd (blocks race exploits)
-# CONFIG_NF_TABLES is not set        - No nf_tables (blocks CVE-2024-1086)
-# CONFIG_IO_URING is not set         - No io_uring (blocks io_uring CVEs)
-# CONFIG_BPF_UNPRIV_DEFAULT_OFF is not set - BPF requires privileges
-
-2.3 ENABLED FEATURES WITH CVE HISTORY
--------------------------------------
-CONFIG_BPF=y                         - BPF enabled (CAP_BPF required)
-CONFIG_BPF_SYSCALL=y                 - BPF syscall enabled
-CONFIG_BPF_JIT_ALWAYS_ON=y           - JIT always enabled
-CONFIG_USB_VIDEO_CLASS=y             - UVC driver (CVE-2024-53104)
-CONFIG_USB=y                         - USB subsystem (multiple CVEs)
-CONFIG_NETFILTER=y                   - Netfilter (but not nf_tables)
-CONFIG_OVERLAY_FS=y                  - OverlayFS enabled
-CONFIG_FUSE_FS=y                     - FUSE enabled
-CONFIG_UNIX=y                        - Unix sockets
+Enabled symbols with CVE history:
+  CONFIG_BPF=y, CONFIG_BPF_SYSCALL=y, CONFIG_BPF_JIT_ALWAYS_ON=y
+  CONFIG_USB=y, CONFIG_USB_VIDEO_CLASS=y
+  CONFIG_NETFILTER=y (nf_tables not compiled)
+  CONFIG_IP_MULTICAST=y
+  CONFIG_OVERLAY_FS=y, CONFIG_FUSE_FS=y, CONFIG_UNIX=y
+  CONFIG_CAN=y, CONFIG_I2C_CHARDEV=y (present on Y181; not build-unique)
 
 ================================================================================
-3. HIGH-PRIORITY CVEs (POTENTIALLY APPLICABLE)
+2. CVE APPLICABILITY (Y181, keyed to config above)
 ================================================================================
+Fixed-in versions and CVE descriptions are public-advisory facts (NVD, nvd.nist.gov/vuln/detail/<CVE>).
 
-3.1 CVE-2024-53104 - USB Video Class Out-of-Bounds Write
----------------------------------------------------------
-CVSS: 7.8 (HIGH)
-Status: ACTIVELY EXPLOITED (CISA KEV, Feb 2025)
-Affects: Linux kernel 2.6.26+
+Applicable / gate present (config: evidence/enumeration/Y181/jun2026/raw/kernel_config.txt; CVE facts: NVD):
+  CVE-2024-53104  UVC OOB write            CONFIG_USB_VIDEO_CLASS=y (kernel_config.txt:3336); physical USB
+  CVE-2024-53150  ALSA usb-audio OOB read  CONFIG_SND_USB_AUDIO=m (kernel_config.txt:3968); physical USB
+  CVE-2024-53197  ALSA usb-audio OOB write CONFIG_SND_USB_AUDIO=m (kernel_config.txt:3968); physical USB
+  CVE-2024-36971  net dst_cache UAF        CONFIG_INET=y (kernel_config.txt:947); needs local code exec
 
-Description:
-Out-of-bounds write in uvc_parse_format() when parsing UVC_VS_UNDEFINED
-frames. The driver does not properly validate frame types, leading to
-incorrect buffer size calculation.
+Dead by config / version:
+  CVE-2024-1086   nf_tables UAF           # CONFIG_NF_TABLES is not set
+  CVE-2024-53141  netfilter ipset LPE     # CONFIG_IP_SET is not set (kernel_config.txt:1173)
+  CVE-2023-2163   BPF verifier            NVD affected range 5.3–<5.4.242; 4.19.305 outside range
+  userns-dependent LPE class              # CONFIG_USER_NS is not set
+  userfaultfd race-timing class           # CONFIG_USERFAULTFD is not set
+  io_uring CVE class                      io_uring absent
 
-Applicability to Y181:
-- CONFIG_USB_VIDEO_CLASS=y (ENABLED)
-- VULNERABLE, but requires physical USB access
-- Attacker must connect malicious USB video device
-- SELinux may limit practical impact
+CISA KEV status (CISA KEV catalog via NVD cisaExploitAdd):
+  CVE-2024-1086   KEV 2024-05-30   not applicable (NF_TABLES not set)
+  CVE-2024-53104  KEV 2025-02-05   applicable (physical USB)
+  CVE-2024-53197  KEV 2025-04-09   applicable (physical USB)
+  CVE-2024-53150  KEV 2025-04-09   applicable (physical USB)
+  CVE-2024-36971  KEV 2024-08-07   applicable (needs local code exec)
 
-Attack Vector: Physical USB device connection
-Exploitation: POC publicly available (March 2025)
-
-3.2 CVE-2024-36971 - Network dst_cache Use-After-Free
------------------------------------------------------
-CVSS: 7.8 (HIGH)
-Status: ACTIVELY EXPLOITED (Aug 2024)
-Affects: Linux kernel network subsystem
-
-Description:
-Race condition in __dst_negative_advice() where improper RCU rules when
-sk->dst_cache must be cleared could lead to use-after-free.
-
-Applicability to Y181:
-- Network stack enabled (CONFIG_UNIX=y, CONFIG_NETFILTER=y)
-- POTENTIALLY VULNERABLE
-- Requires local code execution
-- SELinux restricts network operations for untrusted_app
-
-Attack Vector: Local network operations
-Exploitation: Requires local code execution context
-
-3.3 CVE-2024-53150 / CVE-2024-53197 - USB Subsystem Vulnerabilities
--------------------------------------------------------------------
-CVSS: 7.8 (HIGH)
-Status: ACTIVELY EXPLOITED (April 2025, Cellebrite chain)
-Affects: Linux kernel USB subsystem
-
-Description:
-High-severity vulnerabilities in USB sub-component. CVE-2024-53197 was
-used in an exploit chain by Serbian intelligence (Amnesty International
-report, Feb 2025).
-
-Applicability to Y181:
-- CONFIG_USB=y (ENABLED)
-- POTENTIALLY VULNERABLE
-- Requires physical USB access
-- Part of forensic tool exploit chain
-
-Attack Vector: Physical USB device connection
-Exploitation: Used in targeted attacks via Cellebrite
-
-3.4 CVE-2023-2163 / BPF Verifier Issues
----------------------------------------
-CVSS: 8.8 (HIGH)
-Status: Patched in upstream, may affect 4.19
-
-Description:
-Incorrect verifier pruning in BPF allows unsafe code paths to be marked
-safe, enabling arbitrary kernel read/write.
-
-Applicability to Y181:
-- CONFIG_BPF_SYSCALL=y (ENABLED)
-- CONFIG_BPF_JIT_ALWAYS_ON=y (ENABLED)
-- BUT: Requires CAP_BPF or root
-- SELinux restricts BPF access for untrusted_app
-
-Attack Vector: BPF program loading
-Exploitation: Requires CAP_BPF capability
+CVE advisory reference (NVD CVSS 3.1 base score; NVD published date):
+  CVE-2024-53104  7.8  AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H   2024-12-02
+  CVE-2024-36971  7.8  AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H   2024-06-10 (KEV 2024-08-07)
+  CVE-2024-53150  7.1  (C:H/I:N/A:H)                         2024-12-24
+  CVE-2024-53197  7.8  (CISA-ADP secondary; no NVD primary)  2024-12-27
+  CVE-2024-53141  7.8                                        2024-12-06
+  CVE-2024-1086   7.8                                        2024-01-31
+  CVE-2023-2163   8.8  (NVD primary; Google CNA 10.0)        —
 
 ================================================================================
-4. CVEs NOT APPLICABLE (MITIGATED BY CONFIG)
+APPENDIX C: SELINUX POLICY FACTS (plat_sepolicy.cil / vendor_sepolicy.cil)
 ================================================================================
+Source: evidence/enumeration/Y181/jun2026/pulled_files/plat_sepolicy.cil
 
-4.1 CVE-2024-1086 - nf_tables Use-After-Free
---------------------------------------------
-CVSS: 7.8 (HIGH)
-Status: ACTIVELY EXPLOITED (ransomware campaigns)
+C.1 video_device (relevant to CVE-2024-53104):
+  plat_sepolicy.cil:6598  (neverallow appdomain video_device (chr_file (read write)))
+  video_device read/write domains: hal_camera, mediaserver, surfaceflinger, system_server.
 
-WHY NOT APPLICABLE:
-# CONFIG_NF_TABLES is not set
+C.2 netlink (relevant to CVE-2024-36971):
+  plat_sepolicy.cil:16359 (neverallow untrusted_app domain (netlink_socket (...)))
+  shell socket ioctls restricted; network ops: system_server, netd, network_stack.
 
-The Y181 kernel does not include nf_tables support. The universal POC
-exploit (99.4% success rate on v5.14-v6.6) will NOT work.
+C.3 usb_device (relevant to CVE-2024-53150/53197):
+  vendor_sepolicy.cil usb_device access: system_server, system_app, urmservice,
+  ame_hal_service. Not allowed: untrusted_app, shell, platform_app.
 
-4.2 CVE-2024-53141 - IP Sets Privilege Escalation
--------------------------------------------------
-CVSS: 7.8 (HIGH)
+C.4 BPF (relevant to CVE-2023-2163):
+  plat_sepolicy.cil:18234 (allow bpfloader self (bpf (map_create map_read map_write
+  prog_load prog_run))). bpf granted to: bpfloader, netd, gpuservice, network_stack,
+  system_server, lmkd. Not shell/untrusted_app/platform_app. CAP_BPF is not defined in this
+  policy (plat_sepolicy.cil:453); unprivileged-BPF gating needs kernel.unprivileged_bpf_disabled
+  runtime value.
 
-WHY NOT APPLICABLE:
-# CONFIG_NF_TABLES is not set (IP sets require nf_tables)
+C.5 shell/untrusted_app capabilities (plat_sepolicy.cil):
+  shell and untrusted_app* are in appdomain (:837); base_typeattr_198 = appdomain − {bluetooth,
+  network_stack} (:27726); neverallow base_typeattr_198 self capability incl.
+  sys_admin/net_admin/net_raw/sys_module (:6581) and cap2 mac_override/mac_admin/syslog/perfmon
+  (:6582). CAP_BPF not defined in policy (:453). Neither shell nor untrusted_app appears in any
+  allow-self-capability grant.
 
-4.3 User Namespace Dependent Exploits
--------------------------------------
-Many kernel exploits require unprivileged user namespaces:
-
-WHY NOT APPLICABLE:
-# CONFIG_USER_NS is not set
-
-This blocks:
-- Most container escape techniques
-- Many privilege escalation POCs that require namespace creation
-- Sandbox escape via namespace manipulation
-
-4.4 Userfaultfd Race Condition Exploits
----------------------------------------
-Many kernel race condition exploits use userfaultfd for timing control:
-
-WHY NOT APPLICABLE:
-# CONFIG_USERFAULTFD is not set
-
-This significantly increases triggering difficulty for race conditions.
+C.6 Runtime SELinux (selinux_status.txt, adb 2025-12-20):
+  Enforcing; policy version 30.
 
 ================================================================================
-5. ACTIVELY EXPLOITED CVEs (CISA KEV)
+APPENDIX E.8: THREE-WAY RAMDISK/INIT ENFORCE-MODE RESULT (Y175/Y177/Y181)
 ================================================================================
+Source artifacts: SOC_BOOT partitions Y175 85759602, Y177 86283154, Y181 86331652
+(Android boot headers parsed; first-stage ramdisk lz4-decompressed + cpio-extracted;
+init binary, props, cmdline, *.rc, first-stage sepolicy diffed).
 
-CVEs added to CISA Known Exploited Vulnerabilities catalog:
+Measured bytes:
+| Item                          | Y175             | Y177             | Y181             |
+|---|---|---|---|
+| SOC_BOOT part#                | 85759602         | 86283154         | 86331652         |
+| cmdline (early)               | enforcing=0 androidboot.selinux=permissive | identical | identical |
+| cmdline (trailing)            | enforcing=1 androidboot.selinux=enforcing buildvariant=user | identical | identical |
+| ro.build.type / tags          | user/release-keys| user/release-keys| user/release-keys|
+| ro.debuggable / ro.secure     | 0 / 1            | 0 / 1            | 0 / 1            |
+| init md5 (ramdisk system/bin/init) | 7786726cf5f0..fc83 | identical | identical |
+| init binary size              | 2230472          | 2230472          | 2230472          |
+| setenforce in any *.rc/file   | none             | none             | none             |
+| 1st-stage sepolicy md5        | b02914ef..3851d  | e9ebb7d8..19b2   | 6b2045bf..24a1   |
+| 1st-stage sepolicy size (B)   | 744036           | 744016           | 744028           |
+| sepolicy magic / polver       | 0xf97cff8c / v30 | 0xf97cff8c / v30 | 0xf97cff8c / v30 |
+Ramdisk file-list diff Y177 vs Y181 = zero. Y175 differs only by 6 SXM radio libs.
 
-| CVE            | Added to KEV | Affects Y181? | Notes                    |
-|----------------|--------------|---------------|--------------------------|
-| CVE-2024-1086  | 2024-05-30   | NO            | NF_TABLES disabled       |
-| CVE-2024-53104 | 2025-02-05   | POTENTIALLY   | Requires physical USB    |
-| CVE-2024-53197 | 2025-04-09   | POTENTIALLY   | Requires physical USB    |
-| CVE-2024-36971 | 2024-08      | POTENTIALLY   | Network stack issue      |
+Mechanism (static indicators; binary confirmation pending): on a user build Android init
+forces enforcing (AOSP selinux.cpp IsEnforcing() returns true when ALLOW_PERMISSIVE_SELINUX is
+compiled out), so the androidboot.selinux=permissive request is ignored. On-device the
+system-partition /system/bin/init (md5 5a6dfe236c3beafe28ca079c9a451d94, identical Y177/Y181B)
+carries no androidboot.selinux lookup string, consistent with that lookup compiled out; the
+ramdisk init is md5 7786726cf5f0..fc83. The enforce flag is a runtime selinuxfs setting, not
+stored in compiled policy, so the sepolicy md5 delta does not change it. Binary proof
+(IsEnforcing() constant-true / security_setenforce(true)) — needs: disassembly of
+/system/bin/init (no init disassembly on disk).
 
-================================================================================
-6. EXPLOITATION DIFFICULTY ASSESSMENT
-================================================================================
+Result: stock Y177 (W231E-Y177.6.1) boots SELinux Enforcing, identically to Y175/Y181.
+Supporting hash: Y177 plat_sepolicy.cil == Y181B plat_sepolicy.cil, SHA-256
+a8c699899f0d1703272293855477b081c87fcff041d6287b48510806ebf8ae36.
+Owner statement (user observation): both CSMs only ever received stock offline packages (no
+userdebug/modified boot image flashed, no root shell). SELinux mode is neither EEPROM- nor
+VIP-driven — supported by the byte-identical SOC_BOOT cmdline tokens and ramdisk/system init
+md5s above (neither an EEPROM nor a VIP input).
 
-6.1 LOCAL PRIVILEGE ESCALATION
-------------------------------
-Difficulty: HIGH
-
-Factors increasing difficulty:
-- SELinux enforcing (blocks many operations)
-- No unprivileged user namespaces
-- No userfaultfd
-- No nf_tables
-- BPF requires CAP_BPF
-
-Remaining attack surface:
-- BPF (requires CAP_BPF)
-- Network stack vulnerabilities (limited by SELinux)
-- Driver vulnerabilities (USB requires physical access)
-
-6.2 PHYSICAL ACCESS ATTACKS
----------------------------
-Difficulty: MEDIUM
-
-Factors:
-- UVC driver vulnerability (CVE-2024-53104) is triggerable
-- USB subsystem vulnerabilities (CVE-2024-53150/53197)
-- Requires physical access to USB port
-- SELinux may still limit impact
-
-Attack scenario:
-1. Attacker gains physical access to vehicle
-2. Connects malicious USB device
-3. Triggers UVC vulnerability
-4. Achieves kernel code execution
-5. SELinux may still restrict lateral movement
-
-6.3 REMOTE EXPLOITATION
------------------------
-Difficulty: VERY HIGH
-
-Factors:
-- Network services on 0.0.0.0 are attack surface
-- But kernel network vulnerabilities require local execution first
-- No known remote kernel exploits for this configuration
+Y177 vendor_sepolicy.cil = 5,382 lines / 3,448 `(allow ` statements; Y181 = 5,383 / 3,449
+(1-line delta, Y181 adds `(allow carservice_app_32_0 sensor_privacy_service_32_0
+(service_manager (find)))`). The 3,582/3,583 figure counts all `allow`-prefixed lines
+(incl. allowx/neverallow) and is not the `(allow ` statement count. Sources:
+evidence/enumeration/Y177/pulled_files/vendor_sepolicy.cil (sha256 12587bca…),
+evidence/enumeration/Y181/jun2026/pulled_files/vendor_sepolicy.cil (sha256 08a07b37…);
+byte-identical to the Y177/Y181B cleanroom copies. Vendor init.rc files identical.
 
 ================================================================================
-7. RECOMMENDATIONS
+Unverified
 ================================================================================
-
-7.1 HIGH PRIORITY
------------------
-1. Patch CVE-2024-53104 (UVC driver)
-   - Backport fix from kernel 6.9+
-   - Or disable CONFIG_USB_VIDEO_CLASS if not required
-
-2. Patch CVE-2024-36971 (network dst_cache)
-   - Check if 2025-06-05 security patch includes fix
-   - Backport if not included
-
-3. Review BPF attack surface
-   - Ensure CAP_BPF is properly restricted via SELinux
-   - Consider CONFIG_BPF_UNPRIV_DEFAULT_OFF=y
-
-7.2 MEDIUM PRIORITY
--------------------
-4. Monitor kernel.org stable releases for 4.19.x
-   - 4.19.305+ patches available
-   - Security patch level 2025-06-05 may not include all fixes
-
-5. Restrict USB device types via SELinux
-   - Block UVC device access if not required
-   - Restrict USB gadget functions
-
-6. Enable additional hardening
-   - Consider KASLR strengthening
-   - Review KALLSYMS_ALL exposure
-
-7.3 LONG-TERM
--------------
-7. Plan kernel upgrade path
-   - 4.19 LTS ends December 2024 (extended to 2029 for Android)
-   - Consider migration to 5.15 LTS or 6.1 LTS
-
-8. Implement USB device whitelisting
-   - Restrict which USB devices can be connected
-   - Block unknown VID/PID combinations
-
-================================================================================
-APPENDIX A: KERNEL VERSION TIMELINE
-================================================================================
-
-4.19.305 Release: ~January 2024
-Y181 Compiled: January 25, 2024 (LOCALVERSION)
-Y181 Image Built: July 22, 2025 (ro.build.date)
-Security Patch: June 5, 2025 (ro.build.version.security_patch)
-
-CVE Timeline:
-- CVE-2024-1086: Disclosed Jan 31, 2024 (AFTER kernel compile)
-- CVE-2024-36971: Disclosed Aug 2024
-- CVE-2024-53104: Disclosed Dec 2024
-- CVE-2024-53150/197: Disclosed Feb 2025
-
-================================================================================
-APPENDIX B: FULL KERNEL SECURITY CONFIG
-================================================================================
-
-Security-relevant configuration options:
-
-# Mitigations ENABLED
-CONFIG_STACKPROTECTOR=y
-CONFIG_STACKPROTECTOR_STRONG=y
-CONFIG_HARDENED_USERCOPY=y
-CONFIG_SECURITY_DMESG_RESTRICT=y
-CONFIG_SECURITY_PERF_EVENTS_RESTRICT=y
-CONFIG_SECURITY_SELINUX=y
-
-# Attack surface DISABLED
-# CONFIG_USER_NS is not set
-# CONFIG_USERFAULTFD is not set
-# CONFIG_NF_TABLES is not set
-# CONFIG_BPFILTER is not set
-
-# Attack surface ENABLED (potential risk)
-CONFIG_BPF_SYSCALL=y
-CONFIG_BPF_JIT_ALWAYS_ON=y
-CONFIG_USB_VIDEO_CLASS=y
-CONFIG_USB=y
-CONFIG_OVERLAY_FS=y
-
-================================================================================
-APPENDIX C: SELINUX EXPLOITABILITY ASSESSMENT
-================================================================================
-
-This section analyzes whether the potentially vulnerable CVEs can actually be
-exploited given the Y181 system's SELinux policies and runtime configuration.
-
-C.1 CVE-2024-53104 (UVC Driver) - BLOCKED BY SELINUX
------------------------------------------------------
-Kernel Status: CONFIG_USB_VIDEO_CLASS=y (VULNERABLE CODE PRESENT)
-SELinux Status: EXPLOITATION BLOCKED
-
-SELinux Policy Analysis (plat_sepolicy.cil:6598):
-  (neverallow appdomain video_device (chr_file (read write)))
-
-This neverallow rule PREVENTS any app domain from accessing video devices.
-Only the following domains can access video_device:
-  - hal_camera (camera HAL)
-  - mediaserver
-  - surfaceflinger
-  - system_server
-
-Attack Requirements:
-  1. Physical USB access to connect malicious UVC device
-  2. PLUS compromise of hal_camera, mediaserver, surfaceflinger, or system_server
-
-CONCLUSION: Exploitation requires BOTH physical access AND prior compromise
-of a privileged media domain. NOT triggerable from untrusted_app or shell.
-
-C.2 CVE-2024-36971 (Network dst_cache UAF) - RESTRICTED
---------------------------------------------------------
-Kernel Status: Network stack enabled (VULNERABLE CODE PRESENT)
-SELinux Status: RESTRICTED but POTENTIALLY EXPLOITABLE from privileged domains
-
-SELinux Policy Analysis:
-  - shell: Restricted socket ioctls (plat_sepolicy.cil:14727-14743)
-  - untrusted_app: BLOCKED from netlink_socket (plat_sepolicy.cil:16355-16362)
-    (neverallow untrusted_app domain (netlink_socket ...))
-
-  - Network operations allowed for: system_server, netd, network_stack
-
-Attack Requirements:
-  1. Local code execution
-  2. Execution context with network socket permissions
-  3. Ability to trigger dst_cache race condition
-
-CONCLUSION: NOT triggerable from untrusted_app or shell.
-Potentially triggerable from system_server, netd if those are compromised.
-
-C.3 CVE-2024-53150/53197 (USB Subsystem) - RESTRICTED
------------------------------------------------------
-Kernel Status: CONFIG_USB=y (VULNERABLE CODE PRESENT)
-SELinux Status: RESTRICTED
-
-SELinux Policy Analysis (vendor_sepolicy.cil):
-  usb_device access allowed only for:
-  - system_server
-  - system_app
-  - urmservice (USB Resource Manager)
-  - ame_hal_service
-
-  NOT allowed for:
-  - untrusted_app
-  - shell
-  - platform_app
-
-Attack Requirements:
-  1. Physical USB access
-  2. Execution context in system_server, system_app, urmservice, or ame_hal_service
-
-CONCLUSION: Exploitation requires physical access AND execution in a privileged
-USB-handling domain. NOT exploitable from untrusted_app.
-
-C.4 BPF Verifier Issues - BLOCKED BY SELINUX
---------------------------------------------
-Kernel Status: CONFIG_BPF_SYSCALL=y, CONFIG_BPF_JIT_ALWAYS_ON=y
-SELinux Status: EXPLOITATION BLOCKED
-
-SELinux Policy Analysis (plat_sepolicy.cil):
-  BPF operations (map_create, map_read, map_write, prog_load, prog_run)
-  ONLY allowed for:
-  - bpfloader (system boot process)
-  - netd
-  - gpuservice
-  - network_stack
-  - system_server
-  - lmkd
-
-  EXPLICITLY BLOCKED for:
-  - shell (no BPF access whatsoever)
-  - untrusted_app (no BPF access)
-  - platform_app (no BPF access)
-
-  Additional restrictions:
-  - CAP_BPF required at kernel level
-  - CAP_SYS_ADMIN required for some BPF operations
-  - No domain grants these capabilities to shell or untrusted_app
-
-CONCLUSION: BPF vulnerabilities CANNOT be triggered from shell or any app domain.
-Would require prior compromise of bpfloader, netd, gpuservice, network_stack,
-system_server, or lmkd.
-
-C.5 SUMMARY: CVE EXPLOITABILITY MATRIX
---------------------------------------
-| CVE            | Kernel Vuln | From shell? | From app? | From privileged? |
-|----------------|-------------|-------------|-----------|------------------|
-| CVE-2024-53104 | YES         | NO          | NO        | MAYBE*           |
-| CVE-2024-36971 | YES         | NO          | NO        | MAYBE*           |
-| CVE-2024-53150 | YES         | NO          | NO        | MAYBE*           |
-| CVE-2024-53197 | YES         | NO          | NO        | MAYBE*           |
-| BPF issues     | YES         | NO          | NO        | MAYBE*           |
-
-* Requires prior compromise of specific privileged domains + physical access
-  for USB-based CVEs
-
-C.6 PRACTICAL EXPLOITATION ASSESSMENT
--------------------------------------
-For an attacker with:
-
-1. ADB SHELL ACCESS:
-   - Cannot exploit CVE-2024-53104 (no video_device access)
-   - Cannot exploit CVE-2024-36971 (restricted socket ops)
-   - Cannot exploit USB CVEs (no usb_device access)
-   - Cannot exploit BPF issues (no BPF access)
-   - CONCLUSION: Kernel CVE exploitation NOT VIABLE from shell
-
-2. MALICIOUS APP (untrusted_app):
-   - BLOCKED from video_device, usb_device, BPF, netlink sockets
-   - Cannot directly trigger any of the identified CVEs
-   - CONCLUSION: Kernel CVE exploitation NOT VIABLE from untrusted apps
-
-3. COMPROMISED system_server:
-   - Has video_device access (could trigger CVE-2024-53104 with physical USB)
-   - Has network access (could potentially trigger CVE-2024-36971)
-   - Has usb_device access (could exploit USB CVEs with physical access)
-   - Has BPF access (could exploit BPF verifier issues)
-   - CONCLUSION: Kernel CVEs become viable ONLY AFTER system_server compromise
-
-4. PHYSICAL ACCESS ATTACKER:
-   - Must first compromise a privileged domain
-   - Then can leverage physical USB for CVE-2024-53104, CVE-2024-53150/53197
-   - CONCLUSION: Multi-stage attack required
-
-================================================================================
-APPENDIX D: RUNTIME VERIFICATION EVIDENCE
-================================================================================
-
-D.1 SELinux Status at Runtime
------------------------------
-Source: selinux_status.txt (ADB enumeration 2025-12-20)
-
-  Enforcing:        YES
-  Policy Version:   30
-  Current Mode:     Enforcing (despite permissive boot params)
-
-The system runs SELinux in ENFORCING mode. Init overrides boot parameters
-before untrusted code executes.
-
-D.2 Key Neverallow Rules Protecting Against CVE Exploitation
------------------------------------------------------------
-From plat_sepolicy.cil:
-
-Line 6598:  (neverallow appdomain video_device (chr_file (read write)))
-            Blocks UVC exploitation from apps
-
-Line 16355: (neverallow untrusted_app domain (netlink_socket ...))
-            Blocks network exploitation primitives from apps
-
-Line 18234: (allow bpfloader self (bpf (map_create map_read ...)))
-            BPF access strictly limited to bpfloader
-
-From vendor_sepolicy.cil:
-
-Line 196:   hal_vehicle_client membership excludes untrusted_app
-            Blocks vehicle HAL exploitation
-
-D.3 Capability Restrictions
----------------------------
-Shell domain capabilities (LIMITED):
-  - NO: CAP_BPF, CAP_SYS_ADMIN, CAP_NET_ADMIN, CAP_SYS_MODULE
-  - YES: Basic shell operations only
-
-Untrusted_app capabilities:
-  - NONE with elevated privileges
-  - Sandboxed execution environment
-
-================================================================================
-APPENDIX E: Y177 (PERMISSIVE) DELTA -- consolidated from Y177_KERNEL_CVE_ANALYSIS.txt
-================================================================================
->>> PREMISE REFUTED 2026-08-25 -- READ APPENDIX E.8 FIRST. <<<
-This appendix's central premise -- "Y177 runs SELinux PERMISSIVE at runtime" -- is FALSE for
-stock Y177. Appendix E.8 (below) proves from the boot-image bytes that stock Y177 boots
-ENFORCING, identically to Y175/Y181 (byte-identical init forces it). Every "Y177 EXPLOITABLE /
-inverted verdict" in E.1-E.7 therefore describes a hypothetical permissive unit that does NOT
-correspond to any stock build. The kernel/CVE/CONFIG facts (4.19.305, catalog, flags) remain
-valid; only the permissive-driven exploitability inversion is retracted. Read E.1-E.7 as
-"what WOULD hold IF permissive" -- which, on stock, it never is.
-
-The same kernel (4.19.305-240125T145315Z, Clang 12.0.7), CVE catalog, and CONFIG flags
-above apply to Y177. (Original, now-refuted premise: "EXCEPT Y177 runs SELinux PERMISSIVE at
-runtime, which inverts the exploitability verdicts.") Firmware: Y177.6.1 GAS. Y177-unique
-content migrated below.
-
-E.1 Y177 vs Y181 SECURITY COMPARISON
-------------------------------------
-| Security Feature      | Y177          | Y181          |
-| SELinux Runtime Mode  | PERMISSIVE    | ENFORCING     |
-| Kernel Version        | 4.19.305      | 4.19.305      |
-| Kernel Build Date     | Jan 25, 2024  | Jan 25, 2024  |
-| Boot Parameters       | enforcing=1*  | enforcing=1*  |
-| Security Patch Level  | ~Feb 2025     | June 2025     |   <-- real per-build delta, keep both
-| CVE Exploitability    | HIGH          | LOW           |
-| Ramdisk sepolicy MD5  | e9ebb7d8...   | 6b2045bf...   |
-* Both have enforcing=1 at END of cmdline (last value wins).
-  [[CORRECTED 2026-08-25 -- see E.8]] The trailing "but Y177's ramdisk does NOT force
-  enforcing at runtime like Y181's does" is FALSE. The Y177 and Y181 boot ramdisks force
-  enforcing by the SAME mechanism (byte-identical init binary + identical user props). The
-  ramdisk sepolicy MD5 delta does NOT change the global enforce mode. Y177 STOCK boots
-  ENFORCING; the "Y177 permissive" observation came from a non-stock/modified or misread unit.
-
-Policy near-identical: Y177 vendor_sepolicy.cil = 5,382 lines / 3,582 allow rules;
-Y181 = 5,383 lines / 3,583 allow rules; difference = 1 line (carservice_app
-sensor_privacy_service). Vendor init.rc files are IDENTICAL. In permissive mode,
-neverallow rules are LOGGED but NOT ENFORCED.
-(Neverallow label note: the Y177 source cites `video_device_32_0`; the Y181 body above
-cites `video_device` -- UNCERTAIN which is canonical; flagged for verification.)
-
-E.2 Y177-ONLY ENABLED CONFIGS
------------------------------
-CONFIG_I2C_CHARDEV=y  - I2C character device access
-CONFIG_CAN=y          - CAN bus support
-
-E.3 CVE EXPLOITABILITY (Y181 Enforcing vs Y177 Permissive)
-----------------------------------------------------------
-| CVE            | Y181 (Enforcing) | Y177 (Permissive) |
-| CVE-2024-53104 | BLOCKED          | EXPLOITABLE*      |
-| CVE-2024-36971 | BLOCKED          | EXPLOITABLE       |
-| CVE-2024-53150 | BLOCKED          | EXPLOITABLE*      |
-| CVE-2024-53197 | BLOCKED          | EXPLOITABLE*      |
-| CVE-2024-1086  | N/A (disabled)   | N/A (disabled)    |
-| BPF issues     | BLOCKED          | POTENTIALLY EXPL. |
-* Requires physical USB access. On Y177 the neverallow rules (video_device etc.) are
-  logged but not enforced, so any process can reach the vulnerable drivers.
-
-E.4 ADDITIONAL ATTACK VECTORS ENABLED BY PERMISSIVE MODE
---------------------------------------------------------
-World-writable I2C devices (accessible on Y177; SELinux-blocked on Y181):
-  /dev/i2c-0  crw-rw-rw-  Tuner control
-  /dev/i2c-1  crw-rw-rw-  Tuner control
-  /dev/i2c-2  crw-rw-rw-  AME HAL
-  /dev/i2c-3  crw-rw-rw-  Audio control
-  => communicate with EEPROM chips and tuner/audio hardware; potentially modify VIN,
-     calibration data, ADB flags.
-World-writable GPIO: gpio458 Saturn Reset (external MCU); gpio460 Dirana Bootstate;
-  gpio464 Saturn Bootmode; gpio466 Dirana Reset => reset external MCUs, control boot
-  modes, DoS.
-Serial: /dev/ttyS1 is the VIP MCU communication channel; permissive shell may access it
-  to talk directly to the VIP microcontroller.
-Binder services more accessible in permissive: com.gm.server.obd.OBDService;
-  com.gm.server.diagnostics_service.DiagnosticsService; com.gm.server.update.UpdateService;
-  gm.onstar.OnStarRemoteReflashManager.
-
-  LIVE CONFIRMATION (ADB, 2026-06-21, Y181): /dev/i2c-0/1/2/3 are DAC 0666 (world-rw) but
-  on Y181 SELinux Enforcing blocks the shell domain (kernel avc: denied { read } ...
-  scontext=u:r:shell:s0 tcontext=u:object_r:i2c_device:s0 ... permissive=0). On Y177
-  permissive the same world-rw nodes are reachable -- this empirically confirms the flip.
-
-E.5 WHY Y177 RUNS PERMISSIVE (enforcement mechanism)  [[SUPERSEDED 2026-08-25 -- see E.8]]
-----------------------------------------------------
-!! CORRECTION 2026-08-25: The mechanism described in this subsection is WRONG. The three
-!! boot ramdisks (Y175/Y177/Y181) carry a BYTE-IDENTICAL init binary and identical user
-!! build props, so all three force SELinux enforcing identically. The ramdisk sepolicy
-!! MD5 delta is a routine per-build policy compile delta and does NOT set the global
-!! enforce flag (that flag is not stored in the binary policy at all). Read E.8 instead.
-!! The original (now-refuted) reasoning is retained below for provenance only.
-
-Both builds have identical cmdlines (enforcing=0 ...permissive early; enforcing=1
-...enforcing late). The difference is the RAMDISK SEPOLICY:
-  Ramdisk sepolicy MD5: Y177 e9ebb7d8... / Y181 6b2045bf...
-  precompiled_sepolicy: Y177 689,354 bytes (MD5 bd637075279d1717edf5dc321897162a);
-                        Y181 689,366 bytes (MD5 c87d13a23cf99f415a719868632698a0)
-  Shared policy hashes:
-    plat_sepolicy    648626fbf6b8bf9b98052ee0570922b279e50db27fd0ee5fcadc01977246c8a8
-    product_sepolicy 208ed8762a83eb9499c2aec1a56915f62bd6f185d4bae6566a4ea61dcc950f94
-Y181's boot image/ramdisk forces enforcing (init/first-stage sepolicy calls setenforce(1)
-before untrusted code runs; neverallow prevents a mode change). Y177's original boot image
-does NOT -- it boots permissive per the early cmdline. The enforcement difference is at the
-BOOT IMAGE level, not the vendor partition (vendor policies/configs are the same).
-
-E.6 PERMISSIVE EVIDENCE SOURCES + Y177 SOURCE FILES
----------------------------------------------------
-Permissive confirmed: gminfo3.7_tech_specs.md:247 (live Y177.6.1: "selinux: permissive",
-"verified_boot: green_locked"); GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt:177
-("getenforce (runtime): Permissive [Y177], Enforcing [Y181]").
-Y177 source files: /update_packages/Y177/86283154 (boot image: kernel+ramdisk);
-86283156.zip (vendor partition); Y177_vendor/etc/selinux/vendor_sepolicy.cil;
-plat_pub_versioned.cil; init.bxtp_gm.rc.
-
-E.7 Y177 RISK + RECOMMENDATIONS
--------------------------------
-Overall Y177 risk HIGH (permissive removes the MAC layer; kernel CVEs become exploitable;
-world-writable i2c/gpio/serial become accessible). Owners: do not connect unknown USB
-devices; request a firmware update; restrict USB-port access. GM/Harman: backport SELinux
-enforcement to Y177; patch kernel CVEs; kernel upgrade path; USB device whitelisting.
-Researchers: Y177 gives direct i2c/gpio/VIP-UART access and fewer binder restrictions.
-Downgrade Y181->Y177 is BLOCKED by GHS rollback (and AVB), so accessing Y177 requires a
-vehicle already running it.
-
-================================================================================
-APPENDIX E.8: THREE-WAY RAMDISK/INIT RE-EXAMINATION -- Y177 "PERMISSIVE" CONTRADICTION
-                                                        RESOLVED (dated 2026-08-25)
-================================================================================
-Trigger: newly-analyzed stock Y175 /system is user/release-keys (ro.debuggable=0) with a
-permissive-looking boot cmdline, yet its live unit reported getenforce=Enforcing. Y177 is
-ALSO user/release-keys (W231E-Y177.6.1) with the SAME cmdline, so by the "user build forces
-enforcing" rule Y177 must boot enforcing too -- contradicting the E.1-E.6 claim that stock
-Y177 runs permissive. This appendix resolves it from the actual boot-image bytes.
-
-Method: parsed the Android boot headers of the three SOC_BOOT images (Y175 85759602,
-Y177 86283154, Y181 86331652), split off + lz4-decompressed + cpio-extracted each first-stage
-ramdisk, and diffed init binary, props, cmdline, all *.rc, and the first-stage sepolicy.
-
-E.8.1 THREE-WAY EVIDENCE TABLE (all values are measured bytes, not assumed)
---------------------------------------------------------------------------
-| Item                         | Y175                | Y177                | Y181                |
-| SOC_BOOT part#               | 85759602            | 86283154            | 86331652            |
-| Kernel cmdline (early)       | enforcing=0 androidboot.selinux=permissive  (IDENTICAL x3) |
-| Kernel cmdline (extra, wins) | ...enforcing=1 androidboot.selinux=enforcing buildvariant=user (IDENTICAL x3) |
-| ro.build.type / tags         | user / release-keys | user / release-keys | user / release-keys |
-| ro.debuggable / ro.secure    | 0 / 1               | 0 / 1               | 0 / 1               |
-| init binary md5 (sys/bin/init)| 7786726cf5f0..fc83 | 7786726cf5f0..fc83  | 7786726cf5f0..fc83  |  <-- BYTE-IDENTICAL
-| init binary size             | 2230472             | 2230472             | 2230472             |
-| setenforce in ANY *.rc/file  | none                | none                | none                |
-| 1st-stage sepolicy md5       | b02914ef4a7f..3851d | e9ebb7d89bf8..19b2  | 6b2045bf6983..24a1  |
-| 1st-stage sepolicy size (B)  | 744036              | 744016              | 744028              |
-| sepolicy magic / polver      | 0xf97cff8c / v30    | 0xf97cff8c / v30    | 0xf97cff8c / v30    |
-Ramdisk file-list diff: Y177 vs Y181 = ZERO differences. Y175 differs only by 6 extra SXM
-radio libs (libpal_radio_*, libpal_swupdate_sxm_*) -- unrelated to SELinux. All three carry
-8 *.rc files, none containing setenforce/permissive/enforcing directives.
-
-E.8.2 WHAT ACTUALLY SETS THE ENFORCE MODE
------------------------------------------
-The global SELinux enforce flag is written by init (selinux.cpp: SelinuxInitialize ->
-security_setenforce), decided by IsEnforcing(). On a user build the ALLOW_PERMISSIVE_SELINUX
-compile guard is 0, so IsEnforcing() returns true UNCONDITIONALLY and init ignores the
-androidboot.selinux=permissive request. That guard is baked into the init BINARY -- which is
-byte-identical (md5 7786726c..) across Y175/Y177/Y181. The enforce flag is a runtime
-selinuxfs setting; it is NOT stored in the compiled binary policy, so the ~20-byte sepolicy
-MD5 delta between the three CANNOT change it. The sepolicy delta is an ordinary per-build
-policy recompile (rule region differs from offset ~0x286D0 onward; consistent with the
-1-line vendor_sepolicy allow delta already noted in E.1).
-
-E.8.3 VERDICT (confidence HIGH)
--------------------------------
-Resolution = combination of (a) and (c):
- (a) STOCK Y177 (W231E-Y177.6.1) boots SELinux ENFORCING, identically to Y175 and Y181.
-     Nothing in its boot image permits permissive: same init binary, same user/release
-     props, same cmdline (last token enforcing/enforcing/buildvariant=user), no setenforce.
-     A live unit reporting getenforce=Permissive on Y177 therefore was NOT stock. Per the unit
-     owner, both CSMs only ever ran the stock offline packages -- no userdebug/modified boot
-     image was ever flashed and no root shell was available to run `setenforce 0` -- so a
-     MODIFIED/engineering unit is RULED OUT. The permissive observation was a false
-     finding/misread (owner or a prior analysis); at most a misattributed transient during
-     EEPROM bit-flag testing. SELinux mode is neither EEPROM- nor VIP-driven, so EEPROM
-     experimentation cannot itself produce a permissive runtime -- only a misattribution.
- (c) The "user build forces enforcing" rule is CORRECT but the E.5 explanation of the
-     mechanism was imprecise/wrong: enforcing is forced by the init binary + user build
-     variant, NOT by any Y181-vs-Y177 ramdisk-sepolicy difference. The differing sepolicy
-     MD5s are a red herring for enforce mode.
-REFUTED CLAIMS: E.1 table footnote ("Y177's ramdisk does NOT force enforcing") and E.5
-("Y177's original boot image does NOT [force enforcing] -- it boots permissive per the early
-cmdline"). Both are false against the bytes above.
-
-E.8.4 FOLLOW-UPS FOR THE MAINTAINER (other docs NOT edited -- flagged only)
---------------------------------------------------------------------------
-The permissive-Y177 premise propagates into several places that still need correction:
- - This file's E.1 through E.7 (CVE-exploitability inversion, i2c/gpio/UART "flip", risk
-   rating) all rest on Y177=permissive. If (a) holds, the "Y177 EXPLOITABLE" columns
-   describe a false-finding/misread, not stock Y177 (a modified unit is ruled out -- stock-only
-   history). Left in place pending the maintainer's call.
- - gminfo3.7_tech_specs.md:247  ("selinux: permissive" for live Y177.6.1) -- reconcile:
-   was that unit stock? capture getenforce + `cat /proc/cmdline` + ro.build.fingerprint.
- - GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt:177 ("getenforce runtime: Permissive [Y177]").
- - Any Y177_KERNEL_CVE_ANALYSIS.txt source that E.x was consolidated from.
-Recommended disambiguation on live hardware: `getenforce`; `cat /sys/fs/selinux/enforce`;
-`cat /proc/cmdline`; `getprop ro.boot.selinux`; `getprop ro.debuggable`;
-`getprop ro.build.fingerprint`. A stock W231E-Y177.6.1 must return Enforcing / 1 / user / 0.
-
-================================================================================
-END OF CVE ANALYSIS
+- Live Y177.6.1 runtime getenforce capture — needs: getenforce + /proc/cmdline + ro.build.fingerprint from a live Y177 unit. (The former in-repo citations gminfo3.7_tech_specs.md / GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt do not resolve under the repo root; the GM_research copies annotate "permissive" as a cmdline token, not runtime mode, and the runtime-permissive premise is refuted by Appendix E.8.)
 ================================================================================

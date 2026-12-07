@@ -4,7 +4,7 @@
 DABridge logic, and the full ADB-exposure condition chain for the gminfo37 CSM. **What does NOT
 live here:** the GHS monolith's byte-level address-space map (container/ELF structure, offset→
 section table, opaque-byte accounting) — that is `GHS_FILE_MAP_85098662.md` (GFM); this doc cites
-GFM by section/offset and does not restate its table. EEPROM SBI-bypass mechanism — pointer only
+GFM by section/offset and does not restate its table. EEPROM MEC-bypass mechanism — pointer only
 (§7.6), owned by `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`.
 
 **Rule for this document:** every claim carries a direct, confirmed reference. Tags:
@@ -12,11 +12,11 @@ GFM by section/offset and does not restate its table. EEPROM SBI-bypass mechanis
 - **[DIS vaddr]** — instruction traced by disassembly in the decompressed kernel.
 - **[LIVE file:line]** — a value read from a live radio and captured in the repo enumeration dumps.
 - **[HW doc]** — physical/connector fact from the hardware references (not firmware; marked as such).
-- **[CONFIRMED ×N]** — independently reproduced by N FABLE verification agents this session.
+- **[CONFIRMED ×N]** — independently reproduced by N verification passes.
 - **[UNVERIFIED]** — not established; stated as open, never as fact.
 
 **Related:** `GHS_FILE_MAP_85098662.md` (GHS byte-level map, owner for §3/§8 restatements),
-`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` (SBI bypass, owner for §7.6), hardware `connectors.md` /
+`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` (MEC bypass, owner for §7.6), hardware `connectors.md` /
 `teardown.md` (X8 pinout, physical facts cited [HW doc] throughout).
 
 ---
@@ -43,10 +43,9 @@ buildvariant=user` [FW 86331652 bootimg cmdline].
 These are connector/pinout facts, not firmware. Cited to the hardware references, marked [HW doc].
 
 - The radio's rear USB is **X8**, a 12-way HSAL-2 (BK) header, OEM `13545174`; board silkscreen
-  `USB2.0` [HW doc connectors.md §USB / teardown.md].
+  `USB2.0` [HW doc hardware/interfaces/usb.md §1 X8 Connector and Cable / teardown.md].
 - Only the bottom row (6 of 12 cavities) is wired in any known cable; of that, USB uses **4 pins —
-  VBUS/D+/D−/GND**. **No CC and no OTG-ID conductor reaches the radio** [HW doc connectors.md §"6-contact
-  silkscreen"]. Consequence used throughout: *the radio cannot electrically sense cable orientation,
+  VBUS/D+/D−/GND**. **No CC and no OTG-ID conductor reaches the radio** [HW doc hardware/interfaces/usb.md §1 / §1.2]. Consequence used throughout: *the radio cannot electrically sense cable orientation,
   role, or a CC resistor.* The only cues reaching the radio over X8 are VBUS (5 V) and the D± pair.
 - Bench cable = GM Molex `87813526` (HSAutoLink → Male Mini-A) [HW doc connectors.md].
 
@@ -98,11 +97,9 @@ same (it drives a real-backed xHCI/xDCI), but GHS sits in the register path.
 512 B RSA-4096-sized signature [FW 85098662 @0xE3CCB0 / 0xE3CE20; region D]. Every other
 high-entropy region (chime audio, camera-overlay BMPs, co-processor firmware blobs — full list and
 addresses in GFM) is identified data, not opaque code; none of it touches the USB controllers.
-*History: the original pass treated "no region hides USB logic... no decodable stream" as closing the
-question; absence of a decoded stream does not prove absence of unrecognized code. It also carried an
-"~13 KB opaque" figure that double-counted TEE blocks later identified (2026-11-17) as standard AES
-T-tables/SHA constants. Both are corrected here; the only genuinely unaccounted bytes are this 768 B
-key+signature tail.*
+*Note: absence of a decoded stream does not prove absence of unrecognized code. The TEE blocks
+once counted toward an "~13 KB opaque" figure are standard AES T-tables/SHA constants (2026-11-17),
+not opaque; the only genuinely unaccounted bytes are this 768 B key+signature tail.*
 
 **Meaning:** GHS does not decide host vs device and does not bridge ports. It exposes the XDCI to
 Android through the `OTGD` ACPI OpRegion (§4), and the role decision happens in the Android guest.
@@ -167,7 +164,7 @@ the bench shows it does nothing. When the toggle flips the XDCI to **device**, `
 radio's port power → the radio stops sourcing, sinks the Mac's VBUS, asserts D+, and the Mac
 enumerates it. So the dual-source window is momentary and harmless.
 
-### 4.1 Bench ADB persistence inspection (addendum, 2026-11-17)
+### 4.1 Bench ADB persistence inspection (2026-11-17)
 After manual Developer Options toggling, one authorized ADB connection reported
 `adb_enabled=1`, `development_settings_enabled=1`, `sys.usb.config=adb`,
 `sys.usb.state=adb`, `persist.sys.usb.config=adb`, `init.svc.adbd=running`,
@@ -211,7 +208,7 @@ machinery that actually exposes ADB on the wire. All [FW 86331650 init.bxtp_gm.r
 
   So **VID is `0x8087` (Intel) for the data/debug configs and `0x18d1` (Google) for the AOA/
   audio_source configs** — not a single constant. ADB config = **`8087:09ef`**, matching the live
-  bench capture [HW doc connectors.md §fastbootd; FW 86331650:841-842; CONFIRMED ×2].
+  bench capture [HW doc platform/elk_recovery.md §4 / hardware/teardown.md:569; FW 86331650:841-842; CONFIRMED ×2].
 
 ---
 
@@ -375,7 +372,7 @@ Combining §1–§6, ADB appears on a USB connection **only** when all of these 
 4. **`adb_enabled=1`.** Set by the Developer-options USB-debugging toggle; GM clears it to 0 every boot
    [repo-sourced connectors.md].
 5. **RSA auth** (`ro.adb.secure=1`) — the key-accept step [repo-sourced].
-6. **(for a shell, not just enumeration) EEPROM SBI bypass.** Without it `adbd` enumerates but returns
+6. **(for a shell, not just enumeration) EEPROM MEC bypass.** Without it `adbd` enumerates but returns
    "Secure Client required" [HW doc / owner-bench connectors.md]. The mechanism (which byte, how the
    bypass is written) is owned by `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` — pointer only, not restated
    here.

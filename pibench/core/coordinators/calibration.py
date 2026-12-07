@@ -39,10 +39,11 @@ Ops:
   cal.preview  NON-destructive, NO bus: load package_dir and report genuine (all members
                hash-match stock) vs modified/custom (list which differ), the slots, and that a
                modified write will use the 0x613/0x614 XCP RAM write. The safety preview before a write.
-  cal.write    DESTRUCTIVE persistent calibration write + F182 verify (mode="package"). Daemon-
-               gated (confirm + energized + radio-responding + a loadable package). Lease-wrapped
-               for the WHOLE write; no deenergize here (the daemon runs the VIP-reset recovery
-               after an ok modified-path write).
+  cal.write    DESTRUCTIVE persistent calibration write (mode="package"); no F182 verify runs here
+               (call cal.verify separately -- and note its readback is header-only, not a check of
+               the override values). Daemon-gated (confirm + energized + radio-responding + a
+               loadable package). Lease-wrapped for the WHOLE write; no deenergize here (the daemon
+               runs the VIP-reset recovery after an ok modified-path write).
   cal.verify   non-destructive F182 readback (mode="verify"). Lease-wrapped.
 
   factory.reset       DESTRUCTIVE + IRREVERSIBLE full AAOS user-data wipe. Runs the bench-proven
@@ -210,9 +211,10 @@ class CalCoordinator(Coordinator):
         self.manager = manager
 
     def describe(self) -> str:
-        return ("cal.test (613/614 VIP dev-link health check) and cal.verify (F182 readback) are "
-                "non-destructive; cal.write is a DESTRUCTIVE persistent calibration flash + F182 "
-                "verify. All take the core's exclusive lease (keepalive pauses) and run "
+        return ("cal.test (613/614 VIP dev-link health check) and cal.verify (F182 readback, "
+                "header-only -- part/alpha/version, NOT the override values) are non-destructive; "
+                "cal.write is a DESTRUCTIVE persistent calibration flash and runs no verify of its "
+                "own. All take the core's exclusive lease (keepalive pauses) and run "
                 "calibration_write_can0.py --no-lock off-loop; cal.write issues no ECUReset of its "
                 "own, but a full write ends with the VIP's own apply-reset (see vip_ipc_ghs 2.5) so "
                 "the SoC reboots and needs re-energize + Run power mode to return. cal.preview "
@@ -342,12 +344,14 @@ class CalCoordinator(Coordinator):
             if ref is None:  # header slot outside the 14 stock cal slots (02-0F): custom, no ref
                 members.append({"slot": slot, "file": entry["name"], "part": None,
                                 "present": True, "genuine": False,
+                                "sha256": hashlib.sha256(entry["data"]).hexdigest(),
                                 "note": "header slot is not one of the 14 stock cal slots (02-0F)"})
                 continue
             part, stock_sha = ref
-            genuine = hashlib.sha256(entry["data"]).hexdigest() == stock_sha
+            sha = hashlib.sha256(entry["data"]).hexdigest()
+            genuine = sha == stock_sha
             members.append({"slot": slot, "file": entry["name"], "part": part,
-                            "present": True, "genuine": genuine})
+                            "present": True, "genuine": genuine, "sha256": sha})
 
         present = [m for m in members if m["present"]]
         present_slots = [m["slot"] for m in present]
@@ -364,6 +368,20 @@ class CalCoordinator(Coordinator):
                 "write_path": None if not present else (GENUINE_PATH if package_genuine
                                                         else MODIFIED_PATH),
                 "error": err}
+
+    @staticmethod
+    def _package_digest(members: list[dict], write_path: str | None) -> str | None:
+        """A digest of exactly what a write would send: each present member's own content hash
+        (not its filename -- containers route by header slot, so the name proves nothing) plus the
+        resolved write_path (genuine vs the 0x613/0x614 XCP path). Used to bind a `token` passed to
+        cal.write to the package `cal.preview` actually looked at: a file swapped in between preview
+        and write changes this digest, so a stale token is caught instead of silently accepted."""
+        present = sorted((m["slot"], m.get("sha256") or "") for m in members if m.get("present"))
+        if not present:
+            return None
+        import hashlib as _hashlib
+        payload = "|".join(f"{slot}:{sha}" for slot, sha in present) + f"|{write_path or ''}"
+        return _hashlib.sha256(payload.encode()).hexdigest()
 
     # ----- subprocess seam (lease-wrapped) ----------------------------------------------
     @staticmethod
@@ -390,25 +408,81 @@ class CalCoordinator(Coordinator):
         return argv
 
     async def _exec_tool(self, argv: list[str], cwd: str, env: dict, timeout: float,
-                         out_path: str) -> dict:
-        """Run calibration_write_can0.py off-loop. It streams progress to stdout and writes its
-        JSON RESULT to --json-out (so unlike can0_elk.py the result is read from the file, not
-        parsed off stdout). Never raises; returns rc/stdout/stderr/result. (Patched in tests.)"""
-        import contextlib
+                         out_path: str, on_line=None) -> dict:
+        """Run calibration_write_can0.py off-loop, draining stdout and stderr CONCURRENTLY with the
+        child running (not via a single buffered `communicate()`): a long write prints progress
+        lines throughout, and a prior version only surfaced them after the child exited. The
+        machine-readable RESULT is still read from --json-out, never parsed off stdout.
+
+        on_line (if given) is called with each decoded stdout line AS IT ARRIVES; any exception it
+        raises is swallowed and logged -- a progress-parsing bug must never be able to stall the
+        drain and, through that, the destructive subprocess it is only watching. A line longer than
+        the asyncio stream limit (readline() raising ValueError/LimitOverrunError) falls back to a
+        raw chunk read instead of wedging the reader. The child's env forces PYTHONUNBUFFERED so
+        lines without their own flush=True (notably the final json.dumps) still arrive promptly.
+
+        The child is killed in a `finally`, not only on an explicit timeout: if THIS coroutine
+        itself is cancelled (e.g. daemon shutdown) while awaiting proc.wait(), the child must not be
+        left running under a session it opened. Reader tasks are given a bounded grace period to
+        drain whatever is already buffered, then cancelled -- never awaited forever.
+
+        Never raises; returns rc/stdout/stderr/result. (Patched in tests.)"""
+        out_lines: list[bytes] = []
+        err_buf = bytearray()
+
+        async def pump_out(stdout) -> None:
+            while True:
+                try:
+                    line = await stdout.readline()
+                except (ValueError, asyncio.LimitOverrunError):
+                    line = await stdout.read(65536)
+                if not line:
+                    return
+                out_lines.append(line)
+                if on_line is not None:
+                    try:
+                        on_line(line.decode(errors="replace").rstrip("\n"))
+                    except Exception:
+                        pass  # never let a progress-parsing bug stall the drain
+
+        async def pump_err(stderr) -> None:
+            while True:
+                chunk = await stderr.read(65536)
+                if not chunk:
+                    return
+                err_buf.extend(chunk)
 
         try:
             proc = await asyncio.create_subprocess_exec(
-                *argv, cwd=cwd, env=env,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                *argv, cwd=cwd, env={**env, "PYTHONUNBUFFERED": "1"},
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=1 << 20)
         except (FileNotFoundError, OSError) as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}", "argv": argv}
+
+        readers = [asyncio.ensure_future(pump_out(proc.stdout)),
+                  asyncio.ensure_future(pump_err(proc.stderr))]
+        timed_out = False
         try:
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            await asyncio.wait_for(proc.wait(), timeout=timeout)
         except asyncio.TimeoutError:
-            with contextlib.suppress(ProcessLookupError):
-                proc.kill()
-            await proc.wait()
-            return {"ok": False, "error": f"timeout after {timeout}s", "argv": argv}
+            timed_out = True
+        finally:
+            if proc.returncode is None:   # timed out, or this coroutine was itself cancelled
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+                with contextlib.suppress(Exception):
+                    await proc.wait()
+            _done, pending = await asyncio.wait(readers, timeout=2.0)
+            for t in pending:
+                t.cancel()
+            with contextlib.suppress(Exception):
+                await asyncio.gather(*readers, return_exceptions=True)
+
+        out_text = b"".join(out_lines).decode(errors="replace")
+        err_text = bytes(err_buf).decode(errors="replace")
+        if timed_out:
+            return {"ok": False, "error": f"timeout after {timeout}s", "argv": argv,
+                    "stdout": out_text, "stderr": err_text}
         result = None
         try:
             text = Path(out_path).read_text()
@@ -416,16 +490,20 @@ class CalCoordinator(Coordinator):
         except (OSError, ValueError):
             result = None
         return {"ok": proc.returncode == 0, "rc": proc.returncode, "argv": argv,
-                "result": result,
-                "stdout": out.decode(errors="replace"), "stderr": err.decode(errors="replace")}
+                "result": result, "stdout": out_text, "stderr": err_text}
 
     async def _run_tool(self, mode: str, *, iface: str, package_dir: str, timeout: float,
-                        modified: bool = False, slots: list[str] | None = None) -> dict:
+                        modified: bool = False, slots: list[str] | None = None,
+                        on_line=None) -> dict:
         """YIELD the exclusive lease to the calibration_write_can0.py subprocess (keepalive pauses),
         run it, read its JSON result file, then release the lease (the async CM guarantees release
         even on error/timeout). This op issues no ECUReset and no quiesce hook, so the keepalive
         simply resumes when the lease releases; a full write still ends with the VIP's own
         apply-reset (vip_ipc_ghs 2.5), so the SoC itself reboots afterward.
+
+        on_line (if given) is forwarded to _exec_tool verbatim, called per stdout line as the
+        subprocess runs -- omitted entirely (not passed as None) when absent, so callers/tests that
+        monkeypatch _exec_tool with the old 5-positional-arg signature are unaffected.
 
         Returns {ok, result|error, argv, stderr, rc, leased}. `leased` is False only if we could not
         take the bus (no manager) -- then no subprocess ran and nothing was sent."""
@@ -437,9 +515,10 @@ class CalCoordinator(Coordinator):
         argv = self._argv(mode, package_dir, out_name, iface=iface, modified=modified, slots=slots)
         cwd = self._bench_can_dir()
         env = dict(os.environ, PIBENCH_CORE_OWNS_CAN="1")   # belt-and-suspenders with --no-lock
+        exec_kw = {"on_line": on_line} if on_line is not None else {}
         try:
             async with self.manager.lease(f"cal-{mode}"):
-                r = await self._exec_tool(argv, cwd, env, timeout, out_name)
+                r = await self._exec_tool(argv, cwd, env, timeout, out_name, **exec_kw)
         finally:
             import contextlib
             with contextlib.suppress(OSError):
@@ -464,6 +543,7 @@ class CalCoordinator(Coordinator):
                "exists": c["exists"], "slots": c["slots"], "genuine": c["genuine"],
                "modified_slots": c["modified_slots"], "members": c["members"],
                "skipped": c.get("skipped", []), "write_path": c["write_path"],
+               "digest": self._package_digest(c["members"], c["write_path"]),
                "error": c["error"], "leased": False}
         if c["ok"] and not c["genuine"]:
             out["note"] = ("MODIFIED/custom package: a write sets the header-verifier words over "
@@ -485,28 +565,131 @@ class CalCoordinator(Coordinator):
                 "error": r.get("error"), "stderr": _tail(r.get("stderr")), "argv": r.get("argv")}
 
     async def write(self, package_dir: str | None = None, slots: list[str] | None = None,
-                    container: str | None = None) -> dict:
-        """DESTRUCTIVE persistent calibration write + F182 verify (the daemon has already enforced
-        confirm + energized + radio-responding + a loadable package). genuine vs modified is decided
-        HERE from the package bytes (not an arg): --modified is passed to the subprocess only when a
-        selected member does not hash-match stock. Accepts either a package_dir or a single
-        `container` file -- an individual slot write does NOT need a full package. Lease-wrapped for
-        the whole write (the staged single-file temp dir lives for the whole lease); this op does no
-        keepalive stop and no deenergize -- releasing the lease resumes the keepalive. A full write
-        then ends with the VIP's own apply-reset (vip_ipc_ghs 2.5): the SoC reboots and re-reads the
-        new calibration, then needs a Run power mode actually on the wire to return to the home
-        screen -- the daemon's VIP-reset recovery (core/recovery.py) does that after an ok
-        modified-path write."""
+                    container: str | None = None, on_progress=None) -> dict:
+        """DESTRUCTIVE persistent calibration write (mode="package"; the daemon has already enforced
+        confirm + energized + radio-responding + a loadable package). NO F182 verify runs here --
+        the package write path (calibration_write_can5.write_package) never issues one; call
+        cal.verify separately, and even then its identity readback is header-only (part/alpha/
+        version), not a check of the override VALUES actually written. genuine vs modified is
+        decided HERE from the package bytes (not an arg): --modified is passed to the subprocess
+        only when a selected member does not hash-match stock. Accepts either a package_dir or a
+        single `container` file -- an individual slot write does NOT need a full package.
+        Lease-wrapped for the whole write (the staged single-file temp dir lives for the whole
+        lease); this op does no keepalive stop and no deenergize -- releasing the lease resumes the
+        keepalive. A full write then ends with the VIP's own apply-reset (vip_ipc_ghs 2.5): the SoC
+        reboots and re-reads the new calibration, then needs a Run power mode actually on the wire
+        to return to the home screen -- the daemon's VIP-reset recovery (core/recovery.py) does that
+        after an ok modified-path write.
+
+        on_progress (if given) is called with a live {total, done, current, slots} snapshot as the
+        subprocess's own @@calprog progress lines (written by write_package) arrive -- `slots` maps
+        each header slot to pending/writing/ok/failed. This is a live GUESS from the stream only;
+        once the subprocess exits, the --json-out result (`write.results`) is the real authority and
+        overrides it before returning, covering the cases the stream alone cannot (a slot missing
+        from the package, or a session-open failure, neither of which prints any slot line)."""
+        progress: dict = {"total": 0, "done": 0, "current": None, "slots": {},
+                          "slot_errors": {}, "attempts": {}}
+
+        def _report() -> None:
+            # total/done are DERIVED from the per-slot map every time (a final failure counts as
+            # finished, and a missing-from-package slot that never reaches session_open still
+            # counts toward total) rather than incremented, so they can never drift from it.
+            st = progress["slots"]
+            progress["total"] = max(progress["total"], len(st))
+            progress["done"] = sum(1 for v in st.values() if v in ("ok", "failed"))
+            if on_progress is not None:
+                try:
+                    on_progress({**progress, "slots": dict(st),
+                                 "slot_errors": dict(progress["slot_errors"]),
+                                 "attempts": dict(progress["attempts"])})
+                except Exception:
+                    pass
+
+        def _fail_text(error, pec) -> str:
+            text = str(error or "transfer failed")
+            return f"{text} (PEC {pec})" if pec else text
+
+        def _on_line(line: str) -> None:
+            if not line.startswith("@@calprog "):
+                return
+            try:
+                ev = json.loads(line[len("@@calprog "):])
+            except ValueError:
+                return
+            if not isinstance(ev, dict):
+                return
+            kind = ev.get("ev")
+            s = ev.get("slot")
+            if kind == "session_open":
+                progress["total"] = int(ev.get("total") or 0)
+                for x in ev.get("slots") or []:
+                    progress["slots"].setdefault(x, "pending")
+            elif kind == "slot_start" and s:
+                progress["slots"][s] = "writing"
+                progress["attempts"][s] = ev.get("attempt")
+                progress["current"] = {"slot": s, "file": ev.get("file"),
+                                       "attempt": ev.get("attempt"), "retries": ev.get("retries")}
+            elif kind == "slot_ok" and s:
+                progress["slots"][s] = "ok"
+                progress["attempts"][s] = ev.get("attempts")
+                progress["slot_errors"].pop(s, None)
+                progress["current"] = None
+            elif kind == "slot_fail" and s:
+                final = ev.get("final", True)
+                progress["slots"][s] = "failed" if final else "writing"
+                progress["slot_errors"][s] = _fail_text(ev.get("error"), ev.get("pec_at_failure"))
+                if final:
+                    progress["current"] = None
+            elif kind == "session_fail":
+                for x in ev.get("slots") or []:
+                    if progress["slots"].get(x) not in ("ok", "failed"):
+                        progress["slots"][x] = "failed"
+                        progress["slot_errors"][x] = str(ev.get("error") or "session failed")
+                progress["current"] = None
+            elif kind == "session_close":
+                progress["current"] = None
+            else:
+                return
+            _report()
+
         with self._as_package_dir(package_dir, container) as pdir:
             c = self._classify(pdir, only=slots)
             modified = c["ok"] and not c["genuine"]
             r = await self._run_tool("package", iface="can0", package_dir=pdir,
-                                     timeout=WRITE_TIMEOUT_S, modified=modified, slots=slots)
+                                     timeout=WRITE_TIMEOUT_S, modified=modified, slots=slots,
+                                     on_line=_on_line if on_progress is not None else None)
         res = r.get("result") or {}
+        # --json-out is the FINAL authority per slot: the stream alone cannot see a slot that
+        # never printed (e.g. a replay failure wraps the package result under write_result), and
+        # a slot the result does not mention at all after a failed run is not left "writing".
+        final = res.get("results")
+        if final is None and isinstance(res.get("write_result"), dict):
+            final = res["write_result"].get("results")
+        for item in (final or []):
+            s = item.get("slot")
+            if not s:
+                continue
+            progress["slots"][s] = "ok" if item.get("ok") else "failed"
+            if item.get("ok"):
+                progress["slot_errors"].pop(s, None)
+            else:
+                progress["slot_errors"][s] = _fail_text(item.get("error"),
+                                                        item.get("pec_at_failure"))
+            if item.get("attempts") is not None:
+                progress["attempts"][s] = item.get("attempts")
+        if not r["ok"]:
+            why = r.get("error") or res.get("error") or "write did not complete"
+            for s, v in progress["slots"].items():
+                if v in ("pending", "writing"):
+                    progress["slots"][s] = "failed"
+                    progress["slot_errors"].setdefault(s, f"not confirmed: {why}")
+        progress["current"] = None
+        _report()
         out = {"ok": r["ok"], "destructive": True, "write_path": c["write_path"],
                "container": container or None,
                "genuine": c["genuine"], "slots": c["slots"], "modified_slots": c["modified_slots"],
-               "write": res, "leased": r.get("leased"),
+               "digest": self._package_digest(c["members"], c["write_path"]),
+               "write": res, "progress": progress, "leased": r.get("leased"),
                "error": r.get("error") or (None if r["ok"] else res.get("error")),
                "stderr": _tail(r.get("stderr")), "argv": r.get("argv")}
         if modified:

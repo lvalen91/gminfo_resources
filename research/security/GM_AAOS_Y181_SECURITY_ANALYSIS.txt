@@ -1,541 +1,176 @@
 ================================================================================
-GM AAOS Y181 SECURITY ANALYSIS (CONSOLIDATED)
+GM AAOS Y181 SECURITY POSTURE
 ================================================================================
-Target: GM Infotainment Unit (gminfo37 / CSM Module)
-Build: W231E-Y181.3.2-SIHM22B-499.3 (Android 12)
-Analysis Date: 2026-01-04
-Platform: Intel Atom x7-A3960 Broxton + Renesas RH850 VIP (Harman)
-================================================================================
+Target: gminfo37 / CSM (Cockpit System Module)
+Build: W231E-Y181.3.2-SIHM22B-499.3, Android 12 (API 32)
+Platform: Intel Atom x7-A3960 (Broxton) + Renesas RH850/F1K VIP (Harman)
 
-> Companion: GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt is the broad reference (full EEPROM
-> map, DPS/VCAP/SPAT, seed/ECUID bytes, the CalDef database, 24-ECU CAN map, update-package
-> structure, research directions). This document is the verified/corrected Y181 posture and
-> supersedes several of the compendium's values (downgrade-blocked, CRC-not-enforced-at-boot,
-> AVB rollback mechanism, SELinux severity re-ratings) -- see the compendium's header note.
-> The two are complementary and kept separate.
---------------------------------------------------------------------------------
-
-TABLE OF CONTENTS
------------------
-1. Executive Summary
-2. Hardware Architecture
-3. Boot Chain & GHS Hypervisor
-4. Security Architecture
-5. Attack Surface
-6. VIP MCU Security Controls
-7. Third-Party App Restrictions
-8. Verified Vulnerabilities
-9. Downgrade Protection
-10. Recommendations
-11. Evidence Sources
+Owner docs (not duplicated here):
+ EEPROM layout / ADB-bypass flags: platform/eeprom_i2c_security.md;
+   research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md
+ Boot chain / GHS rollback / downgrade: research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md;
+   GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt
+ Trust anchor / signing keys: research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md
+ VIP MCU / hardware identity: hardware/teardown.md; research/eeprom-calibration/VIP_CONTROL_ANALYSIS.txt
+ SELinux enforce-mode result: research/security/KERNEL_CVE_ANALYSIS.txt Appendix E.8
 
 ================================================================================
-1. EXECUTIVE SUMMARY
+1. HARDWARE (verified; VIP identity owned by hardware/teardown.md)
 ================================================================================
-
-This analysis consolidates findings from multiple research efforts on the GM
-Android Automotive OS Y181 infotainment system (CSM - Cockpit System Module).
-
-VERIFIED SECURITY POSTURE:
-- SELinux: ENFORCING at runtime (boot params permissive, overridden by init)
-- Verified Boot: Enabled, green state, locked vbmeta
-- File Encryption: AES-256-XTS file-based encryption
-- ADB: Secure mode (ro.adb.secure=1), requires authorization
-- GHS Hypervisor: Enforces rollback protection (blocks Y177 downgrade)
-
-KEY SECURITY FINDINGS:
-
-BLOCKED ATTACK VECTORS:
-- Firmware downgrade Y181→Y177: BLOCKED by GHS hypervisor rollback protection
-- Direct I2C/GPIO access: BLOCKED by SELinux (world-writable DAC overridden)
-- Third-party Vehicle HAL access: BLOCKED (untrusted_app excluded)
-- GSI installation: DISABLED by removal of com.android.dynsystem app + locked verified boot (NOT the dontaudit rule — see §7.3)
-
-CONFIRMED VULNERABILITIES (Ranked by exploitability):
-
-HIGH RISK:
-1. Network services on 0.0.0.0 (ports 6363, 7000, 49156)
-2. IPC Server runs as root with VIP MCU serial access
-3. World-writable directories (/data/gmauth, /data/gmbugreport)
-
-MEDIUM RISK:
-4. IOMMU disabled (requires physical access)
-   [OPEN CONFLICT 2026-11-21: see note under the §8 table; platform-level VT-d state unresolved.]
-5. ADB TCP 5555 configured but NOT listening
-6. VIP boot failure bypass (3 consecutive failures disables checks)
-
-LOW RISK:
-7. I2C/GPIO 666 permissions (SELinux protected)
-8. EEPROM CRC not enforced at boot (tested with corrupted VIN)
+| Processor | Chip                 | Function                         |
+| Main SoC  | Intel Atom x7-A3960  | Android AAOS, display, audio     |
+| VIP MCU   | Renesas RH850/F1K (R7F7015873AFP; marking 15873; TM52176 is a trace/mask mark on the same package, not a second chip) | Power mgmt, CAN, amp, security gate |
+Processors communicate over the VIP serial link (HDLC on /dev/ttyS1, platform/vip_ipc_ghs.md
+§3.1; SPI-IPC vs HDLC transport not fully reconciled, vip_ipc_ghs.md §2.5). Modules: A11
+radio/CSM (Atom+VIP, ECU $80; hardware/connectors.md, hardware/module/identity_bom.md:15),
+A22 Radio Control (display + touch digitizer; hardware/teardown.md:9).
+Support chips: ST M24C64 I2C EEPROM (8 KB; hardware/specs.md:45, hardware/module/identity_bom.md:90);
+IS25LP016 SPI flash (2 MB; hardware/specs.md:33); NXP TJA1145T CAN transceiver
+(hardware/schematics/board_map/board_map.json:590).
 
 ================================================================================
-2. HARDWARE ARCHITECTURE
+2. SELINUX (verified)
 ================================================================================
+Runtime Enforcing (getenforce=Enforcing, /sys/fs/selinux/enforce=1, policy v30). Boot
+cmdline carries enforcing=0 androidboot.selinux=permissive early and
+enforcing=1 ...buildvariant=user trailing; init ignores the permissive token on a user build.
+3596 boot-log avc records, all permissive=0 (gminfo37_update_cache_FORENSIC_LLM.txt:31,743,843).
+/proc/cmdline is unreadable to shell; the ro.boot.selinux=permissive prop is the live cmdline
+evidence. Enforce-mode result (byte-identical init across Y175/Y177/Y181): KERNEL_CVE_ANALYSIS.txt
+Appendix E.8.
 
-2.1 DUAL-PROCESSOR DESIGN
--------------------------
-The CSM module contains two processors communicating via SPI-IPC/HDLC:
+GM SELinux process domains (vendor_sepolicy.cil): gm_vnd_IPCServer (VIP comms, root; :570,
+root per vip_ipc_ghs.md:260), gm_diagnosticsd (:608), gm_update_engine (:664), gm_vehicle_hal
+(:670), gm_protokey (:686).
 
-| Processor | Chip              | Function                          |
-|-----------|-------------------|-----------------------------------|
-| Main SoC  | Intel Atom x7-A3960 | Android AAOS, Display, Audio    |
-| VIP MCU   | Renesas RH850/F1K | Power mgmt, CAN, Amp, Security  |
-
-2.2 TWO-MODULE ARCHITECTURE
----------------------------
-| Module | Name                    | Function                       |
-|--------|-------------------------|--------------------------------|
-| A11    | CSM (Cockpit System)    | Main compute (Atom + VIP)      |
-| A22    | Radio Control           | Display + touch digitizer      |
-
-2.3 KEY HARDWARE COMPONENTS
----------------------------
-| Chip              | Function                    | Security Relevance    |
-|-------------------|-----------------------------|-----------------------|
-| Intel Atom x7-A3960| Main SoC                   | Runs Android          |
-| Renesas RH850/F1K (R7F7015873AFP; TM52176 trace mark, not a separate chip) | VIP MCU | Security gatekeeper |
-| ST M24C64         | I2C EEPROM (8KB)            | ADB bypass flags      |
-| IS25LP016         | SPI Flash (2MB)             | Logs, non-critical    |
-| NXP TJA1145T      | CAN transceiver             | Vehicle network       |
-
-[Corrected 2026-11-12: this table previously listed "Renesas TM52176" as a distinct VIP MCU chip,
-contradicting §2.1's own "Renesas RH850/F1K" two rows above. `hardware/teardown.md` (corrected
-2026-11-12, lines 636-646) is the owning doc: the VIP is Renesas RH850/F1K, part R7F7015873AFP,
-abbreviated device marking 15873; TM52176 is a trace/mask marking on that same package, not a
-second chip.]
-
-2.4 MEMORY MAP
---------------
-EEPROM (M24C64) Security-Relevant Regions:
-| Address     | Purpose                    | CRC Protected? |
-|-------------|----------------------------|----------------|
-| 0x0440-045F | ADB BYPASS FLAGS (PRIMARY) | NO             |
-| 0x0A80-0AFF | ADB BYPASS FLAGS (BACKUP)  | NO             |
-| 0x05C0-05D1 | VIN                        | YES (not enforced at boot) |
-| 0x16E0      | Primary CRC                | N/A            |
-
-[Corrected 2026-11-21: the two ranges above are marker/data/marker frames (e.g. 0x0440/0x0441/0x0442
-for the primary record); the byte that actually carries the ADB-bypass state is the DATA byte, not
-the first (marker) byte of each frame -- 0x0441 for the primary frame, 0x0A81 for the backup frame.
-The marker bytes at 0x0440/0x0A80 vary by firmware/unit and are not the security-relevant address.
-See platform/eeprom_i2c_security.md and research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md §2.]
-
-================================================================================
-3. BOOT CHAIN & GHS HYPERVISOR
-================================================================================
-
-3.1 BOOT SEQUENCE
------------------
-Stage 1: VIP MCU (RH850) initializes, reads EEPROM security flags
-Stage 2: Intel ABL (Automotive Boot Loader) starts
-Stage 3: GHS INTEGRITY hypervisor loads, performs AVB verification
-Stage 4: Android VM starts under GHS control
-
-3.2 GHS INTEGRITY HYPERVISOR
-----------------------------
-GHS INTEGRITY is a Type-1 hypervisor that:
-- Runs BEFORE Android loads
-- Performs Android Verified Boot (AVB) verification
-- Enforces ROLLBACK PROTECTION independently of Android
-- Controls slot switching for A/B updates
-- Manages Android lifecycle (boot failure counting)
-
-Key GHS error messages (from binary 85098662):
-- "VMM: ERROR: rollback index is too old: %lu in image, but stored is %lu"
-- "VMM: Error: vbmeta signing key does not match known valid key"
-- "GHS: [LIFECYCLE] Android failed to boot (count=%lu)"
-
-3.3 ROLLBACK PROTECTION MECHANISM
----------------------------------
-GHS stores rollback index in misc partition (vda9), NOT in vbmeta.
-Both Y177 and Y181 have vbmeta.rollback_index = 0.
-GHS maintains its OWN counter and rejects older versions.
-
-TESTED: Y181→Y177 downgrade via USB update
-RESULT: FAILED - Partitions written but GHS rejected at boot verification
-
-3.4 UPDATE PROCESS SEPARATION
------------------------------
-PHASE 1 (gm_update_engine): Writes any package to inactive slot
-  - "version check disabled" only affects this phase
-  - No version validation during write
-
-PHASE 2 (GHS at boot): Verifies and decides if new slot boots
-  - Independent rollback check
-  - Falls back to original slot on failure
-
-================================================================================
-4. SECURITY ARCHITECTURE
-================================================================================
-
-4.1 SELINUX STATUS
-------------------
-BOOT PARAMETERS: enforcing=0 androidboot.selinux=permissive
-RUNTIME STATUS: ENFORCING
-[LIVE-VERIFIED 2026-11-12, read-only adb on Y181.3.2: getprop ro.boot.selinux = permissive, getenforce = Enforcing,
- /sys/fs/selinux/enforce = 1; 3596 avc lines in the 2026-11-12 boot-log dumps, every one permissive=0.
- [Corrected 2026-11-12: prior text said 8270; the owning forensic reference
- (gminfo37_update_cache_FORENSIC_LLM.txt:31,743,843) counts ALL 3596 runtime avc records
- permissive=0 (194 kernel + 1055 main + 2347 events); 8270 does not appear in that source.]
- /proc/cmdline itself is unreadable to the shell (Permission denied), so the "enforcing=0" token above is from
- earlier boot-image analysis, not re-read today; the ro.boot.selinux prop is the live evidence of the cmdline value.]
-
-Init overrides boot parameters before untrusted code executes.
-Neverallow rules prevent any domain from calling setenforce.
-
-4.2 GM-SPECIFIC SELINUX DOMAINS
--------------------------------
-Process Domains:
-- gm_vnd_IPCServer: VIP communication (root privileges)
-- gm_diagnosticsd: OBD-II diagnostics
-- gm_update_engine: OTA updates
-- gm_vehicle_hal: Vehicle HAL implementation
-- gm_protokey: ADB authentication service
-
-4.3 VEHICLE HAL ACCESS
-----------------------
 hal_vehicle_client membership (vendor_sepolicy.cil:196):
-- system_server, gmConnectionService, camerad, plmanager
-- gm_vnd_vehicleaudiocontrol, gm_vehiclepanel
-- evs_bxt_app, kitchensink_app, hal_broadcastradio_harman
+  dumpstate_32_0, system_server_32_0, gmConnectionService_32_0, camerad, plmanager,
+  gm_vnd_vehicleaudiocontrol, gm_vehiclepanel, evs_bxt_app, kitchensink_app,
+  hal_broadcastradio_harman, hal_navsens, gmlocation-hal-1_0d.
+  Not included: untrusted_app, platform_app, priv_app.
 
-NOT INCLUDED: untrusted_app, platform_app, priv_app
-Third-party apps CANNOT directly access Vehicle HAL.
-
-4.4 DPS SECURITY ARCHITECTURE
------------------------------
-GM's DPS (Diagnostic Programming System) uses server-based key provisioning:
-
-1. S84.dll: Contains AES-CMAC algorithm (Crypto++ library)
-2. IECS.dll: Communicates with GM key server via HTTPS+mTLS
-3. Master key: Held ONLY on GM servers, not in DLLs
-
-DPS CANNOT:
-- Write to EEPROM security addresses (0x0440, 0x0A80)
-- Access EEPROM via I2C directly
-- Flash TSS-signed modules without GM keys
-- Bypass AVB protection
+untrusted_app restrictions (plat_sepolicy.cil): no vndbinder_device, no vndservice_manager
+(add/find/list), no hwservice_manager add, no graphics_device r/w, no debugfs, no
+netlink_socket.
 
 ================================================================================
-5. ATTACK SURFACE
+3. ATTACK SURFACE (verified)
 ================================================================================
+3.1 Network listeners on 0.0.0.0 (evidence/enumeration/Y181/jun2026/raw/open_ports.txt):
+  0.0.0.0:6363 LISTEN  (GMVT service)
+  0.0.0.0:7000 LISTEN  (AirPlay/AirTunes, uid 1001000; platform/ethernet_networking.md)
+  0.0.0.0:49156 LISTEN (diagnosticsd, GM UDS-over-TCP; see DIAGNOSTICSD_UDS_WORKER_STARVATION_DOS_AUG2026.md)
+ADB TCP 5555: configured in init.rc, not listening at runtime.
 
-5.1 NETWORK SERVICES (VERIFIED)
--------------------------------
-External interfaces (0.0.0.0):
-| Port  | Risk   | Notes                              |
-|-------|--------|------------------------------------|
-| 6363  | HIGH   | GMVT service                       |
-| 7000  | HIGH   | Unknown                            |
-  [2026-11-12: 7000 = AirPlay/AirTunes per platform/ethernet_networking.md (uid 1001000); not ADB (5555, not listening)]
-| 49156 | HIGH   | Unknown                            |
+3.2 Network interfaces (evidence/enumeration/Y181/jun2026/raw/network_interfaces.txt):
+  eth0 192.168.1.100/24; vlan4@eth0 172.16.4.100/24; br0 192.168.5.1/24 (WiFi hotspot bridge);
+  wlan0/1/2.
 
-Internal network (192.168.1.1):
-| Port  | Risk   | Notes                              |
-|-------|--------|------------------------------------|
-| 9002  | MEDIUM | Internal VLAN service              |
-| 9005  | MEDIUM | Internal VLAN service              |
-| 9010  | MEDIUM | Internal VLAN service              |
-| 9012  | MEDIUM | Internal VLAN service              |
-| 9016  | MEDIUM | Internal VLAN service              |
-| 9018  | MEDIUM | Internal VLAN service              |
+3.3 IPC to VIP (/vendor/etc/ipc4.cfg): serial /dev/ttyS1 @ 1 Mbps, UID/GID root/root,
+  20 channels. Verified channel functions (UART-derived; platform/vip_ipc_ghs.md §3.2):
+  ch2/16 PlayAnimation; ch3 vehicle signals (Android /dev/ipc/ipc3); ch5 Ethernet state;
+  ch6 Diagnostics/UDS; ch8 Calibration; ch9 ProtoKey; ch13 OTA/remote reflash; ch14 boot
+  reason; remaining channels init/XON only.
 
-[Corrected 2026-11-11 per Y175_2026-11-02 external Bus 2 tap bench finding (build
-W213E-Y175.5.2-SIHM22B-383.1 -- a different build than this document's W231E-Y181.3.2-SIHM22B-499.3,
-so treat as confirmation of mechanism/identity, not a line-for-line re-verification of this exact
-build):
- - 49156 is identified: diagnosticsd (GM-custom UDS-over-TCP), bound 0.0.0.0 on vlan4 (172.16.4.100),
-   externally reachable only from source IPs {172.16.4.107, 172.16.4.112} (source-IP allowlist at the
-   netfilter layer). Corrected 2026-11-14: the old universal generalReject claim
-   used an invalid logical tester ID. Direct T1 tester F4, extended session,
-   31-FF seed and 12-zero response now yielded 67 02; see the owning
-   diagnostics/ethernet_uds_diagnosticsd.md corrected sequence. This is
-   SecurityAccess acceptance, not UID-0 or firmware-write proof.
- - "Internal network (192.168.1.1)" is superseded: the radio's real vlan5 address is 192.168.1.100,
-   not .1 -- no .1 host was found on the Y175 bench. Of the six ports listed, a full external 1-65535
-   scan from the wire found only 9002 (RemoteModuleHMI) and 9016 (NetworkAccessManager) actually open,
-   both bound to 192.168.1.100 and both gated by a source-IP allowlist ({.106,.109,.112} and
-   {.102,.112} respectively) -- reachable from the external T1 wire, not "internal-only" in the sense
-   of unreachable off-box, but also not open to an arbitrary peer.
- - 9005, 9010, 9011 (not listed here but referenced elsewhere in this corpus), 9012, and 9018 were NOT
-   found open anywhere in that same exhaustive external scan on the Y175 bench -- consistent with
-   "internal"/not wire-exposed for those five specifically, but this has not been re-verified on this
-   document's own Y181 build. See platform/fsa_protocol.md Security Notes and
-   source_notes/T1_RADIO_NETWORK_STRUCTURE.txt (external bench corpus, not in this repo -- see
-   research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md [S108]) for the full allowlist table.]
+3.4 I2C: /dev/i2c-0, /dev/i2c-1 DAC 0666 world-writable (raw/i2c_devices.txt:1-2;
+  hardware/specs.md:227). No i2c_device allow rule for shell or untrusted_app in
+  vendor_sepolicy.cil; runtime Enforcing blocks both.
 
-ADB TCP 5555: Configured in init.rc but NOT actively listening.
-
-5.2 NETWORK INTERFACES
-----------------------
-- eth0: Vehicle network (192.168.1.100/24)
-- vlan4@eth0: Segregated network (172.16.4.100/24)
-- br0: WiFi hotspot bridge (192.168.5.1/24)
-- wlan0/1/2: WiFi interfaces
-
-5.3 IPC CHANNELS (VERIFIED)
----------------------------
-IPC Server (/vendor/etc/ipc4.cfg):
-- Serial: /dev/ttyS1 at 1Mbps
-- UID/GID: root/root
-- 20 IPC channels to VIP MCU
-
-Channel assignments:
-- Channel 1-2: PROTOKEY / Security
-- Channel 3-5: J6_CDD Diagnostics
-- Channel 6-8: Power Level Control
-- Channel 9-12: Calibration updates
-
-5.4 I2C/GPIO ACCESS (CORRECTED)
--------------------------------
-DAC: 666 (world-writable)
-MAC: SELinux BLOCKS shell, untrusted_app
-
-I2C buses 0 and 1 are world-accessible at DAC level, but:
-- SELinux blocks on Y181 (enforcing)
-- CORRECTED 2026-08-26: NOT "Y177 permissive" — stock Y177 forces enforcing (byte-identical init); no permissive gain from a downgrade (which is also GHS-blocked)
-
-5.5 BINDER SERVICES
--------------------
-Total: 245 binder services
-High-value GM services:
-- com.gm.server.obd.OBDService
-- com.gm.server.diagnostics_service.DiagnosticsService
-- com.gm.server.update.UpdateService
-- gm.onstar.OnStarRemoteReflashManager
+3.5 Binder: 245 services (raw/service_list.txt:1). GM services include
+  com.gm.server.diagnostics_service.DiagnosticsService (:63), com.gm.server.obd.OBDService (:66),
+  com.gm.server.update.UpdateService (:70), gm.onstar.OnStarRemoteReflashManager
+  (binder_services.txt:106).
 
 ================================================================================
-6. VIP MCU SECURITY CONTROLS
+4. GHS ROLLBACK (strings; mechanism owned by boot-update-recovery)
 ================================================================================
-
-6.1 ADB BYPASS MECHANISM (CONFIRMED)
-------------------------------------
-VIP controls ADB authentication via EEPROM flags:
-
-NORMAL STATE:
-  EEPROM 0x0440: C3 00 C3 (frame=Calibration, value=secured)
-  Result: VIP requests seed from BCM, returns ECUID+Challenge
-  ADB requires GM Secure Client authentication
-
-BYPASSED STATE:
-  EEPROM 0x0440: 5A FF 5A (frame=Security, value=bypass)
-  EEPROM 0x0A80: 5A FF 5A (backup flag)
-  Result: VIP returns 0xFF seed (32 bytes of 0xFF)
-  ADB accessible with standard platform-tools
-
-[Corrected 2026-11-21: the frames above are marker/data/marker triples starting at 0x0440 (primary)
-and 0x0A80 (backup). The byte that actually holds the secured/bypass state is the middle DATA byte
-of each triple -- 0x0441 for the primary flag, 0x0A81 for the backup flag -- not the marker byte at
-0x0440/0x0A80 itself. See platform/eeprom_i2c_security.md and
-research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md §2.]
-
-6.2 MEC COUNTER BEHAVIOR
-------------------------
-MEC (Manufacturing Enable Counter) affects hypervisor timeout:
-- MEC=0: VIP monitors GHS startup, resets on failure
-- MEC≠0 (e.g., 207): VIP IGNORES hypervisor startup failures
-
-6.3 THREE CONSECUTIVE FAILURES
-------------------------------
-After 3 consecutive boot failures:
-- Hypervisor startup timer DISABLED
-- CSM reset for SoC-only reset DISABLED
-- System continues without normal checks
-
-Potential attack: Force 3 failures to bypass boot validation
-
-6.4 VIP CALIBRATION VARIABLES
------------------------------
-VIP reads 30+ calibration values from EEPROM:
-- cal_suspend_to_ram_en: Enable S2R
-- cal_vin_relearn_en: VIN relearn mode
-- cal_startup_fault_timeout_sec: Boot fault timeout
-- cal_cluster_hmiready_ignore: Skip UI initialization
-
-6.5 SBAT COUNTERS
------------------
-SBAT (Secure Boot Authentication Table) counters in VIP NVM:
-- keyNBID: Key rollback counter
-- appNBID: Application rollback counter
-
-6.6 ICUSB KEY STATES
---------------------
-Four distinct key states:
-1. No keys (virgin)
-2. Master key only
-3. Unlock key only
-4. Both keys provisioned
-
-6.7 CRC ENFORCEMENT (CRITICAL FINDING)
---------------------------------------
-TESTED: VIN field (0x5C0-0x5D1) set to all 0xFF
-RESULT: Module booted normally!
-
-CRC is NOT enforced at boot time. CRC validation occurs only during:
-- OTA/SPS programming
-- DPS calibration writes
-- Dealer service modes
-
-This significantly expands safe EEPROM modification space.
+GHS INTEGRITY (binary 85098662) error strings (evidence/decompiled/ghs_str.txt):
+  "VMM: ERROR: rollback index is too old: %lu in image, but stored is %lu"
+  "VMM: Error: vbmeta signing key does not match known valid key"
+  "GHS: [LIFECYCLE] Android failed to boot (count=%lu)"
+Rollback index stored in misc partition (vda9), not vbmeta; both Y177 and Y181 have
+vbmeta.rollback_index=0. Update write (gm_update_engine) and boot-time verification (GHS) are
+separate phases; "version check disabled" affects the write phase only. Downgrade mechanism and
+test results: GM_INFO37_BOOT_CHAIN_ANALYSIS.md / GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt.
 
 ================================================================================
-7. THIRD-PARTY APP RESTRICTIONS
+5. FIRMWARE SIGNING (keys owned by BOOT_TRUST_ANCHOR_AND_KEYS.md)
 ================================================================================
+Modules with no GM TSS detached signature (authenticated internally): VIP_BOOT (71, Harman
+checksum + SHA-256), SOC_ABL (72, Intel CSE/Boot Guard), SOC_BOOT (23), SOC_UTILS (24)
+(delivery_manifest.csv Sign Type=NONE for ids 71/72/23/24;
+GM_research .../firmware/update_packages/Y181/delivery_manifest.csv).
+HLOS AVB OEM RSA-2048 public key (bootloader 85738845) verifies but cannot sign; private key
+in GM HSM — owned by BOOT_TRUST_ANCHOR_AND_KEYS.md.
 
-7.1 SELINUX RESTRICTIONS
-------------------------
-untrusted_app CANNOT:
-- Access vndbinder_device
-- Use vndservice_manager (add/find/list)
-- Access hwservice_manager (add)
-- Read/write graphics_device
-- Access debugfs
-- Create netlink sockets
-
-7.2 VEHICLE API RESTRICTIONS
-----------------------------
-Third-party apps CANNOT directly:
-- Communicate with Vehicle HAL
-- Access CAN bus
-- Read raw vehicle properties
-
-All access MUST go through CarService with permission checks.
-
-7.3 GSI/DSU DISABLED (corrected 2026-09-03)
--------------------------------------------
-NOT blocked by SELinux. vendor_sepolicy.cil:2672 is:
-  (dontaudit gm_update_engine gsi_metadata_file_32_0 (dir (search)))
-`dontaudit` only suppresses audit logging of a denial; it does not deny, and it
-targets the OTA A/B engine, not the DSU path. `gsid` retains full stock policy.
-
-Actual cause: the DSU front-end app `com.android.dynsystem` is REMOVED from the
-image (absent from live Y181 Apr-2026 packages.txt), so DSU install has no receiver.
-Direct gsid access is closed by the user build + MANAGE_DYNAMIC_SYSTEM permission,
-and any staged GSI is gated by locked verified boot (only Google GSI keys trusted).
+================================================================================
+6. THIRD-PARTY APP / GSI
+================================================================================
+Third-party apps reach Vehicle HAL only via CarService permission checks (not directly; not
+CAN; not raw vehicle properties). hal_vehicle_client excludes untrusted_app/platform_app/priv_app
+(vendor_sepolicy.cil:196).
+GSI/DSU: not blocked by SELinux. vendor_sepolicy.cil:2672 is
+  (dontaudit gm_update_engine gsi_metadata_file_32_0 (dir (search))) — dontaudit suppresses
+audit logging only, and targets the OTA A/B engine, not the DSU path. Actual cause: DSU
+front-end app com.android.dynsystem removed from the image (absent from Apr-2026 packages.txt);
+gsid gated by user build + MANAGE_DYNAMIC_SYSTEM; staged GSI gated by locked verified boot
+(platform/boot_chain.md:402-403; all_properties.txt:250 flash.locked=1, :259
+vbmeta.device_state=locked, :263 verifiedbootstate=green, :289 ro.build.type=user).
 See platform/boot_chain.md §GSI/DSU Status.
 
 ================================================================================
-8. VERIFIED VULNERABILITIES
+7. EEPROM / DPS SECURITY (verified; values owned by EEPROM docs, restated concisely)
 ================================================================================
+EEPROM ADB-bypass flag: 0x0440 (primary) / 0x0A80 (backup) hold marker bytes that vary by
+variant/unit (C3 / 5A / 69 / F0); the data byte 0x0441 = 0x00 stock-secured, 0xFF = ADB bypass
+(0x0A81 is a separate diagnostic-state byte). Framing bytes differ between dumps of the same
+EEPROM while the data is constant. Evidence: eeprom/bins/Y181_ADB_enabled_LTZ.bin @0x0440=`5aff5aff`;
+GM_research/csm_eeprom/gm_csm_stock.bin @0x0440=`c300c3ff`;
+research/provenance/PROVENANCE_AUDIT_AUG2026.md:28-30,102;
+research/eeprom-calibration/VIP_CONTROL_ANALYSIS.txt:151-152;
+eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md:3.
 
-+------------------------------+--------+--------+---------------------------+
-| Finding                      | Orig   | Actual | Evidence                  |
-+------------------------------+--------+--------+---------------------------+
-| Network 0.0.0.0 binding      | 7.5    | 7.5    | open_ports.txt            |
-| IPC Server as root           | 8.4    | 8.4    | ipc4.cfg                  |
-| World-writable directories   | 6.0    | 6.0    | init.rc grep              |
-| IOMMU disabled               | 8.5    | 5.5    | Physical access required  |
-| ADB TCP 5555                 | 9.8    | 4.0    | Not listening at runtime  |
-| I2C world-writable           | 8.8    | 2.0    | SELinux blocks access     |
-| GPIO world-writable          | 7.1    | 2.0    | SELinux blocks access     |
-| SELinux permissive           | 9.8    | 2.0    | Runtime is Enforcing      |
-| 3x boot failure bypass       | N/A    | 5.0    | Disables validation       |
-+------------------------------+--------+--------+---------------------------+
+VIP calibration variables (VIP_APP firmware strings, GM part 86331656, tag [SS_SWC]):
+cal_suspend_to_ram_en, cal_vin_relearn_en, cal_startup_fault_timeout_sec,
+cal_cluster_hmiready_ignore (each `= %d`, with a read-error default-restore path). Evidence:
+GM_research .../firmware/update_packages/Y181/86331656 (cal_suspend_to_ram_en @ offset 12579).
 
-[OPEN CONFLICT 2026-11-21 -- IOMMU row above (rating "disabled", CVSS 5.5) is retained
- unchanged and is NOT resolved by this note. Conflicting source: research/
- HARDWARE_HYPERVISOR_ATTACK_VECTORS.md, "IOMMU/VT-d" section (approx. lines 368-376), which
- distinguishes two different things:
- - Guest Linux kernel cmdline: CONFIG_INTEL_IOMMU=y is compiled in
-   (CONFIG_INTEL_IOMMU_DEFAULT_ON not set) and the guest cmdline carries intel_iommu=off
-   [FW]. That token governs the GUEST KERNEL's own use of the IOMMU only.
- - Hypervisor / platform-level VT-d (GHS INTEGRITY): whether GHS itself leaves platform
-   VT-d disabled, such that a device could DMA into hypervisor memory, is "NOT established"
-   (never captured; the wire->host DMA conclusion is unsupported as measured). GHS may
-   still enforce SMMU/VT-d guest isolation (US Patent 12,423,197, GHS INTEGRITY SMMU/GVM
-   model).
- Open question: this table's "IOMMU disabled" evidence is the guest-kernel flag; whether the
- "disabled" rating and the 5.5 score hold at the platform/hypervisor level is unresolved.
- The same caveat applies to §10 recommendation 4 (remove intel_iommu=off), which addresses
- the guest-kernel setting only and does not by itself establish a change in platform VT-d
- state. Also applies to Executive Summary item 4.]
+DPS security architecture (analysis of gm_dps DLLs): Service 0x84 (S84.dll) uses AES-CMAC
+(CryptoPP CMAC<Rijndael>); the AES-CMAC master key is NOT embedded in S84.dll. IECS.dll is a
+WinHTTP client with client-certificate TLS (WinHttpSetOption cert / mutual-TLS indicators); the
+GM key-server host is inferred, not a recovered string. DPS reaches EEPROM only via VIP over UDS;
+VIP exposes no EEPROM write on that path (0x0440 primary / 0x0A80 backup SBI flags). Evidence:
+GM_research/diagnostics/gm_dps/security_dlls/S84_ANALYSIS_LOG.md:60,238,305,327,400-401;
+docs/VIP_BOOT_CONTROL_ANALYSIS.md:245,317-318; research/eeprom-calibration/VIP_CONTROL_ANALYSIS.txt:120.
+
+OTA / EEPROM-restore (owner observation): after a firmware update the EEPROM ADB-bypass flag
+returns to the secured state and must be re-applied (2024 SPS reads/updates did not reset it;
+2025+ do, EEPROM-dump confirmed). Evidence:
+eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md:23; hardware/teardown.md:191;
+evidence/session-logs/project_research_20DEC25_0917.txt:301.
 
 ================================================================================
-9. DOWNGRADE PROTECTION
+8. VERIFIED-VULNERABILITY RATINGS (analyst-rated CVSS; not external advisory)
 ================================================================================
-
-9.1 FIRMWARE SIGNING
---------------------
-Module signing status (from delivery_manifest.csv):
-
-UNSIGNED (no TSS signature, but internal validation):
-| Module | Name        | Internal Validation           |
-|--------|-------------|-------------------------------|
-| 71     | VIP_BOOT    | Harman checksum, SHA-256      |
-| 72     | SOC_ABL     | Intel CSE (hardware fused)    |
-| 23     | SOC_BOOT    | Unknown                       |
-| 24     | SOC_UTILS   | Unknown                       |
-
-Note: VIP_BOOT has internal Harman checksum - cannot flash modified
-firmware without reverse engineering the checksum algorithm.
-
-9.2 OEM PUBLIC KEY
-------------------
-RSA-2048 OEM public key extracted from bootloader (85738845).
-Can VERIFY signatures but CANNOT create new ones.
-Private key held by GM's HSM infrastructure.
-
-9.3 OTA BEHAVIOR
-----------------
-OTA updates actively restore EEPROM security flags:
-- Security flags at 0x0440/0x0A80 reset to secured state
-- EEPROM modifications must be re-applied after updates
+| Finding | Orig | Actual | Basis (evidence) |
+| Network listeners on 0.0.0.0 (6363/7000/49156) | 7.5 | 7.5 | raw/open_ports.txt:3,6,7 |
+| gm_vnd_IPCServer runs as root | 8.4 | 8.4 | vip_ipc_ghs.md:260; vendor_sepolicy.cil:570 |
+| ADB TCP 5555 exposure | 9.8 | 4.0 | 5555 not listening (raw/open_ports.txt); init.rc only |
+| I2C /dev/i2c-* world-writable (0666) | 8.8 | 2.0 | raw/i2c_devices.txt:1-2; SELinux Enforcing |
+| SELinux permissive cmdline token | 9.8 | 2.0 | raw/selinux_status.txt=Enforcing; token inert |
+| Guest IOMMU intel_iommu=off | 8.5 | 5.5 | guest-kernel only; platform VT-d unestablished (see Unverified) |
 
 ================================================================================
-10. RECOMMENDATIONS
+Unverified
 ================================================================================
-
-HIGH PRIORITY:
-1. Bind network services to specific interfaces, not 0.0.0.0
-2. Review IPC Server privilege requirements (root → least privilege)
-3. Restrict world-writable directories to 0770
-
-MEDIUM PRIORITY:
-4. Enable IOMMU (remove intel_iommu=off from cmdline)
-   [OPEN CONFLICT 2026-11-21: see the note under the §8 table -- the cmdline flag is the
-    guest kernel's setting, distinct from hypervisor-level platform VT-d, whose state is
-    NOT established per research/security/HARDWARE_HYPERVISOR_ATTACK_VECTORS.md. Recommendation
-    retained unchanged.]
-5. Review dontaudit rules hiding security violations
-6. Audit 3x boot failure bypass behavior
-7. Review MEC counter security implications
-
-LOW PRIORITY:
-8. Disable KALLSYMS_ALL to prevent kernel symbol exposure
-9. Document vehicle HAL access matrix formally
-10. Consider hardware-based EEPROM write protection
-
-================================================================================
-11. EVIDENCE SOURCES
-================================================================================
-
-A. Runtime Data (ADB Enumeration):
-   gm_aaos/analysis/adb_Y181/gm_enum_20251220_081558/raw/
-   - selinux_status.txt, open_ports.txt, all_properties.txt
-
-B. SELinux Policy:
-   pulled_files/vendor_sepolicy.cil, plat_sepolicy.cil
-
-C. Extracted Partitions:
-   gm_aaos/extracted_partitions/vendor_extracted/etc/
-
-D. Prior Research Documentation:
-   gm_aaos/documentation/
-   - VIP_CONTROL_ANALYSIS.txt
-   - GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt
-   - DPS_SECURITY_ANALYSIS.txt
-   - DOCUMENTATION_REVIEW_AND_CORRECTIONS.txt
-
-E. DPS Security Analysis:
-   gm_dps/
-   - security_dlls/S84_ANALYSIS_LOG.md
-   - VIP_BOOT_CONTROL_ANALYSIS.md
-
-F. Hardware Research:
-   gm_pi/
-   - 00_PROJECT_SUMMARY.md
-   - 08_HARDWARE_CHIPS.md
-
-================================================================================
-END OF CONSOLIDATED ANALYSIS
+- Internal listeners on 192.168.1.x: 9002/9010/9016 LISTEN-confirmed on ::ffff:192.168.1.1 this
+  build (raw/open_ports.txt:12,13,17); 9005/9012/9018 seen only as client sessions (ESTABLISHED/SYN_SENT,
+  :18,24,29) — needs: external scan to confirm they are not also listeners.
+- VIP MEC counter behavior (MEC=0 monitors GHS startup; MEC≠0 ignores failures) — needs: VIP firmware/bench evidence.
+- 3-consecutive-boot-failure disables hypervisor startup timer and CSM reset — needs: VIP firmware/bench evidence.
+- SBAT counters (keyNBID, appNBID) and ICUSB key states in VIP NVM — needs: VIP NVM read.
+- EEPROM CRC not enforced at boot (VIN 0x5C0-0x5D1 set 0xFF, booted) — needs: on-disk/bench confirmation; owned by EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md.
+- IOMMU/platform VT-d state: guest kernel has CONFIG_INTEL_IOMMU=y with intel_iommu=off cmdline [FW]; whether GHS leaves platform VT-d disabled (wire→host DMA) is not established — needs: bench DMA test. See HARDWARE_HYPERVISOR_ATTACK_VECTORS.md.
+- World-writable dirs /data/gmauth, /data/gmbugreport (§8 rating basis) — needs: init.rc grep or live ls (jun2026 world_writable.txt empty).
+- GPIO DAC world-writable (§8 rating basis) — needs: GPIO node DAC capture (not in jun2026 dumps).
 ================================================================================

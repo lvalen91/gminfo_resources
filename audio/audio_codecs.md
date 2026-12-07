@@ -1,21 +1,19 @@
 # Audio Codec Specifications
 
-**Device:** GM Info 3.7 (gminfo37)
-**Platform:** Intel Apollo Lake (Broxton)
-**Android Version:** 12 (API 32)
-**Research Date:** December 7, 2025
+Device gminfo37, Android 12 (API 32).
 
----
+Sources:
+- `SW` = `/Volumes/Y181B_cleanroom/os/apex/com.android.media.swcodec/etc/media_codecs.xml` (Codec2 entries)
+- `OMX` = `/Volumes/Y181B_cleanroom/os/vendor/etc/media_codecs_google_audio.xml` (legacy OMX entries)
+- `MP` = `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/media_player.txt`
 
-## Audio Codec Overview
-
-All audio codecs on this device are software-based (CPU). There are no hardware audio decoders or encoders. The codecs are implemented using the Android Codec2 (C2) framework with legacy OMX aliases for compatibility.
-
----
+All audio codecs: owner `codec2::software`, `software-only: 1`, `hw-accelerated: 0` (`MP`). Implemented as Codec2 (C2) with legacy OMX aliases (`SW` `<Alias>` entries).
 
 ## Audio Decoders
 
 ### AAC Decoder
+
+Source: `MP:186-208`.
 
 | Property | `c2.android.aac.decoder` |
 |----------|--------------------------|
@@ -27,14 +25,14 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Sample Rates | 7350, 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000 Hz |
 | Bitrate Range | 8 - 960 Kbps |
 
-**Supported AAC Profiles:**
+**AAC decoder profiles** (`MP:196-203`):
 
 | Profile ID | Profile Name | Description |
 |------------|--------------|-------------|
-| 2 | AAC-LC | Low Complexity (most common) |
-| 5 | HE-AAC | High Efficiency AAC (SBR) |
-| 29 | HE-AAC v2 | HE-AAC with Parametric Stereo |
-| 23 | AAC-LD | Low Delay (for communication) |
+| 2 | AAC-LC | Low Complexity |
+| 5 | HE-AAC | SBR |
+| 29 | HE-AAC v2 | SBR + Parametric Stereo |
+| 23 | AAC-LD | Low Delay |
 | 39 | AAC-ELD | Enhanced Low Delay |
 | 20 | ER AAC Scalable | Error Resilient Scalable |
 | 42 | xHE-AAC | Extended High Efficiency |
@@ -42,6 +40,8 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 ---
 
 ### MP3 Decoder
+
+Source: `SW` `c2.android.mp3.decoder`.
 
 | Property | `c2.android.mp3.decoder` |
 |----------|--------------------------|
@@ -57,6 +57,8 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 
 ### Opus Decoder
 
+Source: `SW`; `OMX`.
+
 | Property | `c2.android.opus.decoder` |
 |----------|---------------------------|
 | MIME Type | audio/opus |
@@ -67,11 +69,13 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Sample Rates | 8000, 12000, 16000, 24000, 48000 Hz |
 | Bitrate Range | 6 - 510 Kbps |
 
-**Note:** Opus is designed for voice and music at low bitrates.
+**Layer note:** the limits above are the Codec2 entry (`/apex/com.android.media.swcodec/etc/media_codecs.xml`, Y181B system image). The separate legacy `OMX.google.opus.decoder` entry in `/vendor/etc/media_codecs_google_audio.xml` declares `sample-rate ranges="48000"` only.
 
 ---
 
 ### Vorbis Decoder
+
+Source: `SW`.
 
 | Property | `c2.android.vorbis.decoder` |
 |----------|------------------------------|
@@ -87,6 +91,8 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 
 ### FLAC Decoder
 
+Source: `SW`.
+
 | Property | `c2.android.flac.decoder` |
 |----------|---------------------------|
 | MIME Type | audio/flac |
@@ -97,11 +103,11 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Sample Rates | 1 - 655,350 Hz |
 | Bitrate Range | 1 - 21,000 Kbps |
 
-**Note:** FLAC is lossless compression.
-
 ---
 
 ### AMR-NB Decoder
+
+Source: `SW`.
 
 | Property | `c2.android.amrnb.decoder` |
 |----------|----------------------------|
@@ -113,11 +119,11 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Sample Rate | 8000 Hz |
 | Bitrate Range | 4.75 - 12.2 Kbps |
 
-**Use Case:** Narrowband voice (telephony)
-
 ---
 
 ### AMR-WB Decoder
+
+Source: `SW`.
 
 | Property | `c2.android.amrwb.decoder` |
 |----------|----------------------------|
@@ -129,11 +135,11 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Sample Rate | 16000 Hz |
 | Bitrate Range | 6.6 - 23.85 Kbps |
 
-**Use Case:** Wideband voice (HD Voice)
-
 ---
 
 ### G.711 A-law Decoder
+
+Source: `SW`.
 
 | Property | `c2.android.g711.alaw.decoder` |
 |----------|--------------------------------|
@@ -145,11 +151,13 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Sample Rates | 8000 - 48000 Hz |
 | Bitrate | 64 Kbps (per channel) |
 
-**Use Case:** European telephony standard
+Legacy OMX G.711 entries (A-law and μ-law): 1 channel (`OMX`).
 
 ---
 
 ### G.711 μ-law Decoder
+
+Source: `SW`.
 
 | Property | `c2.android.g711.mlaw.decoder` |
 |----------|--------------------------------|
@@ -161,11 +169,11 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Sample Rates | 8000 - 48000 Hz |
 | Bitrate | 64 Kbps (per channel) |
 
-**Use Case:** North American telephony standard
-
 ---
 
 ### Raw PCM Decoder
+
+Source: `SW`.
 
 | Property | `c2.android.raw.decoder` |
 |----------|--------------------------|
@@ -177,13 +185,15 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Sample Rates | 8000 - 96000 Hz |
 | Bitrate Range | 1 - 10,000 Kbps |
 
-**Note:** Pass-through for uncompressed audio.
+**Layer note:** the limits above are the Codec2 entry (`/apex/com.android.media.swcodec/etc/media_codecs.xml`, Y181B system image). The separate legacy `OMX.google.raw.decoder` entry in `/vendor/etc/media_codecs_google_audio.xml` declares `sample-rate ranges="8000-192000"`.
 
 ---
 
 ## Audio Encoders
 
 ### AAC Encoder
+
+Source: `MP:1075-1083`.
 
 | Property | `c2.android.aac.encoder` |
 |----------|--------------------------|
@@ -193,16 +203,15 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Rank | 8 |
 | Max Channels | 6 (5.1 surround) |
 | Sample Rates | 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000 Hz |
-| Bitrate Range | 8 - 512 Kbps |
+| Bitrate Range | 8 - 960 Kbps (`MP:1083`; `SW`, `OMX` 8000-960000) |
 
-**Supported Profiles for Encoding:**
-- AAC-LC (Low Complexity)
-- HE-AAC
-- AAC-ELD
+**AAC encoder profiles** (`MP:1075-1080`): 2 (AAC-LC), 5 (HE-AAC), 29 (HE-AAC v2), 23 (AAC-LD), 39 (AAC-ELD).
 
 ---
 
 ### AMR-NB Encoder
+
+Source: `SW`.
 
 | Property | `c2.android.amrnb.encoder` |
 |----------|----------------------------|
@@ -215,7 +224,7 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Bitrate Range | 4.75 - 12.2 Kbps |
 | Bitrate Mode | CBR (Constant) |
 
-**AMR-NB Modes:**
+**AMR-NB modes** (3GPP TS 26.071 codec-standard values; device XML gives range 4750-12200 only):
 
 | Mode | Bitrate |
 |------|---------|
@@ -232,6 +241,8 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 
 ### AMR-WB Encoder
 
+Source: `SW`.
+
 | Property | `c2.android.amrwb.encoder` |
 |----------|----------------------------|
 | MIME Type | audio/amr-wb |
@@ -243,7 +254,7 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Bitrate Range | 6.6 - 23.85 Kbps |
 | Bitrate Mode | CBR (Constant) |
 
-**AMR-WB Modes:**
+**AMR-WB modes** (3GPP TS 26.171 codec-standard values; device XML gives range 6600-23850 only):
 
 | Mode | Bitrate |
 |------|---------|
@@ -260,6 +271,8 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 ---
 
 ### FLAC Encoder
+
+Source: `SW`.
 
 | Property | `c2.android.flac.encoder` |
 |----------|---------------------------|
@@ -280,76 +293,20 @@ All audio codecs on this device are software-based (CPU). There are no hardware 
 | Property | `c2.android.opus.encoder` |
 |----------|---------------------------|
 | MIME Type | audio/opus |
-| Aliases | OMX.google.opus.encoder |
+| Aliases | none (`MP:1110-1111` `aliases: []`; no `<Alias>` in `SW`; absent from `OMX`) |
 | Owner | codec2::software |
 | Rank | 8 |
 | Max Channels | 2 (Stereo) |
 | Sample Rates | 8000, 12000, 16000, 24000, 48000 Hz |
-| Bitrate Range | 6 - 510 Kbps |
-| Bitrate Modes | CBR, VBR |
-
----
-
-## Codec Comparison
-
-### Decoder Feature Matrix
-
-| Codec | Channels | Max Rate | Latency | Quality | Use Case |
-|-------|----------|----------|---------|---------|----------|
-| AAC | 8 | 48 kHz | Low | Excellent | Music, streaming |
-| MP3 | 2 | 48 kHz | Low | Good | Legacy music |
-| Opus | 8 | 48 kHz | Very Low | Excellent | VoIP, streaming |
-| Vorbis | 8 | 96 kHz | Low | Excellent | Gaming, web |
-| FLAC | 8 | 655 kHz | Low | Lossless | Archival |
-| AMR-NB | 1 | 8 kHz | Very Low | Fair | Telephony |
-| AMR-WB | 1 | 16 kHz | Very Low | Good | HD Voice |
-| G.711 | 6 | 48 kHz | Very Low | Fair | Telephony |
-
-### Encoder Feature Matrix
-
-| Codec | Channels | Best For | Bitrate | Quality |
-|-------|----------|----------|---------|---------|
-| AAC | 6 | Music, general | 128-256 Kbps | Excellent |
-| Opus | 2 | VoIP, low latency | 24-128 Kbps | Excellent |
-| AMR-NB | 1 | Voice calls | 12.2 Kbps | Fair |
-| AMR-WB | 1 | HD Voice | 23.85 Kbps | Good |
-| FLAC | 2 | Archival | Lossless | Perfect |
-
----
-
-## Recommendations
-
-### CarPlay/Android Auto Audio
-
-| Use Case | Recommended Codec | Configuration |
-|----------|-------------------|---------------|
-| Music Playback | AAC-LC | 48 kHz, Stereo, 256 Kbps |
-| Voice Assistant | Opus | 16 kHz, Mono, 24 Kbps |
-| Phone Calls | AMR-WB | 16 kHz, Mono, 23.85 Kbps |
-| Navigation | AAC-LC | 48 kHz, Stereo, 128 Kbps |
-
-### Microphone Recording
-
-| Use Case | Recommended Codec | Configuration |
-|----------|-------------------|---------------|
-| Voice Recognition | Opus | 16 kHz, Mono, 24 Kbps |
-| Voice Call Uplink | AMR-WB | 16 kHz, Mono |
-| General Recording | AAC-LC | 48 kHz, Stereo, 128 Kbps |
-
-### Streaming Formats
-
-| Protocol | Recommended Container | Audio Codec |
-|----------|----------------------|-------------|
-| HLS | fMP4, TS | AAC-LC, HE-AAC |
-| DASH | fMP4 | AAC-LC, Opus |
-| WebRTC | - | Opus |
-| SIP/VoIP | RTP | AMR-WB, Opus, G.711 |
+| Bitrate Range | 0.5 - 512 Kbps (`MP:1125`; `SW` 500-512000) |
+| Bitrate Modes | CBR, VBR (`MP:1126-1128`) |
+| Complexity | 0-10 (default 5) (`SW`) |
 
 ---
 
 ## Legacy OMX Aliases
 
-For backwards compatibility, C2 codecs have OMX aliases:
+Source: `SW` `<Alias>` entries. `SW` also aliases `c2.android.gsm.decoder`, which is absent from the runtime dump (`MP`).
 
 | C2 Codec | OMX Alias |
 |----------|-----------|
@@ -367,4 +324,3 @@ For backwards compatibility, C2 codecs have OMX aliases:
 | c2.android.amrnb.encoder | OMX.google.amrnb.encoder |
 | c2.android.amrwb.encoder | OMX.google.amrwb.encoder |
 | c2.android.flac.encoder | OMX.google.flac.encoder |
-| c2.android.opus.encoder | OMX.google.opus.encoder |

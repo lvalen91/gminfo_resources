@@ -1,469 +1,417 @@
 # Audio Subsystem Specifications
 
-**Device:** GM Info 3.7 (gminfo37)
-**Platform:** Intel Apollo Lake (Broxton)
-**Android Version:** 12 (API 32)
-**Research Date:** December 2025 - February 2026
+| Item | Value | Evidence |
+|------|-------|----------|
+| Device | gminfo37 | `evidence/enumeration/Y181/apr2026/raw/all_properties.txt` `ro.product.device` |
+| Platform | broxton (Intel Apollo Lake) | same file, `ro.board.platform` |
+| Android | 12 (API 32) | `Y181B_cleanroom/os/system/build.prop` |
+| Build | `W231E-Y181.3.2-SIHM22B-499.3` | Y181B system image |
 
-> **Note:** All audio/video/codec configuration files are IDENTICAL between Y177 and Y181 builds. Both builds run SELinux **enforcing** at runtime (byte-identical init forces enforcing; the "Y177 permissive" claim is retracted), and both carry the full ~906 B VIP validator with no 4-byte stub — so build differences reduce to kernel/security-patch level, not SELinux mode.
->
-> **Verification note (2026-11-12):** for Y181 (`W231E-Y181.3.2-SIHM22B-499.3`) enforcing is measured, not only inferred: all 3596 `avc:` records in the retained logs carry `permissive=0` (2026-11-12 clarification: 3596 = 194 kernel-log `avc:` lines + 1055 `main` lines tagged `auditd` + 2347 `events` lines, de-duplicated per tag over overlapping streams (reproduced); a raw `avc:` count over the merged streams is ~4688 (194 + 2147 + 2347) because echoed comm-tag lines in `main` add to it. `permissive=0` holds for all of them.) and live `getenforce` reported `Enforcing` (earlier live check; device not attached during this audit), even though `ro.boot.selinux=permissive` and the kernel cmdline carries both an early `enforcing=0`/`selinux=permissive` pair and a later `enforcing=1`/`selinux=enforcing` pair. The "byte-identical init forces enforcing" mechanism and the Y177 statements come from separate research docs and were not re-derived here; "last cmdline pair wins" is likewise an inference.
+Evidence path abbreviations used below:
 
----
+| Abbreviation | Path |
+|--------------|------|
+| `Y181B:` | `/Volumes/Y181B_cleanroom/os/` |
+| `apr2026:` | `evidence/enumeration/Y181/apr2026/raw/` |
+| `enum0909:` | `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/` |
 
-## Audio System Overview
-
-The GM infotainment system uses Android Automotive's multi-zone audio architecture with dedicated audio buses for different audio contexts. Audio is routed through an external DSP/amplifier system via AUDIO_DEVICE_OUT_BUS interfaces.
+Y177 vs Y181B: 100 of 100 audio/video/codec config files compared (`vendor/etc/{*.xml,*.conf,*.cfg,pulse/*,init/*}`, `system/etc/iptables.rules`, `system/bin/init_ethernet.sh`) are byte-identical (cmp of `Y177_cleanroom.img` extract against `Y181B:`).
 
 ---
 
 ## Audio HAL Configuration
 
-### HAL Version
-- **HIDL Interface:** `android.hardware.audio@5.0` (HarmanHAL; served by the Harman custom service process `vendor.hardware.audio@5.0-harman-custom-service`). The registered HIDL interface is `android.hardware.audio@5.0::IDevicesFactory`; the `vendor.…` string is the service/binary instance name, not the interface.
-- **Audio Policy halVersion:** 3.0 (declared in `audio_policy_configuration.xml`). Note: The HIDL service interface version (5.0) and the audio policy module halVersion (3.0) are distinct — the former is the IPC transport, the latter is the policy engine version.
-- **HarmanAudioControl:** HarmanAudioControl (HarmanHAL); "Titan" is the SoC platform codename, not the HAL name
-- **Configuration:** `/vendor/etc/audio_policy_configuration.xml`
+| Item | Value | Evidence |
+|------|-------|----------|
+| Registered HIDL interface | `android.hardware.audio@5.0::IDevicesFactory` | `apr2026:hal_list.txt:90` |
+| Service binary | `vendor.hardware.audio@5.0-harman-custom-service` (init service `vendor.audio-hal-2-0`) | `Y181B:vendor/etc/init/vendor.hardware.audio@5.0-harman-custom-service.rc`; `apr2026:processes.txt` |
+| Audio policy module halVersion | 3.0 (`<module name="primary" halVersion="3.0">`) | `Y181B:vendor/etc/audio_policy_configuration.xml` |
+| Policy config | `/vendor/etc/audio_policy_configuration.xml` | same |
 
-### System Properties
+### Properties and policy attributes
 
-```properties
-audio.safemedia.bypass=true
-ro.audio.flinger_standbytime_ms=0
-init.svc.audioserver=running
-init.svc.vehicleaudiocontrol=running
-speaker_drc_enabled=false
-```
-
-> **AudioFlinger standby:** `ro.audio.flinger_standbytime_ms=0` means mixer threads NEVER enter standby — they remain active at all times.
-
-> **DRC disabled:** `speaker_drc_enabled=false` — Dynamic Range Compression is disabled at the Android level. The audio system relies on the external Harman DSP for dynamics processing.
+| Key | Value | Source |
+|-----|-------|--------|
+| `audio.safemedia.bypass` | `true` | `Y181B:vendor/build.prop:97,119`; `Y181B:system/build.prop:67`; `apr2026:all_properties.txt:4` |
+| `ro.audio.flinger_standbytime_ms` | `0` (`setprop`) | `Y181B:vendor/etc/init/hw/init.full_gminfo37_gb.rc:29` |
+| `init.svc.audioserver` | `running` | `apr2026:all_properties.txt:80` |
+| `init.svc.vehicleaudiocontrol` | `running` | `apr2026:all_properties.txt:174` |
+| `speaker_drc_enabled` (globalConfiguration XML attribute, not a system property) | `false` | `Y181B:vendor/etc/audio_policy_configuration.xml:19` |
 
 ---
 
-## Audio Service Init Chain
+## Audio Service Init
 
-Key audio services in boot order:
+Rows are not in a verified total boot order (see Unverified).
 
-| Order | Service | Binary / Script | Details |
-|-------|---------|-----------------|---------|
-| 1 | earlyaudioalsa | `early_audio_alsa.sh` | ALSA device setup |
-| 2 | gPTP + avb_streamhandler | avb_streamhandler | SCHED_FIFO 50, params: `-t GM3 -p CSM`, ringbuffer=9216 |
-| 3 | earlyavbaudio + eavbmgr | eavbmgr | Runs as `vendor_eavbmgr` user; waits for AVB ready |
-| 4 | vendor.audio-hal-2-0 | `vendor.hardware.audio@5.0-harman-custom-service` | User: `audioserver`, ioprio: `rt 4`; waits for PulseAudio ready |
-| 5 | rtpolicy_pulseaudio | — | RT scheduling adjustments for PulseAudio threads |
-| 6 | tuning_service | `vendor.harman.audio.tuning@1.0-service` | Harman audio tuning HIDL service |
-| 7 | vehicleaudiocontrol | gmvt | Config: `vendor.etc/gmvt.cfg` |
+| Service | Binary / script | Details | Evidence |
+|---------|-----------------|---------|----------|
+| earlyaudioalsa | `early_audio_alsa.sh` | started `on init` | `Y181B:vendor/etc/init/hw/init.bxtp_gm.rc:694-695,723` |
+| avb_streamhandler | `avb_streamhandler_app` | `-t GM3 -p CSM`, `sched.policy=fifo`, `sched.priority=50`, `local.alsa.ringbuffer=9216`; started after `vendor.gptpstate=true` | `Y181B:vendor/etc/init/avb_streamhandler_app.rc` |
+| eavbmgr | eavbmgr | user `vendor_eavbmgr`; `wait_for_prop vendor.avb.streamhandler.ready true` | `Y181B:vendor/etc/init/eavbmgr.rc` |
+| vendor.earlyavbaudio | `early_audio_alsa_avb.sh` | — | `init.bxtp_gm.rc:729-736` |
+| vendor.audio-hal-2-0 | `vendor.hardware.audio@5.0-harman-custom-service` | user `audioserver`, ioprio `rt 4`; started on `init.svc.vendor.pulseaudio=running && vendor.pulseaudio.status=true` | harman-custom-service.rc; `Y181B:vendor/etc/init/hw/init.audio.rc:35-38` |
+| rtpolicy_pulseaudio | `/vendor/bin/rtpolicyd --verbose --oneshot` | restarted when vendor.pulseaudio runs | `init.full_gminfo37_gb.rc:178-205` |
+| tuning_service | `vendor.harman.audio.tuning@1.0-service` | `init.svc.tuning_service=running` | `vendor.harman.audio.tuning@1.0-service.rc`; `apr2026:all_properties.txt` |
+| vehicleaudiocontrol | `/vendor/bin/vehicleaudiocontrol` | — | `Y181B:vendor/etc/init/vehicleaudiocontrol.rc` |
+| vendor.gmvt | `/vendor/bin/gmvt /vendor/etc/gmvt.cfg` | separate service from vehicleaudiocontrol | `Y181B:vendor/etc/init/gmvt.rc` |
 
 ---
 
-## AudioFlinger Configuration
+## AudioFlinger Primary Output
 
-### Primary Output Thread (AudioOut_D)
-
-| Property | Value |
-|----------|-------|
-| I/O Handle | 13 |
-| Sample Rate | 48000 Hz |
-| Format | PCM_16_BIT (0x1) |
-| Channel Count | 2 (Stereo) |
-| Channel Mask | front-left, front-right |
-| HAL Frame Count | 384 frames |
-| HAL Buffer Size | 1536 bytes |
-| Processing Format | PCM_FLOAT |
-| Output Device | AUDIO_DEVICE_OUT_BUS |
-
-### Timing Characteristics
-
-| Metric | Value |
-|--------|-------|
-| Mix Period | 8.00 ms |
-| Latency | 24.00 ms |
-| Normal Frame Count | 768 frames |
-| Fast Track Count | 8 maximum |
-| Standby Delay | 0 ns (never enters standby) |
-
-### FastMixer Thread
-
-| Property | Value |
-|----------|-------|
-| Sample Rate | 48000 Hz |
-| Frame Count | 384 |
-| Warmup Time | ~40.5 ms |
-| Warmup Cycles | 6 |
+| Property | Value | Evidence |
+|----------|-------|----------|
+| Primary output I/O handle | 13 | `enum0909:dumpsys_media_audio_policy.txt:16` |
+| Sample rate | 48000 Hz | `enum0909:dumpsys_media_audio_policy.txt:2339-2342` |
+| Format | PCM_16_BIT (0x1) | same |
+| Channels | 2 (mask 3) | same |
+| Device | AUDIO_DEVICE_OUT_BUS (0x1000000), `bus0_media_out` | same |
+| HAL latency (policy dump) | 40 ms (output 13); 44 ms for bus2/bus4 outputs | `enum0909:dumpsys_media_audio_policy.txt:2336,2395,2443` |
+| ALSA period (`pcmMedia_p`) | 384 frames x 3 periods (= 1536 B per period at 2 ch x 16 bit) | `Y181B:vendor/etc/audio_routing_configuration.xml` |
 
 ---
 
 ## Output Audio Buses
 
-Android **CarAudioService exposes exactly 8 output buses** (bus0–bus7), confirmed in `car_service.txt`. The **bus8–bus13** entries below are **Harman-HAL-internal routing-graph nodes** (from `AudioRoutingConfigParser`/`GraphManager`), NOT CarAudioService output buses — apps cannot target them via `CarAudioManager`:
+CarAudioService lists 8 output buses (bus0-bus7) (`apr2026:car_service.txt:419-513`). The audio policy has 12 output bus devices with patches (bus0-bus8, bus11-bus13; see Audio Patches); bus8/11/12/13 are absent from `car_audio_configuration.xml`.
 
-| Bus Address | Purpose | Usage |
-|-------------|---------|-------|
-| `bus0_media_out` | Media playback | MEDIA, GAME, UNKNOWN |
-| `bus1_navigation_out` | Navigation guidance | ASSISTANCE_NAVIGATION_GUIDANCE |
-| `bus2_voice_command_out` | Voice assistant | ASSISTANT, ACCESSIBILITY |
-| `bus3_call_ring_out` | Call ringtone | NOTIFICATION_TELEPHONY_RINGTONE |
-| `bus4_call_out` | Voice calls | VOICE_COMMUNICATION |
-| `bus5_alarm_out` | Alarms | ALARM |
-| `bus6_notification_out` | Notifications | NOTIFICATION variants |
-| `bus7_system_sound_out` | System sounds | ASSISTANCE_SONIFICATION |
-| `bus8_ecall_ring_out` | Emergency call ring | eCall |
-| `bus11_mix_unduck_out` | Mix unduck | Priority audio |
-| `bus12_audio_cue_out` | Audio cues | System cues |
-| `bus13_high_priority_mutex_out` | High priority mutex | Critical audio |
+| Bus address | Usages | Evidence |
+|-------------|--------|----------|
+| `bus0_media_out` | MEDIA, GAME, UNKNOWN, EMERGENCY, SAFETY, VEHICLE_STATUS, ANNOUNCEMENT | [Usage to bus](#usage-to-bus) |
+| `bus1_navigation_out` | ASSISTANCE_NAVIGATION_GUIDANCE | same |
+| `bus2_voice_command_out` | ASSISTANT, ACCESSIBILITY | same |
+| `bus3_call_ring_out` | NOTIFICATION_RINGTONE | same |
+| `bus4_call_out` | VOICE_COMMUNICATION, VOICE_COMMUNICATION_SIGNALLING | same |
+| `bus5_alarm_out` | ALARM | same |
+| `bus6_notification_out` | NOTIFICATION variants | same |
+| `bus7_system_sound_out` | ASSISTANCE_SONIFICATION | same |
+| `bus8_ecall_ring_out` | not in CarAudio config | `car_audio_configuration.xml` |
+| `bus11_mix_unduck_out` | not in CarAudio config | same |
+| `bus12_audio_cue_out` | not in CarAudio config | same |
+| `bus13_high_priority_mutex_out` | not in CarAudio config | same |
 
-### Bus Configuration Details
+### Bus devicePort gain
 
-All output buses share common configuration:
+| Property | Value | Evidence |
+|----------|-------|----------|
+| Format | AUDIO_FORMAT_PCM_16_BIT | `audio_policy_configuration.xml` |
+| Gain range | 0 to 6300 mB (0 to +63 dB) | `minValueMB=0 maxValueMB=6300` on every bus devicePort |
+| Step | 100 mB, 63 steps | `stepValueMB=100`; `car_service.txt` "Gain indexes 0 63" |
+| Device default gain | 3000 mB (+30 dB), every bus device (device level; CarVolumeGroup defaults differ, see below) | `Y181B:vendor/etc/audio_policy_configuration.xml:275,286,298,310,322,334,346,358,370,382,394,406` `defaultValueMB="3000"` (bus0-bus8, bus11-bus13 output devicePorts); `apr2026:car_service.txt:433,436,439,452,465,478,491,508` CarAudioDeviceInfo "0 6300 3000 <current>" |
+| Speaker devicePort gain | -12800 to 0 mB, default -3000, step 100 | `audio_policy_configuration.xml` Speaker gain |
 
-| Property | Value |
-|----------|-------|
-| Format | AUDIO_FORMAT_PCM_16_BIT |
-| Sample Rate | 48000 Hz |
-| Channel Mask | AUDIO_CHANNEL_OUT_STEREO |
-| **Bus Gain Range** | **0 to 6300 mdB (0 to +63 dB)** |
-| **Bus Default Gain** | **per-bus — NOT a uniform +30 dB** (see live table below) |
-| Step Size | 100 mdB (1 dB) — 63 steps |
+### bus0_media_out profile
 
-> **Speaker device gain model (distinct from bus gain):** The Speaker output device uses an attenuation model: -128 dB to 0 dB, default -30 dB, 1 dB steps. Bus outputs use amplification (0 to +63 dB), while the Speaker device uses attenuation (-128 to 0 dB).
+| Layer | Rates | Channels | Evidence |
+|-------|-------|----------|----------|
+| devicePort `bus0_media_out` | 8000, 16000, 24000, 48000 | MONO, STEREO | `Y181B:vendor/etc/audio_policy_configuration.xml` |
+| devicePort, all other buses | 48000 | STEREO | same |
+| mixPort `mixport_bus0_media_out` | 48000 | STEREO | same |
+| CarAudioService | `48000 2 2` | — | `apr2026:car_service.txt:506-507` |
 
-### bus0_media_out Multi-Rate Support
+### ALSA period per bus
 
-`bus0_media_out` is unique among output buses — it supports multiple sample rates and channel configurations:
+| Bus | Path | Period x count | Evidence |
+|-----|------|----------------|----------|
+| bus2_voice_command_out | `pcmTTS_p` | 192 x 6 (4 ms period) | `Y181B:vendor/etc/audio_routing_configuration.xml` |
+| bus4_call_out | `sse_vc_dl` -> `pcmDnlnk_pro_p` | 192 x 3 (4 ms period) | same |
+| other playback ports | — | 384 x 3 (8 ms period) | same |
 
-| Property | bus0_media_out | All Other Output Buses |
-|----------|----------------|------------------------|
-| Sample Rates | 8000, 16000, 24000, 48000 Hz | 48000 Hz only |
-| Channel Masks | MONO + STEREO | STEREO only |
+### CarVolumeGroup gain (CarAudioService dump)
 
-This allows bus0 to accept media from diverse sources (including telephony-rate 8kHz streams) without intermediate resampling at the HAL level.
+Source: `apr2026:car_service.txt:419-513`. Group default/current are CarVolumeGroup values; bus device default is 3000 mB for all.
 
-### Bus-Specific Buffer Sizes
+| Bus | CarAudio VolumeGroup | AudioContext(s) | Range (mB) | Group default | At capture |
+|-----|----------------------|-----------------|------------|---------------|------------|
+| bus0_media_out | 5 | MUSIC, EMERGENCY, SAFETY, VEHICLE_STATUS, ANNOUNCEMENT | 0-6300 | 1200 | 1200 |
+| bus1_navigation_out | 1 | NAVIGATION | 0-6300 | 1300 | 3100 |
+| bus2_voice_command_out | 2 | VOICE_COMMAND | 0-6300 | 1300 | 3500 |
+| bus3_call_ring_out | 3 | CALL_RING | 0-6300 | 3500 | 3500 |
+| bus4_call_out | 4 | CALL | 0-6300 | 900 | 2600 |
+| bus5_alarm_out | 0 | ALARM | 0-6300 | 1600 | 1600 |
+| bus6_notification_out | 0 | NOTIFICATION (5 variants) | 0-6300 | 1600 | 1600 |
+| bus7_system_sound_out | 0 | SYSTEM_SOUND | 0-6300 | 1600 | 1600 |
 
-Most buses use the default 384-frame HAL buffer (8ms @ 48kHz). Two buses use reduced buffers for lower latency:
+- CarAudio VolumeGroup count: 6 (`car_service.txt`; `car_audio_configuration.xml`).
+- `AUDIO_USAGE_VOICE_COMMUNICATION_SIGNALLING` is in policy-engine strategy `voice_call` (stream VOICE_CALL, group `phone`) with `VOICE_COMMUNICATION` (`audio_policy_engine_product_strategies.xml`; `enum0909:dumpsys_media_audio_policy.txt`). CarAudio context: CALL → `bus4_call_out` ([Usage to bus](#usage-to-bus)).
+- OEM volume curve points: `oem_traffic_anouncement` -42/-28/-14/0 dB; `oem_adas_3` -24/-16/-8/0 dB (`Y181B:vendor/etc/audio_policy_engine_volumes.xml`; `enum0909:dumpsys_media_audio_policy.txt` Volume Groups ids 1, 3).
 
-| Bus | HAL Buffer | Latency |
-|-----|-----------|---------|
-| bus2_voice_command_out | 192 frames | 4ms (low-latency for Siri/Assistant) |
-| bus4_call_out | 192 frames | 4ms (low-latency for voice calls) |
-| All others | 384 frames | 8ms (standard) |
+### ECNR HAL
 
-### Live per-bus gain & VolumeGroup table (Jun-2026 capture — authoritative)
+`vendor.gm.audio@1.0::IECNRControl` is declared in `Y181B:vendor/etc/vintf/manifest.xml` and has symbols in `vendor/lib64/vendor.gm.audio@1.0-impl.so` and `vendor.gm.audio@1.0.so`. At runtime it is declared but "cannot be fetched from service manager" (`apr2026:hal_list.txt:57,166`).
 
-From `car_service.txt` (lines 419–513) + POTATO CarAudioService boot dump. These are the
-per-bus defaults; the "+30 dB" figure above was an oversimplification (a uniform "+30 dB" does not apply). The **AudioContext** column
-shows that bus0 (VolumeGroup 5) carries more than MEDIA/GAME/UNKNOWN — it also carries EMERGENCY,
-SAFETY, VEHICLE_STATUS and ANNOUNCEMENT (migrated from automotive_audio.md):
+### Harman SSE tuning files
 
-| Bus | Android VolumeGroup | AudioContext(s) | Gain range (mdB) | Default | At-capture |
-|-----|---------------------|-----------------|------------------|---------|-----------|
-| bus0_media_out        | 5 | MUSIC, EMERGENCY, SAFETY, VEHICLE_STATUS, ANNOUNCEMENT | 0–6300 | 1200 | 1200 |
-| bus1_navigation_out   | 1 | NAVIGATION                | 0–6300 | 1300 | 3100 |
-| bus2_voice_command_out| 2 | VOICE_COMMAND             | 0–6300 | 1300 | 3500 |
-| bus3_call_ring_out    | 3 | CALL_RING                 | 0–6300 | 3500 | 3500 |
-| bus4_call_out         | 4 | CALL (+ VOICE_COMMUNICATION_SIGNALLING) | 0–6300 | 900 | 2600 |
-| bus5_alarm_out        | 0 | ALARM                     | 0–6300 | 1600 | 1600 |
-| bus6_notification_out | 0 | NOTIFICATION (5 variants) | 0–6300 | 1600 | 1600 |
-| bus7_system_sound_out | 0 | SYSTEM_SOUND              | 0–6300 | 1600 | 1600 |
+21 files in `Y181B:vendor/etc/scd/` (all listed names present, none extra). `SSE_HF_GM_INFO3_` prefix abbreviated as `…`. Bandwidth column is from the file name (NB/WB/SWB).
 
-All buses: 48000 Hz PCM_16_BIT stereo; 100 mdB step. VolumeGroups 0–5 here are the **Android
-CarAudio VolumeGroup IDs** (`CarAudioManager.getVolumeGroupCount()` = 6) — NOT the Harman VAC
-hardware vgroup numbers (CALL=1, RING=2, MUSIC=3, VOICE_COMMAND=4, PROMPT=5, SYSTEM=6, which map to
-CSM amplifier channels). OEM audio_policy_volumes curve points (from automotive_audio.md):
-`oem_traffic_anouncement` -42/-28/-14/0 dB; `oem_adas_3` -24/-16/-8/0 dB.
-
-**Low-latency caveat (from platform_faq §5):** although the HAL exposes a FastMixer and "low-latency"
-192-frame buses, `AUDIO_OUTPUT_FLAG_FAST` is DENIED by AudioFlinger for third-party apps, so
-`PERFORMANCE_MODE_LOW_LATENCY` is unusable — GM AAOS uses `PERFORMANCE_MODE_NONE`. Mix period 8 ms;
-output latency ~24 ms. **ECNR HAL absent:** `vendor.gm.audio@1.0::IECNRControl` is absent
-from the image (fails repeatedly at boot, expected — does not affect audio output).
-
-### Harman SSE Configuration
-
-Sound Configuration Data (SCD) files per mode in `/vendor/etc/scd/`. Full set of 21 tuning files:
-
-**CarPlay Wired (6 files):**
-| File | Bandwidth | Notes |
+| File | Bandwidth | Group |
 |------|-----------|-------|
-| NB | Narrowband | Base wired |
-| NB_48kHz_DL | Narrowband | 48kHz downlink variant |
-| WB | Wideband | Base wired |
-| WB_48kHz_DL | Wideband | 48kHz downlink variant |
-| FT_SWB | Super-wideband | FaceTime |
-| FT_SWB_48kHz_DL | Super-wideband | FaceTime, 48kHz downlink |
+| `…CarPlayTelNB.scd` | NB | CarPlay wired |
+| `…CarPlayTelNB_48khz_DL.scd` | NB | CarPlay wired |
+| `…CarPlayTelWB.scd` | WB | CarPlay wired |
+| `…CarPlayTelWB_48khz_DL.scd` | WB | CarPlay wired |
+| `…CarPlayFT_SWB.scd` | SWB | CarPlay wired (FT) |
+| `…CarPlayFT_SWB_48khz_DL.scd` | SWB | CarPlay wired (FT) |
+| `…WiFi_CarPlayTelNB.scd` | NB | CarPlay wireless |
+| `…WiFi_CarPlayTelNB_48khz_DL.scd` | NB | CarPlay wireless |
+| `…WiFi_CarPlayTelWB.scd` | WB | CarPlay wireless |
+| `…WiFi_CarPlayTelWB_48khz_DL.scd` | WB | CarPlay wireless |
+| `…WiFi_CarPlayTelSWB.scd` | SWB | CarPlay wireless |
+| `…WiFi_CarPlayFT_SWB_48khz_DL.scd` | SWB | CarPlay wireless (FT) |
+| `…BTTelNBTuningSet.scd` | NB | Bluetooth |
+| `…BTTelWB.scd` | WB | Bluetooth |
+| `…GoogleAutoTelWB.scd` | WB | Android Auto |
+| `…DigOnstarAdvisorWB.scd` | WB | OnStar |
+| `…DigOnstarECallWB.scd` | WB | OnStar |
+| `SSE_TELEPHONY_WB_VoIP.scd` | WB | VoIP |
+| `SSE_TELEPHONY_WB_VoIP_48khz_DL.scd` | WB | VoIP |
+| `SSE_TELEPHONY_SWB_VoIP.scd` | SWB | VoIP |
+| `SSE_TELEPHONY_SWB_VoIP_48khz_DL.scd` | SWB | VoIP |
 
-**CarPlay Wireless (6 files):**
-| File | Bandwidth | Notes |
-|------|-----------|-------|
-| WiFi_NB | Narrowband | WiFi prefix |
-| WiFi_NB_48kHz | Narrowband | 48kHz variant |
-| WiFi_WB | Wideband | WiFi prefix |
-| WiFi_WB_48kHz | Wideband | 48kHz variant |
-| WiFi_SWB | Super-wideband | WiFi prefix |
-| WiFi_FT_SWB_48kHz | Super-wideband | FaceTime, 48kHz |
-
-**Bluetooth (2 files):**
-| File | Bandwidth |
-|------|-----------|
-| BTTelNBTuningSet | Narrowband |
-| BTTelWB | Wideband |
-
-**Android Auto / OnStar / VoIP (7 files):**
-| File | Bandwidth | Notes |
-|------|-----------|-------|
-| GoogleAutoTelWB | Wideband | Android Auto telephony |
-| DigOnstarAdvisorWB | Wideband | OnStar Advisor |
-| DigOnstarECallWB | Wideband | OnStar eCall |
-| WB_VoIP | Wideband | VoIP base |
-| WB_VoIP_48kHz | Wideband | VoIP 48kHz variant |
-| SWB_VoIP | Super-wideband | VoIP base |
-| SWB_VoIP_48kHz | Super-wideband | VoIP 48kHz variant |
-
-**Naming pattern:** base + `_48kHz_DL` variant for downlink rate. WiFi adds `WiFi_` prefix. Three bandwidth tiers: NB (narrowband) / WB (wideband) / SWB (super-wideband).
-
-- Harman preprocessing (`harman_Preprocessing`) active during Siri sessions
+String `harman_Preprocessing` is present in `Y181B:vendor/lib64/soundfx/libharmanpreprocessing_gm.so`.
 
 ---
 
 ## Input Audio Devices
 
-### Built-In Microphone
+Source for this section: `Y181B:vendor/etc/audio_policy_configuration.xml` devicePorts/mixPorts/routes unless noted.
+
+### Built-In Mic
 
 | Property | Value |
 |----------|-------|
-| Device Type | AUDIO_DEVICE_IN_BUILTIN_MIC |
-| Address | bottom |
+| Device type | AUDIO_DEVICE_IN_BUILTIN_MIC |
+| Address | `bottom` (`apr2026:car_service.txt:515`; no address attribute in XML) |
 | Format | PCM_16_BIT |
-| Sample Rates | 16000, 24000, 48000 Hz |
-| Channel Masks | Mono, Stereo, Front-Back |
-| Processed Channel Masks | IN_LEFT_PROCESSED, IN_RIGHT_PROCESSED, IN_FRONT_PROCESSED |
+| devicePort rates | 16000, 24000, 48000 Hz |
+| mixPort `primary input` rates | 8000, 16000, 24000, 48000 Hz |
+| Channel masks | Mono, Stereo, Front-Back |
+| Processed masks | IN_LEFT_PROCESSED, IN_RIGHT_PROCESSED, IN_FRONT_PROCESSED |
 
-> **Mic sample rate correction:** The Built-In Mic device port supports 16000/24000/48000 Hz (NOT 8000 Hz). The mixPort performs resampling from 16kHz minimum to service 8kHz capture requests from applications.
+### Input buses (all 48000 Hz)
 
-> **Processed channel masks:** IN_LEFT_PROCESSED, IN_RIGHT_PROCESSED, and IN_FRONT_PROCESSED indicate Harman preprocessing is available at the mic device level (before the stream reaches the application).
+| Bus address | devicePort channels | mixPort channels |
+|-------------|---------------------|------------------|
+| `bus3_sxm_in` | Stereo | Stereo |
+| `bus4_lvm_in` | Stereo | Stereo |
+| `bus5_tcp_phone_dnlink_in` | Stereo | Stereo |
+| `bus6_tcp_prompt_in` | Stereo | Mono |
+| `bus7_bt_dnlink_in` | Stereo | Stereo |
+| `bus8_tuner_in` | Stereo | Stereo |
+| `bus9_tcp_phone_emerg_dnlink_in` | Stereo | Stereo |
+| `bus10_tuner_am_in` | Stereo | Stereo |
+| `bus11_lvm_prompt_in` | Mono | Mono |
+| `bus12_tcp_mixprompt_in` | Stereo | Mono |
+| `bus13_dab_in` | Stereo | Stereo |
+| `bus14_rsi_in` | Stereo | Stereo |
 
-### Input Buses
+### Other input ports
 
-| Bus Address | Purpose | Sample Rate | Device Port Channels | MixPort Channels |
-|-------------|---------|-------------|----------------------|------------------|
-| `bus3_sxm_in` | SiriusXM | 48000 Hz | Stereo | Stereo |
-| `bus4_lvm_in` | LVM | 48000 Hz | Stereo | Stereo |
-| `bus5_tcp_phone_dnlink_in` | Phone downlink | 48000 Hz | Stereo | Stereo |
-| `bus6_tcp_prompt_in` | TCP prompt | 48000 Hz | **Stereo (device port)** | **Mono (mixPort capture)** |
-| `bus7_bt_dnlink_in` | Bluetooth downlink | 48000 Hz | Stereo | Stereo |
-| `bus8_tuner_in` | FM Tuner | 48000 Hz | Stereo | Stereo |
-| `bus9_tcp_phone_emerg_dnlink_in` | Emergency phone | 48000 Hz | Stereo | Stereo |
-| `bus10_tuner_am_in` | AM Tuner | 48000 Hz | Stereo | Stereo |
-| `bus11_lvm_prompt_in` | LVM prompt | 48000 Hz | Mono | Mono |
-| `bus12_tcp_mixprompt_in` | Mix prompt | 48000 Hz | **Stereo (device port)** | **Mono (mixPort capture)** |
-| `bus13_dab_in` | DAB radio | 48000 Hz | Stereo | Stereo |
-| `bus14_rsi_in` | RSI | 48000 Hz | Stereo | Stereo |
+| Port | Type | Rates |
+|------|------|-------|
+| Echo-Reference Mic | ECHO_REFERENCE | 48000 Hz |
+| mic_for_vc | BUS (Voice_Uplink) | 8000, 16000, 24000 Hz |
+| mic_for_raw | DEFAULT | 48000 Hz |
+| TelephonyTx | TELEPHONY_TX | 8000, 16000, 24000 Hz, mono |
 
-> **Channel mismatch note:** `bus6_tcp_prompt_in` and `bus12_tcp_mixprompt_in` have STEREO device ports but their corresponding mixPorts capture in MONO. The HAL performs the stereo-to-mono downmix.
-
-### Special Input Ports
-
-| Port | Type | Purpose | Sample Rates |
-|------|------|---------|--------------|
-| Echo-Reference Mic | ECHO_REFERENCE | AEC reference | 48000 Hz |
-| mic_for_vc | BUS (Voice_Uplink) | Voice call uplink | 8000-24000 Hz |
-| mic_for_raw | DEFAULT | Raw microphone | 48000 Hz |
-| TelephonyTx | TELEPHONY_TX | VoIP TX | 8000, 16000, 24000 Hz (Mono) |
-
-> **TelephonyTx:** Routes from "direct output" mixPort (VOIP_RX flag). Used for VoIP transmit path.
+TelephonyTx route source: mixPort `direct output` (flags `DIRECT|VOIP_RX`; mixPort also offers 44100/48000, mono+stereo).
 
 ---
 
 ## Audio Codecs
 
-### Audio Decoders
+Sources: `Y181B:vendor/etc/media_codecs_google_audio.xml` (OMX.google.*), `/apex/com.android.media.swcodec/etc/media_codecs.xml` (c2.android.*), `enum0909:media_player.txt`. Opus (48 kHz) and raw PCM (8-192 kHz) decoder rows are OMX.google limits; G.711 rows (6 ch) are Codec2 limits. Codec2 gives Opus 8000/12000/16000/24000/48000 Hz and raw PCM 8000-96000 Hz (see `audio_codecs.md`).
 
-| Codec | MIME Type | Max Channels | Sample Rates | Bitrate |
-|-------|-----------|--------------|--------------|---------|
-| AAC | audio/mp4a-latm | 8 | 7.35-48 kHz | 8-960 Kbps |
-| MP3 | audio/mpeg | 2 | 8-48 kHz | 8-320 Kbps |
-| Opus | audio/opus | 8 | 48 kHz | 6-510 Kbps |
-| Vorbis | audio/vorbis | 8 | 8-96 kHz | 32-500 Kbps |
+### Decoders
+
+| Codec | MIME | Max ch | Sample rates | Bitrate |
+|-------|------|--------|--------------|---------|
+| AAC | audio/mp4a-latm | 8 | 7.35-48 kHz | 8-960 kbps |
+| MP3 | audio/mpeg | 2 | 8-48 kHz | 8-320 kbps |
+| Opus | audio/opus | 8 | 48 kHz | 6-510 kbps |
+| Vorbis | audio/vorbis | 8 | 8-96 kHz | 32-500 kbps |
 | FLAC | audio/flac | 8 | 1-655 kHz | 1-21 Mbps |
-| AMR-NB | audio/3gpp | 1 | 8 kHz | 4.75-12.2 Kbps |
-| AMR-WB | audio/amr-wb | 1 | 16 kHz | 6.6-23.85 Kbps |
-| G.711 A-law | audio/g711-alaw | 6 | 8-48 kHz | 64 Kbps |
-| G.711 u-law | audio/g711-mlaw | 6 | 8-48 kHz | 64 Kbps |
-| PCM Raw | audio/raw | 8 | 8-192 kHz | - |
+| AMR-NB | audio/3gpp | 1 | 8 kHz | 4.75-12.2 kbps |
+| AMR-WB | audio/amr-wb | 1 | 16 kHz | 6.6-23.85 kbps |
+| G.711 A-law | audio/g711-alaw | 6 | 8-48 kHz | 64 kbps |
+| G.711 u-law | audio/g711-mlaw | 6 | 8-48 kHz | 64 kbps |
+| PCM raw | audio/raw | 8 | 8-192 kHz | — |
 
-### AAC Profiles Supported
+AAC decoder profiles (`enum0909:media_player.txt:196-203`): 2 AAC-LC, 5 HE-AAC, 29 HE-AAC v2, 23 AAC-LD, 39 AAC-ELD, 20 ER AAC Scalable, 42 xHE-AAC.
 
-| Profile ID | Profile Name |
-|------------|--------------|
-| 2 | AAC-LC (Low Complexity) |
-| 5 | HE-AAC (High Efficiency) |
-| 29 | HE-AAC v2 (with Parametric Stereo) |
-| 23 | AAC-LD (Low Delay) |
-| 39 | AAC-ELD (Enhanced Low Delay) |
-| 42 | xHE-AAC (Extended HE) |
+### Encoders
 
-### Audio Encoders
-
-| Codec | MIME Type | Max Channels | Sample Rates | Bitrate |
-|-------|-----------|--------------|--------------|---------|
-| AAC | audio/mp4a-latm | 6 | 8-48 kHz | 8-512 Kbps |
-| AMR-NB | audio/3gpp | 1 | 8 kHz | 4.75-12.2 Kbps |
-| AMR-WB | audio/amr-wb | 1 | 16 kHz | 6.6-23.85 Kbps |
-| FLAC | audio/flac | 2 | 1-655 kHz | Lossless |
-| Opus | audio/opus | 2 | 8-48 kHz | 6-510 Kbps |
+| Codec | MIME | Max ch | Sample rates | Bitrate | Evidence |
+|-------|------|--------|--------------|---------|----------|
+| AAC | audio/mp4a-latm | 6 | 8-48 kHz | 8-960 kbps | `enum0909:media_player.txt:1083` `8000-960000`; c2.android.aac.encoder |
+| AMR-NB | audio/3gpp | 1 | 8 kHz | 4.75-12.2 kbps | media_player.txt; swcodec |
+| AMR-WB | audio/amr-wb | 1 | 16 kHz | 6.6-23.85 kbps | same |
+| FLAC | audio/flac | 2 | 1-655 kHz | lossless | same |
+| Opus | audio/opus | 2 | 8-48 kHz | 0.5-512 kbps | `enum0909:media_player.txt:1122` `500-512000`; c2.android.opus.encoder |
 
 ---
 
 ## Audio Streams and Volume
 
-### Stream Types
+### Stream types
 
-| Stream | Index Range | Default | Mute Affected |
-|--------|-------------|---------|---------------|
-| VOICE_CALL | 1-40 | 40 | No |
-| SYSTEM | 0-40 | 40 | Yes |
-| RING | 0-40 | 40 | Yes |
-| MUSIC | 0-40 | 40 | Yes |
-| ALARM | 0-40 | 40 | Yes |
-| NOTIFICATION | 0-40 | 40 | Yes |
-| BLUETOOTH_SCO | 0-40 | 40 | Yes |
-| SYSTEM_ENFORCED | 0-40 | 40 | Yes |
-| DTMF | 0-40 | 40 | Yes |
-| TTS | 0-15 | 15 | No |
-| ACCESSIBILITY | 1-40 | 40 | No |
-| ASSISTANT | 0-40 | 40 | No |
+Source: `enum0909:dumpsys_audio.txt:32-129`. Mute-affected bitmask `0x6f` (`dumpsys_audio.txt:129`) = bits 0,1,2,3,5,6.
 
-> **TTS index range:** TTS has `indexMax=15` (all other streams use `indexMax=40`).
+| Stream | Index range | Mute affected |
+|--------|-------------|---------------|
+| VOICE_CALL | 1-40 | Yes |
+| SYSTEM | 0-40 | Yes |
+| RING | 0-40 | Yes |
+| MUSIC | 0-40 | Yes |
+| ALARM | 0-40 | No |
+| NOTIFICATION | 0-40 | Yes |
+| BLUETOOTH_SCO | 0-40 | Yes |
+| SYSTEM_ENFORCED | 0-40 | No |
+| DTMF | 0-40 | No |
+| TTS | config 0-15; runtime max 40 | No |
+| ACCESSIBILITY | 1-40 | No |
+| ASSISTANT | 0-40 | No |
 
-### Volume Configuration
+TTS: `Y181B:vendor/etc/audio_policy_engine_volumes.xml:183-185` declares `indexMax` 15; runtime `enum0909:dumpsys_audio.txt:104-110` STREAM_TTS Max 40, volume 40; `enum0909:dumpsys_media_audio_policy.txt:2998-3004` tts group Index Max 40.
+
+### Volume state
+
+Source: `enum0909:dumpsys_audio.txt:188-224`.
 
 | Property | Value |
 |----------|-------|
-| Fixed Volume Mode | Enabled |
-| Safe Media Volume | Disabled (bypassed) |
-| Ringer Mode | NORMAL |
-| Use Fixed Volume | true |
+| Ringer mode | NORMAL |
+| `mSafeMediaVolumeState` | SAFE_MEDIA_VOLUME_DISABLED |
+| `mUseFixedVolume` | true |
 
-### Volume Architecture
+### Volume curves
 
-Volume curves for standard strategies (media, speech, system, phone, ring) are **flat at 0 dB across all index points** — confirming that volume control is entirely DSP-controlled (not managed by AudioFlinger).
+Source: `Y181B:vendor/etc/audio_policy_engine_volumes.xml`; `enum0909:dumpsys_media_audio_policy.txt` Volume Groups.
 
-**Attenuation curves exist for OEM strategies:**
-
-| Strategy | Curve Range | Notes |
-|----------|-------------|-------|
-| oem_traffic_announcement | -42 dB to 0 dB | Ducking curve |
-| oem_adas_2 | -42 dB to 0 dB | ADAS alert level 2 |
-| oem_adas_3 | -24 dB to 0 dB | ADAS alert level 3 (less attenuation) |
-| media_car_audio_type_3 | -42 dB to 0 dB | Radio source |
-| media_car_audio_type_7 | -42 dB to 0 dB | External audio source |
+| Engine volume group | Curve |
+|---------------------|-------|
+| media, speech, system, phone, ring | 0 dB at every point (0..100) |
+| oem_traffic_anouncement | -42 dB to 0 dB |
+| oem_adas_2 | -42 dB to 0 dB |
+| oem_adas_3 | -24 dB to 0 dB |
+| media_car_audio_type_3 | -42 dB to 0 dB |
+| media_car_audio_type_7 | -24 dB to 0 dB |
 
 ---
 
 ## Audio Effects
 
-### Loaded Effect Libraries
+Source: `Y181B:vendor/etc/audio_effects.xml`.
 
-| Library | Path | Purpose |
-|---------|------|---------|
-| pre_processing | libharmanpreprocessing_gm.so | Harman audio preprocessing |
-| dynamics_processing | libdynproc.so | Dynamics processing |
-| loudness_enhancer | libldnhncr.so | Loudness enhancement |
-| downmix | libdownmix.so | Multichannel downmix |
-| visualizer | libvisualizer.so | Audio visualization |
-| reverb | libreverbwrapper.so | Reverb effects |
-| bundle | libbundlewrapper.so | NXP effects bundle |
+### Libraries
 
-### Available Effects
+| Library | Path |
+|---------|------|
+| pre_processing | libharmanpreprocessing_gm.so |
+| dynamics_processing | libdynproc.so |
+| loudness_enhancer | libldnhncr.so |
+| downmix | libdownmix.so |
+| visualizer | libvisualizer.so |
+| reverb | libreverbwrapper.so |
+| bundle | libbundlewrapper.so |
 
-| Effect Name | UUID | Type | Vendor |
-|-------------|------|------|--------|
-| Noise Suppression | 1d97bb0b-9e2f-4403-9ae3-58c2554306f8 | NS | Harman |
-| Acoustic Echo Canceler | 0f8d0d2a-59e5-45fe-b6e4-248c8a799109 | AEC | Harman |
-| Automatic Gain Control | 0dd49521-8c59-40b1-b403-e08d5f01875e | AGC | Harman |
-| Bass Boost | 8631f300-72e2-11df-b57e-0002a5d5c51b | BB | NXP |
-| Virtualizer | 1d4033c0-8557-11df-9f2d-0002a5d5c51b | VIRT | NXP |
-| Equalizer | ce772f20-847d-11df-bb17-0002a5d5c51b | EQ | NXP |
-| Volume | 119341a0-8469-11df-81f9-0002a5d5c51b | VOL | NXP |
-| Environmental Reverb (Aux) | 4a387fc0-8ab3-11df-8bad-0002a5d5c51b | REVERB | NXP |
-| Environmental Reverb (Insert) | c7a511a0-a3bb-11df-860e-0002a5d5c51b | REVERB | NXP |
-| Preset Reverb (Aux) | f29a1400-a3bb-11df-8ddc-0002a5d5c51b | REVERB | NXP |
-| Preset Reverb (Insert) | 172cdf00-a3bc-11df-a72f-0002a5d5c51b | REVERB | NXP |
-| Visualizer | d069d9e0-8329-11df-9168-0002a5d5c51b | VIS | AOSP |
-| Downmix | 93f04452-e4fe-41cc-91f9-e475b6d1d69f | DOWNMIX | AOSP |
-| Loudness Enhancer | fa415329-2034-4bea-b5dc-5b381c8d1e2c | LE | AOSP |
-| Dynamics Processing | e0e6539b-1781-7261-676f-6d7573696340 | DYN | AOSP |
+### Effects
 
-### Pre-Processing Configuration
+| Effect | UUID | Library |
+|--------|------|---------|
+| Noise Suppression | 1d97bb0b-9e2f-4403-9ae3-58c2554306f8 | pre_processing |
+| Acoustic Echo Canceler | 0f8d0d2a-59e5-45fe-b6e4-248c8a799109 | pre_processing |
+| Automatic Gain Control | 0dd49521-8c59-40b1-b403-e08d5f01875e | pre_processing |
+| Bass Boost | 8631f300-72e2-11df-b57e-0002a5d5c51b | bundle |
+| Virtualizer | 1d4033c0-8557-11df-9f2d-0002a5d5c51b | bundle |
+| Equalizer | ce772f20-847d-11df-bb17-0002a5d5c51b | bundle |
+| Volume | 119341a0-8469-11df-81f9-0002a5d5c51b | bundle |
+| Environmental Reverb (Aux) | 4a387fc0-8ab3-11df-8bad-0002a5d5c51b | reverb |
+| Environmental Reverb (Insert) | c7a511a0-a3bb-11df-860e-0002a5d5c51b | reverb |
+| Preset Reverb (Aux) | f29a1400-a3bb-11df-8ddc-0002a5d5c51b | reverb |
+| Preset Reverb (Insert) | 172cdf00-a3bc-11df-a72f-0002a5d5c51b | reverb |
+| Visualizer | d069d9e0-8329-11df-9168-0002a5d5c51b | visualizer |
+| Downmix | 93f04452-e4fe-41cc-91f9-e475b6d1d69f | downmix |
+| Loudness Enhancer | fa415329-2034-4bea-b5dc-5b381c8d1e2c | loudness_enhancer |
+| Dynamics Processing | e0e6539b-1781-7261-676f-6d7573696340 | dynamics_processing |
 
-Applied to voice streams:
+### Pre/post-processing
 
-| Stream Type | Effects Applied |
-|-------------|-----------------|
+| Stream | Effects |
+|--------|---------|
 | voice_communication | AEC, NS |
 | voice_recognition | AEC, NS |
 
-> **No postprocess effects are auto-applied** to any output stream. Only preprocessing (AEC+NS) is auto-applied to `voice_communication` and `voice_recognition` input streams.
+No active `<postprocess>` element.
 
-> **Known bug:** Bass Boost effect has a known crash bug (OAM-68864, Harman). Avoid programmatic use.
-
----
-
-## Audio Policy Strategies
-
-### Product Strategies
-
-Strategies map to **volume groups** (which then route to bus outputs), not directly to bus outputs. The Output column shows the final bus destination via the volume group routing.
-
-| Strategy | ID | Audio Usage | Volume Group | Output Bus |
-|----------|----|--------------| -------------|------------|
-| oem_traffic_anouncement | 14 | NAVIGATION_GUIDANCE | — (OEM) | bus1_navigation_out |
-| oem_strategy_1 | 15 | NAVIGATION_GUIDANCE | — (OEM) | bus1_navigation_out |
-| oem_strategy_2 | 16 | NAVIGATION_GUIDANCE | — (OEM) | bus1_navigation_out |
-| radio | 17 | MEDIA (car_audio_type=3) | Group 5 (music) | bus0_media_out |
-| ext_audio_source | 18 | MEDIA (car_audio_type=7) | Group 5 (music) | bus0_media_out |
-| voice_command | 19 | ASSISTANT, ACCESSIBILITY | Group 2 (voice_command) | bus2_voice_command_out |
-| safety_alert | 20 | NOTIFICATION (car_audio_type=2) | Group 0 (system) | bus6_notification_out |
-| music | 21 | MEDIA, GAME | Group 5 (music) | bus0_media_out |
-| nav_guidance | 22 | NAVIGATION_GUIDANCE | Group 1 (navigation) | bus1_navigation_out |
-| voice_call | 23 | VOICE_COMMUNICATION | Group 4 (call) | bus4_call_out |
-| alarm | 24 | ALARM | Group 0 (system) | bus5_alarm_out |
-| ring | 25 | TELEPHONY_RINGTONE | Group 3 (call_ring) | bus3_call_ring_out |
-| notification | 26 | NOTIFICATION | Group 0 (system) | bus6_notification_out |
-| system | 27 | SONIFICATION | Group 0 (system) | bus7_system_sound_out |
-| tts | 28 | TTS | — (TTS) | bus2_voice_command_out |
-
-> **OEM strategy attributes:** OEM strategies use Bundle key `"oem"` (values 1-3) and `car_audio_type` (values 1, 2, 3, 7) to differentiate routing within the same base Android usage type.
+Bass Boost: `audio_effects.xml:50` comment `FIXME: Bassboost effect is causing crash (OAM-68864). Hence disabling it for now.`; `:51` still declares `<effect name="bassboost" library="bundle" .../>`.
 
 ---
 
-## Car Audio Zone Configuration
+## Audio Policy Product Strategies
 
-Single primary zone with 6 volume groups:
+Strategy names/IDs: `enum0909:dumpsys_media_audio_policy.txt:2785-2871` (dump also lists rerouting 29, patch 30). Usages: `audio_policy_engine_product_strategies.xml`. CarAudio VolumeGroup column is derived from `car_audio_configuration.xml` contexts; it is not the policy-engine volume group (engine groups ids 1-11: oem_traffic_anouncement, oem_adas_2, oem_adas_3, media_car_audio_type_3, media_car_audio_type_7, speech, system, media, phone, ring, tts; `dumpsys_media_audio_policy.txt:2891-2998`).
 
-| Volume Group | ID | Audio Contexts | Controlled Buses |
-|--------------|----|----------------|------------------|
-| Group 0 | 0 | system, alarm, notification | bus7_system_sound_out, bus5_alarm_out, bus6_notification_out |
-| Group 1 | 1 | navigation | bus1_navigation_out |
-| Group 2 | 2 | voice_command | bus2_voice_command_out |
-| Group 3 | 3 | call_ring | bus3_call_ring_out |
-| Group 4 | 4 | call | bus4_call_out |
-| Group 5 | 5 | music | bus0_media_out |
+| Strategy | ID | Usages | CarAudio VolumeGroup (derived) | Output bus |
+|----------|----|--------|--------------------------------|------------|
+| oem_traffic_anouncement | 14 | NAVIGATION_GUIDANCE | — | bus1_navigation_out |
+| oem_strategy_1 | 15 | NAVIGATION_GUIDANCE | — | bus1_navigation_out |
+| oem_strategy_2 | 16 | NAVIGATION_GUIDANCE | — | bus1_navigation_out |
+| radio | 17 | MEDIA (car_audio_type=3) | 5 | bus0_media_out |
+| ext_audio_source | 18 | MEDIA (car_audio_type=7) | 5 | bus0_media_out |
+| voice_command | 19 | ASSISTANT, ACCESSIBILITY, NAVIGATION_GUIDANCE (car_audio_type=1) | 2 | bus2_voice_command_out |
+| safety_alert | 20 | NOTIFICATION (car_audio_type=2) | 0 | bus6_notification_out |
+| music | 21 | MEDIA, GAME | 5 | bus0_media_out |
+| nav_guidance | 22 | NAVIGATION_GUIDANCE | 1 | bus1_navigation_out |
+| voice_call | 23 | VOICE_COMMUNICATION, VOICE_COMMUNICATION_SIGNALLING | 4 | bus4_call_out |
+| alarm | 24 | ALARM | 0 | bus5_alarm_out |
+| ring | 25 | TELEPHONY_RINGTONE | 3 | bus3_call_ring_out |
+| notification | 26 | NOTIFICATION | 0 | bus6_notification_out |
+| system | 27 | SONIFICATION | 0 | bus7_system_sound_out |
+| tts | 28 | TTS | — | unverified (`dumpsys_media_audio_policy.txt:26` "TTS output not available") |
 
-**Buses NOT in any volume group (DSP-controlled independently):**
-- `bus8_ecall_ring_out` — Emergency call ring
-- `bus11_mix_unduck_out` — Mix unduck
-- `bus12_audio_cue_out` — Audio cues
-- `bus13_high_priority_mutex_out` — High priority mutex
-
-These buses are controlled directly by the external DSP/amplifier, outside of Android volume management.
+OEM strategies use Bundle key `oem` (values 1-3) and `car_audio_type` (values 1, 2, 3, 7) (`audio_policy_engine_product_strategies.xml`).
 
 ---
 
-## Audio Routing (Audio Patches)
+## Car Audio Zone
 
-Active audio patches route mixer outputs to bus devices:
+Single primary zone, 6 volume groups (`Y181B:vendor/etc/car_audio_configuration.xml`; `apr2026:car_service.txt`).
+
+| Group | Contexts | Buses |
+|-------|----------|-------|
+| 0 | system, alarm, notification | bus7_system_sound_out, bus5_alarm_out, bus6_notification_out |
+| 1 | navigation | bus1_navigation_out |
+| 2 | voice_command | bus2_voice_command_out |
+| 3 | call_ring | bus3_call_ring_out |
+| 4 | call | bus4_call_out |
+| 5 | music | bus0_media_out |
+
+bus8_ecall_ring_out, bus11_mix_unduck_out, bus12_audio_cue_out, bus13_high_priority_mutex_out are in no volume group.
+
+### Usage to bus
+
+| Usage (AudioAttributes int) | CarAudioContext | Output bus | Policy mix |
+|---|---|---|---|
+| UNKNOWN (0), MEDIA (1), GAME (14) | MUSIC | bus0_media_out | Mix 8 |
+| EMERGENCY (1000), SAFETY (1001), VEHICLE_STATUS (1002), ANNOUNCEMENT (1003) | EMERGENCY, SAFETY, VEHICLE_STATUS, ANNOUNCEMENT | bus0_media_out | Mix 8 |
+| ASSISTANCE_NAVIGATION_GUIDANCE (12) | NAVIGATION | bus1_navigation_out | Mix 4 |
+| ASSISTANCE_ACCESSIBILITY (11), ASSISTANT (16) | VOICE_COMMAND | bus2_voice_command_out | Mix 5 |
+| NOTIFICATION_RINGTONE (6) (policy name `AUDIO_USAGE_NOTIFICATION_TELEPHONY_RINGTONE`) | CALL_RING | bus3_call_ring_out | Mix 6 |
+| VOICE_COMMUNICATION (2), VOICE_COMMUNICATION_SIGNALLING (3) | CALL | bus4_call_out | Mix 7 |
+| ALARM (4) | ALARM | bus5_alarm_out | Mix 3 |
+| NOTIFICATION (5), NOTIFICATION_COMMUNICATION_REQUEST (7), NOTIFICATION_COMMUNICATION_INSTANT (8), NOTIFICATION_COMMUNICATION_DELAYED (9), NOTIFICATION_EVENT (10) | NOTIFICATION | bus6_notification_out | Mix 1 |
+| ASSISTANCE_SONIFICATION (13) | SYSTEM_SOUND | bus7_system_sound_out | Mix 2 |
+| VIRTUAL_SOURCE (15), CALL_ASSISTANT (17) | INVALID (0) | none | none |
+
+Sources: usage→context `Y181B:system/priv-app/CarService/CarService.apk` class `com.android.car.audio.CarAudioContext`, static `CONTEXT_TO_USAGES` (jadx; CALL_ASSISTANT absent from the table, `getContextForUsage` default 0); context→bus `Y181B:vendor/etc/car_audio_configuration.xml:25-79`; live usage rules per bus `enum0909:dumpsys_media_audio_policy.txt:2711-2778` (Audio Policy Mix 1-8). `bus8_ecall_ring_out`, `bus11_mix_unduck_out`, `bus12_audio_cue_out`, `bus13_high_priority_mutex_out`: no CarAudio context and no policy mix.
+
+---
+
+## Audio Patches
+
+Source: `enum0909:dumpsys_media_audio_policy.txt:2672-2707`.
 
 | Patch | Source | Sink |
 |-------|--------|------|
@@ -480,56 +428,60 @@ Active audio patches route mixer outputs to bus devices:
 | 11 | Mix ID 32 (handle 93) | bus12_audio_cue_out |
 | 12 | Mix ID 35 (handle 101) | bus13_high_priority_mutex_out |
 
-### Audio Routing Cross-Paths
+### Device-to-device routes
 
-External input buses route directly to output buses via audio policy device-to-device routes, bypassing AudioFlinger mixing:
+Source: `Y181B:vendor/etc/audio_policy_configuration.xml` `<routes>`.
 
-| Output Bus | Sources (mixPort + direct input buses) |
-|------------|----------------------------------------|
-| `bus0_media_out` | mixport + `bus3_sxm_in` + `bus4_lvm_in` + `bus8_tuner_in` + `bus10_tuner_am_in` + `bus13_dab_in` + `bus14_rsi_in` |
-| `bus1_navigation_out` | mixport + `bus12_tcp_mixprompt_in` |
-| `bus2_voice_command_out` | mixport + `bus6_tcp_prompt_in` + `bus7_bt_dnlink_in` |
-| `bus4_call_out` | mixport + `bus7_bt_dnlink_in` + `bus5_tcp_phone_dnlink_in` + `bus9_tcp_phone_emerg_dnlink_in` |
-| `bus6_notification_out` | mixport + `bus11_lvm_prompt_in` |
-
-> **Note:** `bus7_bt_dnlink_in` routes to BOTH `bus2_voice_command_out` and `bus4_call_out` — Bluetooth downlink serves both voice assistant and telephony paths.
+| Sink | Sources |
+|------|---------|
+| `bus0_media_out` | mixport, `bus3_sxm_in`, `bus4_lvm_in`, `bus8_tuner_in`, `bus10_tuner_am_in`, `bus13_dab_in`, `bus14_rsi_in` |
+| `bus1_navigation_out` | mixport, `bus12_tcp_mixprompt_in` |
+| `bus2_voice_command_out` | mixport, `bus6_tcp_prompt_in`, `bus7_bt_dnlink_in` |
+| `bus4_call_out` | mixport, `bus7_bt_dnlink_in`, `bus5_tcp_phone_dnlink_in`, `bus9_tcp_phone_emerg_dnlink_in` |
+| `bus6_notification_out` | mixport, `bus11_lvm_prompt_in` |
 
 ---
 
-## PulseAudio Crossbar Architecture
+## PulseAudio Crossbar
 
-Below the Android AudioFlinger, audio passes through a PulseAudio 34-channel combine sink that acts as a crossbar mixer:
+Source: `Y181B:vendor/etc/pulse/crossbar.conf`, `Y181B:vendor/etc/pulse/default.pa:22-23`, `Y181B:vendor/etc/asound.conf:514-555`.
 
-```
-14 Android buses -> AudioFlinger -> Harman HAL
-  -> PulseAudio 34-channel combine sink (crossbar mixing)
-    -> TDM output: 8ch s32le 48kHz -> broxtontdf8532 (I2S to codec)
-    -> AVB output: 6ch s16le 48kHz -> csm_amp (amplifier over Ethernet)
-    -> AVB output: 1ch s16le 48kHz -> csm_tcp (telemetry/control)
-```
+| Item | Value |
+|------|-------|
+| Crossbar inputs | 23 streams, 34 channels total (`crossbar-inputs`, e.g. `pcmMedia_p` offset 0 ch 2 ... `pcmRse_p` offset 32 ch 2) |
+| Crossbar output 0 | `alsa_output.TDM3TX`, offset 0, 8 ch |
+| Crossbar output 1 | `alsa_output.avb.csm_amp`, offset 8, 6 ch |
+| TDM sink | `module-alsa-sink device=pcmHwTDM3TX_p` 8 ch s32le 48000 Hz |
+| Combine sink | `module-combine-sink slaves=alsa_output.TDM3TX channels=8 rate=48000` |
+| AVB `csm_amp` | 6 ch s16le 48000 Hz |
+| AVB `csm_tcp` | 1 ch s16le 48000 Hz |
 
-### AVB Streamhandler
-- Version: v3.2.7.2, target=GM3, platform=CSM, profile=CSM
-- Scheduling: SCHED_FIFO priority 50
-- 3 Rx multicast streams: `91:e0:f0:00:fe:{04,05,07}`
-- 3 Tx streams (to amplifier + TCP)
-- gPTP: master role, 1Gbps Ethernet
-- Known issues: TX worker oversleep, ALSA engine oversleep (scheduling jitter)
+### AVB streamhandler
 
-### EAVB Mode Configuration
+| Item | Value | Evidence |
+|------|-------|----------|
+| Version | 3.2.7.2 (`Version -P- 3.2.7.2`) | strings `libias-media_transport-avb_streamhandler.so` / `avb_streamhandler_app` |
+| Target / platform | `-t GM3 -p CSM` | `avb_streamhandler_app.rc` |
+| Scheduling | SCHED_FIFO 50 | same |
+| gPTP | `daemon_cl eth0 -G audio -V -GM ...` (service `vendor.gptp_a`) for `persist.vendor.eavb.mode=m` + `automotive_profile=y` | `Y181B:vendor/etc/init/daemon_cl.rc` |
+| Oversleep warnings | strings `more oversleep events occurred since the last message`, `overslept more than` present; 0 occurrences in 4 device logcats (Y175 20260117; Y181 20251220, 20260407, 20260909) | strings of streamhandler .so; `grep -ci oversleep` |
 
-AudioParameterFramework configuration selected based on EAVB mode:
+Physical amplifier path, links, T3 amplifier: `platform/avb_audio_transport.md` §7, `hardware/interfaces/audio.md` §3-4.
 
-| Mode | Config File |
-|------|-------------|
-| No EAVB | `AudioParameterFramework-tdf8532-no-eavb.xml` |
-| EAVB Master (raw) | `AudioParameterFramework-tdf8532-eavb-master-raw.xml` |
-| EAVB Master | `AudioParameterFramework-tdf8532-eavb-master.xml` |
-| EAVB Slave | `AudioParameterFramework-tdf8532-eavb-slave.xml` |
+### EAVB mode -> AudioParameterFramework config
 
-### SmartX ALSA Plugin
+Source: `Y181B:vendor/etc/init/hw/init.bxtp_gm.rc:697-708`; all four files present in `Y181B:vendor/etc/parameter-framework/`. Property set: `persist.vendor.audio.audioConf`.
 
-Intel IAS SmartX integration at the ALSA level via custom PCM plugin:
+| Condition | Config file |
+|-----------|-------------|
+| `on post-fs` (default) | `AudioParameterFramework-tdf8532-no-eavb.xml` |
+| `persist.vendor.eavb.mode=m` && `persist.vendor.avb.clock.raw=y` | `AudioParameterFramework-tdf8532-eavb-master-raw.xml` |
+| `persist.vendor.eavb.mode=m` && `persist.vendor.avb.clock.raw=n` | `AudioParameterFramework-tdf8532-eavb-master.xml` |
+| `persist.vendor.eavb.mode=s` | `AudioParameterFramework-tdf8532-eavb-slave.xml` |
+
+`on post-fs` also sets `persist.vendor.audio.routeConf RouteParameterFramework-tdf8532.xml`.
+
+### SmartX ALSA plugin
 
 ```
 pcm_type.smartx {
@@ -537,91 +489,52 @@ pcm_type.smartx {
 }
 ```
 
-Defined in `asound.rc`. Confirms Intel Intelligent Audio System (IAS) SmartX is the underlying ALSA routing layer between PulseAudio and hardware.
+| File | Content | Evidence |
+|------|---------|----------|
+| `/vendor/etc/asound.rc` | 255 B; header "ALSA library configuration file for SmartX API test"; `pcm_type.smartx` | `Y181B:vendor/etc/asound.rc` |
+| `/vendor/etc/asound.conf` | 11353 B; PCM definitions (`pcm.pcmMedia_p`, ...) | `Y181B:vendor/etc/asound.conf` |
+| `/vendor/lib64/libasound_module_pcm_smartx.so` | present | Y181B image |
 
-### I2C Audio Bus
+### I2C
 
-- **Bus:** `i2c-3` owned by `audioserver` (chmod 0660 in `init.audio.rc`)
-- **Purpose:** TDF8532 codec control (register configuration, power management)
-
----
-
-## Audio Focus Management
-
-### Focus Policy
-
-| Property | Value |
-|----------|-------|
-| External Focus Policy | Enabled |
-| Multi Audio Focus | Disabled |
-| Focus Owner | com.gm.gmaudio.tuner |
-
-### Audio Attributes to Bus Mapping
-
-| Audio Usage | Destination Bus |
-|-------------|-----------------|
-| USAGE_MEDIA | bus0_media_out |
-| USAGE_GAME | bus0_media_out |
-| USAGE_ASSISTANCE_NAVIGATION_GUIDANCE | bus1_navigation_out |
-| USAGE_ASSISTANT | bus2_voice_command_out |
-| USAGE_ASSISTANCE_ACCESSIBILITY | bus2_voice_command_out |
-| USAGE_NOTIFICATION_TELEPHONY_RINGTONE | bus3_call_ring_out |
-| USAGE_VOICE_COMMUNICATION | bus4_call_out |
-| USAGE_ALARM | bus5_alarm_out |
-| USAGE_NOTIFICATION | bus6_notification_out |
-| USAGE_ASSISTANCE_SONIFICATION | bus7_system_sound_out |
+| Source | `/dev/i2c-3` owner / mode |
+|--------|---------------------------|
+| `Y181B:vendor/etc/init/hw/init.audio.rc:8-9` | `chown audioserver audioserver`, `chmod 0660` |
+| Runtime listing `evidence/enumeration/Y181/raw/i2c_devices.txt:5` | `audioserver audioserver`, `crw-rw-rw-` (0666) |
 
 ---
 
-## Performance Metrics
+## Audio Focus
 
-### Output Statistics (Primary)
+Source: `enum0909:dumpsys_audio.txt`.
 
-| Metric | Value |
-|--------|-------|
-| Total Writes | 17,405 |
-| Delayed Writes | 0 |
-| Underruns | 0 |
-| Overruns | 0 |
-| Frames Written | 13,367,040 |
+| Property | Value | Line |
+|----------|-------|------|
+| External focus policy | registered (`IAudioPolicyCallback`) | :14 |
+| Multi Audio Focus | `false` | :29 |
+| Focus owner | dynamic (holder at capture: `zeno.gmccpa`) | — |
 
-### Jitter Statistics
-
-| Metric | Value |
-|--------|-------|
-| Average | 0.028 ms |
-| Std Dev | 0.181 ms |
-| Min | -1.165 ms |
-| Max | 1.186 ms |
+The package that registered the external focus policy is not shown in retained dumps. `com.gm.gmaudio.tuner` exists as a process (`apr2026:processes.txt`).
 
 ---
 
-## Recommendations
+## Unverified
 
-### CarPlay/Android Auto Audio
-
-| Parameter | Recommended |
-|-----------|-------------|
-| Sample Rate | 48000 Hz |
-| Format | PCM_16_BIT |
-| Channels | Stereo |
-| Audio Usage | USAGE_MEDIA |
-| Destination | bus0_media_out |
-
-### Voice Assistant Integration
-
-| Parameter | Recommended |
-|-----------|-------------|
-| Sample Rate | 16000 or 48000 Hz |
-| Format | PCM_16_BIT |
-| Input Device | Built-In Mic |
-| Audio Usage | USAGE_ASSISTANT |
-| Effects | AEC + NS (Harman) |
-
-### Low-Latency Audio
-
-| Metric | Value |
-|--------|-------|
-| Min Latency | ~24 ms |
-| Mix Period | 8 ms |
-| Buffer Size | 384 frames (8 ms @ 48kHz) |
+- Total boot order of the services in "Audio Service Init" — needs: boot log with per-service `init: starting service` timestamps.
+- AudioFlinger mix period 8.00 ms, latency 24.00 ms, normal frame count 768, 8 fast tracks, standby delay 0 ns — needs: `dumpsys media.audio_flinger` capture.
+- FastMixer 48000 Hz, 384 frames, warmup ~40.5 ms, 6 cycles — needs: `dumpsys media.audio_flinger` capture.
+- Output statistics (17,405 writes, 0 delayed, 0 underruns, 0 overruns, 13,367,040 frames) and jitter (avg 0.028 ms, sd 0.181 ms, min -1.165 ms, max 1.186 ms) — needs: retained `dumpsys media.audio_flinger` capture.
+- `AUDIO_OUTPUT_FLAG_FAST` denied by AudioFlinger for third-party apps; `PERFORMANCE_MODE_LOW_LATENCY` unusable — needs: AudioFlinger log/dump showing the denial.
+- bus8/11/12/13 are Harman-HAL-internal routing-graph nodes (`AudioRoutingConfigParser`/`GraphManager`) — needs: HAL binary analysis of the Harman audio HAL.
+- bus8/11/12/13 controlled directly by the external DSP/amplifier — needs: HAL/amp control trace.
+- Harman VAC hardware vgroup numbering CALL=1, RING=2, MUSIC=3, VOICE_COMMAND=4, PROMPT=5, SYSTEM=6 mapping to CSM amplifier channels — needs: vehicleaudiocontrol/HAL binary analysis or log.
+- `harman_Preprocessing` active during Siri sessions — needs: runtime log during a Siri session.
+- Processed mic channel masks indicate Harman preprocessing at device level — needs: HAL binary analysis.
+- HAL performs stereo-to-mono downmix for `bus6_tcp_prompt_in`/`bus12_tcp_mixprompt_in` — needs: HAL binary analysis.
+- Flat 0 dB curves mean volume control is performed in the DSP — needs: HAL/amp volume trace.
+- AVB Rx multicast streams `91:e0:f0:00:fe:{04,05,07}` and 3 Tx streams for the GM3/CSM target — needs: decode of target selection in `pluginias-media_transport-avb_configuration_reference.so` or T1 pcap stream IDs.
+- SmartX is the ALSA routing layer between PulseAudio and hardware — needs: runtime ALSA PCM open trace.
+- `/dev/i2c-3` is used for TDF8532 codec control — needs: kernel DT/ACPI or HAL binary showing the TDF8532 address on i2c-3.
+- Active amp path on this vehicle (RPO UQA) is Ethernet AVB over Bus 6 (circuits 7215/7214) to the T3 Bose amplifier; amp control on CAN 5 (4985/4984) — needs: ALLDATA document/section citation or T1 capture of AVB streams to the amp.
+- Link speeds I210 1 Gbps, 100BASE-T1 vehicle links 100 Mbps — needs: link-state capture (`ethtool`/dmesg).
+- SELinux enforcing on Y181 (3596 `avc:` records all `permissive=0`; live `getenforce` Enforcing) and on Y177 — needs: cited log files and line counts in the security doc.

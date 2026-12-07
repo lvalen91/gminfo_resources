@@ -1,21 +1,14 @@
 # Seed-Key and Calibration Signatures
 
-Updated 2026-11-18 (this consolidation pass; prior content dated 2026-11-16). The Nov-11
-static/packet audit made no new live changes; the separately dated Nov-16 CANable follow-up
-includes live programming/control tests.
-
 **Scope:** the canonical seed-key/SecurityAccess doc for gminfo/Silverado Y17X.xx and
 Y181/B: the UDS `27`/`67` exchange, the S84.dll/DPS CMAC algorithm (including
 `tisvcsv4.dll`'s multi-OEM dispatch architecture), the ProtoKey VIP↔SoC IPC chain, the
 EEPROM/ADB/ProtoKey/SBAT gate-independence table, the CSM calibration-container
 signature format + Python verifier, and the APK/OTA signing trust chain. New exact
-static proof in this doc is **Y181**, not automatically Y175/Y177/Y181B/all revisions;
-**CT5/EV supply OTA-certificate comparison only** — their seed, calibration, APK
-implementation, emulator behavior and live-security results are explicitly excluded as
-evidence for this platform.
+static proof in this doc is **Y181**, not automatically Y175/Y177/Y181B/all revisions.
 
 **Does NOT live here** (pointer only, never restated): EEPROM byte-level map and
-SBI/marker-byte mechanism → `../../eeprom/` / `eeprom_i2c_security.md`; VIP control-scope,
+MEC/marker-byte mechanism → `../../eeprom/` / `eeprom_i2c_security.md`; VIP control-scope,
 CRC boundaries, I2C-access table → `VIP_CONTROL_ANALYSIS.txt`; CalDef record structure
 and VIP calibration-index tables → `CALDEF_VIP_CALIBRATION_ANALYSIS.txt`; the live
 CAN613/614 custom-calibration-write bench record → `DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`;
@@ -26,16 +19,15 @@ bypass mechanics over MDI2 → `MDI2_RAW_UDS_BYPASS_GUIDE.md` (carried unchanged
 only).
 
 **Evidence tags** (this doc's own convention, distinct from platform/'s `[C]/[V]/[FW]/
-[S]/[inferred]/[U]/[X]` shorthand — kept as originally authored rather than
-retro-tagged): **P** = original packets reassembled/decoded; **C** = offline
-original-artifact cryptography; **S** = exact-build code/bytecode; **B** = dated bench
+[S]/[inferred]/[U]/[X]` shorthand): **P** = packets reassembled/decoded; **C** = offline
+artifact cryptography; **S** = exact-build code/bytecode; **B** = bench
 evidence; **M** = documented model/secondary implementation; **?** = unresolved.
 
 Keep separate: UDS access; EEPROM seed state; MEC/ADB certificate gate; ProtoKey IPC;
 SBAT ticket; APK signer identity; artifact trust; AVB/GHS/rollback. Do not infer a
 bypass of one gate from evidence about another. UDS response (12B) ≠ hypothesized
 AES secret (16B); public-key verification ≠ private-key recovery. Diagnostic
-`$0000 Bypass Inactive` ≠ EEPROM SBI or a signature ticket.
+`$0000 Bypass Inactive` ≠ EEPROM MEC or a signature ticket.
 
 Privacy: retain protocol ECU addresses/frame indices; omit credentials/private
 infrastructure, device identifiers/actual ECUID, real seeds/responses, private-key
@@ -88,12 +80,8 @@ Other captures:
 | capture_attempt2.pcapng | 475/478 | 31×FF |
 | multiple_intefaces_attempt1.pcapng | 3719/3722; 6240/6243; 8919/8922 | 31×FF |
 
-Superseded: target 8B/6B figures are refuted by the normal-grant table above; the full
-33B/14B PDU length must not become the seed/key length. Historical "32/33-byte seed"
-descriptions include counting/model errors, but every stale claim's cause was not
-isolated. An "FF32" claim relying on an unlocated log is not supported — inspected
-captures show 31B. See [Open Conflicts](#open-conflicts) for the still-unresolved
-31-vs-32-byte question traced to a different source chain.
+The full 33B/14B PDU length is not the seed/key field length. The seed field is 31 bytes;
+the key field is 12 bytes. The 32-byte seed figure is a counting error (see the Resolved section below).
 
 Decode scope: 14 paths / 12 unique; six principal August captures TCP sequence/
 direction reassembled, retransmission overlaps validated, duplicates removed. D-PDU LE
@@ -122,20 +110,18 @@ These are legacy **2-byte** GMLAN seeds from a 2018-era vehicle/tool package
 (`CameraLoops_com_0..4`, `Type4_VCAP_*.tbl`) — they are **not** evidence about this
 CSM's seed length or algorithm and must not be cited for either. The compendium's own
 accompanying claim that "the CSM (gminfo3.7) uses 32-byte seeds (ECUID + Challenge)" is
-itself one of the superseded 32-byte figures tracked under
-[Open Conflicts](#open-conflicts) item 2 below — do not treat it as corroboration.
+inconsistent with the verified 31-byte seed field (see the seed-length section below) — do not treat it
+as corroboration.
 
 ## 2. Algorithm and backend
 
-- **S/C, corrected 2026-11-11:** the original 83,456-byte `S84.dll::generate27Response`
-  @ `0x100059d8` takes two cdecl arguments `(backend_value16, output12)`. It constructs
-  sixteen `FF` message bytes and calls `generateMAC(backend_value16, FF16, 16, output12,
-  12)`. The exact local calculation is therefore `response = AES-128-CMAC(key=
-  backend_value16, message=FF16)[:12]`. Original x86 execution in Unicorn, with only CRT
-  allocation/free and OS support emulated, matched independent CMAC cryptography for
-  three synthetic keys (ascending bytes, all-zero, all-FF). Crypto instructions were not
-  replaced. This corrects the earlier assumption that this wrapper directly MACs the ECU
-  seed.
+- **S/C:** the 83,456-byte `S84.dll::generate27Response` @ `0x100059d8` takes two cdecl
+  arguments `(backend_value16, output12)`. It constructs sixteen `FF` message bytes and
+  calls `generateMAC(backend_value16, FF16, 16, output12, 12)`. Local calculation:
+  `response = AES-128-CMAC(key=backend_value16, message=FF16)[:12]`. x86 execution in
+  Unicorn (only CRT allocation/free and OS support emulated, crypto instructions not
+  replaced) matched independent CMAC cryptography for three synthetic keys (ascending
+  bytes, all-zero, all-FF). The wrapper does not directly MAC the ECU seed.
 - **S:** DPS `FUN_10041640` builds a 32-byte backend challenge as `01 || seed31` and
   calls `FUN_100c7d60`. The bridge supplies a vector of 16-byte output buffers to IECS,
   then passes each returned buffer to S84 with the final output buffer. Assembly @
@@ -145,7 +131,7 @@ itself one of the superseded 32-byte figures tracked under
   present in this client trace; the returned value is not thereby a reusable ECU master
   secret. This proves the available DPS path, not runtime identity of the SPS process in
   the capture.
-- **M, superseded as a DPS-wrapper model:** a Python model of `response =
+- **M, rejected as a DPS-wrapper model:** a Python model of `response =
   AES-128-CMAC(K, seed)[:12]`, directly MACing all 31B when supplied, does not reproduce
   the traced S84 wrapper above. The header assumed 32/33B; the display parser omits the
   31B challenge. No accepted radio vector with a known backend value has been verified.
@@ -154,7 +140,6 @@ itself one of the superseded 32-byte figures tracked under
   seed, response, identifier, or candidate-key bytes were retained in this finding.
 - **?:** the master reference says ECUID is "not an algorithm input," yet also specifies
   a full-seed/ECUID||challenge CMAC; packet stability alone cannot decide between them.
-  Cadillac/Lyriq/CT5 two-stage formulas are excluded as target proof.
 - **S client:** IECS `getFskaUnlockResponse` sends the prefixed challenge to an
   authenticated backend and parses `cmacResponses/cmacValue`; WinHTTP client-cert
   configuration supports certificate-authenticated transport. The returned 16B value
@@ -166,15 +151,15 @@ itself one of the superseded 32-byte figures tracked under
   secrets: per-unit, per-module, per-domain, derived, or backend-provisioned sourcing
   all remain hypotheses without a recovered-key comparison or cross-module test.
 - **S legacy:** `dllsecurity.dll`'s four-step table-driven VM over a 16-bit seed
-  contradicts an earlier no-op-export claim; its dispatch/applicability to this target's
+  exports a working seed/key routine; its dispatch/applicability to this target's
   31B/12B exchange is still unproven. See the multi-OEM dispatch architecture below,
   which independently confirms `dllsecurity.dll::CSecurity::SetSeedAndGetKey` as
   `tisvcsv4.dll`'s default/GM-standard path.
 
 ### 2.1 `tisvcsv4.dll` — multi-OEM SecurityAccess dispatch architecture
 
-Absorbed from the retired `TISVCSV4_MULTI_OEM_KEYSERVER_AUG2026.md` (2026-08-25
-session). Source: a full-function Ghidra disassembly of `tisvcsv4.dll` (25,809
+Source doc: retired `TISVCSV4_MULTI_OEM_KEYSERVER_AUG2026.md` (2026-08-25 analysis).
+Source evidence: a full-function Ghidra disassembly of `tisvcsv4.dll` (25,809
 functions total; DPS's UDS `$27` protocol engine), scoped to a 30-function
 security-relevant subset (keyword match + one-hop call-graph proximity to known
 SecurityAccess functions + hand-rolled-crypto signal detection), independently
@@ -248,13 +233,13 @@ This section is coarser than, and defers to, §2's resolved `S84.dll` CMAC detai
 that specific DLL; it is kept because it is the only existing treatment of the other
 six OEM dispatch branches and the Layer-1/Layer-2 selector architecture around them.
 
-## 3. Direct T1 level-1 SecurityAccess (2026-11-14)
+## 3. Direct T1 level-1 SecurityAccess
 
 Live Y175, using Y181B static address-check analysis: logical tester F4, target 0x0084,
 custom TCP framing, extended session `10 03`, then `27 01` yielded 31 all-FF bytes;
 `27 02` plus 12 zero bytes yielded `67 02`. Default session was restored. See the
 validated T1 sequence (not bundled: `diagnostics/diagnosticsd_security_access.md`).
-Earlier NRC `0x10` tests used invalid tester `0x0FA0`. This matches the degenerate MDI2
+NRC `0x10` tests used invalid tester `0x0FA0`. This matches the degenerate MDI2
 exchange at the UDS level, but does not prove the exact OBD/gateway/A11 forwarding
 chain, arbitrary keys, calibration-write authorization, signature bypass, or root. No
 programming write was attempted.
@@ -265,12 +250,12 @@ programming write was attempted.
 |---|---|---|
 | Degenerate B+ code | Requires 31×FF seed → 12-zero response → `67 02`. A reported 31B submitted key → `7F 27 13` incorrect length. Not arbitrary content/length/level. | `LIVE_DPS_CAPTURE_ECU80_AUG2026.md` |
 | EEPROM B | The Y181 APP stores MEC at `0x0441` (NvM block `0x18`). Offset `0x0A81` belongs to a separate diagnostic-state block. The outgoing MEC can differ from the stored counter. | `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` §2 |
-| VIP S/M | Shared parameterized subsystem; 19-bit accumulation (2–20) ≠ 19 EEPROM flags, universal wire-level behavior, or a direct slot/subfunction map. Full body across Y175/Y177/Y181 refutes the Y177 four-byte-stub theory; 906B size does not identify all wire inputs/secret sourcing. | `../../../eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md`, `VIP_FIRMWARE_Y177_Y181_COMPARISON.md` |
-| ADB S/M | Separate MEC → SoC secure-mode/cert gate: 1–255 reads as bypass; zero/invalid/query failure reads as retained. `persist.gm.adb.secure=1` forces enforcement. UDS seed ≠ ADB auth message. **This row's "1–255 = bypass" reading is one side of the unresolved MEC-semantics question — see [Open Conflicts](#open-conflicts) item 1.** | `../../../eeprom/GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md` |
+| VIP S/M | Shared parameterized subsystem; 19-bit accumulation (2–20) ≠ 19 EEPROM flags, universal wire-level behavior, or a direct slot/subfunction map. Full body across Y175/Y177/Y181 refutes the Y177 four-byte-stub theory; 906B size does not identify all wire inputs/secret sourcing. | `../../eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md`, `VIP_FIRMWARE_Y177_Y181_COMPARISON.md` |
+| ADB S/M | Separate MEC → SoC secure-mode/cert gate: 1–255 reads as bypass; zero/invalid/query failure reads as retained. `persist.gm.adb.secure=1` forces enforcement. UDS seed ≠ ADB auth message. **This row's "1–255 = bypass" reading is one side of the unresolved MEC-semantics question — see [Open Conflicts](#open-conflicts) item 1.** | `../../eeprom/GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md` |
 | ProtoKey S | 1B request; 17B response = status + 16B key. Full IPC chain traced below in [§5 ProtoKey](#5-protokey--gm_protokey--libpal_securityso-ipc-chain). No key-content crypto found anywhere in the chain; upstream VIP-side producer not thereby characterized. Lifecycle states ≠ UDS levels. | `ANDROID_SIDE_PROTOKEY_TRACE_AUG2026.md` (absorbed, see §5) |
 | SBAT manual | Rev 1.12 p17: ECU Bypass Ticket for GMLAN/GMUDS; selected deviceID + binary SBAT from the GM Cyber ticket server, independently of DPS. Target eligibility, disabled checks, lifetime, vehicle binding, and edited-cal acceptance unknown. SBAT bypass indicator values cited by one DPS source: `$4444` = bypass inactive (production), `$0080` = bypass active (authorized) `[U]` — unconfirmed against this doc's own live evidence, kept here only as a cited value pair, not a verified gate reading. | `DPS_User_Guide.pdf#page=17` |
 | Other manual functions | p27 Vehicle Key Provisioning = vehicle/gateway message-auth keys; p32 Theft Deterrent Security Code = a separate legacy 4B code; pp34–37 CLI `BYPASS_TKT`/server-results support ≠ ticket/secret recovery. | `DPS_User_Guide.pdf` |
-| Development/ticket M | `AllowDevSignedVIP`, development-signed `VIP_APP`/`VIP_BOOT`, and the Signature Bypass Ticket ≠ universal unsigned-cal acceptance. Service names/Android enum IDs/EEPROM SBI are not an interchangeable control mapping. | `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`, `../../platform/ota_update_stack.md` |
+| Development/ticket M | `AllowDevSignedVIP`, development-signed `VIP_APP`/`VIP_BOOT`, and the Signature Bypass Ticket ≠ universal unsigned-cal acceptance. Service names/Android enum IDs/EEPROM MEC are not an interchangeable control mapping. | `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`, `../../platform/ota_update_stack.md` |
 
 ## 5. ProtoKey — `gm_protokey` ↔ `libpal_security.so` IPC chain
 
@@ -368,28 +353,19 @@ between the VIP and Android collapses to a single byte: the VIP's self-reported 
 code.** If the VIP reports `status = 1`, Android accepts whatever 16 bytes follow,
 unconditionally.
 
-This does not by itself prove the EEPROM/SBI bypass forces `status = 1` from the VIP
+This does not by itself prove the EEPROM/MEC bypass forces `status = 1` from the VIP
 (that mechanism is VIP-side, in the still-unresolved `FUN_ram_000b67d0` seed/key state
-machine — see `../../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`), but it does prove
+machine — see `../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`), but it does prove
 that **if** the VIP can be made to report success for a degenerate/non-genuine key
-(exactly what the SBI-driven CAN `$27` seed evidence in §3/§4 above already suggests),
+(exactly what the MEC-driven CAN `$27` seed evidence in §3/§4 above already suggests),
 **there is no independent SoC-side check that would catch or reject it.** The Android
 side is a pure length/status gate with no cryptographic verification of its own.
 
-> **Correction to `../../platform/security.md`:** that doc's historical "`gm_protokey`
-> detects bypass → SELinux PERMISSIVE" framing is doubly wrong per this trace: (1) no
-> state string in the binary encodes a bypass/permissive outcome at all — the four
-> states are lifecycle-only (`initializing`/`data_locked`/`warm_reboot`/`stopped`); (2)
-> nothing in this 160-function binary, nor in `libpal_security.so`, flips SELinux
-> enforcement — the trace instead finds a *different*, more specific headline fact (zero
-> crypto validation of the 16-byte key, trust collapsing to the VIP's 1-byte status).
-> `security.md`'s current text (`security.md` §"ProtoKey / ADB Authentication," dated
-> 2026-11-16) already retracts the general "→ SELinux ENFORCING/PERMISSIVE" framing, but
-> does not yet carry this specific IPC-chain/zero-validation finding — **that
-> propagation is still open; flagged here and in this doc's ledger, not applied, since
-> this consolidation pass does not edit `platform/` files.**
+No state string in the binary encodes a bypass/permissive outcome; the four states are
+lifecycle-only (`initializing`/`data_locked`/`warm_reboot`/`stopped`). Nothing in this
+160-function binary, nor in `libpal_security.so`, flips SELinux enforcement.
 
-Supporting evidence from the same source doc, not previously carried: the ramdisk
+Supporting evidence from the same source doc: the ramdisk
 sepolicy grep that motivated this trace found `vendor.gm.security.state` read by four
 domains (`gm_authManager`, `gmConnectionService`, `platform_app`, `system_app`), backed
 by two on-disk paths — `/data/vendor/gm/security/` (labeled `gm_protokey_valid_file`)
@@ -398,27 +374,16 @@ unconnected to the ProtoKey chain itself), the same pull also recovered
 `/vendor/bin/diagnosticsd` (426,824 B, byte-size-matched to prior live enumeration) from
 `SOC_VENDOR`, closing a binary-availability gap for the DoS finding in
 `DIAGNOSTICSD_UDS_WORKER_STARVATION_DOS_AUG2026.md`; and separately again, the source
-doc's own ramdisk is `ramdisk.cpio.gz` but is actually LZ4-compressed, not gzip (a
-provenance-drift note of the same kind flagged elsewhere in this corpus — not to be
-confused with `GM_INFO37_BOOT_CHAIN_ANALYSIS.md`'s LZ4 note, which is about the boot
-kernel image, a different artifact).
+doc's own ramdisk is named `ramdisk.cpio.gz` but is LZ4-compressed, not gzip (distinct
+from `GM_INFO37_BOOT_CHAIN_ANALYSIS.md`'s LZ4 note, which concerns the boot kernel image).
 
-Two ranges of the source doc are **not** carried into this section and are flagged as
-unassigned in this doc's ledger rather than restated here without an owner: its §3
-(`GMAuthManagerService`/`GMAuthTokenService` decompile — real dealer/Techline ADB-grant
-mechanism, confirmed *not* to read `vendor.gm.security.state` and therefore ruled out as
-the bypass consumer; class names `GMAdbAuth.java`, `GMAdbPolicy.java`,
-`GMAdbAuthService.java`, `GMAdbSocketServer.java`, `GMUpdateCertificate.java`,
-`GMOcspCheckFrequencyHandler.java`, `ClientCertificateRevokedReceiver.java`; mechanism is
-AES-encrypted policy + VIN/CSM-ID match + X.509 chain + OCSP revocation check) belongs
-with a USB-ADB/dealer-cert-auth doc
-(`USB_ADB_SESSION_FINDINGS_2026-10-10.md` or `../../platform/security.md`), not here; this
-is a real, as-yet-unplaced gap this consolidation pass could not close (no target doc in
-this repo's planned reorg charters this content), flagged for a future pass. Its own §5
-(a correction to `MASTER_REFERENCE.md`'s Y175/Y177/Y181 permissive-behavior table)
-is itself superseded — the source doc's own banner says the three-way Y175/Y177/Y181
-`VIP_APP` diff found a full ~906-byte validator in **all** builds, no stub in any —
-see `VIP_FIRMWARE_Y177_Y181_COMPARISON.md` §2 (carried unchanged; cited, not restated).
+The source doc's `GMAuthManagerService`/`GMAuthTokenService` decompile (dealer/Techline
+ADB-grant mechanism: AES-encrypted policy + VIN/CSM-ID match + X.509 chain + OCSP
+revocation; class names `GMAdbAuth.java`, `GMAdbPolicy.java`, `GMAdbAuthService.java`,
+`GMAdbSocketServer.java`, `GMUpdateCertificate.java`, `GMOcspCheckFrequencyHandler.java`,
+`ClientCertificateRevokedReceiver.java`) does not read `vendor.gm.security.state` and is
+ruled out as the bypass consumer. The three-way Y175/Y177/Y181 `VIP_APP` diff found a full
+~906-byte validator in all builds, no stub (`VIP_FIRMWARE_Y177_Y181_COMPARISON.md` §2).
 
 ## 6. Original Y181 provenance [S/C]
 
@@ -426,7 +391,7 @@ ZIP single member, ext4 image, 3,228,360,704B. Build
 `W231E-Y181.3.2-SIHM22B-499.3`, Android 12 / API 32, incremental 231. Read-only
 selective extraction. Original `DelayedWKSApp.apk`, 21,185,914B: ZIP CRC pass,
 byte-identical to the target development copy. Code is therefore exact stock Y181, not
-inference from directory name or CT5. Originals are immutable; temp extracts/decompiles
+inference from directory name. Originals are immutable; temp extracts/decompiles
 are supplementary, regenerable, not independent samples.
 
 | Image path | Role |
@@ -511,7 +476,7 @@ target call passes `false`: **no operational Java signature/root bypass establis
 These Java observations are distinct from the confirmed VIP CAN header-verification
 path below.
 
-- **B, Nov 10:** stale-digest modified write → TransferExit NRC 72; digest-correct
+- **B:** stale-digest modified write → TransferExit NRC 72; digest-correct
   modified write → TransferData block 01 NRC 72; cal slots lost after failed attempts,
   restored with stock LTZ. NRC 72 = general programming failure, not signature-specific.
   Competing explanations (stale per-chunk checksum vs RSA-header gate vs native
@@ -531,7 +496,7 @@ path below.
   and successful genuine slot 0C restoration. Engineering-09 was granted but 021E was
   denied before download. These results do not generalize to every build, transport, or
   security profile. The
-  [owning verification record](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-direct-can5-repeat-and-header-signature-rejection-confirmed)
+  [owning verification record](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#direct-can5-repeat-and-header-signature-rejection-confirmed)
   records hashes, addresses, controls, stock restoration, and limits.
 - **S/B, Nov 16, custom acceptance:** separate CAN613/614 development-memory commands
   allowed temporary writes to the two VIP parser marker words. With those words set
@@ -541,13 +506,13 @@ path below.
   provisioning, key recovery, or an Engineering-09 exemption. A 10.505-second physical
   supply-off cycle then retained SXM disablement, confirmed by the owner with clean
   post-cycle CAN status. See the
-  [success record](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-successful-custom-sxm-calibration-through-can613614).
+  [success record](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#successful-custom-sxm-calibration-through-can613614).
 - **B, Nov 16, projection follow-up:** the same temporary-RAM route accepted a slot 0C
   payload retaining SXM-false and adding CarPlay/Android-Auto feature-enable-false
   overrides. Both blocks/exit were positive, PEC0000, verifier words restored; the owner
   confirmed both projection entries disappeared. This candidate has no cold-cycle or
   attached-phone verification yet. See the
-  [projection record](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#2026-11-16-carplay-and-android-auto-custom-calibration-accepted).
+  [projection record](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#carplay-and-android-auto-custom-calibration-accepted).
 - **S, Nov 16:** the same parser has an exception for a validated SBA-ticket marker, set
   by signed-ticket validation; it is separate from UDS `27` grants. No valid ticket or
   operational CAN/T1 activation has been demonstrated. Signer-record validation precedes
@@ -588,17 +553,15 @@ path below.
   exception. Production USB-notifier/development-cal-override (type 2) selection has
   build/path restrictions; existence ≠ normal production selection.
 
-OTA-only comparison:
+OTA certificate comparison:
 
 | Cohort | Same complete DER certificate/SPKI within cohort | Artifacts |
 |---|---|---|
 | gminfo Y181/Y181B | Yes | [S42] [S45] |
-| CT5/Silverado EV | Yes | [S46] [S47] |
 
-Cohort leaf certs/keys **differ**; all 4 cert signatures verify under the original Y181
-production CA. Actual DER/SPKI/signatures were compared, not names alone: this refutes
-a universal "`GM Code Signature Server`" leaf-key claim. APK certs and all 14 CSM
-signer records also verify under that CA, with distinct leaf keys.
+The gminfo Y181/Y181B cert verifies under the original Y181 production CA; actual
+DER/SPKI/signatures were compared, not names alone. APK certs and all 14 CSM signer
+records also verify under that CA, with distinct leaf keys.
 
 Other anchors: `updatekey/platform.pub` is a separate RSA-2048, not the APK/platform/cal
 CA; the "platform" filename does not establish APK identity. `otacerts.zip` /
@@ -612,7 +575,7 @@ scope here.
 RSA-1024 hypervisor candidate: parsing/matching public key/function/code use is
 pending; not a validated, observed RSA-2048 cal-signer recovery.
 
-## 10. Open questions and historical claims
+## 10. Open questions
 
 - Known-secret target vector: resolve normal construction/input mapping, Kscope,
   backend secret boundary.
@@ -624,56 +587,60 @@ pending; not a validated, observed RSA-2048 cal-signer recovery.
   Cross-platform package acceptance/trust policy is untested; these unknowns do not
   authorize new live actions.
 - Older compendia: physical secret storage remains a hypothesis; an encrypted-EEPROM
-  reset-payload interpretation is rejected (see `eeprom_i2c_security.md`); a
-  bridge-symbol forwarding attribution is retracted (see
+  reset-payload interpretation is rejected (see `eeprom_i2c_security.md`); no
+  bridge-symbol forwarding attribution holds (see
   `../../diagnostics/ethernet_uds_diagnosticsd.md`); owner downgrade retests refine the
   observed rejection stage without proving the exact rollback-counter layout (see
   `GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt`). Indexed sources are not blanket
   endorsements.
 
+## SecurityAccess seed length = 31 bytes
+
+Seed field = 31 bytes (16B ECUID + 15B challenge); full seed PDU = 33 bytes (`67 01` + 31).
+Key field = 12 bytes; key PDU = 14 bytes (`27 02` + 12). Confirmed by ISO-TP reassembly of
+the raw SPS CAN capture `can_2026-12-04T23-04-09Z.log`
+(pass2/E1/uds_from_raw_can.md): two independent `27 01`/`27 02` exchanges on radio ID
+`14DA80F1`, seed `67 01` PDU length `0x21` = 33, seed[0:16] byte-exact to the EEPROM ECUID
+at `0x03A1`, seed[16:31] a 15-byte per-request challenge differing between the two exchanges;
+key `27 02` PDU length `0x0e` = 14. The 32-byte figure (16B ECUID + 16B challenge)
+in `MDI2_DPDU_API_PROTOCOL_AUG2026.md` §6 and `DPS_SECURITY_ANALYSIS.txt` §4.3.1 is a
+double-count of the same frames and does not match the reassembled capture.
+
 ## Open conflicts
 
-1. **SecurityAccess seed length, 31 vs 32 bytes.** This doc's own §1/§2 above (L17-70 of
-   the prior revision) treat **31 bytes** (16B ECUID + 15B challenge) as settled, based
-   on the normal-grant capture table. `MDI2_DPDU_API_PROTOCOL_AUG2026.md` §6 (L247-260)
-   explicitly flags this **UNRESOLVED**: that doc's own earlier text stated a 32-byte
-   total (16B ECUID + 16B random), attributed to a live capture, while a second,
-   independently and programmatically re-parsed capture from a different physical unit
-   shows 31 bytes (16B ECUID + 15B random) — "double-counted by hand and by script," per
-   its own words — and notes SecurityAccess seed length should be an ECU firmware
-   property, not per-unit-variable, so the two captures disagreeing is itself unexplained.
-   The 32-byte figure also traces back further to the retired `DPS_SECURITY_ANALYSIS.txt`
-   §4.3.1 ("SEED FORMAT DISCOVERY, December 2025"), which documents a `67 01` response of
-   32 bytes total (16B ECUID + 16B "Random Challenge") from `Y177update_CSM.Txt`, plus an
-   all-`FF` 32-byte bypassed-state response from `A11_CSM_x80.Txt`. MDP's own report could
-   not confirm this doc's 31-byte number closes MDP's doubt, since the two capture sets
-   differ. **Not silently resolved here** — carried as open, citing both `MDI2_DPDU_API_
-   PROTOCOL_AUG2026.md` §6 and `DPS_SECURITY_ANALYSIS.txt` §4.3.1 (retired, migrated
-   verbatim into `DPS_AND_MODIFICATION_LANDSCAPE.txt`, carried unchanged — cited by name/
-   section only, not restated at length here).
-
-2. **MEC value semantics.** Whether a nonzero/244-style Manufacturer Enable Counter
-   reading means "bypassed/unlocked" or "production/locked" is unresolved across the
-   corpus. This doc's own §4 ADB row above states "1–255 = bypass; zero/invalid/query
-   failure = retained," consistent with `VIP_CONTROL_ANALYSIS.txt` §5.2 and
-   `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`'s convention (nonzero MEC = unlocked/bypass) and
-   with `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.6-7's live per-unit MEC table (MEC
-   207/227/241/244/0 observed across Y175/Y181/Y181B) — but that table documents values,
-   not the semantic rule. The retired `DPS_SECURITY_ANALYSIS.txt` (§"MEC COUNTER
-   OBSERVATIONS"), the retired `GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt`, and the retired
-   `PROJECT_MASTER_CHECKLIST.txt` instead read a nonzero/244 MEC as "production/locked" —
-   and `DPS_SECURITY_ANALYSIS.txt`'s own 2026-11-12 inline note already flags that its
-   "production/locked" label for MEC 244 contradicts its own capture data (the same
-   bypassed-state capture that reads MEC 244 also reports "ADB accessible with standard
-   platform-tools"). No single doc has closed this across all sources. Per
-   `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`'s own routing and
-   `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`'s routing (both named for this item), the
-   semantic question stays open in both docs rather than being picked here.
+1. **MEC value semantics — ADB gate settled; increment trigger open.** The ADB-gate
+   condition is code-verified: any nonzero MEC in `[1,255]` makes `adbd` skip GM's ADB
+   client-cert check (bypass/shell granted); MEC 0, a query failure, or MEC ≥256 fail closed
+   (cert check enforced). Static evidence in `eeprom/README.md` lines 42-51; code-verified
+   2026-08-26 in `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.7. This is a binary condition,
+   not graded, so the "244 = production/locked" label in retired `DPS_SECURITY_ANALYSIS.txt`,
+   `GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt`, and `PROJECT_MASTER_CHECKLIST.txt` is wrong per
+   this evidence (`A11_CSM_x80.Txt` reads MEC 244 with ADB accessible) and is not a live
+   contradiction. This doc's §4 ADB row and `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.6-7's
+   per-unit table (207/227/241/244/0 across Y175/Y181/Y181B) are consistent with it. GM
+   CalDef's separate `== 0` production check (0 = production; nonzero = not-production) is a
+   distinct consumer of the same byte and is not conflated with the ADB gate. The value's
+   rate of change is also code-identified (VIP_APP `FUN_0009ee42`, file 0x9EE42): when event
+   flag `DAT_febd373b == 2`, mirror `DAT_febd83d1 != 0`, and pending `DAT_febe715d != 0xff`,
+   it increments the pending counter (`DAT_febe715d++`, capped 0xff); the pending amount is
+   then applied as a decrement `min(mirror, pending)` to the persisted mirror `DAT_febd83d1`
+   via `FUN_0009ed2e` (NvM write state machine) → `FUN_0008c85c`. Reset path `FUN_0009ec2e`
+   (0x9ec2e) zeroes the pending/event state and mirror staging. The condition that sets
+   `DAT_febd3725 = 2` (which `FUN_0009ee42` reads via `FUN_0008ef88` to gate the increment) is
+   traced to one writer function, `FUN_0008d99a`, with two call sites: `FUN_0009c5fc` always
+   writes 0, never 2; the other is a `jarl` call to `FUN_0008d99a` at VIP_APP `0x9c730` —
+   byte-verified (raw bytes `bf ff 6a 12` carry the `bf ff` `jarl` signature; Ghidra tags it
+   UNCONDITIONAL_CALL to `FUN_0008d99a`) — but which lies outside any defined function (gap
+   `0x9c658`-`0x9c7e7`) with zero verified inbound references, so its reachability is
+   unestablished in current analysis.
+   ## Unverified: whether the `0x9c730` call site (and thus the `DAT_febd3725 = 2` write) is reachable — the call-instruction identity (`jarl` → `FUN_0008d99a`) is byte-verified, but needs: Ghidra function definition and reachability analysis at VIP_APP 0x9c730 (no function boundary defined; zero inbound references in current analysis)
+   Per-unit values (207/227/241/244) reflect each unit's accumulated increment-then-decrement
+   count, not a graded lock level.
 
 ## Related
 
-- `../../../eeprom/README.md`, `../../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`,
-  `../../../eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md` — EEPROM SBI mechanism (byte-level map
+- `../../eeprom/README.md`, `../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`,
+  `../../eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md` — EEPROM MEC mechanism (byte-level map
   owner).
 - `eeprom_i2c_security.md` (`../../platform/`) — EEPROM map/I2C permission owner.
 - `VIP_CONTROL_ANALYSIS.txt` — VIP control-scope/CRC/I2C-access owner.
@@ -685,7 +652,7 @@ pending; not a validated, observed RSA-2048 cal-signer recovery.
 - `SELINUX_VENDOR_CALD_ESCALATION_ANALYSIS.md` — `calserviced`/vendor_cald SELinux
   reachability owner.
 - `../../platform/security.md` — general SELinux/FBE/CVE/ADB posture owner; carries this
-  doc's ProtoKey correction as an outstanding propagation item (see §5 above and this
+  doc's ProtoKey IPC-chain result as an outstanding propagation item (see §5 above and this
   doc's ledger).
 - `../../platform/ota_update_stack.md`, `../../platform/ota_programming_roles.md` — OTA
   Binder/state-machine and module-role owners; this doc's §9 is signature/trust-specific,
@@ -697,13 +664,8 @@ pending; not a validated, observed RSA-2048 cal-signer recovery.
 
 ## Sources and coverage
 
-133 text paths = 129 direct full reads + 4 full-content comparisons: fully read external
-counterpart plus every differing/added block independently read; not hash-identical
-duplicates. Corpus is relevant research, not every file in both trees. Excluded as
-proof: conversation/transcripts, raw enumeration/UART catalogs, third-party source
-bundles, unrelated vehicle manuals, model/fuzz output; incidental video `RDSEED`.
-Relative links are portable; absolute links require a mounted source volume. Source IDs
-below are defined once, never reconstructed from aliases.
+Source IDs `[S#]` used inline are defined in the reference-link block at the end of this
+file; external sources are marked "not in this repository."
 
 ### Repository: direct full reads
 
@@ -801,16 +763,16 @@ duplicate paths counted once. Remaining six unique/absence scope below.
 [S3] -- external source, not in this repository.
 [S4] -- external source, not in this repository.
 [S5] -- external source, not in this repository.
-[S6]: <../mdi2-bench-sessions/AUG24_SESSION_FULL_PCAP_TIMELINE.md>
+[S6]: `research/mdi2-bench-sessions/AUG24_SESSION_FULL_PCAP_TIMELINE.md` (not bundled)
 [S7] -- external source, not in this repository.
 [S8] -- external source, not in this repository.
 [S9] -- external source, not in this repository.
 [S10] -- external source, not in this repository.
 [S11] -- external source, not in this repository.
 [S12] -- external source, not in this repository.
-[S13]: <../../tools/mdi2_client/mdi2/security_cmac.py>
+[S13]: `tools/mdi2_client/mdi2/security_cmac.py` (not bundled)
 [S14] -- external source, not in this repository.
-[S15]: <../../platform/vehicle_network.md>
+[S15]: `platform/vehicle_network.md` (not bundled)
 [S16] -- external source, not in this repository.
 [S17] -- external source, not in this repository.
 [S18] -- external source, not in this repository.
@@ -818,87 +780,85 @@ duplicate paths counted once. Remaining six unique/absence scope below.
 [S20] -- external source, not in this repository.
 [S21] -- external source, not in this repository.
 [S22]: <#21-tisvcsv4dll--multi-oem-securityaccess-dispatch-architecture> — retired; absorbed into this doc's §2.1 above.
-[S23]: <../../tools/mdi2_client/mdi2/calibration_transaction.py>
-[S24]: <../../../eeprom/README.md>
-[S25]: <../../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md>
-[S26]: <../../../eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md>
-[S27]: <../boot-update-recovery/VIP_FIRMWARE_Y177_Y181_COMPARISON.md>
-[S28]: <../../../eeprom/GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md>
+[S23]: `tools/mdi2_client/mdi2/calibration_transaction.py` (not bundled)
+[S24]: `eeprom/README.md` (not bundled)
+[S25]: `eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md` (not bundled)
+[S26]: `eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md` (not bundled)
+[S27]: `research/boot-update-recovery/VIP_FIRMWARE_Y177_Y181_COMPARISON.md` (not bundled)
+[S28]: `eeprom/GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md` (not bundled)
 [S29] -- external source, not in this repository.
-[S30]: <../../platform/ota_update_stack.md>
+[S30]: `platform/ota_update_stack.md` (not bundled)
 [S31] -- external source, not in this repository.
 [S32] -- external source, not in this repository.
 [S33] -- external source, not in this repository.
 [S34] -- external source, not in this repository.
 [S35]: <CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md>
-[S36]: <../../tools/mdi2_client/README.md>
+[S36]: `tools/mdi2_client/README.md` (not bundled)
 [S37]: <DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md>
-[S38]: <../README.md#retired-folded-into-a-doc-above-original-removed-content-preserved> — retired; successor listed in the Retired table of research/README.md.
-[S39]: <../../platform/security.md>
-[S40]: <../security/SHELL_ACCESS_ESCALATION_Jun2026.md>
-[S41]: <../security/AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md>
+[S38]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — retired; successor listed in the Retired table of research/README.md.
+[S39]: `platform/security.md` (not bundled)
+[S40]: `research/security/SHELL_ACCESS_ESCALATION_Jun2026.md` (not bundled)
+[S41]: `research/security/AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md` (not bundled)
 [S42] -- external source, not in this repository.
 [S43] -- external source, not in this repository.
-[S44]: <../../platform/ota_programming_roles.md>
+[S44]: `platform/ota_programming_roles.md` (not bundled)
 [S45] -- external source, not in this repository.
-[S46] -- external source, not in this repository.
-[S47] -- external source, not in this repository.
-[S48]: <../security/RSA1024_PRIVATE_KEY_GHS_INTEGRITY.md>
+[S48]: `research/security/RSA1024_PRIVATE_KEY_GHS_INTEGRITY.md` (not bundled)
 [S49] -- external source, not in this repository.
-[S50]: <../../diagnostics/ethernet_uds_diagnosticsd.md>
-[S51]: <../boot-update-recovery/GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt>
-[S52]: <../../README.md>
-[S53]: <../../VERIFICATION.md>
-[S54]: <../../analysis/platform_faq.md>
-[S55]: <../../../eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md>
-[S56]: <../../../eeprom/Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md>
-[S57]: <../../hardware/connectors.md>
-[S58]: <../../hardware/schematics/board_map/README.md> — `hardware/photos/README.md`, relocated; the photo archive README is now this file.
-[S59]: <../../hardware/teardown.md>
-[S60]: <../../platform/boot_chain.md>
-[S61]: <../../platform/emulator.md>
-[S62]: <../../platform/firmware_versions.md>
-[S63]: <../../platform/README.md#status> — `platform/hardware.md`, retired platform doc (see platform/README.md, Status).
-[S64]: <../../platform/README.md#status> — `platform/networking.md`, retired platform doc (see platform/README.md, Status).
-[S65]: <../mdi2-bench-sessions/AE_RESEARCH_HANDOFF.md>
-[S66]: <../README.md#retired-folded-into-a-doc-above-original-removed-content-preserved> — `AUG24_25_DOC_REVIEW_CORRECTIONS_AUG2026.md`, retired; see the Retired table in research/README.md.
-[S67]: <CALDEF_VIP_CALIBRATION_ANALYSIS.txt>
-[S68]: <../boot-update-recovery/CSE_HECI_ORCHESTRATION_ANALYSIS.md>
-[S69]: <../README.md#retired-folded-into-a-doc-above-original-removed-content-preserved> — `DOCUMENTATION_REVIEW_AND_CORRECTIONS.txt`, retired; see the Retired table in research/README.md.
-[S70]: <DPS_AND_MODIFICATION_LANDSCAPE.txt>
-[S71]: <DPS_AND_MODIFICATION_LANDSCAPE.txt> — retired; verbatim-migrated into [S70], carried unchanged. See [Open conflicts](#open-conflicts) item 1 for the one still-live citation (§4.3.1).
-[S72]: <../README.md#retired-folded-into-a-doc-above-original-removed-content-preserved> — `EEPROM_MAPPING_FABLE_REPORT.md`, retired; see the Retired table in research/README.md.
-[S73]: <EEPROM_SECURITY_FLAG_TEST_PROTOCOL.md>
-[S74]: <../boot-update-recovery/GHS_FILE_MAP_85098662.md>
-[S75]: <../boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md>
-[S76]: <../README.md#retired-folded-into-a-doc-above-original-removed-content-preserved> — `GHS_PRIVACY_CAPABILITY_ANALYSIS.md`, retired; see the Retired table in research/README.md.
+[S50]: `diagnostics/ethernet_uds_diagnosticsd.md` (not bundled)
+[S51]: `research/boot-update-recovery/GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt` (not bundled)
+[S52]: `README.md` (not bundled)
+[S53]: `VERIFICATION.md` (not bundled)
+[S54]: `analysis/platform_faq.md` (not bundled)
+[S55]: `eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md` (not bundled)
+[S56]: `eeprom/Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md` (not bundled)
+[S57]: `hardware/connectors.md` (not bundled)
+[S58]: `hardware/schematics/board_map/README.md` (not bundled) — `hardware/photos/README.md`, relocated; the photo archive README is now this file.
+[S59]: `hardware/teardown.md` (not bundled)
+[S60]: `platform/boot_chain.md` (not bundled)
+[S61]: `platform/emulator.md` (not bundled)
+[S62]: `platform/firmware_versions.md` (not bundled)
+[S63]: `platform/README.md#retired-paths` (not bundled) — `platform/hardware.md`, retired platform doc (see platform/README.md, Retired paths).
+[S64]: `platform/README.md#retired-paths` (not bundled) — `platform/networking.md`, retired platform doc (see platform/README.md, Retired paths).
+[S65]: `research/mdi2-bench-sessions/AE_RESEARCH_HANDOFF.md` (not bundled)
+[S66]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `AUG24_25_DOC_REVIEW_CORRECTIONS_AUG2026.md`, retired; see the Retired table in research/README.md.
+[S67]: `research/eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt` (not bundled)
+[S68]: `research/boot-update-recovery/CSE_HECI_ORCHESTRATION_ANALYSIS.md` (not bundled)
+[S69]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `DOCUMENTATION_REVIEW_AND_CORRECTIONS.txt`, retired; see the Retired table in research/README.md.
+[S70]: `research/eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt` (not bundled)
+[S71]: `research/eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt` (not bundled) — retired; verbatim-migrated into [S70], carried unchanged. See [Open conflicts](#open-conflicts) item 1 for the one still-live citation (§4.3.1).
+[S72]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `EEPROM_MAPPING_FABLE_REPORT.md`, retired; see the Retired table in research/README.md.
+[S73]: `research/eeprom-calibration/EEPROM_SECURITY_FLAG_TEST_PROTOCOL.md` (not bundled)
+[S74]: `research/boot-update-recovery/GHS_FILE_MAP_85098662.md` (not bundled)
+[S75]: `research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md` (not bundled)
+[S76]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `GHS_PRIVACY_CAPABILITY_ANALYSIS.md`, retired; see the Retired table in research/README.md.
 [S77]: <#1-sps-radio-seedkey-and-calibration-p> — retired; its §15.9 absorbed into this doc's §1 footnote above.
-[S78]: <../rights-and-roadmap/GM_REMOTE_ACCESS_ANALYSIS.txt>
-[S79]: <../security/HARDWARE_HYPERVISOR_ATTACK_VECTORS.md>
-[S80]: <../provenance/INVENTORY.md>
-[S81]: <../README.md#retired-folded-into-a-doc-above-original-removed-content-preserved> — `MASTER_REFERENCE.md`, retired; see the Retired table in research/README.md.
-[S82]: <../mdi2-bench-sessions/MDI2_DPDU_API_PROTOCOL_AUG2026.md>
-[S83]: <../mdi2-bench-sessions/MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md>
-[S84]: <../mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md>
-[S85]: <../README.md#retired-folded-into-a-doc-above-original-removed-content-preserved> — `PROJECT_MASTER_CHECKLIST.txt`, retired; see the Retired table in research/README.md.
-[S86]: <../provenance/PROVENANCE_AUDIT_AUG2026.md>
-[S87]: <../README.md#retired-folded-into-a-doc-above-original-removed-content-preserved> — `QUICK_REFERENCE.txt`, retired; see the Retired table in research/README.md.
-[S88]: <../boot-update-recovery/RECOVERY_RAMDISK_RPC_ATTACK_SURFACE.md>
-[S89]: <../README.md#retired-folded-into-a-doc-above-original-removed-content-preserved> — `S27_SOC_VALIDATION_BENCH_TEST.md`, retired; see the Retired table in research/README.md.
-[S90]: <../README.md#retired-folded-into-a-doc-above-original-removed-content-preserved> — `T1_NETWORK_AND_EEPROM_CAL_CONVERGENCE_AUG2026.md`, retired; see the Retired table in research/README.md.
-[S91]: <../security/UNTRIED_ATTACK_VECTORS.md>
-[S92]: <../README.md#retired-folded-into-a-doc-above-original-removed-content-preserved> — `UPDATE_PROCESS_ANALYSIS.txt`, retired; see the Retired table in research/README.md.
-[S93]: <../mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md>
-[S94]: <VIP_CONTROL_ANALYSIS.txt>
-[S95]: <canbus_reset/CANBUS_RESET_ANALYSIS.txt>
-[S96]: <../../evidence/reports/forensic_out.txt>
-[S97]: <../security/CVE_ATTACK_SURFACE_ANALYSIS.md>
-[S98]: <type4_radio_info/README.md>
-[S99]: <../../runtime/known_issues.md>
-[S100]: <../boot-update-recovery/BOOT_CHAIN_ANALYSIS.txt>
-[S101]: <../boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md>
-[S102]: <../boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md>
-[S103]: <../rights-and-roadmap/AOSP_REPLACEMENT_RESEARCH.txt>
+[S78]: `research/rights-and-roadmap/GM_REMOTE_ACCESS_ANALYSIS.txt` (not bundled)
+[S79]: `research/security/HARDWARE_HYPERVISOR_ATTACK_VECTORS.md` (not bundled)
+[S80]: `research/provenance/INVENTORY.md` (not bundled)
+[S81]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `MASTER_REFERENCE.md`, retired; see the Retired table in research/README.md.
+[S82]: `research/mdi2-bench-sessions/MDI2_DPDU_API_PROTOCOL_AUG2026.md` (not bundled)
+[S83]: `research/mdi2-bench-sessions/MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md` (not bundled)
+[S84]: `research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md` (not bundled)
+[S85]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `PROJECT_MASTER_CHECKLIST.txt`, retired; see the Retired table in research/README.md.
+[S86]: `research/provenance/PROVENANCE_AUDIT_AUG2026.md` (not bundled)
+[S87]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `QUICK_REFERENCE.txt`, retired; see the Retired table in research/README.md.
+[S88]: `research/boot-update-recovery/RECOVERY_RAMDISK_RPC_ATTACK_SURFACE.md` (not bundled)
+[S89]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `S27_SOC_VALIDATION_BENCH_TEST.md`, retired; see the Retired table in research/README.md.
+[S90]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `T1_NETWORK_AND_EEPROM_CAL_CONVERGENCE_AUG2026.md`, retired; see the Retired table in research/README.md.
+[S91]: `research/security/UNTRIED_ATTACK_VECTORS.md` (not bundled)
+[S92]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `UPDATE_PROCESS_ANALYSIS.txt`, retired; see the Retired table in research/README.md.
+[S93]: `research/mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md` (not bundled)
+[S94]: `research/eeprom-calibration/VIP_CONTROL_ANALYSIS.txt` (not bundled)
+[S95]: `research/eeprom-calibration/canbus_reset/CANBUS_RESET_ANALYSIS.txt` (not bundled)
+[S96]: `evidence/reports/forensic_out.txt` (not bundled)
+[S97]: `research/security/CVE_ATTACK_SURFACE_ANALYSIS.md` (not bundled)
+[S98]: `research/eeprom-calibration/type4_radio_info/README.md` (not bundled)
+[S99]: `runtime/known_issues.md` (not bundled)
+[S100]: `research/boot-update-recovery/BOOT_CHAIN_ANALYSIS.txt` (not bundled)
+[S101]: `research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md` (not bundled)
+[S102]: `research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` (not bundled)
+[S103]: `research/rights-and-roadmap/AOSP_REPLACEMENT_RESEARCH.txt` (not bundled)
 [S104] -- external source, not in this repository.
 [S105] -- external source, not in this repository.
 [S106] -- external source, not in this repository.
@@ -972,9 +932,9 @@ duplicate paths counted once. Remaining six unique/absence scope below.
 [S174] -- external source, not in this repository.
 [S175] -- external source, not in this repository.
 [S176] -- external source, not in this repository.
-[S177]: <../../tools/mdi2_client/mdi2/captured_events.py>
-[S178]: <../../tools/mdi2_client/mdi2/capture_read_transport.py>
-[S179]: <../../tools/mdi2_client/scripts/scratch/radio_cal_decode.py>
+[S177]: `tools/mdi2_client/mdi2/captured_events.py` (not bundled)
+[S178]: `tools/mdi2_client/mdi2/capture_read_transport.py` (not bundled)
+[S179]: `tools/mdi2_client/scripts/scratch/radio_cal_decode.py` (not bundled)
 [S180] -- external source, not in this repository.
 [S181] -- external source, not in this repository.
 [S182] -- external source, not in this repository.

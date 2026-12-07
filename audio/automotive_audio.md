@@ -1,499 +1,182 @@
 # Automotive Audio Architecture
 
-**Device:** GM Info 3.7 (gminfo37)
-**Platform:** Intel Apollo Lake (Broxton)
-**Android Version:** 12 (API 32)
-**Research Date:** December 7, 2025
+Device gminfo37, Android 12 (API 32). Canonical audio doc: [`audio_subsystem.md`](audio_subsystem.md).
 
----
+Sources:
+- `APC` = `/Volumes/Y181B_cleanroom/os/vendor/etc/audio_policy_configuration.xml`
+- `VOL` = `/Volumes/Y181B_cleanroom/os/vendor/etc/audio_policy_engine_volumes.xml`
+- `PS` = `/Volumes/Y181B_cleanroom/os/vendor/etc/audio_policy_engine_product_strategies.xml`
+- `AP` = `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/dumpsys_media_audio_policy.txt`
+- `DA` = `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/dumpsys_audio.txt`
+- `CS` = `evidence/enumeration/Y181/apr2026/raw/car_service.txt`
 
-> **SUPERSEDED / ARCHIVAL** — consolidated into [`audio_subsystem.md`](audio_subsystem.md), the
-> canonical audio doc. Body retained UNCHANGED as history. Its two unique-and-correct items were
-> migrated first (verified): (a) the expanded per-bus Routed Audio Usages — bus0 also carries
-> EMERGENCY / SAFETY / VEHICLE_STATUS / ANNOUNCEMENT, bus4 VOICE_COMMUNICATION_SIGNALLING, bus6 the
-> notification variants — now in `audio_subsystem.md`'s live per-bus gain/VG table; and (b) the OEM
-> volume-group curve points (`oem_traffic_anouncement` -42/-28/-14/0, `oem_adas_3` -24/-16/-8/0).
-> DO NOT trust this file's **11-volume-group** model (there are **6** Android CarAudio VolumeGroups,
-> VG0–VG5) or its listing of bus8/11/12/13 as ordinary output buses (those are Harman-HAL-internal
-> routing-graph nodes — only bus0–bus7 are CarAudioService buses). Live ground truth: 8 buses,
-> 6 VolumeGroups, 48 kHz — see `audio_subsystem.md` and `analysis/platform_faq.md` §6.
+## Layer counts
 
----
+| Layer | Count | Evidence |
+|-------|-------|----------|
+| CarAudioService output buses | 8 (bus0-bus7) | `CS:419-513` |
+| CarAudioService CarVolumeGroups | 6 | `CS:419-513` |
+| Audio-policy-engine volume groups | 11 (ids 1-11) | `AP:2891-2998` |
+| Additional `AUDIO_DEVICE_OUT_BUS` outputs not in any CarVolumeGroup | 4 (bus8, bus11, bus12, bus13) | `APC:362-398`; `AP:2570-2649` |
 
-## Android Automotive Audio Overview
+## Output Buses
 
-This system implements the Android Automotive OS (AAOS) multi-zone audio architecture, with dedicated audio buses per audio context. Mixing and ducking are managed by an external DSP/amplifier.
+All output devicePorts: gain 0 to 6300 mB (0 to +63 dB), default 3000 mB (+30 dB) at device level (`APC:275,286,298,310,322,334,346,358,370,382,394,406`). All output mixPorts: PCM 16-bit, 48000 Hz, stereo (`APC:106-`). Output IDs: `AP:2335`, `AP:2370-2649`.
 
----
+Usage lists: `DA:250-318` (AudioMix usage matches, one mix per CarAudio context); context-to-bus: `CS` (`Context: X -> Address: busN`).
 
-## Audio Bus Architecture
+| Bus | Output ID | Routed usages |
+|-----|-----------|---------------|
+| bus0_media_out | 13 (`AUDIO_OUTPUT_FLAG_PRIMARY`) | USAGE_UNKNOWN, USAGE_GAME, USAGE_MEDIA, USAGE_EMERGENCY, USAGE_SAFETY, USAGE_VEHICLE_STATUS, USAGE_ANNOUNCEMENT (`DA:312-318`) |
+| bus1_navigation_out | 21 | USAGE_ASSISTANCE_NAVIGATION_GUIDANCE (`DA:278`) |
+| bus2_voice_command_out | 29 | USAGE_ASSISTANCE_ACCESSIBILITY, USAGE_ASSISTANT (`DA:286-287`) |
+| bus3_call_ring_out | 37 | USAGE_NOTIFICATION_RINGTONE (`DA:295`) |
+| bus4_call_out | 45 | USAGE_VOICE_COMMUNICATION, USAGE_VOICE_COMMUNICATION_SIGNALLING (`DA:303-304`) |
+| bus5_alarm_out | 53 | USAGE_ALARM (`DA:270`) |
+| bus6_notification_out | 61 | USAGE_NOTIFICATION, USAGE_NOTIFICATION_COMMUNICATION_REQUEST, USAGE_NOTIFICATION_COMMUNICATION_INSTANT, USAGE_NOTIFICATION_COMMUNICATION_DELAYED, USAGE_NOTIFICATION_EVENT (`DA:250-254`) |
+| bus7_system_sound_out | 69 | USAGE_ASSISTANCE_SONIFICATION (`DA:262`) |
+| bus8_ecall_ring_out | 77 | not in any CarAudio context |
+| bus11_mix_unduck_out | 85 | not in any CarAudio context |
+| bus12_audio_cue_out | 93 | not in any CarAudio context |
+| bus13_high_priority_mutex_out | 101 | not in any CarAudio context |
 
-### Output Bus Topology
+bus0 runtime output 13 profile: 8000/16000/24000/48000 Hz, mono and stereo (`AP:2335`); static `APC:106-110` mixPort declares 48000 Hz stereo.
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                     Android AudioFlinger                         │
-├─────────────────────────────────────────────────────────────────┤
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐           │
-│  │ Media Mix    │  │ Nav Mix      │  │ Voice Mix    │  ...      │
-│  │ (bus0)       │  │ (bus1)       │  │ (bus2)       │           │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘           │
-└─────────┼──────────────────┼──────────────────┼─────────────────┘
-          │                  │                  │
-          ▼                  ▼                  ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                    Audio HAL (AUDIO_DEVICE_OUT_BUS)              │
-└─────────────────────────────────────────────────────────────────┘
-          │                  │                  │
-          ▼                  ▼                  ▼
-┌─────────────────────────────────────────────────────────────────┐
-│              External DSP / Amplifier System                     │
-│   ┌────────────────────────────────────────────────────────┐    │
-│   │  Mixing │ Ducking │ EQ │ Gain │ Routing │ Fading       │    │
-│   └────────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-                    ┌─────────────────┐
-                    │    Speakers     │
-                    └─────────────────┘
-```
+## Input Buses
 
----
+Source: `APC` devicePorts (`AUDIO_DEVICE_IN_BUS`) and mixPorts. All devicePorts: gain 0 to 6300 mB, default 3000 mB.
 
-## Output Buses Detailed
+| Bus Address | devicePort channels | mixPort channels |
+|-------------|---------------------|------------------|
+| bus3_sxm_in | Stereo | — |
+| bus4_lvm_in | Stereo | — |
+| bus5_tcp_phone_dnlink_in | Stereo | — |
+| bus6_tcp_prompt_in | Stereo | Mono |
+| bus7_bt_dnlink_in | Stereo | — |
+| bus8_tuner_in | Stereo | — |
+| bus9_tcp_phone_emerg_dnlink_in | Stereo | — |
+| bus10_tuner_am_in | Stereo | — |
+| bus11_lvm_prompt_in | Mono | Mono |
+| bus12_tcp_mixprompt_in | Stereo | Mono |
+| bus13_dab_in | Stereo | — |
+| bus14_rsi_in | Stereo | — |
 
-### bus0_media_out (Primary)
-
-| Property | Value |
-|----------|-------|
-| Address | bus0_media_out |
-| Output ID | 13 |
-| Flags | AUDIO_OUTPUT_FLAG_PRIMARY |
-| Sample Rate | 8000, 16000, 24000, 48000 Hz |
-| Channels | Mono, Stereo |
-| Gain Range | 0 to +63 dB |
-| Default Gain | +30 dB |
-
-**Routed Audio Usages:**
-- USAGE_MEDIA
-- USAGE_GAME
-- USAGE_UNKNOWN
-- USAGE_EMERGENCY
-- USAGE_SAFETY
-- USAGE_VEHICLE_STATUS
-- USAGE_ANNOUNCEMENT
-
----
-
-### bus1_navigation_out
-
-| Property | Value |
-|----------|-------|
-| Address | bus1_navigation_out |
-| Output ID | 21 |
-| Sample Rate | 48000 Hz |
-| Channels | Stereo |
-| Gain Range | 0 to +63 dB |
-
-**Routed Audio Usages:**
-- USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
-
----
-
-### bus2_voice_command_out
-
-| Property | Value |
-|----------|-------|
-| Address | bus2_voice_command_out |
-| Output ID | 29 |
-| Sample Rate | 48000 Hz |
-| Channels | Stereo |
-| Gain Range | 0 to +63 dB |
-
-**Routed Audio Usages:**
-- USAGE_ASSISTANT
-- USAGE_ASSISTANCE_ACCESSIBILITY
-
----
-
-### bus3_call_ring_out
-
-| Property | Value |
-|----------|-------|
-| Address | bus3_call_ring_out |
-| Output ID | 37 |
-| Sample Rate | 48000 Hz |
-| Channels | Stereo |
-| Gain Range | 0 to +63 dB |
-
-**Routed Audio Usages:**
-- USAGE_NOTIFICATION_TELEPHONY_RINGTONE
-
----
-
-### bus4_call_out
-
-| Property | Value |
-|----------|-------|
-| Address | bus4_call_out |
-| Output ID | 45 |
-| Sample Rate | 48000 Hz |
-| Channels | Stereo |
-| Gain Range | 0 to +63 dB |
-
-**Routed Audio Usages:**
-- USAGE_VOICE_COMMUNICATION
-- USAGE_VOICE_COMMUNICATION_SIGNALLING
-
----
-
-### bus5_alarm_out
-
-| Property | Value |
-|----------|-------|
-| Address | bus5_alarm_out |
-| Output ID | 53 |
-| Sample Rate | 48000 Hz |
-| Channels | Stereo |
-| Gain Range | 0 to +63 dB |
-
-**Routed Audio Usages:**
-- USAGE_ALARM
-
----
-
-### bus6_notification_out
-
-| Property | Value |
-|----------|-------|
-| Address | bus6_notification_out |
-| Output ID | 61 |
-| Sample Rate | 48000 Hz |
-| Channels | Stereo |
-| Gain Range | 0 to +63 dB |
-
-**Routed Audio Usages:**
-- USAGE_NOTIFICATION
-- USAGE_NOTIFICATION_COMMUNICATION_REQUEST
-- USAGE_NOTIFICATION_COMMUNICATION_INSTANT
-- USAGE_NOTIFICATION_COMMUNICATION_DELAYED
-- USAGE_NOTIFICATION_EVENT
-
----
-
-### bus7_system_sound_out
-
-| Property | Value |
-|----------|-------|
-| Address | bus7_system_sound_out |
-| Output ID | 69 |
-| Sample Rate | 48000 Hz |
-| Channels | Stereo |
-| Gain Range | 0 to +63 dB |
-
-**Routed Audio Usages:**
-- USAGE_ASSISTANCE_SONIFICATION
-
----
-
-### bus8_ecall_ring_out
-
-| Property | Value |
-|----------|-------|
-| Address | bus8_ecall_ring_out |
-| Output ID | 77 |
-| Sample Rate | 48000 Hz |
-| Channels | Stereo |
-| Gain Range | 0 to +63 dB |
-
-**Purpose:** Emergency call (eCall) ringtone - highest priority
-
----
-
-### bus11_mix_unduck_out
-
-| Property | Value |
-|----------|-------|
-| Address | bus11_mix_unduck_out |
-| Output ID | 85 |
-| Sample Rate | 48000 Hz |
-| Channels | Stereo |
-| Gain Range | 0 to +63 dB |
-
-**Purpose:** Audio that should not be ducked during interruptions
-
----
-
-### bus12_audio_cue_out
-
-| Property | Value |
-|----------|-------|
-| Address | bus12_audio_cue_out |
-| Output ID | 93 |
-| Sample Rate | 48000 Hz |
-| Channels | Stereo |
-| Gain Range | 0 to +63 dB |
-
-**Purpose:** System audio cues and earcons
-
----
-
-### bus13_high_priority_mutex_out
-
-| Property | Value |
-|----------|-------|
-| Address | bus13_high_priority_mutex_out |
-| Output ID | 101 |
-| Sample Rate | 48000 Hz |
-| Channels | Stereo |
-| Gain Range | 0 to +63 dB |
-
-**Purpose:** High-priority mutually exclusive audio (safety alerts)
-
----
-
-## Input Buses Detailed
-
-### External Audio Sources
-
-| Bus Address | Source | Sample Rate | Channels |
-|-------------|--------|-------------|----------|
-| bus3_sxm_in | SiriusXM satellite radio | 48 kHz | Stereo |
-| bus4_lvm_in | Low Voltage Module | 48 kHz | Stereo |
-| bus5_tcp_phone_dnlink_in | TCP phone downlink | 48 kHz | Stereo |
-| bus6_tcp_prompt_in | TCP prompts | 48 kHz | Mono |
-| bus7_bt_dnlink_in | Bluetooth A2DP downlink | 48 kHz | Stereo |
-| bus8_tuner_in | FM tuner | 48 kHz | Stereo |
-| bus9_tcp_phone_emerg_dnlink_in | Emergency phone | 48 kHz | Stereo |
-| bus10_tuner_am_in | AM tuner | 48 kHz | Stereo |
-| bus11_lvm_prompt_in | LVM prompts | 48 kHz | Mono |
-| bus12_tcp_mixprompt_in | TCP mix prompts | 48 kHz | Mono |
-| bus13_dab_in | DAB digital radio | 48 kHz | Stereo |
-| bus14_rsi_in | RSI (Road Safety Info) | 48 kHz | Stereo |
-
----
+bus7_bt_dnlink_in routing: see [`audio_subsystem.md`](audio_subsystem.md).
 
 ## Physical Amplifier & Speaker Output (T3 / UQA Bose)
 
-The AAOS buses above terminate, on this vehicle (RPO **UQA** branded amp), at an **external
-Bose amplifier** — GM designator **T3 Audio Amplifier** — reached over **Automotive-Ethernet AVB**,
-not analog speaker wire. The head unit (A11 Radio) drives **no speakers directly** on a UQA truck.
+Service-manual reference facts (ALLDATA, `GM_research/AllData`); per-circuit detail in [`../hardware/interfaces/audio.md`](../hardware/interfaces/audio.md#3-radio--amplifier-links-alldata-uqa-schematic--c) §3 and [§4](../hardware/interfaces/audio.md#4-amplifier-connectors-t3--c).
 
-- **Transport:** radio → **Ethernet Bus 6 (circuits 7215/7214)** → T3 amp (T3 X3 p1/2). Amp
-  control/discovery = **AUTOSAR CAN 5** (4985/4984). gPTP grandmaster = the IHU (see
-  [`../platform/avb_audio_transport.md`](../platform/avb_audio_transport.md) §Ethernet AVB). These are T3's two
-  separate links to the radio (audio data-plane vs. control-plane) — summary paragraph:
-  [`../hardware/connectors.md`](../hardware/connectors.md) §Audio Architecture — Bose.
-- **Amp drives all speakers:** subwoofer, L/R front midrange, front center, LF/RF/LR/RR — plus an
-  **Active Noise Cancellation** mic pair (circuits 3005/3008) on the amp.
-- **Variant note:** the *base* (non-UQA, `U95-UQF`) config would drive speaker-level outputs from
-  the radio's own connectors (X5/X6). On this UQA truck those are **not** the active path.
-- **Full amp connector pinout (per-circuit)** lives in
-  [`../hardware/connectors.md`](../hardware/connectors.md) §Audio Architecture — Bose — not
-  duplicated here to keep one source of truth.
+| Item | Value | Source |
+|------|-------|--------|
+| Audio data link | Ethernet bus 6, circuits 7214/7215, to T3 Audio Amplifier X3 pins 1/2 | ALLDATA BBM p.7-5 |
+| Amplifier control link | CAN 5, circuits 4984/4985 | ALLDATA UQA schematic (via `hardware/interfaces/audio.md` §3) |
+| gPTP | see [`../platform/avb_audio_transport.md`](../platform/avb_audio_transport.md#2-gptp) §2 | capture |
+
+### T3 amplifier firmware (SPS calibration set)
+
+Source: `in-vehicle/sps-tool/sps_calibration_files/T3.tar` (sha256 `4d2ce827cc5e13b3d64022b724fc61a4c64a458cd0bd145468dd9117c888a126`); members gzip; members `855*`/`856*`/`865*` = 8-byte header (`04 02 00 00` + BE32 length) + LZMA-alone stream. Strings below are from `strings -a` of the decompressed member `86587286` (1,334,336 B).
+
+| Item | Value |
+|------|-------|
+| Application identity | `[STREAM_TASK] BOSE APP Code Drop 12.0.10` |
+| Output-stage driver strings | `TAS6584` (`init_TAS6584`, `TAS6584 dev = %d amp channels = %d`); `TAS6424` (`TAS6424InitErr`, `TAS6424WrErr`); populated count per part: unknown |
+| Separate DSP | present: `DSP boot wait done`, `DSPDB %d checksum`, `Can't get DSP version`, `DSP Output Cal result`, image component `DSP SW` |
+| DSP part / vendor | unknown: no part string in any T3 member (`grep -i 'dirana\|tdf85\|sharc\|adau\|adsp'` over all decompressed members: 0 hits) |
+| AVB input | `EAVB: Link, PTP, MCLK locked`; `Starting TI EthernetPHY Init` |
+| Tuning DBs | members `85661499` (`T1CX_UQA_NoANC_Leather`), `85661501`/`85661502` (`T1CX_UQA_NoANC_Cloth`) |
+| Chime set | members `85661490` (waveforms), `85661491` (`GIS631_ConfigChimeProd_*`) |
+
+`Dirana3Plugin` (`/vendor/lib64/libhmdirana3layer.so`, loaded by `Y181B_cleanroom/os/vendor/etc/ampcontrolplugin_config/ampcontrolplugin.json:7-10`) is a radio-side HAL plugin; it does not identify the T3 amplifier DSP.
 
 ## Audio Policy Strategies
 
-### OEM Strategies
+Source: `AP:2785-2998`; volume-group names `PS`.
 
-| Strategy | ID | Description | Volume Group |
-|----------|----|--------------| -------------|
-| oem_traffic_anouncement | 14 | Traffic announcements | 1 |
-| oem_strategy_1 | 15 | OEM strategy 1 | 2 |
-| oem_strategy_2 | 16 | OEM strategy 2 | 3 |
-| radio | 17 | FM/AM/DAB radio | 4 |
-| ext_audio_source | 18 | External audio source | 5 |
-| voice_command | 19 | Voice assistant | 7 |
-| safety_alert | 20 | Safety alerts | 8 |
+| Strategy | ID | Volume Group ID |
+|----------|----|-----------------|
+| oem_traffic_anouncement | 14 | 1 |
+| oem_strategy_1 | 15 | 2 |
+| oem_strategy_2 | 16 | 3 |
+| radio | 17 | 4 |
+| ext_audio_source | 18 | 5 |
+| voice_command | 19 | 7 |
+| safety_alert | 20 | 8 |
+| music | 21 | 6 |
+| nav_guidance | 22 | 7 |
+| voice_call | 23 | 9 |
+| alarm | 24 | 10 |
+| ring | 25 | 10 |
+| notification | 26 | 10 |
+| system | 27 | 8 |
+| tts | 28 | 11 |
 
-### Standard Strategies
+## Volume Groups (audio policy engine)
 
-| Strategy | ID | Description | Volume Group |
-|----------|----|--------------| -------------|
-| music | 21 | Media playback | 6 |
-| nav_guidance | 22 | Navigation | 7 |
-| voice_call | 23 | Phone calls | 9 |
-| alarm | 24 | Alarms | 10 |
-| ring | 25 | Ringtones | 10 |
-| notification | 26 | Notifications | 10 |
-| system | 27 | System sounds | 8 |
-| tts | 28 | Text-to-speech | 11 |
+Runtime: `AP:2891-3004`. Static: `VOL`.
 
----
+| Group | ID | Min (runtime) | Max (runtime) | Static `VOL` min/max | Curve Points | Streams |
+|-------|----|---------------|---------------|----------------------|--------------|---------|
+| oem_traffic_anouncement | 1 | 0 | 40 | 0/40 (`VOL:27-28`) | -42, -28, -14, 0 dB | — |
+| oem_adas_2 | 2 | 0 | 40 | 0/40 (`VOL:62-63`) | -42, -28, -14, 0 dB | — |
+| oem_adas_3 | 3 | 0 | 40 | 0/40 (`VOL:79-80`) | -24, -16, -8, 0 dB | — |
+| media_car_audio_type_3 | 4 | 0 | 40 | 0/40 (`VOL:102-103`) | -42, -28, -14, 0 dB | — |
+| media_car_audio_type_7 | 5 | 0 | 40 | 0/40 (`VOL:113-114`) | -24, -16, -8, 0 dB | — |
+| media | 6 | 0 | 40 | 0/40 (`VOL:124-125`) | — | MUSIC |
+| speech | 7 | 1 | 40 | 1/40 (`VOL:136-137`) | — | ACCESSIBILITY |
+| system | 8 | 0 | 40 | 0/40 (`VOL:148-149`) | — | SYSTEM, DTMF, ENFORCED_AUDIBLE |
+| phone | 9 | 0 | 40 | 1/40 (`VOL:160-161`) | — | VOICE_CALL, BLUETOOTH_SCO |
+| ring | 10 | 0 | 40 | 0/40 (`VOL:172-173`) | — | ALARM, RING, NOTIFICATION |
+| tts | 11 | 0 | 40 (`AP:3004`; `DA:108` STREAM_TTS max 40) | 0/15 (`VOL:184-185`) | — | TTS |
 
-## Volume Groups
+## Audio Focus
 
-### OEM Volume Groups
+| Property | Value | Evidence |
+|----------|-------|----------|
+| Multi Audio Focus | false | `DA:29` |
+| External focus policy | registered | `DA:14`, `DA:322` (`is focus policy= true`) |
 
-| Group | ID | Mutable | Min | Max | Curve Points |
-|-------|----|---------|-----|-----|--------------|
-| oem_traffic_anouncement | 1 | Yes | 0 | 40 | -42, -28, -14, 0 dB |
-| oem_adas_2 | 2 | Yes | 0 | 40 | -42, -28, -14, 0 dB |
-| oem_adas_3 | 3 | Yes | 0 | 40 | -24, -16, -8, 0 dB |
-| media_car_audio_type_3 | 4 | Yes | 0 | 40 | -42, -28, -14, 0 dB |
-| media_car_audio_type_7 | 5 | Yes | 0 | 40 | -24, -16, -8, 0 dB |
+## Microphone Routing (static)
 
-### Standard Volume Groups
-
-| Group | ID | Mutable | Min | Max | Associated Streams |
-|-------|----|---------|-----|-----|-------------------|
-| media | 6 | Yes | 0 | 40 | MUSIC |
-| speech | 7 | Yes | 1 | 40 | ACCESSIBILITY |
-| system | 8 | Yes | 0 | 40 | SYSTEM, DTMF, ENFORCED_AUDIBLE |
-| phone | 9 | Yes | 0 | 40 | VOICE_CALL, BLUETOOTH_SCO |
-| ring | 10 | Yes | 0 | 40 | ALARM, RING, NOTIFICATION |
-| tts | 11 | Yes | 0 | 40 | TTS |
-
----
-
-## Audio Focus Management
-
-### Focus Configuration
-
-| Property | Value |
-|----------|-------|
-| Multi Audio Focus | Disabled |
-| External Focus Policy | Enabled |
-| Focus Policy Owner | com.gm.gmaudio.tuner |
-
-### Focus Priority (Implicit)
-
-1. **Emergency (eCall)** - Highest priority, mutes all
-2. **Phone Calls** - High priority, ducks media
-3. **Navigation** - Ducks media, mixes with calls
-4. **Voice Assistant** - Ducks media
-5. **Alarms** - Ducks media
-6. **Notifications** - Brief ducking
-7. **Media** - Base priority
-
----
-
-## Ducking Behavior
-
-### Automatic Ducking
-
-The external DSP handles ducking based on bus activity:
-
-| Active Bus | Ducked Buses | Duck Level |
-|------------|--------------|------------|
-| bus8_ecall_ring_out | All others | Muted |
-| bus4_call_out | bus0_media_out | -24 dB |
-| bus1_navigation_out | bus0_media_out | -12 dB |
-| bus2_voice_command_out | bus0_media_out | -12 dB |
-| bus6_notification_out | bus0_media_out | -6 dB |
-
-### Mix Unduck
-
-Audio routed to `bus11_mix_unduck_out` is not ducked regardless of other active buses.
-
----
-
-## CarPlay/Android Auto Integration
-
-### Audio Routing
-
-| CarPlay/AA Source | Android Usage | Destination Bus |
-|-------------------|---------------|-----------------|
-| Media | USAGE_MEDIA | bus0_media_out |
-| Navigation | USAGE_ASSISTANCE_NAVIGATION_GUIDANCE | bus1_navigation_out |
-| Voice Assistant | USAGE_ASSISTANT | bus2_voice_command_out |
-| Phone Call | USAGE_VOICE_COMMUNICATION | bus4_call_out |
-| Notification | USAGE_NOTIFICATION | bus6_notification_out |
-
-### Microphone Routing
-
-| CarPlay/AA Input | Android Source | Input Device |
-|------------------|----------------|--------------|
-| Voice Recognition | AUDIO_SOURCE_VOICE_RECOGNITION | Built-In Mic |
-| Phone Call | AUDIO_SOURCE_VOICE_COMMUNICATION | mic_for_vc |
-
----
+| Input device | Type | Route | Evidence |
+|--------------|------|-------|----------|
+| mic_for_vc | `AUDIO_DEVICE_IN_BUS`, address `Voice_Uplink` | to `mixport_mic_for_vc` | `APC:257`, `APC:567-568` |
+| Built-In Mic | `AUDIO_DEVICE_IN_BUILTIN_MIC` | — | `APC:247` |
 
 ## Configuration Files
 
-### Primary Configuration
+Present in `/Volumes/Y181B_cleanroom/os/vendor/etc/`:
 
 ```
 /vendor/etc/audio_policy_configuration.xml
-```
-
-### Volumes Configuration
-
-```
 /vendor/etc/audio_policy_volumes.xml
-```
-
-### Effects Configuration
-
-```
+/vendor/etc/audio_policy_engine_volumes.xml
+/vendor/etc/audio_policy_engine_product_strategies.xml
 /vendor/etc/audio_effects.xml
 ```
 
----
-
 ## System Services
 
-### Running Services
+Source: `evidence/enumeration/Y181/apr2026/raw/all_properties.txt` (`init.svc.*`).
 
-| Service | Status | Purpose |
-|---------|--------|---------|
-| audioserver | running | Core audio services |
-| vehicleaudiocontrol | running | Vehicle audio control |
+| Service | Status |
+|---------|--------|
+| audioserver | running |
+| vehicleaudiocontrol | running |
+| earlyaudioalsa | stopped |
+| rtpolicy_pulseaudio | stopped |
 
-### Stopped Services
+## Unverified
 
-| Service | Status | Purpose |
-|---------|--------|---------|
-| earlyaudioalsa | stopped | Early audio (boot sounds) |
-| rtpolicy_pulseaudio | stopped | PulseAudio policy |
-
----
-
-## Recommendations for Developers
-
-### For CarLink Audio
-
-1. **Media Playback:**
-   - Use `AudioAttributes.USAGE_MEDIA`
-   - Use `AudioAttributes.CONTENT_TYPE_MUSIC`
-   - Route to `bus0_media_out` automatically
-
-2. **Navigation Audio:**
-   - Use `AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE`
-   - Will duck media automatically via DSP
-   - Route to `bus1_navigation_out`
-
-3. **Voice Assistant:**
-   - Use `AudioAttributes.USAGE_ASSISTANT`
-   - Request `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`
-   - Route to `bus2_voice_command_out`
-
-4. **Phone Calls:**
-   - Use `AudioAttributes.USAGE_VOICE_COMMUNICATION`
-   - Request `AUDIOFOCUS_GAIN_TRANSIENT`
-   - Route to `bus4_call_out`
-
-### Audio Session Management
-
-```kotlin
-// Example: Request focus for media
-val audioAttributes = AudioAttributes.Builder()
-    .setUsage(AudioAttributes.USAGE_MEDIA)
-    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-    .build()
-
-val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-    .setAudioAttributes(audioAttributes)
-    .setOnAudioFocusChangeListener { focusChange ->
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> duck()
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> pause()
-            AudioManager.AUDIOFOCUS_LOSS -> stop()
-            AudioManager.AUDIOFOCUS_GAIN -> play()
-        }
-    }
-    .build()
-
-audioManager.requestAudioFocus(focusRequest)
-```
+- Focus policy owner is `com.gm.gmaudio.tuner` — needs: dumpsys output naming the package that registered the external focus policy.
+- Mixing, ducking, EQ, gain, routing and fading are performed by an external DSP/amplifier — needs: HAL/DSP firmware analysis or runtime log.
+- Focus priority order eCall > phone > navigation > voice assistant > alarms > notifications > media — needs: focus arbitration log or CarAudioFocus interaction matrix from firmware.
+- Duck levels: bus8 active mutes all; bus4 ducks bus0 -24 dB; bus1 -12 dB; bus2 -12 dB; bus6 -6 dB — needs: DSP config or measurement.
+- Audio on bus11_mix_unduck_out is never ducked — needs: DSP config or runtime measurement.
+- Purposes of bus8 (eCall ring, highest priority), bus11 (unduckable), bus12 (cues/earcons), bus13 (safety alerts, mutually exclusive) — needs: HAL/DSP firmware or runtime log of these outputs in use.
+- Input bus sources: bus3 SiriusXM, bus8 FM tuner, bus10 AM tuner, bus13 DAB, bus9 emergency phone downlink; LVM and RSI expansions unknown — needs: HAL routing config/firmware tying addresses to sources.
+- CarPlay/Android Auto source to usage mapping (media→USAGE_MEDIA, navigation→NAVIGATION_GUIDANCE, voice assistant→ASSISTANT, call→VOICE_COMMUNICATION, notification→NOTIFICATION) — needs: projection session audio_policy dump.
+- In-call microphone selection uses mic_for_vc; voice recognition uses Built-In Mic — needs: runtime capture during call/recognition.
+- T3 amplifier drives subwoofer, L/R front midrange, front center, LF/RF/LR/RR and an ANC mic pair (circuits 3005/3008); radio drives no speakers directly on UQA; base `U95-UQF` drives speakers from radio X5/X6 — needs: ALLDATA UQA/UQF schematic page citation (`GM_research/AllData`) or vehicle inspection.
+- gPTP grandmaster is the IHU — needs: capture citation (see `platform/avb_audio_transport.md` §2).
+- earlyaudioalsa plays boot sounds; rtpolicy_pulseaudio is the PulseAudio policy service — needs: init rc service definition.

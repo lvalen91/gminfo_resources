@@ -1,55 +1,63 @@
-# Current bench: Raspberry Pi host (2026-11-25 onward)
+# Current bench: Raspberry Pi host (Fedora, `pibench/` stack)
 
-**Status:** current. Supersedes [bench_setup.md](bench_setup.md) (the earlier
-macOS-host, direct-adapter phase) as the live bench configuration. That
-document's wiring/adapter facts are historical; this one is the current
-process state.
+## Test history
+
+The bench owner confirmed the tooling timeline on 2026-12-06.
+
+| Period | Test tooling and evidence |
+|---|---|
+| In use by late September 2026, through 2026-11-14 | Local testing used Python scripts through the Bosch MDI2. See the [MDI2 Python client](../../tools/mdi2_client/README.md) and its [November 14 bench record](../../tools/mdi2_client/docs/PROTOCOL.md#verified-path-user-observed-2026-11-14). |
+| From 2026-11-15 | All CAN bench testing used the CANable clone with `gs_usb`. See the [November 15–16 validation campaign](../../platform/can_bench_experiments.md#adapter-status-and-bench-validation-campaign--2026-11-1516). |
+
+The GM DPS Windows application has its own [historical records](../../evidence/dps-logs/)
+and [capability reference](../../research/eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt).
+MDI2 identifies the adapter. For the current Pi setup, `pibench` identifies the
+bench-control software and `gs_usb` identifies the CANable clone's driver.
 
 ## Host
 
-Raspberry Pi 4, PiOS. Dashboard backend (FastAPI/uvicorn) and the UART tap run
-as services on the Pi; static UI served by nginx. See
-[tools/bench/pi_dashboard/](../../tools/bench/pi_dashboard/) for the
-implementation and [deploy/](../../tools/bench/pi_dashboard/deploy/) for the
-systemd units and nginx config. Owner-stated: the Pi reaches the owner's
-home-lab network over a separate Ethernet connection, for SSH/dashboard
-access — distinct from the automotive T1 link below. This management
-connection's exact adapter/interface is not otherwise documented in this
-repo.
+Raspberry Pi 4, Fedora (user-observed). Bench control stack: [pibench/](../../pibench/README.md).
+Units in [pibench/deploy/](../../pibench/deploy/):
 
-## Adapters and wiring (owner-stated)
+| Unit | ExecStart | Bind / IPC | Evidence |
+|---|---|---|---|
+| `pibench-core.service` | `/opt/pibench/venv/bin/python -m pibench.core` | owns `can0`; unix socket `/run/pibench/core.sock` | `pibench/deploy/pibench-core.service:27,58` |
+| `pibench-web.service` | `/opt/pibench/venv/bin/python -m pibench.web` | `127.0.0.1:8088` | `pibench/deploy/pibench-web.service:14,15,17` |
+| `pibench-dashboard.service` | `/opt/pibench/venv/bin/python -m pibench.dashboard` | `0.0.0.0:8090` (code default `127.0.0.1`, `pibench/dashboard/__main__.py:16`) | `pibench/deploy/pibench-dashboard.service:19,20,24` |
 
-| Function | Adapter | Connection |
+Enabled/active state of each unit on the Pi: not recorded in this repo.
+
+## Adapters and wiring
+
+| Function | Adapter | Connection | Evidence |
+|---|---|---|---|
+| CAN 5 | CANable clone (`gs_usb`, SocketCAN `can0`) | USB to the Pi; `can0` owned by `pibench.core` | user-observed; `pibench/deploy/pibench-core.service:3-4` |
+| Automotive Ethernet (T1) | T1-to-RJ45 media converter | Pi onboard Ethernet `end0` (default `PIBENCH_T1_IFACE=end0`) | user-observed; `pibench/core/coordinators/t1.py:60` |
+| VIP console (UART) | Pi GPIO UART, RX-only | VIP UART TX to GPIO-header pin 10 (GPIO15), mini-UART `/dev/ttyS1`, 115200 8N1; no built-in default device, set via `PIBENCH_UART_DEV`; port opened `O_RDONLY` | `pibench/core/coordinators/uart.py:3-13,30-31` |
+| ADB | USB cable | Pi USB to radio | user-observed |
+| Home-lab network | separate Ethernet adapter | Pi to owner's network (SSH/dashboard) | user-observed |
+
+T1 traffic at this tap point (in-vehicle T1 pcaps `t1_2026-12-04T{21-21-33,22-29-42,22-44-52,22-55-52}Z.pcap`,
+`sps-tool/Driving/t1_2026-12-04T{23-09-04,23-15-36}Z.pcap` under `in-vehicle/`):
+
+| Traffic | Tagging | Subnet |
 |---|---|---|
-| CAN 5 | CANable (`gs_usb`, SocketCAN `can0`) | USB to the Pi; see [config.py](../../tools/bench/pi_dashboard/backend/config.py) `CAN_IFACE` |
-| Automotive Ethernet (T1) | T1-to-RJ45 media converter | Converter to the Pi's onboard Ethernet (`eth0`); independently verified in this session's T1 captures: tagged VLAN 2 (AVTP/AVB), untagged gPTP, tagged VLAN 4 (diagnostics, 172.16.4.0/24), tagged VLAN 5 (radio ADB, 192.168.1.0/24) |
-| VIP console (UART) | Pi GPIO UART | Pi UART RX wired to the radio VIP's UART TX output (RX-only, as in the prior macOS-phase baseline — the Pi does not transmit on this line) |
-| ADB | USB cable | Direct USB between the Pi and the radio |
-| Home-lab network | Separate Ethernet adapter | Pi to the owner's home-lab network, for SSH/dashboard management access |
-
-This table reflects the owner's own description of the current physical
-setup. No independent photographic or continuity-test verification of the
-physical wiring (beyond the T1/VLAN capture evidence noted above) is recorded
-in this repo.
-
-## What is not yet documented here
-
-- Exact CANable/converter/adapter model numbers and part identities.
-- GPIO pin assignment for the UART tap (the radio-side VIP UART pin is
-  tracked separately in [module/vip_mcu.md](../module/vip_mcu.md)).
-- Home-lab network adapter identity and addressing.
+| AVTP (AVB) | VLAN 2 | — |
+| gPTP | untagged | — |
+| Diagnostics | VLAN 4 | 172.16.4.0/24 |
+| Radio ADB | VLAN 5 | 192.168.1.0/24 |
 
 ## Related
 
-- [bench_setup.md](bench_setup.md) — superseded macOS-host baseline (adapter
-  acceptance checks, UART/CAN protocol settings that still apply to the
-  adapters themselves, not the host).
-- [tools/bench/pi_dashboard/](../../tools/bench/pi_dashboard/) — dashboard
-  implementation (backend, static UI, deploy units).
-- [platform/can_network.md](../../platform/can_network.md),
-  [platform/can_bench_experiments.md](../../platform/can_bench_experiments.md)
-  — CAN message dictionary and experiment log, both now driven from this
-  bench.
-- [research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md)
-  — tool-chain history (DPS → MDI2 → this Canable bench) for the
-  calibration-write work.
+- [bench_setup.md](bench_setup.md) — adapter acceptance checks and CAN/UART settings.
+- [pibench/README.md](../../pibench/README.md) — bench control stack.
+- [module/vip_mcu.md](../module/vip_mcu.md) — radio-side VIP UART pin.
+- [platform/can_network.md](../../platform/can_network.md), [platform/can_bench_experiments.md](../../platform/can_bench_experiments.md).
+- [CANable calibration bench trials](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md).
+
+## Unverified
+
+- CANable / T1 converter / home-lab adapter model numbers and part identities — needs: adapter `lsusb`/`ethtool -i` output or photographs.
+- Physical wiring as listed above (beyond T1 capture evidence and the UART probe in `uart.py:3`) — needs: continuity test or photographs.
+- Home-lab network adapter interface name and addressing — needs: `ip addr` output from the Pi.
+- Deployment status of `tools/bench/pi_dashboard/` on the Fedora host — needs: owner decision O1 Q5 and `systemctl list-units` output from the Pi.

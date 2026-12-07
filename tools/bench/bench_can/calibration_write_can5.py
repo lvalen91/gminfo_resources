@@ -342,6 +342,9 @@ def write_package(transport, package_dir, *, genuine=True, only=None):
     by_slot, skipped = discover_containers(package_dir)
     want = [s.upper() for s in only] if only else sorted(by_slot)
 
+    def _calprog(ev, **fields):
+        print('@@calprog ' + json.dumps({'ev': ev, **fields}), flush=True)
+
     loaded = []
     results = []
     for slot_hex in want:
@@ -349,10 +352,14 @@ def write_package(transport, package_dir, *, genuine=True, only=None):
         if entry is None:
             results.append({'ok': False, 'slot': slot_hex,
                             'error': 'no container with this header slot in package'})
+            _calprog('slot_fail', slot=slot_hex, file=None, attempt=0,
+                      error='no container with this header slot in package')
             continue
         loaded.append((slot_hex, entry['name'], entry['data']))
 
     if not loaded:
+        _calprog('session_fail', slots=want,
+                  error='no writable containers (none matched by header slot)')
         return {'ok': False, 'results': results,
                 'error': 'no writable containers (none matched by header slot)',
                 'skipped': skipped}
@@ -361,10 +368,12 @@ def write_package(transport, package_dir, *, genuine=True, only=None):
     saved = {}
     try:
         print(f'\n=== opening programming session (once for all {len(loaded)} slots) ===', flush=True)
+        _calprog('session_open', slots=[s for s, _, _ in loaded], total=len(loaded))
         saved = transport.enter_programming_session(session_log, genuine=genuine)
     except Exception as error:
-        results.append({'ok': False, 'slot': None, 'error': f'session open failed: {type(error).__name__}: {error}',
-                         'log': session_log})
+        err = f'session open failed: {type(error).__name__}: {error}'
+        results.append({'ok': False, 'slot': None, 'error': err, 'log': session_log})
+        _calprog('session_fail', slots=[s for s, _, _ in loaded], error=err)
         return {'ok': False, 'results': results}
 
     block = 1022 if not genuine else 0x0FFF - 2
@@ -374,22 +383,30 @@ def write_package(transport, package_dir, *, genuine=True, only=None):
             for attempt in range(1, SLOT_RETRIES + 1):
                 print(f'\n=== slot {slot_hex} ({part}) attempt {attempt}/{SLOT_RETRIES} (shared session) ===',
                       flush=True)
+                _calprog('slot_start', slot=slot_hex, file=part, attempt=attempt, retries=SLOT_RETRIES)
                 try:
                     r = transport.transfer_one(slot_hex, data, [], block=block)
                 except Exception as error:
                     r = {'ok': False, 'slot': slot_hex, 'error': f'{type(error).__name__}: {error}'}
                 if r.get('ok'):
+                    print(f'+++ slot {slot_hex} ({part}) OK ({attempt} attempt(s)) +++', flush=True)
+                    _calprog('slot_ok', slot=slot_hex, file=part, attempts=attempt)
                     break
                 print(f'!!! slot {slot_hex} attempt {attempt} FAILED: {r.get("error")}', flush=True)
                 # Capture PEC immediately, at the moment of failure -- it was found to not
                 # persist usefully once later diagnostic reads (verify mode, etc.) happen
                 # after the fact.
+                pec_at_failure = None
                 try:
                     time.sleep(STEP_DELAY)
-                    r['pec_at_failure'] = transport.uds(bytes.fromhex('22f0f1')).hex()
-                    print(f'    PEC at failure -> {r["pec_at_failure"]}', flush=True)
+                    pec_at_failure = transport.uds(bytes.fromhex('22f0f1')).hex()
+                    r['pec_at_failure'] = pec_at_failure
+                    print(f'    PEC at failure -> {pec_at_failure}', flush=True)
                 except Exception as pec_error:
                     print(f'    PEC read after failure also failed: {pec_error}', flush=True)
+                _calprog('slot_fail', slot=slot_hex, file=part, attempt=attempt,
+                          error=r.get('error'), pec_at_failure=pec_at_failure,
+                          final=attempt >= SLOT_RETRIES)
                 if attempt < SLOT_RETRIES:
                     time.sleep(SLOT_SETTLE)
             r['part'] = part
@@ -398,6 +415,7 @@ def write_package(transport, package_dir, *, genuine=True, only=None):
             time.sleep(SLOT_SETTLE)
     finally:
         print('\n=== closing programming session (once, after all slots) ===', flush=True)
+        _calprog('session_close')
         transport.exit_programming_session(saved, session_log)
 
     return {'ok': all(r.get('ok') for r in results), 'results': results,

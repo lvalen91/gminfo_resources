@@ -1,414 +1,93 @@
-================================================================================
-GM AAOS REPLACEMENT RESEARCH FRAMEWORK
-================================================================================
-Document Version: 2.0 (consolidated)
-Created: December 28, 2025. Consolidated: 2026-11-18.
-Purpose: Roadmap and attack-surface-prioritization doc for replacing GM AAOS
-with a custom/stock AOSP implementation on the GM Infotainment 3 (gminfo3.7)
-CSM module.
-================================================================================
+GM AAOS REPLACEMENT — DEVICE FACTS
 
-SCOPE
------
-What lives here: the replacement-goal statement (§1), the vehicle-integration
-checklist that any replacement must satisfy (§6), and this corpus's attack-
-surface prioritization + phased research roadmap (§7-§8) — the latter is this
-doc's own unique contribution; no `platform/` doc owns "custom-AOSP replacement
-roadmap" as a topic.
+Evidence-backed facts bearing on booting a custom AOSP/AAOS build on gminfo3.7.
+Roadmap, goals, phased plans and TODO checklists removed per documentation policy.
+Pointers (owners, not restated here): partition map -> platform/partitions_storage.md;
+GHS architecture -> GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md (GIC); EEPROM mechanism ->
+EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (ELA) / platform/eeprom_i2c_security.md; VIP ->
+VIP_CONTROL_ANALYSIS.txt / platform/vip_ipc_ghs.md; boot chain/ELK/OEMLock ->
+platform/boot_chain.md, platform/elk_recovery.md; downgrade -> GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt (GDP).
 
-What does NOT live here (pointer only, do not restate):
-- Partition map/sizes/signing column -> `platform/partitions_storage.md`.
-- GHS INTEGRITY hypervisor architecture, VM/IPC internals, attack-surface
-  catalog -> GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md (GIC).
-- EEPROM security-flag/SBI-bypass mechanism, address tables ->
-  EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (ELA) / `platform/eeprom_i2c_security.md`.
-- VIP firmware architecture/control-scope detail -> VIP_CONTROL_ANALYSIS.txt /
-  `platform/vip_ipc_ghs.md`.
-- Boot chain, signing hierarchy detail, ELK/fastboot/OEMLock mechanics ->
-  `platform/boot_chain.md`, `platform/elk_recovery.md`.
-- Y181->Y177 downgrade mechanism -> GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt (GDP).
-
-RELATED (rights/remote/AOSP trio -- kept separate, complementary; per all
-three docs' own cross-reference note, they are NOT merged): this is the
-replacement/attack roadmap. For the remote-access/telematics surface see
-GM_REMOTE_ACCESS_ANALYSIS.txt (its §5.4 calibration security-reset RE-LOCKS
-the EEPROM bypass referenced in §5 below); for the rights/legal framing see
-GM_LOCKDOWN_ANALYSIS_AND_COUNTERARGUMENTS.txt.
-
-TABLE OF CONTENTS
------------------
-1. RESEARCH GOALS AND OBJECTIVES
-2. SYSTEM ARCHITECTURE (pointers)
-3. GHS INTEGRITY HYPERVISOR (pointers)
-4. BOOT CHAIN AND SIGNING (pointers + ELK/GSI-DSU status summary)
-5. VIP FIRMWARE MANIPULATION VECTORS (summary + pointers)
-6. VEHICLE INTEGRATION REQUIREMENTS
-7. ATTACK SURFACE PRIORITIZATION
-8. RESEARCH ROADMAP
-APPENDIX A: KEY COMMANDS FOR RESEARCH
-APPENDIX C: CRITICAL FILE LOCATIONS
-
-================================================================================
-1. RESEARCH GOALS AND OBJECTIVES
-================================================================================
-
-1.1 PRIMARY GOAL
-----------------
-Replace GM AAOS entirely with a true AOSP Android Automotive implementation,
-enabling full developer control over the infotainment system.
-
-1.2 ALTERNATIVE GOAL
---------------------
-If the GHS INTEGRITY hypervisor must remain for vehicle functions (turn
-signal chimes, door sounds, camera access via CAN bus), enable GHS to boot a
-generic or locally-compiled AOSP build as its Android guest VM.
-
-1.3 SUCCESS CRITERIA
---------------------
-- Custom AOSP image boots successfully
-- Vehicle integration functions preserved (chimes, cameras, CAN messages)
-- ADB access without GM restrictions
-- SELinux configurable (permissive or custom policy)
-- No dependence on GM signing infrastructure
-
-1.4 ACCEPTABLE TRADE-OFFS
---------------------------
-- GHS hypervisor remains if required for vehicle safety functions
-- VIP firmware unchanged if it doesn't block custom Android
-- Some GM services may need reimplementation
-
-1.5 CURRENT STATUS OF THE STATED GOAL (added on consolidation)
-----------------------------------------------------------------
-The §1.3 success criterion "no dependence on GM signing infrastructure" is, as
-of the latest dated findings folded into §4 below, blocked end-to-end by
-software means: both ELK fastboot-unlock gates are closed (§4) and no software
-path to flip either is known. The remaining paths are hardware-level (VIP
-JTAG/glitch, chip-off) — see §7. This doc never stated that scope-level
-conclusion outright in the original text; it is stated here explicitly so the
-roadmap in §7-§8 is read against the real current blocker, not the original
-Dec-2025 optimism.
-
-================================================================================
-2. SYSTEM ARCHITECTURE
-================================================================================
-Virtualization architecture (Intel Atom x7-A3960 / VIP RH850 / M24C64 EEPROM
-hardware layer, GHS INTEGRITY bare-metal hypervisor, Android 12 AAOS guest),
-the vda1-vda26 partition table, and the kernel virtualization CONFIG_* list
-are owned by `platform/vip_ipc_ghs.md` (architecture/IPC) and
-`platform/partitions_storage.md` (partition map, device/purpose columns) —
-see those docs for the full diagram and CONFIG_GHS_*/CONFIG_VIRTIO* list.
-This doc does not restate the partition map itself, but keeps the
-per-partition `Signed?` column below (from the original 2025-12-28 live-system
-dump) since `platform/partitions_storage.md` does not carry a signing column:
+PARTITION SIGNING (this doc owns the Signed? column; partitions_storage.md does not carry it)
+Source: 2025-12-28 live-system dump.
 
 | Partition | Device | Signed? |
 |---|---|---|
-| `ghs_isys_a/b` | vda1/2 | YES |
-| `ghs_storage` | vda3 | NO? |
-| `ghs_abl_update` | vda4 | YES |
-| `bootloader_a/b` | vda5/6 | YES |
-| `boot_a/b` | vda7/8 | YES |
-| `misc` | vda9 | NO |
-| `vbmeta_a/b` | vda10/11 | YES |
-| `metadata` | vda12 | NO |
-| `super` | vda13 | YES |
-| `acpi_a/b` | vda14/15 | YES? |
-| `acpio_a/b` | vda16/17 | YES? |
-| `cert_a/b` | vda18/19 | N/A |
-| `persistent` | vda20 | NO |
-| `teedata` | vda21 | NO |
-| `config` | vda22 | NO |
-| `calibration` | vda23 | NO |
-| `ghs_log` | vda24 | NO |
-| `update_cache` | vda25 | NO |
-| `data` | vda26 | NO |
+| ghs_isys_a/b | vda1/2 | yes |
+| ghs_storage | vda3 | unknown |
+| ghs_abl_update | vda4 | CRC-wrapped, no internal signature (BOOT_TRUST §3) |
+| bootloader_a/b | vda5/6 | yes |
+| boot_a/b | vda7/8 | yes |
+| misc | vda9 | no |
+| vbmeta_a/b | vda10/11 | yes |
+| metadata | vda12 | no |
+| super | vda13 | yes |
+| acpi_a/b | vda14/15 | unknown |
+| acpio_a/b | vda16/17 | unknown |
+| cert_a/b | vda18/19 | n/a |
+| persistent | vda20 | no |
+| teedata | vda21 | no |
+| config | vda22 | no |
+| calibration | vda23 | no |
+| ghs_log | vda24 | no |
+| update_cache | vda25 | no |
+| data | vda26 | no |
 
-================================================================================
-3. GHS INTEGRITY HYPERVISOR
-================================================================================
-GHS INTEGRITY overview, partition roles (ghs_isys/_storage/_abl_update/_log),
-GHS-Android IPC (version 4.1.0, API 0404, HDLC window 5, channels 12/14/17/18),
-and the GHS security model are owned by GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md
-(GIC) — see its PCI driver table, task list, and §11 attack-surface catalog.
-The original HYPOTHESIS here ("GHS likely validates Android VM image signature
-before boot; find/disable/exploit that to boot custom AOSP") is GIC's §11
-question to answer, not restated here.
+ELK / OEM-UNLOCK STATE
 
-================================================================================
-4. BOOT CHAIN AND SIGNING REQUIREMENTS
-================================================================================
+- ELK (Intel Kernelflinger fastboot, module 85738845 "SOC_ABL") runs with AVB verification
+  active; no external-USB-rootfs path through it. [C]
+- oem_unlock_allowed=0; `fastboot flashing unlock` gated by device-state. Both gates locked; no
+  known software path from this OS to open either. [C/FW]
+- 2026-10-08 binary trace: lock state read from UEFI NV variable `OEMLock`
+  (GUID 1ac80a82-4f0c-456b-9a99-debeb431fcc1) via `read_device_state_efi()`; not Boot-Guard-hashed
+  (BPM.met covers IBBL/IBB/OBB code only, not the NVRAM varstore); not TPM2/RPMB-backed per static
+  SOC_ABL trace. Full RE: platform/elk_recovery.md. [C]
 
-4.1 Boot sequence, signing hierarchy (VIP -> Intel ABL -> GHS INTEGRITY ->
-Android/AVB), and AVB GSI pubkeys (q-gsi/r-gsi/s-gsi) are owned by
-`platform/boot_chain.md`. This doc does not restate the 10-step sequence or
-the 4-level signing table; see that doc for the full detail.
+GSI / DSU STATE (summary; owner platform/boot_chain.md §GSI/DSU Status)
 
-4.2 ELK / OEM-UNLOCK STATUS (summary; full mechanism in platform/elk_recovery.md)
------------------------------------------------------------------------------------
-ELK (Intel ABL / "SOC_ABL", module 85738845) is Intel Kernelflinger fastboot
-with AVB verification active; `fastboot flashing unlock` is gated by
-device-state, same as stock Android. There is no external-USB-rootfs path
-through it. The realistic custom-OS chain is: reach ELK -> flip
-`oem_unlock_allowed` (currently 0) -> `fastboot flashing unlock` (currently
-BLOCKED on step 2) -> flash unsigned images. Both gates are OPEN/unresolved;
-no software path from this OS is known to flip either. [C] 2026-10-08
-binary trace confirms the lock state is read from the UEFI NV variable
-`OEMLock` (GUID `1ac80a82-4f0c-456b-9a99-debeb431fcc1`) via
-`read_device_state_efi()`, is not Boot-Guard-hashed (BPM.met covers IBBL/IBB/
-OBB code only, not the NVRAM varstore), and is not TPM2/RPMB-backed per static
-trace of SOC_ABL — whether the varstore is SPI-NOR (offline-settable) or
-RPMB-backed (replay-protected) is the decisive open physical question. Full
-binary-RE detail (offsets, BPM.met findings F1/F2/F4, TXE FPF/OTP caveats) and
-the live-tested ELK-trigger mechanism are owned by `platform/elk_recovery.md`
-and GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md (GBUR) §2.3.2/§2.3.7 respectively —
-see those docs, not this summary, for anything beyond the "both gates closed,
-no software path" conclusion this roadmap depends on.
+- `com.android.dynsystem` (DSU front-end) absent from the live 89-package set; Developer-Options
+  DSU Loader and `am start-activity -n com.android.dynsystem/...` fail activity-not-found. [C, 2026-09-03]
+- `gsid`/`gsi_tool` retained with full stock SELinux policy; direct `gsi_tool` path closed by user
+  build (ro.debuggable=0, shell uid 2000, MANAGE_DYNAMIC_SYSTEM signature|privileged). [S]
+- Booting a staged GSI gated by locked verified boot: flash.locked=1, device_state=locked,
+  verifiedbootstate=green, sys.oem_unlock_allowed=0; fstab trusts only Google GSI keys (q/r/s). [FW]
 
-4.3 GSI/DSU STATUS
--------------------
-Developer Options exposes a DSU Loader / GSI section, but it is non-functional.
-History: original Dec-2025 text guessed five possible causes (SELinux
-enforcement, update_engine permissions, network block, GHS/DSU incompatibility,
-insufficient /data space) — all superseded. The confirmed root cause
-(2026-09-03, live OS dump): `com.android.dynsystem`, the DSU front-end app, is
-absent from the live 89-package set; the Developer-Options DSU Loader and the
-`am start-activity -n com.android.dynsystem/...` intent path fail with
-activity-not-found, not a policy denial. `gsid`/`gsi_tool` are retained with
-full stock SELinux policy (block is not at the policy layer); the direct
-`gsi_tool` path is closed by the user build (`ro.debuggable=0`, shell uid
-2000, `MANAGE_DYNAMIC_SYSTEM` signature|privileged permission); and booting
-any staged GSI is separately gated by locked verified boot
-(`flash.locked=1`, `device_state=locked`, `verifiedbootstate=green`,
-`sys.oem_unlock_allowed=0`), with fstab trusting only Google GSI keys (q/r/s).
-Canonical/full provenance: `platform/boot_chain.md` §GSI/DSU Status; this is a
-summary copy, not the owner.
+VBMETA / ROLLBACK
 
-4.4 VBMETA / ROLLBACK
------------------------
-vbmeta holds the anti-downgrade rollback index, hash descriptors, and
-verification public keys. A hypothetical AVB bypass (custom signing key or
-disabled verification mode) would not, by itself, enable a Y181->Y177
-downgrade: the GHS hypervisor enforces its own independent rollback counter
-in `misc`/vda9 (not vbmeta) and rejects an older image at boot regardless of
-AVB state. Both vbmeta.rollback_index values are 0; the GHS counter is the
-actual enforcing gate. Full downgrade-mechanism detail, including the GHS
-rollback-counter implementation and the live downgrade test, is owned by
-GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt (GDP); do not restate it here (see §7.2
-History below for how this affects the roadmap).
+- Both vbmeta_a/b rollback_index = 0. Anti-downgrade is enforced by the GHS hypervisor's
+  independent rollback counter in misc/vda9 (not vbmeta); owner GDP. [S]
 
-================================================================================
-5. VIP FIRMWARE MANIPULATION VECTORS
-================================================================================
-VIP (RH850) security responsibilities (ADB authentication via PROTOKEY/ICUSB,
-EEPROM security-flag verification, power-state management, CAN comms with
-BCM, IPC with SoC/GHS), the EEPROM SBI/MEC bypass mechanism, and the VIP
-exploitation-vector list (UART console, DPS flash, JTAG, UDS CalDef override)
-are owned by `platform/vip_ipc_ghs.md` (VIP role) and
-EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md / `platform/eeprom_i2c_security.md`
-(EEPROM mechanism, canonical per ELA §0.10-0.14). This doc's only retained
-fact: the EEPROM/ADB bypass's ceiling is relevant to the roadmap because it
-caps what §7's "GSI boot test" / vector-1 path can reach even if successful —
-the bypass tops out at Android-guest `uid 2000` (no known EEPROM path to
-root), so CSM boot ownership for a custom-AOSP replacement still needs either
-the T1/DoIP-to-VIP path or the ELK/fastboot unlock chain in §4.2, not USB adb.
-See ELA/`platform/eeprom_i2c_security.md` for the address-level mechanism and
-the 2026-09-26 correction (ADB gating is SoC-side MEC/`is_secure_mode`, not
-seed-consuming) — not restated here.
+VEHICLE-INTEGRATION FUNCTIONS (service/CAN enumeration)
 
-Potential VIP firmware modifications that would enable a custom-AOSP boot
-(disable GHS signature-verification IPC, always report "authenticated" for
-PROTOKEY, allow an unsigned boot chain, pass through boot control without
-validation) remain unexplored hypotheses pending VIP JTAG access (§7.3).
+| Function | Source | Dependency |
+|---|---|---|
+| Turn-signal / door / seatbelt chime | GHS PCM | GHS hypervisor (seatbelt also VIP) |
+| Reverse camera / 360 surround | LVDS video | LVDS + calibration |
+| Climate / steering-wheel buttons / vehicle speed / gear | CAN | Vehicle HAL |
 
-================================================================================
-6. VEHICLE INTEGRATION REQUIREMENTS
-================================================================================
+GM Android components (service enumeration): gm_vehicle_hal (Vehicle HAL), gm-location-hal-1_0,
+gmprotokey (ADB auth; owner GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md / platform/security.md),
+gmlogger, gm_update_engine. [S]
 
-6.1 FUNCTIONS THAT MUST BE PRESERVED
---------------------------------------
-| Function               | Source        | Dependency           |
-|-------------------------|---------------|----------------------|
-| Turn signal chime      | GHS PCM       | GHS hypervisor       |
-| Door open chime        | GHS PCM       | GHS hypervisor       |
-| Seatbelt chime         | GHS PCM       | VIP + GHS            |
-| Reverse camera         | Video input   | LVDS + calibration   |
-| 360 surround view      | Multi-camera  | LVDS + calibration   |
-| Climate control        | CAN bus       | Vehicle HAL          |
-| Steering wheel buttons | CAN bus       | Vehicle HAL          |
-| Vehicle speed          | CAN bus       | Vehicle HAL          |
-| Gear indicator         | CAN bus       | Vehicle HAL          |
+Calibration data at /mnt/vendor/calibration/ (camera params, display calibration, audio tuning,
+vehicle settings); live RPO/props/CalSets.db facts owned by platform/vehicle_config.md. [S]
 
-6.2 GM-SPECIFIC ANDROID COMPONENTS
--------------------------------------
-From service enumeration: `gm_vehicle_hal` (Vehicle HAL), `gm-location-hal-1_0`
-(location services), `gmprotokey` (ADB authentication), `gmlogger` (debug
-logging), `gm_update_engine` (OTA updates). Component-level detail on
-`gmprotokey`'s IPC chain and auth gate is owned by
-GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md / `platform/security.md` — see those
-for the ProtoKey mechanism, not restated here.
+EEPROM / ADB bypass ceiling: the EEPROM MEC/ADB bypass tops out at Android-guest uid 2000; no known
+EEPROM path to root. ADB gating is SoC-side MEC/`is_secure_mode`, not
+seed-consuming. Owner: ELA / platform/eeprom_i2c_security.md. [C]
 
-For a custom AOSP replacement, the following would need reimplementation:
-1. Vehicle HAL (reimplementation, or use the generic VHAL)
-2. Camera HAL for LVDS inputs
-3. Audio HAL for GHS PCM passthrough
-4. CAN bus message parsing
+FILE LOCATIONS
 
-6.3 CALIBRATION DATA REQUIREMENTS
-------------------------------------
-Stored in `/mnt/vendor/calibration/`: camera parameters, display calibration,
-audio tuning, vehicle-specific settings. May need to be preserved or
-recreated for a custom AOSP build. Live RPO/props/CalSets.db facts are owned
-by `platform/vehicle_config.md`; not restated here.
+- GHS partitions: /dev/block/vda1 ghs_isys_a, vda2 ghs_isys_b, vda3 ghs_storage, vda24 ghs_log.
+- AVB keys: /avb/q-gsi.avbpubkey, /avb/r-gsi.avbpubkey, /avb/s-gsi.avbpubkey.
+- Vehicle integration: /vendor/lib64/hw/android.hardware.automotive.vehicle*, /vendor/etc/vhal/,
+  /mnt/vendor/calibration/.
 
-================================================================================
-7. ATTACK SURFACE PRIORITIZATION
-================================================================================
-This section and §8 are this doc's unique contribution to the corpus — no
-`platform/` doc owns attack-surface prioritization or a phased research
-roadmap for the AOSP-replacement goal specifically.
+UNVERIFIED
 
-7.1 HIGH PRIORITY VECTORS
-----------------------------
-1. GSI BOOT TEST (HIGHEST)
-   AVB trusts GSI keys (q/r/s-gsi); test whether a stock Android GSI boots.
-   If successful, provides an immediate custom-AOSP path. The realistic
-   general chain, however, is the ELK/fastboot `oem_unlock` path in §4.2
-   (ELK -> `oem_unlock_allowed` -> `fastboot flashing unlock` -> flash
-   unsigned); both gates are currently open/unresolved — this is an
-   assessment, not a solved path.
-
-2. GHS PARTITION ANALYSIS (HIGH)
-   Dump `ghs_isys_a`/`_b`, analyze VM configuration, find signature
-   verification code (feeds GIC's §11 attack-surface question, not restated
-   here).
-
-7.2 MEDIUM PRIORITY VECTORS
--------------------------------
-3. VBMETA MODIFICATION — attempt to disable AVB verification; would allow
-   unsigned Android images (does not, by itself, unblock a Y177 downgrade —
-   see §4.4).
-4. VIP UART EXPLOITATION — access the debug console; may reveal a security
-   bypass.
-5. GHS_LOG ANALYSIS — may contain boot debug info revealing the VM-loading
-   process.
-
-Y177 DOWNGRADE — RETIRED VECTOR
-History: originally ranked HIGH priority on the theory that "version check
-confirmed disabled" at write time would let an inactive-slot Y177 image boot,
-unlocking further exploration. Corrected 2026-08-25 and reconfirmed on live
-test: stock Y177 boots SELinux-enforcing, so even a successful downgrade
-would not grant permissive access (../security/KERNEL_CVE_ANALYSIS.txt Appendix
-E.8). Separately, the "version check disabled" flag affects only the
-inactive-slot WRITE phase — the GHS hypervisor's independent rollback counter
-(in `misc`/vda9, not vbmeta) blocks the downgrade at boot regardless, and this
-was confirmed FAILED on test. This vector is DEAD; demoted out of the active
-roadmap. Full downgrade-mechanism detail: GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt
-(GDP); live boot-chain evidence: GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md (GBUR).
-
-7.3 RESEARCH VECTORS (LONG TERM)
-------------------------------------
-6. VIP JTAG DEBUG — full firmware extraction, complete security-model RE.
-7. GHS INTEGRITY RE — understand VM signing, find a verification bypass.
-8. CUSTOM GHS VM IMAGE — create an unsigned VM definition, boot custom AOSP
-   under GHS.
-
-================================================================================
-8. RESEARCH ROADMAP
-================================================================================
-
-8.1 PHASE 1: VALIDATION (Immediate)
----------------------------------------
-[ ] Dump `ghs_isys_a` partition via ADB (may fail)
-[ ] Dump `ghs_log` partition via ADB
-[ ] Test GSI image boot (if AVB can be bypassed)
-[ ] Analyze `/avb/*.avbpubkey` files
-[ ] Check for fastboot/bootloader access methods (ELK path, §4.2)
-Note: "Test Y177 downgrade via DPS" is removed from this phase — see §7.2,
-the vector is confirmed dead.
-
-8.2 PHASE 2: ANALYSIS (Short Term)
-----------------------------------------
-[ ] Full GHS partition analysis
-[ ] VIP UART console exploration
-[ ] AVB/vbmeta structure analysis
-[ ] GHS-Android IPC protocol documentation
-[ ] CalDef security override testing
-
-8.3 PHASE 3: EXPLOITATION (Medium Term)
----------------------------------------------
-[ ] AVB bypass development
-[ ] Custom boot image creation
-[ ] GHS VM configuration modification
-[ ] VIP firmware analysis (if JTAG available)
-
-8.4 PHASE 4: INTEGRATION (Long Term)
---------------------------------------------
-[ ] Custom AOSP build with GHS support
-[ ] Vehicle HAL reimplementation
-[ ] Camera HAL development
-[ ] Audio HAL for GHS PCM
-[ ] Full vehicle integration testing
-
-================================================================================
-APPENDIX A: KEY COMMANDS FOR RESEARCH
-================================================================================
-
-# Dump partition (requires root or permissive SELinux)
-dd if=/dev/block/vda1 of=/sdcard/ghs_isys_a.img bs=4096
-
-# Check AVB status
-avbtool info_image --image boot_a.img
-
-# Extract vbmeta
-dd if=/dev/block/vda10 of=/sdcard/vbmeta_a.img bs=4096
-
-# Check GHS log
-cat /dev/block/vda24 | strings | less
-
-# List partitions
-ls -la /dev/block/by-name/
-
-# Check for GSI compatibility
-getprop ro.product.first_api_level
-
-Fastboot/avbtool/ELK-specific commands and sequencing: `platform/elk_recovery.md`.
-
-================================================================================
-APPENDIX C: CRITICAL FILE LOCATIONS
-================================================================================
-
-GHS Partitions:
-  /dev/block/vda1 - ghs_isys_a
-  /dev/block/vda2 - ghs_isys_b
-  /dev/block/vda3 - ghs_storage
-  /dev/block/vda24 - ghs_log
-
-AVB Keys:
-  /avb/q-gsi.avbpubkey
-  /avb/r-gsi.avbpubkey
-  /avb/s-gsi.avbpubkey
-
-Vehicle Integration:
-  /vendor/lib64/hw/android.hardware.automotive.vehicle*
-  /vendor/etc/vhal/
-  /mnt/vendor/calibration/
-
-See platform/partitions_storage.md for the full partition map and
-research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md for EEPROM
-addresses. The December 2026 Y181 trace identifies language and time-format
-records and corrects several older display and debug flag assignments.
-
-================================================================================
-OPEN CONFLICTS
-================================================================================
-None specific to this doc. This doc's attack-surface/roadmap content does not
-carry an unresolved cross-doc contradiction of its own; the underlying
-technical disputes it touches (EEPROM marker-byte identity, MEC semantics,
-Y181/Y177 downgrade rejection point) are owned and tracked in
-EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md, GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md,
-and GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt's own "Open conflicts" sections
-respectively — see those docs, not this one.
-
-================================================================================
-END OF DOCUMENT
-================================================================================
+- Whether the OEMLock varstore is SPI-NOR (offline-settable) or RPMB-backed (replay-protected) —
+  needs: physical varstore trace. Decisive for any offline unlock. [U]
+- Whether a stock Android GSI boots under the locked verified-boot gates — needs: bench boot test. [U]
+- GHS Android-VM image signature-verification location/behavior — needs: ghs_isys RE (GIC §11). [U]
+- VIP firmware changes that would pass an unsigned boot chain — needs: VIP JTAG access; unexplored. [U]

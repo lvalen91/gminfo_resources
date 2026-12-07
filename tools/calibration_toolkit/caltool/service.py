@@ -265,7 +265,7 @@ def check_safety_gate(entries: list[calovride.Override], acknowledged: bool) -> 
             "safety_ack required: this export includes entries from elevated-caution chime/"
             f"safety/driver-workload CalDef groups ({', '.join(names[:10])}{more}). "
             "Set safety_ack:true in the request after confirming with the user -- see "
-            "CALIBRATION_CUSTOMIZATION_GUIDE.md §3."
+            "CALIBRATION_CUSTOMIZATION_GUIDE.md §2."
         )
 
 
