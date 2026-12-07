@@ -310,7 +310,7 @@ not schema-enforced.
 
 **Hardware acceptance:** the RSA signature over the CSM header is not produced by this tool.
 Acceptance of a resealed module: see
-[CANable calibration bench trials](docs/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md).
+[CANable calibration bench trials](docs/CANABLE_CALIBRATION_BENCH_TRIALS.md).
 
 **Reference material:**
 - [`CALIBRATION_SLOT_MAP.md`](docs/CALIBRATION_SLOT_MAP.md)

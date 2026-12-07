@@ -22,13 +22,14 @@ gminfo_resources/
 │   ├── boot-update-recovery/   GHS hypervisor, boot chain, trust anchors/keys, OTA recovery, VIP firmware comparison
 │   ├── security/               CVE and threat analyses, attack-vector catalogs, fuzz/
 │   ├── eeprom-calibration/     EEPROM layout, seed-key, CalDef/CalSets, DPS history, CANable calibration trials
-│   ├── mdi2-bench-sessions/    MDI2 protocol notes, raw UDS guide, USB/ADB findings
+│   ├── mdi2-bench-sessions/    MDI2 protocol research and Python testing
+│   ├── gm-dps/               Historical DPS/SPS capture provenance
 │   ├── rights-and-roadmap/     AOSP replacement, lockdown and remote-access analyses
 │   └── provenance/             Corpus inventory and provenance audit
-├── evidence/          Raw captures and generated artifacts (not prose): enumeration/, decompiled/, reports/, session-logs/, dps-logs/, archives/
+├── evidence/          Raw captures and generated artifacts: bench/, enumeration/, decompiled/, reports/, session-logs/, dps-logs/, archives/
 ├── tools/             Executable code: analysis-scripts/, bench/, enumeration/, mdi2_client/
 ├── pibench/           Bench-control backend: core (can0 owner + decoder), web, dashboard (FastAPI); index: pibench/README.md
-├── reference/         GM official CalDef GIS-646 database
+├── reference/         GM CalDef GIS-646 database and GM DPS/SPS reference files
 ├── audio/  video/  projection/  runtime/  analysis/   Android-side subsystem docs
 └── PATH_MAP.md        Old path to new path for every moved file
 ```

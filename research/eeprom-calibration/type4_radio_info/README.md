@@ -54,7 +54,7 @@ toolchain, not in this repo); `make_spat.py` reproduces it:
 
 A read utility is a 2-file set (Utility DLL ID 0 + cfx ID 1). Multi-file sets (a second `.dll`, a
 `.cfg`, and a `.zip` at IDs 16/17/18) are calibration-flash events, not reads
-(`../DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md` §4).
+(`../CANABLE_CALIBRATION_BENCH_TRIALS.md` §4).
 
 ## 5. Build and deploy (DPS/Windows box)
 

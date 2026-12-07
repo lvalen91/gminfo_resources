@@ -53,7 +53,7 @@ T1 traffic at this tap point (in-vehicle T1 pcaps `t1_2026-12-04T{21-21-33,22-29
 - [pibench/README.md](../../pibench/README.md) — bench control stack.
 - [module/vip_mcu.md](../module/vip_mcu.md) — radio-side VIP UART pin.
 - [platform/can_network.md](../../platform/can_network.md), [platform/can_bench_experiments.md](../../platform/can_bench_experiments.md).
-- [CANable calibration bench trials](../../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md).
+- [CANable calibration bench trials](../../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md).
 
 ## Unverified
 

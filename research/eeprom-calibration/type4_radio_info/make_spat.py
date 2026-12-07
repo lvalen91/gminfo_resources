@@ -12,7 +12,7 @@ is just a flat zip of three RAW (uncompressed) files, named by part number witho
                         Cal" for the cfx). Byte-cloned from the real GM a11reset.tbl.
 
 Read-only app: NO Vit2File.vit / SPSToolBridge.txt / delivery_manifest.csv / .smd — those belong to
-cal-FLASH events (DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md sec 4), not a Type4 read utility.
+cal-FLASH events (CANABLE_CALIBRATION_BENCH_TRIALS.md sec 4), not a Type4 read utility.
 
 Usage (after build.bat produces 10018100.dll):
     python make_spat.py [--dll 10018100.dll] [--cfx 10018101.cfx] [--tbl radioinfo.tbl] [--out RadioControllerInfo_Type4.zip]

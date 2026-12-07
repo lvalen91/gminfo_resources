@@ -11,11 +11,11 @@ Routing page for the whole repository. Paths are the current layout; [PATH_MAP.m
 | [eeprom/](eeprom/README.md) | EEPROM analysis docs, `bins/` (EEPROM dumps), `config_tool/` (editor; must stay next to `bins/`) |
 | [diagnostics/](diagnostics/) | UDS, diagnosticsd and CAN reference docs |
 | [audio/](audio/README.md), [video/](video/README.md), [projection/](projection/README.md), [runtime/](runtime/README.md), [analysis/](analysis/) | Subsystem and cross-cutting docs. Media codec specs: [video/video_codecs.md](video/video_codecs.md) (capabilities); XML declarations and hashes in [video/media_codecs.md](video/media_codecs.md) |
-| [research/](research/README.md) | Deep-dive research, grouped into `boot-update-recovery/`, `security/`, `eeprom-calibration/`, `mdi2-bench-sessions/`, `rights-and-roadmap/`, `provenance/` |
-| [evidence/](evidence/) | Raw captures and generated output: `enumeration/`, `decompiled/`, `ghidra-projects/` (gitignored), `reports/`, `session-logs/`, `dps-logs/`, `archives/`, `scratch/` |
+| [research/](research/README.md) | Deep-dive research grouped by topic, including `eeprom-calibration/`, `mdi2-bench-sessions/`, and historical capture provenance in `gm-dps/` |
+| [evidence/](evidence/) | Raw captures and generated output, including [bench traces](evidence/bench/) and [DPS logs](evidence/dps-logs/) |
 | [tools/](tools/) | Executable code: `mdi2_client/`, `enumeration/`, `analysis-scripts/`, `bench/` |
 | [pibench/](pibench/README.md) | Bench-control backend: `pibench.core` (can0 owner + signal decoder), `pibench.web`, `pibench.dashboard` (FastAPI) |
-| [reference/](reference/) | GM CalDef database (GIS-646) |
+| [reference/](reference/) | GM CalDef database (GIS-646) and [GM DPS/SPS programming reference files](reference/gm-programming/) |
 
 ## Where does X live?
 
@@ -39,8 +39,8 @@ Routing page for the whole repository. Paths are the current layout; [PATH_MAP.m
 | Where are the EEPROM dumps? | [eeprom/bins/](eeprom/bins/) |
 | SecurityAccess seed/key | [diagnostics/diagnosticsd_security_access.md](diagnostics/diagnosticsd_security_access.md), [research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md](research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md) |
 | diagnosticsd protocol, DIDs, routines | [diagnostics/diagnosticsd_protocol.md](diagnostics/diagnosticsd_protocol.md), [diagnostics/diagnosticsd_dids_and_dtc.md](diagnostics/diagnosticsd_dids_and_dtc.md), [diagnostics/diagnosticsd_routines_and_recovery.md](diagnostics/diagnosticsd_routines_and_recovery.md) |
-| CANable calibration bench trials and CalSets | [CANable calibration bench trials](research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md), [CalSetsDB analysis](research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md) |
-| Historical GM DPS application, captures, and logs | [DPS capability reference](research/eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt), [DPS logs](evidence/dps-logs/) |
+| CANable calibration bench trials and CalSets | [CANable calibration bench trials](research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md), [CalSetsDB analysis](research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md) |
+| Historical GM DPS application, captures, and logs | [DPS capability reference](research/eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt), [August capture timeline](research/gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md), [DPS logs](evidence/dps-logs/) |
 | How to actually perform a calibration write (stock full-package or custom single-slot via CAN613/614) | [platform/can_bench_experiments.md](platform/can_bench_experiments.md#calibration-write-mechanism-can613614), [tools/bench/bench_can/calibration_write_can5.py](tools/bench/bench_can/calibration_write_can5.py) |
 | UDS calibration slot (02–0F) → part number → content map | [research/eeprom-calibration/CALIBRATION_SLOT_MAP.md](research/eeprom-calibration/CALIBRATION_SLOT_MAP.md) |
 | Which calibration parameters are safe to customize vs. avoid | [research/eeprom-calibration/CALIBRATION_CUSTOMIZATION_GUIDE.md](research/eeprom-calibration/CALIBRATION_CUSTOMIZATION_GUIDE.md) |
@@ -48,6 +48,7 @@ Routing page for the whole repository. Paths are the current layout; [PATH_MAP.m
 | MDI2 protocol and local Python testing | [August MDI2 protocol research](research/mdi2-bench-sessions/MDI2_DPDU_API_PROTOCOL_AUG2026.md), [MDI2 Python client](tools/mdi2_client/README.md) |
 | Bench test history and current setup (Pi host, CANable clone, T1 converter, UART, ADB) | [Test history](hardware/bench/current_bench.md#test-history), [current setup](hardware/bench/current_bench.md) |
 | Bench setup — macOS-host variant (OPU harness, T1/VLAN, CAN, UART acceptance checks) | [hardware/bench/bench_setup.md](hardware/bench/bench_setup.md) |
+| USB hardware and ADB findings | [USB topology](hardware/interfaces/usb.md), [USB/ADB findings](hardware/interfaces/USB_ADB_SESSION_FINDINGS_2026-10-10.md) |
 | Connectors, teardown, board map | [hardware/teardown.md](hardware/teardown.md), [hardware/interfaces/connectors.md](hardware/interfaces/connectors.md), [hardware/schematics/board_map/README.md](hardware/schematics/board_map/README.md) |
 | CVEs, attack surface, escalation | [research/security/CVE_ATTACK_SURFACE_ANALYSIS.md](research/security/CVE_ATTACK_SURFACE_ANALYSIS.md), [research/security/KERNEL_CVE_ANALYSIS.txt](research/security/KERNEL_CVE_ANALYSIS.txt), [research/security/SHELL_ACCESS_ESCALATION_Jun2026.md](research/security/SHELL_ACCESS_ESCALATION_Jun2026.md) |
 | CarPlay video decode | [video/carplay_video_pipeline.md](video/carplay_video_pipeline.md) |
@@ -77,11 +78,11 @@ installers/tools, and RE workspaces. ALLDATA-sourced material is the separate ar
 | Licensed ALLDATA/GM service manuals and captures | Cited as reference throughout; never copied in, per this repo's provenance policy |
 | The original RE project this repo grew from, plus an early command-line precursor tool | `platform/pi_swap_feasibility.md` |
 | Unrelated side tooling / an opaque device backup | Not cited; not relevant to this repo's scope |
-| Historical GM DPS application research (docs, disassembly, extracted installers, captures) | [DPS capability reference](research/eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt) and the capture analysis in `research/mdi2-bench-sessions/` |
+| Historical GM DPS application research (docs, disassembly, extracted installers, captures) | [DPS capability reference](research/eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt) and [August capture provenance](research/gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md) |
 | Historical GM DPS application logs | Retained examples in [evidence/dps-logs/](evidence/dps-logs/) |
-| Captures and RE scripts behind the Aug 2026 MDI2 work | `research/mdi2-bench-sessions/` |
+| Captures and scripts behind the August 2026 MDI2 work | [MDI2 protocol research](research/mdi2-bench-sessions/MDI2_DPDU_API_PROTOCOL_AUG2026.md), [August capture timeline](research/gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md) |
 | Stock module firmware, programming packages, data-wipe and CAN-bus-reset source material | `research/eeprom-calibration/canbus_reset/`, `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`, cited by name |
-| Vendor installers (a DPS archive-creation tool, a VCAP interpreter, a GM dealer-tool installer) and the original CalDef database archive | `reference/` (CalDef, complete except one hash file); two small bridge-config notes already copied in byte-identical |
+| Vendor installers (a DPS archive-creation tool, a VCAP interpreter, a GM dealer-tool installer) and the original CalDef database archive | `reference/` holds the CalDef database and the [SPS bridge inventory and TIS2Web part list](reference/gm-programming/) |
 | Raw EEPROM dumps (stock, modified, debugging, a third ADB-enabled variant) and a glitch-tooling note | `eeprom/bins/` holds 2 (`Y181_ADB_enabled_HC.bin`, `Y181_ADB_enabled_LTZ.bin`); the others kept external — see note below |
 
 **Notes:**

@@ -31,7 +31,7 @@ Not yet rated: `calibration-map/README.md`,
 | eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md | Mixed | Open Conflicts (MEC semantics); §9 RSA-1024 note |
 | eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt | Mixed | §7 attack vectors; §8 research priorities (unexecuted) |
 | eeprom-calibration/VIP_CONTROL_ANALYSIS.txt | Mixed | §3.2, §3.3, §6.1 unexecuted; §7 SUSPECTED rows |
-| eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md | Verified | §5 unresolved questions; XCP command inventory mostly not live-tested |
+| eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md | Verified | §5 unresolved questions; XCP command inventory mostly not live-tested |
 | eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt | Speculative | Dec-2025 core is planning-stage; §8 more evidence-backed |
 | eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md | Verified | §3d status-0x12 trace; §5 removed calseal.py |
 | eeprom-calibration/calibration_glossary.md | Verified | CalDef is documentation, not a behaviour test (398/404 matched) |
@@ -39,9 +39,9 @@ Not yet rated: `calibration-map/README.md`,
 | mdi2-bench-sessions/MDI2_DPDU_API_PROTOCOL_AUG2026.md | Verified | §10.5 IOCTL/ComParam IDs runtime-assigned |
 | mdi2-bench-sessions/MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md | Mixed | §3 FTPS log path [U]; keyring-table mismatch |
 | mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md | Speculative | Route A refuted; calibration write NRC 72; §5 checklist unexecuted |
-| mdi2-bench-sessions/AUG24_SESSION_FULL_PCAP_TIMELINE.md | Verified | Finding 5 MEC-reset trigger unidentified; DoIP responder topology |
+| gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md | Verified | Finding 5 MEC-reset trigger unidentified; DoIP responder topology |
 | mdi2-bench-sessions/AE_RESEARCH_HANDOFF.md | Speculative | open-items tracker of untried targets |
-| mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md | Verified | §9 open items (xHCI PCI addr inferred; ADB boot persistence) |
+| ../hardware/interfaces/USB_ADB_SESSION_FINDINGS_2026-10-10.md | Verified | §9 open items (xHCI PCI addr inferred; ADB boot persistence) |
 | provenance/INVENTORY.md | Verified | index/manifest |
 | provenance/PROVENANCE_AUDIT_AUG2026.md | Verified | rows UNSUPPORTED/INFERRED: #5,#9,#10,#16,#19,#20,#28,#30,#32,#33 |
 

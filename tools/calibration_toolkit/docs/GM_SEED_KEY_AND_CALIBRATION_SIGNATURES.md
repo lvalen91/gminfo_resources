@@ -11,7 +11,7 @@ static proof in this doc is **Y181**, not automatically Y175/Y177/Y181B/all revi
 MEC/marker-byte mechanism → `../../eeprom/` / `eeprom_i2c_security.md`; VIP control-scope,
 CRC boundaries, I2C-access table → `VIP_CONTROL_ANALYSIS.txt`; CalDef record structure
 and VIP calibration-index tables → `CALDEF_VIP_CALIBRATION_ANALYSIS.txt`; the live
-CAN613/614 custom-calibration-write bench record → `DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`;
+CAN613/614 custom-calibration-write bench record → `CANABLE_CALIBRATION_BENCH_TRIALS.md`;
 CalSets.db checksum/container RE → `CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md`;
 SELinux/CIL write-path reachability → `SELINUX_VENDOR_CALD_ESCALATION_ANALYSIS.md`;
 general SELinux/FBE/CVE/ADB security posture → `../../platform/security.md`; raw UDS
@@ -496,7 +496,7 @@ path below.
   and successful genuine slot 0C restoration. Engineering-09 was granted but 021E was
   denied before download. These results do not generalize to every build, transport, or
   security profile. The
-  [owning verification record](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#direct-can5-repeat-and-header-signature-rejection-confirmed)
+  [owning verification record](CANABLE_CALIBRATION_BENCH_TRIALS.md#direct-can5-repeat-and-header-signature-rejection-confirmed)
   records hashes, addresses, controls, stock restoration, and limits.
 - **S/B, Nov 16, custom acceptance:** separate CAN613/614 development-memory commands
   allowed temporary writes to the two VIP parser marker words. With those words set
@@ -506,13 +506,13 @@ path below.
   provisioning, key recovery, or an Engineering-09 exemption. A 10.505-second physical
   supply-off cycle then retained SXM disablement, confirmed by the owner with clean
   post-cycle CAN status. See the
-  [success record](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#successful-custom-sxm-calibration-through-can613614).
+  [success record](CANABLE_CALIBRATION_BENCH_TRIALS.md#successful-custom-sxm-calibration-through-can613614).
 - **B, Nov 16, projection follow-up:** the same temporary-RAM route accepted a slot 0C
   payload retaining SXM-false and adding CarPlay/Android-Auto feature-enable-false
   overrides. Both blocks/exit were positive, PEC0000, verifier words restored; the owner
   confirmed both projection entries disappeared. This candidate has no cold-cycle or
   attached-phone verification yet. See the
-  [projection record](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#carplay-and-android-auto-custom-calibration-accepted).
+  [projection record](CANABLE_CALIBRATION_BENCH_TRIALS.md#carplay-and-android-auto-custom-calibration-accepted).
 - **S, Nov 16:** the same parser has an exception for a validated SBA-ticket marker, set
   by signed-ticket validation; it is separate from UDS `27` grants. No valid ticket or
   operational CAN/T1 activation has been demonstrated. Signer-record validation precedes
@@ -645,7 +645,7 @@ double-count of the same frames and does not match the reassembled capture.
 - `eeprom_i2c_security.md` (`../../platform/`) — EEPROM map/I2C permission owner.
 - `VIP_CONTROL_ANALYSIS.txt` — VIP control-scope/CRC/I2C-access owner.
 - `CALDEF_VIP_CALIBRATION_ANALYSIS.txt` — CalDef/VIP calibration-index table owner.
-- `DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md` — live CAN613/614 custom-write bench-record
+- `CANABLE_CALIBRATION_BENCH_TRIALS.md` — live CAN613/614 custom-write bench-record
   owner; this doc's Ghidra signature-verification trace is deferred there/here
   reciprocally, not duplicated.
 - `CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md` — CalSets.db checksum/container RE owner.
@@ -763,7 +763,7 @@ duplicate paths counted once. Remaining six unique/absence scope below.
 [S3] -- external source, not in this repository.
 [S4] -- external source, not in this repository.
 [S5] -- external source, not in this repository.
-[S6]: `research/mdi2-bench-sessions/AUG24_SESSION_FULL_PCAP_TIMELINE.md` (not bundled)
+[S6]: `research/gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md` (not bundled)
 [S7] -- external source, not in this repository.
 [S8] -- external source, not in this repository.
 [S9] -- external source, not in this repository.
@@ -794,7 +794,7 @@ duplicate paths counted once. Remaining six unique/absence scope below.
 [S34] -- external source, not in this repository.
 [S35]: <CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md>
 [S36]: `tools/mdi2_client/README.md` (not bundled)
-[S37]: <DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md>
+[S37]: <CANABLE_CALIBRATION_BENCH_TRIALS.md>
 [S38]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — retired; successor listed in the Retired table of research/README.md.
 [S39]: `platform/security.md` (not bundled)
 [S40]: `research/security/SHELL_ACCESS_ESCALATION_Jun2026.md` (not bundled)
@@ -848,7 +848,7 @@ duplicate paths counted once. Remaining six unique/absence scope below.
 [S90]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `T1_NETWORK_AND_EEPROM_CAL_CONVERGENCE_AUG2026.md`, retired; see the Retired table in research/README.md.
 [S91]: `research/security/UNTRIED_ATTACK_VECTORS.md` (not bundled)
 [S92]: `research/README.md#retired-content-folded-into-docs-above` (not bundled) — `UPDATE_PROCESS_ANALYSIS.txt`, retired; see the Retired table in research/README.md.
-[S93]: `research/mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md` (not bundled)
+[S93]: `hardware/interfaces/USB_ADB_SESSION_FINDINGS_2026-10-10.md` (not bundled)
 [S94]: `research/eeprom-calibration/VIP_CONTROL_ANALYSIS.txt` (not bundled)
 [S95]: `research/eeprom-calibration/canbus_reset/CANBUS_RESET_ANALYSIS.txt` (not bundled)
 [S96]: `evidence/reports/forensic_out.txt` (not bundled)

@@ -27,7 +27,7 @@ with citations, in each doc's own "Open conflicts" section; cross-doc items are 
 | [GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md](boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md) | GHS INTEGRITY hypervisor architecture: PCI driver table, task list, IPC ConnTo* map, VMM/VT-d/guest-memory functions, `.boottable` guest/VM config, `/dev/ghs/*` + SELinux labels, attack-surface catalog, privacy-capability assessment |
 | [GHS_FILE_MAP_85098662.md](boot-update-recovery/GHS_FILE_MAP_85098662.md) | Byte-level address-space map of the SOC_HOSTOS (85098662) GHS monolith: container/ELF structure, offset→section→purpose table, USB-passthrough mechanism |
 | [VIP_BOOT_FILE_MAP_85056831.md](boot-update-recovery/VIP_BOOT_FILE_MAP_85056831.md) | Structural map of the VIP_BOOT (85056831) RH850 bootloader: memory layout, function density, located/decompile-verified SHA-256 and HDLC-CRC implementations (resolving the "Harman checksum"/"Message digest" naming from `GM_INFO37_BOOT_CHAIN_ANALYSIS.md` §10.1 to actual addresses) |
-| [VIP_APP_FILE_MAP_85759599.md](boot-update-recovery/VIP_APP_FILE_MAP_85759599.md) | Structural map of the VIP_APP (85759599) RH850 application firmware: memory layout, named/largest-function inventory, security-string cross-reference (SBAT/ProtoKey/AME_DIAG), entry-point trace, and the address-level location of the CAN613/614 XCP debug dispatcher cited by file offset in `DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md` |
+| [VIP_APP_FILE_MAP_85759599.md](boot-update-recovery/VIP_APP_FILE_MAP_85759599.md) | Structural map of the VIP_APP (85759599) RH850 application firmware: memory layout, named/largest-function inventory, security-string cross-reference (SBAT/ProtoKey/AME_DIAG), entry-point trace, and the address-level location of the CAN613/614 XCP debug dispatcher cited by file offset in `CANABLE_CALIBRATION_BENCH_TRIALS.md` |
 | [BOOT_TRUST_ANCHOR_AND_KEYS.md](boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md) | **Canonical** trust-anchor/verification-key owner: CSE/IFWI manifest keys, SOC_ABL `.oemkeys`, the active vbmeta key, the GHS-embedded `current_android_key` (incl. the second RSA-4096 key), AVB coverage, GHS-image authentication (**RSA-2048/SHA-256 sig rooted in Boot-Guard OBB — chain closed; enforcement measured via 1-byte sig-corrupt boot test, §8 2026-11-20**), GHS Gate-1 self-integrity + tamper, `ghs_abl_update` reflash capsule |
 | [GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt](boot-update-recovery/GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt) | Y181→Y177 downgrade-block mechanism (GHS rollback counter vs vbmeta rollback index), OEM RSA pubkey extraction/signing-key feasibility |
 | [BOOT_CHAIN_ANALYSIS.txt](boot-update-recovery/BOOT_CHAIN_ANALYSIS.txt) | Raw binary-forensic evidence layer: GM module headers, ABL/GHS/Android boot-image structure, CSE key list, SVN/lock-state strings, partition layout, cmdline, AVB verification strings |
@@ -47,7 +47,7 @@ with citations, in each doc's own "Open conflicts" section; cross-doc items are 
 | [GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md](eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md) | **Canonical** seed-key/SecurityAccess/signature doc: UDS 27/67 exchange, `tisvcsv4.dll` multi-OEM dispatch, S84/DPS CMAC, ProtoKey VIP↔SoC IPC chain, calibration-container signature format |
 | [CALDEF_VIP_CALIBRATION_ANALYSIS.txt](eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt) | Android CalDef vs VIP calibration — two separate systems: CalDef record structure, VIP `cal_*` boot-log values, VIP calibration-index table |
 | [VIP_CONTROL_ANALYSIS.txt](eeprom-calibration/VIP_CONTROL_ANALYSIS.txt) | VIP control-scope overview: CRC-protection boundaries, I2C-software-access potential, DPS capability limits, VIP service inventory |
-| [CANable calibration bench trials](eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md) | Live calibration trials using the CANable clone with `gs_usb`. Includes Type4 file-format and application references. |
+| [CANable calibration bench trials](eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md) | Live calibration trials using the CANable clone with `gs_usb`. Includes Type4 file-format and application references. |
 | [DPS capabilities and modification landscape](eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt) | Historical GM DPS application capabilities and forensic records. Retained run logs live in [evidence/dps-logs/](../evidence/dps-logs/). |
 | [calibration_glossary.md](eeprom-calibration/calibration_glossary.md) | 404-entry A11 LTZ slot04 `OverrideValue` calibration-key catalog (key/description/type/value/CalID, 30 groups) |
 | [CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md](eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md) | CalSets.db checksum/SHA-256/container-layout RE, direct-DB-edit mechanics, theme/UI calibration inventory, GMBrand/`SCREEN_RESOLUTION` live trials |
@@ -56,15 +56,26 @@ with citations, in each doc's own "Open conflicts" section; cross-doc items are 
 ### MDI2 protocol research and Python testing
 
 The [bench test history](../hardware/bench/current_bench.md#test-history) records the
-MDI2/Python period and the CANable changeover. August captures document earlier tooling.
+MDI2/Python period and the CANable changeover. The August MDI2 protocol work draws on
+the [historical DPS/SPS captures](gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md).
 
 | Doc | Contents |
 |---|---|
 | [MDI2_DPDU_API_PROTOCOL_AUG2026.md](mdi2-bench-sessions/MDI2_DPDU_API_PROTOCOL_AUG2026.md) | Bosch MDI2 D-PDU (ISO 22900-2) wire protocol on TCP/10123: framing, opcode table, UDS/SecurityAccess ordering, `J2534Wrapper.dll`/`bvtx4j32.dll` RE, 27-ECU SecurityAccess sweep result |
 | [MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md](mdi2-bench-sessions/MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md) | MDI2 Manager stack: `GM_MDI_Ident.exe`, 14-port bank, Blowfish-ECB keying, JSON session protocol, Get-Log-Files pull |
-| [AUG24_SESSION_FULL_PCAP_TIMELINE.md](mdi2-bench-sessions/AUG24_SESSION_FULL_PCAP_TIMELINE.md) | Provenance record for the 6-pcap Aug-24 session: capture inventory, DoIP-responder topology (open), captured seed/key pairs |
 | [AE_RESEARCH_HANDOFF.md](mdi2-bench-sessions/AE_RESEARCH_HANDOFF.md) | Automotive-Ethernet research session tracker: open items, forward work plan, redaction hard rule |
-| [USB_ADB_SESSION_FINDINGS_2026-10-10.md](mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md) | USB hardware + ADB-exposure logic: X8 connector, XDCI/xHCI, role-switch logic, gadget/configfs, DABridge, 6-condition ADB chain |
+
+### Historical GM DPS/SPS captures
+
+The [August 24 capture timeline](gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md) records the
+DPS/SPS capture inventory and its provenance. The [DPS application logs](../evidence/dps-logs/)
+and [vendor programming reference files](../reference/gm-programming/) have their own locations.
+
+### USB hardware and ADB
+
+The [USB/ADB findings](../hardware/interfaces/USB_ADB_SESSION_FINDINGS_2026-10-10.md)
+cover the radio's USB controllers, role switching, and Android gadget behavior alongside
+the [USB connector and topology reference](../hardware/interfaces/usb.md).
 
 ### Platform-variant / rights / roadmap
 | Doc | Contents |
@@ -101,7 +112,7 @@ MDI2/Python period and the CANable changeover. August captures document earlier 
 | UDS seed/key, `tisvcsv4.dll`, ProtoKey, signatures | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES |
 | CalDef vs VIP calibration systems | CALDEF_VIP_CALIBRATION_ANALYSIS |
 | VIP control scope, I2C access, service inventory | VIP_CONTROL_ANALYSIS |
-| CANable calibration bench trials | DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW |
+| CANable calibration bench trials | CANABLE_CALIBRATION_BENCH_TRIALS |
 | Historical GM DPS application | DPS_AND_MODIFICATION_LANDSCAPE |
 | Full calibration-key catalog | calibration_glossary |
 | CalSets.db checksum/edit mechanics | CALSETSDB_HAND_EDITING_CHECKSUM_SHA256 |
@@ -130,15 +141,15 @@ MDI2/Python period and the CANable changeover. August captures document earlier 
 | `EEPROM_MAPPING_FABLE_REPORT.md` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md |
 | `TISVCSV4_MULTI_OEM_KEYSERVER_AUG2026.md` | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md §2.1 |
 | `ANDROID_SIDE_PROTOKEY_TRACE_AUG2026.md` | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md §5 |
-| `SCREEN_RESOLUTION_END_TO_END_WORKFLOW.md` | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md / DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md / CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md + GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md |
+| `SCREEN_RESOLUTION_END_TO_END_WORKFLOW.md` | GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md / CANABLE_CALIBRATION_BENCH_TRIALS.md / CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md + GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md |
 | `T1_NETWORK_AND_EEPROM_CAL_CONVERGENCE_AUG2026.md` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md / GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md + `../platform/ethernet_networking.md`, `../platform/vip_ipc_ghs.md`, `../platform/vehicle_config.md`, `../diagnostics/ethernet_uds_diagnosticsd.md` |
-| `AUG24_25_DOC_REVIEW_CORRECTIONS_AUG2026.md` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md, GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md, MDI2_DPDU_API_PROTOCOL_AUG2026.md, DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md + `../platform/vehicle_network.md`, `../platform/security.md` |
+| `AUG24_25_DOC_REVIEW_CORRECTIONS_AUG2026.md` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md, GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md, MDI2_DPDU_API_PROTOCOL_AUG2026.md, CANABLE_CALIBRATION_BENCH_TRIALS.md + `../platform/vehicle_network.md`, `../platform/security.md` |
 | `DOCUMENTATION_REVIEW_AND_CORRECTIONS.txt` | BOOT_CHAIN_ANALYSIS.txt, GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt, GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md + `../platform/security.md` |
 | `PROJECT_MASTER_CHECKLIST.txt` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md + `../platform/boot_chain.md`, `../hardware/teardown.md` |
 | `DPS_SECURITY_ANALYSIS.txt` | `eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt` |
 | `S27_SOC_VALIDATION_BENCH_TEST.md` | `../diagnostics/diagnosticsd_*.md` |
 | `MASTER_REFERENCE.md` | this README's "Where does X live" table |
-| `QUICK_REFERENCE.txt` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md, GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md, DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md, MDI2_DPDU_API_PROTOCOL_AUG2026.md + `../platform/ota_programming_roles.md`, `../platform/vehicle_config.md` |
+| `QUICK_REFERENCE.txt` | EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md, GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md, CANABLE_CALIBRATION_BENCH_TRIALS.md, MDI2_DPDU_API_PROTOCOL_AUG2026.md + `../platform/ota_programming_roles.md`, `../platform/vehicle_config.md` |
 | `GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt` | CALDEF_VIP_CALIBRATION_ANALYSIS.txt, GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md + `../platform/vehicle_network.md`, `../platform/ota_programming_roles.md` |
 | `UPDATE_PROCESS_ANALYSIS.txt` | GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md, GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt + `../platform/ota_update_stack.md`, `../platform/ota_programming_roles.md`, `../platform/security.md` |
 

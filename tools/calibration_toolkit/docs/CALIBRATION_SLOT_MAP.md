@@ -5,7 +5,7 @@ gminfo37 radio (`0x80`). Fourteen signed CSM calibration containers, one per slo
 file (`85577468`) that is the SPS programming-sequence utility, not a calibration.
 
 Not here: the 404-entry slot04 catalog ([`calibration_glossary.md`](calibration_glossary.md)); the
-write mechanism, trial log, signature/verification ([`DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md),
+write mechanism, trial log, signature/verification ([`CANABLE_CALIBRATION_BENCH_TRIALS.md`](CANABLE_CALIBRATION_BENCH_TRIALS.md),
 [`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`](GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md)); byte-level
 checksum/edit mechanics ([`CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md`](CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md));
 EEPROM/MEC layout ([`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`](EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md)).
@@ -13,7 +13,7 @@ EEPROM/MEC layout ([`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`](EEPROM_LAYOUT_COMPRE
 Evidence: `../../tools/mdi2_client/mdi2/ltz_reference_manifest.py` (pinned per-slot
 `TrustedContainer(slot, part, sha256)`), `../../tools/mdi2_client/mdi2/calibration_payloads.py`
 (`slot = data[3]`), `../../evidence/dps-logs/A11_CSM_x80.Txt` (DPS GCI readback),
-`../../tools/bench/tis2web.txt` (DPS Archive Creator part list).
+DPS Archive Creator part list (not bundled: `reference/gm-programming/tis2web.txt`).
 
 ## Resolution method
 
@@ -272,10 +272,10 @@ loader, the manifest, and three external logs.
 ## Slot 0B part numbers by source (`87846390`, `86292118`)
 
 DPS GCI reads (`2025DEC30`), `../../evidence/dps-logs/A11_CSM_x80.Txt` (not bundled: `evidence/dps-logs/A11_CSM_x80.Txt`),
-`tools/bench/tis2web.txt`, and the `icloud_diag` copy record slot 11 as `87846390` AB. The radio
+`reference/gm-programming/tis2web.txt`, and the `icloud_diag` copy record slot 11 as `87846390` AB. The radio
 reported `86292118` in that position in an SPS session and SPS programmed `86292118` there; the
 `A11_extracted` cache contains `86292118`. No local copy of `87846390` exists; only `86292118`
-is catalogued. `tools/bench/tis2web.txt` lists `87846390` for slot 11.
+is catalogued. `reference/gm-programming/tis2web.txt` lists `87846390` for slot 11.
 
 ## Live storage: `calibration` eMMC partition and `CalSets.db`
 

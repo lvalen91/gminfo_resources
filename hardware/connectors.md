@@ -21,7 +21,7 @@ Confidence key: **[C]** confirmed against schematic circuit names/numbers or tea
 | Radio-amplifier signal chain, Ethernet Bus 6 / CAN 5 wiring, T3 pinouts | [`interfaces/audio.md`](interfaces/audio.md) |
 | Display/camera link, X7, A22 Radio Control module, X7-vs-X8 identity | [`interfaces/display.md`](interfaces/display.md) |
 | X8 connector, console USB receptacles, daisy chain (ALLDATA *Auxiliary Inputs (D07)*), on-board USB-UART | [`interfaces/usb.md`](interfaces/usb.md) |
-| ADB role switch | `research/mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md`, `analysis/platform_faq.md` |
+| ADB role switch | `hardware/interfaces/USB_ADB_SESSION_FINDINGS_2026-10-10.md`, `analysis/platform_faq.md` |
 
 ## See also
 - [`teardown.md`](teardown.md) — board-level silicon and internal signal chains.

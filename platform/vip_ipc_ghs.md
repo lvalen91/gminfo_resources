@@ -141,7 +141,7 @@ Indexed groups sent VIP→SoC at every boot (4 listed below; full set — see Un
 
 A full 14-slot custom calibration write (`cal.write`, `0x613/0x614` XCP header-verifier RAM-write
 for modified containers) was captured on an RX-only VIP debug UART at 115200 8N1 over the whole
-operation. Evidence: [`../research/eeprom-calibration/vip_uart_cal_write_20261202.log`](../research/eeprom-calibration/vip_uart_cal_write_20261202.log)
+operation. Evidence: [`../evidence/bench/uart/vip_uart_cal_write_20261202.log`](../evidence/bench/uart/vip_uart_cal_write_20261202.log)
 (filtered from the 2723-line raw capture). The capture file's own header labels the port
 `/dev/ttyS1 pin 10, 115200`; that label conflicts with §3.1 (`/dev/ttyS1` = 1 Mbps HDLC IPC,
 root-only) and the pin-52/115200 RLIN34 console in [`../hardware/module/vip_mcu.md`](../hardware/module/vip_mcu.md) — see Unverified. The write is **not** a VIP-local store operation — the

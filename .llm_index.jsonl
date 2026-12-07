@@ -571,11 +571,11 @@
 {"p": "evidence/session-logs/project_research_20DEC25_0917.txt", "t": "doc", "sum": "Session knowledge-transfer: GM Infotainment3 AAOS research goals, modules, tools", "ent": ["gminfo3.7", "gminfo3.8", "Y181", "Y177", "Harman/Samsung", "Silverado 2500HD"], "fact": ["target root/custom AOSP", "hardware+software architecture overview", "Y181 module status", "bricked module recovery, ADB findings"], "xref": ["evidence/session-logs/security_assessment_20DEC25.txt"], "ask": ["What are research goals?", "What hardware/platform?", "Tools created?"]}
 {"p": "evidence/session-logs/quick_security.txt", "t": "log", "sum": "Quick device security snapshot: SELinux, verified boot, bootloader, debug flags", "ent": ["gminfo37", "W213E-Y175.5.2-SIHM22B-383.1", "Linux 4.19.283", "bootloader 2121-1", "slot _b"], "fact": ["SELinux Enforcing", "Verified boot green, locked=1", "OEM unlock=0, ro.secure=1", "kernel 4.19.283", "shell uid 2000", "patch 2024-05-05"], "xref": ["evidence/session-logs/security_assessment_20DEC25.txt"], "ask": ["Is bootloader locked?", "SELinux mode?", "Kernel version?"]}
 {"p": "evidence/session-logs/security_assessment_20DEC25.txt", "t": "doc", "sum": "Full GM AAOS security assessment: Y177vsY181, EEPROM matrix, VIP RH850, attack seq", "ent": ["gminfo37", "Y177", "Y181", "protokey", "ICUSB", "RH850", "RenesasV850"], "fact": ["Y177 vs Y181 security comparison", "EEPROM VIN virgin-state attack", "VIP UART console analysis", "protokey/ICUSB trust chain", "kernel 4.19.305 CVE research", "OTA remediation assessment"], "xref": ["evidence/session-logs/project_research_20DEC25_0917.txt", "evidence/reports/forensic_out.txt"], "ask": ["What are exploitable vulnerabilities?", "EEPROM attack matrix?", "Y177 vs Y181 differences?", "VIP architecture?", "Protokey mechanism?"]}
-{"p": "tools/bench/SPSToolBridge.txt", "t": "data", "sum": "SPS blob inventory: DLL/CFX blob names, IDs, sizes from programming package", "ent": ["10011000.dll", "10013941.dll", "10000001.cfx"], "fact": ["blob 10011000.dll size 234283", "blob 10013941.dll size 267107"], "xref": ["research/eeprom-calibration/canbus_reset/CANBUS_RESET_ANALYSIS.txt"], "ask": ["What SPS blobs exist?"]}
+{"p": "reference/gm-programming/SPSToolBridge.txt", "t": "data", "sum": "SPS blob inventory: DLL/CFX blob names, IDs, sizes from programming package", "ent": ["10011000.dll", "10013941.dll", "10000001.cfx"], "fact": ["blob 10011000.dll size 234283", "blob 10013941.dll size 267107"], "xref": ["research/eeprom-calibration/canbus_reset/CANBUS_RESET_ANALYSIS.txt"], "ask": ["What SPS blobs exist?"]}
 {"p": "tools/bench/ghs_probe/AndroidManifest.xml", "t": "config", "sum": "Android manifest for ghsprobe app: INTERNET permission for ECU/GHS bridge probing", "ent": ["com.research.ghsprobe", "android.permission.INTERNET"], "fact": ["network perm for ECU/GHS probe"], "xref": ["tools/bench/ghs_probe/ghs_probe.c"], "ask": []}
 {"p": "tools/bench/ghs_probe/CMakeLists.txt", "t": "config", "sum": "CMake build for ghsprobe Android native shared library", "ent": ["ghsprobe", "cmake 3.18.1"], "fact": ["builds ghs_probe.c, links log"], "xref": ["tools/bench/ghs_probe/ghs_probe.c"], "ask": []}
 {"p": "tools/bench/ghs_probe/ghs_probe.c", "t": "script", "sum": "Android JNI probe for GHS char devices and Trusty keymaster IPC endpoints", "ent": ["TIPC_IOC_CONNECT", "GHS_IOC_GET_VERSION", "/dev/ghs/cal", "com.android.trusty.keymaster.secure"], "fact": ["probes /dev/ghs/* device paths", "Trusty TIPC connect ioctls", "keymaster/secure_dpu endpoints"], "xref": ["tools/bench/ghs_probe/AndroidManifest.xml"], "ask": ["How to probe GHS devices?", "What GHS device paths exist?"]}
-{"p": "tools/bench/tis2web.txt", "t": "tsv", "sum": "GM TIS2Web part-number table: A11 radio software part numbers by index", "ent": ["A11", "85577468", "87863250", "84517309"], "fact": ["A11 radio module part numbers 00-..", "maps slot to GM part numbers"], "xref": [], "ask": ["What are A11 radio part numbers?"]}
+{"p": "reference/gm-programming/tis2web.txt", "t": "tsv", "sum": "GM TIS2Web part-number table: A11 radio software part numbers by index", "ent": ["A11", "85577468", "87863250", "84517309"], "fact": ["A11 radio module part numbers 00-..", "maps slot to GM part numbers"], "xref": [], "ask": ["What are A11 radio part numbers?"]}
 {"p": "runtime/README.md", "t": "doc", "sum": "Index of runtime observation docs from 3.8GB logs on 2024 Silverado ICE", "ent": ["CPC200", "SELinux", "gminfo37"], "fact": ["3.7GB logcat 29 files Feb 11-19", "Zero crashes in 241MB logcat subset", "CPC200 94.8% connection success 147/155", "Captured from 2024 Chevrolet Silverado ICE"], "xref": ["runtime/boot_timing.md", "runtime/memory_pressure.md", "runtime/known_issues.md"], "ask": ["What runtime docs exist?", "Log corpus size?"]}
 {"p": "runtime/boot_timing.md", "t": "doc", "sum": "GM Info 3.7 boot timing: pre-kernel phases and 5-boot Android stage sample", "ent": ["RH850/P1M-E", "cal_hypervisor_startup_timeout_ms=300", "cal_soc_soh_timeout_msec=1500", "enable_screen", "ams_ready", "pms_ready", "Zygote"], "fact": ["Power-on to screen ~25.5s", "Kernel-to-screen 22.0-24.1s avg ~23s", "Zygote preload 13900 classes ~2900ms", "513 LMK kills across 27 files", "Memory pressure settles ~30s, services stable ~45s", "preload_end to enable_screen ~13-15s"], "xref": ["runtime/memory_pressure.md", "runtime/known_issues.md"], "ask": ["How long to boot?", "Boot stage timings?", "Pre-kernel boot phases?"]}
 {"p": "runtime/known_issues.md", "t": "doc", "sum": "GM Info 3.7 known issues: SELinux denials, audio, thermal, media token mismatch bug", "ent": ["vendor.gm.audio@1.0::IECNRControl", "CARLINK_AUDIO", "TCPU", "TGPU", "TBATTERY", "ClusterIconContentProvider", "setSessionToken", "CVE-2024-53104", "CVE-2024-36971", "PLSS_PMPAL"], "fact": ["7811 SELinux denials across 25 files (CBC/RVC/SXM)", "ECNR HAL fails 8x per boot, service missing", "1710 CARLINK_AUDIO underruns 16 files", "Thermal throttle 108C shutdown 109C", "TBATTERY/TSKN are stubs at 25C", "MediaSession token one-shot structural AAOS bug", "Y177 SELinux PERMISSIVE, VIP security 4-byte stub", "404 AVB streamhandler events 19 files"], "xref": ["runtime/memory_pressure.md", "projection/cpc200_integration.md"], "ask": ["Known audio issues?", "SELinux denial count?", "MediaSession token bug?", "Y177 security regressions?"]}
@@ -803,9 +803,9 @@
 {"x": "0xf9d24a", "in": ["tools/analysis-scripts/r2script.txt"]}
 {"x": "0xf9d3d6", "in": ["evidence/decompiled/vmm1_decomp.txt", "tools/analysis-scripts/r2script.txt"]}
 {"x": "10000000", "in": ["evidence/decompiled/ivcspsa_decomp.c"]}
-{"x": "10000001.cfx", "in": ["tools/bench/SPSToolBridge.txt"]}
-{"x": "10011000.dll", "in": ["tools/bench/SPSToolBridge.txt"]}
-{"x": "10013941.dll", "in": ["tools/bench/SPSToolBridge.txt"]}
+{"x": "10000001.cfx", "in": ["reference/gm-programming/SPSToolBridge.txt"]}
+{"x": "10011000.dll", "in": ["reference/gm-programming/SPSToolBridge.txt"]}
+{"x": "10013941.dll", "in": ["reference/gm-programming/SPSToolBridge.txt"]}
 {"x": "10017908.dll", "in": ["research/eeprom-calibration/canbus_reset/CANBUS_RESET_ANALYSIS.txt"]}
 {"x": "10017909.cfx", "in": ["research/eeprom-calibration/canbus_reset/CANBUS_RESET_ANALYSIS.txt"]}
 {"x": "10:66:50:0c:ed:d3", "in": ["evidence/enumeration/Y181/apr2026/network_scan.txt"]}
@@ -858,11 +858,11 @@
 {"x": "74LVC08A", "in": ["research/eeprom-calibration/DPS_AND_MODIFICATION_LANDSCAPE.txt"]}
 {"x": "8 GB LPDDR4", "in": ["VERIFICATION.md"]}
 {"x": "8209 functions", "in": ["research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md"]}
-{"x": "84517309", "in": ["tools/bench/tis2web.txt"]}
+{"x": "84517309", "in": ["reference/gm-programming/tis2web.txt"]}
 {"x": "85056831", "in": ["platform/firmware_versions.md"]}
 {"x": "85056831 VIP_BOOT", "in": ["research/boot-update-recovery/BOOT_CHAIN_ANALYSIS.txt"]}
 {"x": "85098662 GHS", "in": ["research/boot-update-recovery/BOOT_CHAIN_ANALYSIS.txt", "research/boot-update-recovery/GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt", "research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md"]}
-{"x": "85577468", "in": ["tools/bench/tis2web.txt"]}
+{"x": "85577468", "in": ["reference/gm-programming/tis2web.txt"]}
 {"x": "85738845 ABL", "in": ["research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md"]}
 {"x": "85738845 SOC_ABL", "in": ["research/boot-update-recovery/BOOT_CHAIN_ANALYSIS.txt"]}
 {"x": "85783460 cal", "in": ["research/rights-and-roadmap/GM_REMOTE_ACCESS_ANALYSIS.txt", "research/boot-update-recovery/VIP_FIRMWARE_Y177_Y181_COMPARISON.md"]}
@@ -878,7 +878,7 @@
 {"x": "86331656 Y181", "in": ["research/boot-update-recovery/VIP_FIRMWARE_Y177_Y181_COMPARISON.md"]}
 {"x": "86331656/86283151 VIP_APP", "in": ["research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md"]}
 {"x": "86331663.mnf", "in": []}
-{"x": "87863250", "in": ["tools/bench/tis2web.txt"]}
+{"x": "87863250", "in": ["reference/gm-programming/tis2web.txt"]}
 {"x": "9002", "in": ["VERIFICATION.md"]}
 {"x": "9016", "in": ["VERIFICATION.md"]}
 {"x": "91:e0:f0:00:fe:04", "in": ["audio/audio_subsystem.md"]}
@@ -888,7 +888,7 @@
 {"x": "[ro.boot.trustyimpl]:-ghs", "in": []}
 {"x": "_EscSha256_Init", "in": ["evidence/decompiled/sa015bcr_decomp.c"]}
 {"x": "_EscSha256_UpdateHashFast", "in": ["evidence/decompiled/sa015bcr_decomp.c"]}
-{"x": "A11", "in": ["tools/bench/tis2web.txt"]}
+{"x": "A11", "in": ["reference/gm-programming/tis2web.txt"]}
 {"x": "A15W", "in": ["analysis/debloat_vs_factory_analysis.md", "projection/cpc200_integration.md"]}
 {"x": "aaa", "in": ["tools/analysis-scripts/r2script.txt"]}
 {"x": "abb", "in": ["evidence/enumeration/Y181/apr2026/raw/system_bin.txt"]}

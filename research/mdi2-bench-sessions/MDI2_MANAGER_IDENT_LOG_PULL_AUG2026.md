@@ -5,14 +5,14 @@ the 14-port device-facing transport (900x bank), and the *Get Log Files* pull pr
 from DPS/SPS diagnostic sessions over the 10123 D-PDU tunnel (owned by
 `MDI2_DPDU_API_PROTOCOL_AUG2026.md`, abbreviated MDP below). **Does not cover:** the raw UDS bypass
 chain (`MDI2_RAW_UDS_BYPASS_GUIDE.md`, carried unchanged — cite by name only), the Aug-24 pcap
-provenance record (`AUG24_SESSION_FULL_PCAP_TIMELINE.md`), or seed/key/SecurityAccess crypto beyond
+provenance record (`../gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md`), or seed/key/SecurityAccess crypto beyond
 this stack's own Blowfish layer (`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`).
 
 **Evidence tags:** `[C]` confirmed live on hardware, `[FW]`/`[S]` static disassembly, `[inferred]`
 reasoned but untested, `[U]` unverified/open. Dated per-claim notes override surrounding prose.
 
 **Related:** `MDI2_DPDU_API_PROTOCOL_AUG2026.md` (D-PDU/10123 path, §2 correction below applies
-there too), `AUG24_SESSION_FULL_PCAP_TIMELINE.md` (capture provenance), `tools/mdi2_client/` (this repo —
+there too), `../gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md` (capture provenance), `tools/mdi2_client/` (this repo —
 the native macOS implementation this doc documents), `gm_dps/docs/GM_MDI_IDENT_EVIDENCE_protocol.txt`
 and `tools/mdi2_client/docs/PROTOCOL.md` (operator-facing duplicates of §0/§4 below).
 

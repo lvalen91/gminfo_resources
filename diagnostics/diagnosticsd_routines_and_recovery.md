@@ -38,7 +38,7 @@ interface requires the marker-pair values in the wire byte order; byte-swapped v
 are rejected (driver-side, not a firmware or toolkit limit). Verified by a clean UDS
 transfer and owner-observed removal of the modified feature (SXM) from AAOS Radio.
 Trace and reproduction are in the
-[custom calibration workflow doc](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#marker-pair-values-must-be-sent-in-wire-byte-order);
+[custom calibration workflow doc](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#marker-pair-values-must-be-sent-in-wire-byte-order);
 the mechanism and full results table are owned by the
 [CAN campaign](../platform/can_bench_experiments.md#calibration-write-mechanism-can613614).
 

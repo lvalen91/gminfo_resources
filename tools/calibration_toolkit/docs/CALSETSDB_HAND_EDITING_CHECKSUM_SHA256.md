@@ -13,7 +13,7 @@ CAN trials.
 Not here: SELinux/DAC reachability for the `calserviced`/`vendor_cald` write path
 (`SELINUX_VENDOR_CALD_ESCALATION_ANALYSIS.md` (not bundled: `research/security/SELINUX_VENDOR_CALD_ESCALATION_ANALYSIS.md`));
 CAN613/614 scoped-VIP-RAM mechanism and the full trial chronology
-([`DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md), `../../diagnostics/`);
+([`CANABLE_CALIBRATION_BENCH_TRIALS.md`](CANABLE_CALIBRATION_BENCH_TRIALS.md), `../../diagnostics/`);
 signature/seed-key/SecurityAccess conclusions
 ([`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`](GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md)); vehicle
 calibration baseline (`../../platform/vehicle_config.md`); updater/installer/USB MediaStore mechanics
@@ -39,14 +39,14 @@ under the original Y181 production CA (see
 [GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md](GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md)). Keyless
 checksums and hashes (§§1-2) are lower-layer integrity fields; recomputing them does not produce a
 valid signature. A CAN5/PEC0015 trace recorded a VIP signed-header rejection (DTW
-[verification record](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#direct-can5-repeat-and-header-signature-rejection-confirmed)).
+[verification record](CANABLE_CALIBRATION_BENCH_TRIALS.md#direct-can5-repeat-and-header-signature-rejection-confirmed)).
 
 | Layer | Evidence | Acceptance limit |
 |---|---|---|
 | Diagnostic authorization | MEC-dependent UDS `$27`; stock LTZ write succeeded | Does not establish acceptance of arbitrary content |
 | Transport integrity | Additive checksum (§1) + SHA-256 comparison (§2) | Does not replace signed-container authenticity |
 | CSM signed format | Stock signatures verified; signature-only CAN5 control rejected with PEC0015 | Confirmed on Y175 CAN5 profiles 01/03/05; other routes/profiles not demonstrated (DTW) |
-| CAN613/614 scoped VIP-RAM write | Custom SXM-disable (slot 0C) accepted; marker words restored | Retained across a 10.5 s supply-off cycle, user-observed (DTW [success record](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#successful-custom-sxm-calibration-through-can613614)) |
+| CAN613/614 scoped VIP-RAM write | Custom SXM-disable (slot 0C) accepted; marker words restored | Retained across a 10.5 s supply-off cycle, user-observed (DTW [success record](CANABLE_CALIBRATION_BENCH_TRIALS.md#successful-custom-sxm-calibration-through-can613614)) |
 | Local database/override application | Native integer values + privileged calibration store | A filesystem/SELinux access path (§4), not a wire-side bypass |
 
 Baseline (direct `sqlite3` query): the Y181B image DB
@@ -187,7 +187,7 @@ name nor the `OverRiden` DB field (§4) establishes a separate arbitrary per-row
 
 | Mechanism | Evidence / current limit |
 |---|---|
-| UDS package programming (`34`/`36`/`37` + session/routine) | Stock LTZ/HC succeeded via CANable/CAN5 with readback. Signature-only control and the slot 0C SXM edit rejected at block 01 with immediate PEC0015 (matches the VIP header-verification branch); genuine slot 0C restored. DTW [confirmed rejection](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#direct-can5-repeat-and-header-signature-rejection-confirmed). |
+| UDS package programming (`34`/`36`/`37` + session/routine) | Stock LTZ/HC succeeded via CANable/CAN5 with readback. Signature-only control and the slot 0C SXM edit rejected at block 01 with immediate PEC0015 (matches the VIP header-verification branch); genuine slot 0C restored. DTW [confirmed rejection](CANABLE_CALIBRATION_BENCH_TRIALS.md#direct-can5-repeat-and-header-signature-rejection-confirmed). |
 | UDS clear-all (`31 01 02 49`) | Live success and `clearAllOverrides` log; erases overrides. Not a value setter. |
 | Local override-file/database path | Exists in calibration service code; filesystem/UID/SELinux access are separate gates (§4). No direct T1 arbitrary-value deployment demonstrated. |
 | Per-value PAL request | Traced execute body constructs a fixed-status response only (below). No verified per-value UDS setter. |
@@ -257,7 +257,7 @@ only, not proof every control is consumed by the installed Y175 UI):
 | Welcome/startup/shutdown | WELCOME_ANIMATION_ENABLED; VEHICLE_ANIMATION_WELCOME_TYPE / STARTUP_TYPE / SHUTDOWN_TYPE | Brand-animation selectors; shutdown enum: full black, fade to black, play animation. |
 | Application visibility | APPLICATION_HOMESCREEN_*_ENABLED (incl. THEMES) | Home-screen/app-tray entries. |
 | Ordering/pages | ApplicationOrdering*; AppTray_ApplicationOrdering1-12; DefaultNumOfPages | Home-screen/app-tray ordering and page count. |
-| Porch view | Porch_View_Enabled; Navigation_Zone_Enabled | Availability + navigation zone. An explicit `true` override was accepted 2026-11-17 (UI effect unverified); HomeScreen permits only 1920x1080/1280x768 via `SCREEN_RESOLUTION` (source HC is 2400x960). DTW [trial](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#explicit-porch-view-enable-trial). |
+| Porch view | Porch_View_Enabled; Navigation_Zone_Enabled | Availability + navigation zone. An explicit `true` override was accepted 2026-11-17 (UI effect unverified); HomeScreen permits only 1920x1080/1280x768 via `SCREEN_RESOLUTION` (source HC is 2400x960). DTW [trial](CANABLE_CALIBRATION_BENCH_TRIALS.md#explicit-porch-view-enable-trial). |
 | Status-bar navigation | HomeBackSelection | Home-vs-Back at the status-bar position. |
 | Display geometry | SCREEN_RESOLUTION; DISPLAY_SCREEN_SIZE | Display/camera configuration; panel timing/layout outcome unverified (trial is value-transfer only). |
 | Transient UI timing | QUICKSTATUSPANEWIDGET_AUTOMATICDISMISSALTIME; POPUPWIDGET_AUTODISMISSFADEOUTTIME; ZoomBubbleDuration | Pane dismissal, pop-up fade, zoom-bubble duration. |
@@ -375,7 +375,7 @@ package is accepted). Real-seed CMAC remains unverified on hardware (owned by GS
 attempts were rejected with `7F 36 72` after recomputing the payload digest. The signature-only
 control, immediate PEC0015, and VIP-branch trace confirm header-signature rejection for the tested Y175
 CAN5 path; SXM-disable trials reproduced PEC0015 under profiles 03/05 with genuine recovery. Full
-chronology owned by [`DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`](DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md).
+chronology owned by [`CANABLE_CALIBRATION_BENCH_TRIALS.md`](CANABLE_CALIBRATION_BENCH_TRIALS.md).
 
 Signed-container forgery (a modified/resigned CSM container accepted by the radio) has not been achieved
 by any route tried. Accepted custom CAN/VIP writes (GMBrand-0, SXM-disable, transient

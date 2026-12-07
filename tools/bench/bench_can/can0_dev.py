@@ -2,7 +2,7 @@
 
 Ported, IO-only, from boot_radio_elk.py's CanDiagnostics (raw-libusb) so it rides the
 shared can0 transport like everything else. Byte sequences are unchanged and grounded in
-research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md (§2026-11-16) and
+research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md (§2026-11-16) and
 boot_radio_elk.py:179-192:
 
     TX request id 0x613 (DLC 8), replies on 0x614. No SecurityAccess on this route.

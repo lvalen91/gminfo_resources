@@ -7,7 +7,7 @@ sequences, the `PDUSetUniqueRespIdTable` addressing scheme, UDS session-control/
 (DPDULib/bvtx4j32), the port-9xxx management-plane pre-activation sequence, and the
 loopback ident service (TCP/8125) resolution.
 **Does NOT live here:** the raw-DoIP (.70:13400) session-level narrative and the
-DoIP-responder-topology question — see `AUG24_SESSION_FULL_PCAP_TIMELINE.md` (APT) finding #1;
+DoIP-responder-topology question — see `../gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md` (APT) finding #1;
 the settled SecurityAccess key-derivation algorithm and canonical seed/key facts — see
 `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` (GSK); raw UDS bypass technique — see
 `MDI2_RAW_UDS_BYPASS_GUIDE.md` (carried unchanged, cited by name only); the MDI2 *Manager*
@@ -70,7 +70,7 @@ transport only, because that's what this capture set exercised end-to-end and se
 confirmed independently. It is not a claim that D-PDU is "the right path" and raw DoIP "the
 wrong path" — both are legitimate GM transports. The raw-DoIP session itself (topology,
 responder behavior, `.70` ownership question) is out of scope for this doc; see
-`AUG24_SESSION_FULL_PCAP_TIMELINE.md` finding #1, which carries that as its own open item.
+`../gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md` finding #1, which carries that as its own open item.
 
 > `mdi2_doip_query.py` needs a session-control fix (retry `10 03` through NRC `0x21`, etc.); that
 > investigation belongs to the raw-DoIP doc.
@@ -732,7 +732,7 @@ attempts.
 > The credential is a WiFi passphrase (above) and does not gate TCP/10123. The bench
 > (2026-11-14) runs the MDI2 over direct USB RNDIS with no vehicle DoIP gateway reachable; the
 > vehicle/OBD2 wording elsewhere in this doc describes the capture environment, not the bench.
-> The `.70:13400` DoIP-responder-topology question is `AUG24_SESSION_FULL_PCAP_TIMELINE.md`'s
+> The `.70:13400` DoIP-responder-topology question is `../gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md`'s
 > open item (finding #1), not this doc's.
 
 ### 11.6 Native in-package live client — further findings (2026-11-07, `tools/mdi2_client/mdi2/`)
@@ -786,7 +786,7 @@ beyond the `PDU START` mechanism in §11.3:
 
 ## Related
 
-- `AUG24_SESSION_FULL_PCAP_TIMELINE.md` (APT) — the 6-pcap Aug-24 session this doc's raw captures
+- `../gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md` (APT) — the 6-pcap Aug-24 session this doc's raw captures
   come from; owns the DoIP-responder-topology open item (its finding #1) and the full
   radio-calibration-flash wire sequence.
 - `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` (GSK) — canonical seed-key/SecurityAccess/

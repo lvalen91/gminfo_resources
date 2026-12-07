@@ -1,6 +1,18 @@
 # PATH_MAP: old path to new path (restructure of 2026-11-21)
 
-Generated from the move manifest; every moved file is listed in the second table. File names did not change, so a citation by bare filename (for example `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md section 5.2`) is still valid; only the folder part moved.
+The per-file table records the original restructure. Later moves are listed above it.
+
+## Bench documentation moves (2026-12-06)
+
+| Previous path | Current path |
+|---|---|
+| `tools/bench/SPSToolBridge.txt` | `reference/gm-programming/SPSToolBridge.txt` |
+| `tools/bench/tis2web.txt` | `reference/gm-programming/tis2web.txt` |
+| `research/mdi2-bench-sessions/AUG24_SESSION_FULL_PCAP_TIMELINE.md` | `research/gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md` |
+| `research/mdi2-bench-sessions/USB_ADB_SESSION_FINDINGS_2026-10-10.md` | `hardware/interfaces/USB_ADB_SESSION_FINDINGS_2026-10-10.md` |
+| `research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md` | `research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md` |
+| `tools/calibration_toolkit/docs/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md` | `tools/calibration_toolkit/docs/CANABLE_CALIBRATION_BENCH_TRIALS.md` |
+| `research/eeprom-calibration/vip_uart_cal_write_20261202.log` | `evidence/bench/uart/vip_uart_cal_write_20261202.log` |
 
 ## Follow-on moves (same day, after the main restructure)
 

@@ -18,7 +18,7 @@ The November 15, 2026 campaign begins the CANable clone (`gs_usb`) bench period.
 See the [bench test history](../hardware/bench/current_bench.md#test-history) for prior tooling.
 
 **Related:** [CAN network](can_network.md) (dictionary) ·
-[CANable calibration bench trials](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md) ·
+[CANable calibration bench trials](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md) ·
 [CalSetsDB hand-editing/checksum](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md) ·
 [GHS boot/update/recovery analysis](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) ·
 [MDI2 raw UDS bypass guide](../research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md) ·
@@ -59,23 +59,23 @@ cleanup. This is a temporary RAM condition, not a provisioned or
 cryptographically validated SBA ticket; no ticket NVM write, EEPROM edit, or
 flash patch is used. Full command-table inventory, address trace, and the
 VIP signed-header-rejection root cause (PEC `0015`, NRC `72`) are owned by the
-[custom calibration workflow doc](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#4-trial-results).
+[custom calibration workflow doc](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#4-trial-results).
 
 **Results (all through this CAN613/614 mechanism unless noted):**
 
 | Date | Candidate | CAN5 transfer result | Owner-confirmed effect | Persistence tested | Record |
 |---|---|---|---|---|---|
-| 2026-11-16 | Slot0C, `SXM_Enabled` true→false | `76 01`/`76 02`/`77`, PEC `0000` | SXM option gone from AAOS Radio | One 10.505 s cold cycle: still disabled | [workflow §Successful custom SXM](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#successful-custom-sxm-calibration-through-can613614) |
-| 2026-11-16 | Slot0C (1478 B), + CarPlay/Android Auto feature-enable false | `76 01`/`76 02`/`77`, PEC `0000` | Both projection entries gone from UI | Not cold-cycle tested | [workflow §CarPlay/AA](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#carplay-and-android-auto-custom-calibration-accepted) |
-| 2026-11-16 | — (process-state check only) | n/a | SXM/CarPlay/AA packages and processes still present/running at default-enabled state — UI disappearance ≠ process shutdown | n/a | [workflow §process-state](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#process-state-verification--ui-disappearance-is-not-process-shutdown) |
+| 2026-11-16 | Slot0C, `SXM_Enabled` true→false | `76 01`/`76 02`/`77`, PEC `0000` | SXM option gone from AAOS Radio | One 10.505 s cold cycle: still disabled | [workflow §Successful custom SXM](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#successful-custom-sxm-calibration-through-can613614) |
+| 2026-11-16 | Slot0C (1478 B), + CarPlay/Android Auto feature-enable false | `76 01`/`76 02`/`77`, PEC `0000` | Both projection entries gone from UI | Not cold-cycle tested | [workflow §CarPlay/AA](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#carplay-and-android-auto-custom-calibration-accepted) |
+| 2026-11-16 | — (process-state check only) | n/a | SXM/CarPlay/AA packages and processes still present/running at default-enabled state — UI disappearance ≠ process shutdown | n/a | [workflow §process-state](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#process-state-verification--ui-disappearance-is-not-process-shutdown) |
 | 2026-11-16 | Slot04/85045386, GMBrand3→0 | 13 positive transfer blocks, exit `77`, PEC `0000` | Theme changed; brand reads `GM_Brand_None` | Not cold-cycle tested | [theme trial](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#3e-standalone-xml-loader-themeui-inventory-and-gmbrandscreen_resolution-live-trials) |
-| 2026-11-17 | Full stock LTZ (slots 02–0F, 46,162 B) | All 14 downloads/blocks/exits accepted | Stock restoration | n/a (restoration) | [workflow §full stock LTZ restoration](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#full-stock-ltz-restoration-after-feature-trials) |
+| 2026-11-17 | Full stock LTZ (slots 02–0F, 46,162 B) | All 14 downloads/blocks/exits accepted | Stock restoration | n/a (restoration) | [workflow §full stock LTZ restoration](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#full-stock-ltz-restoration-after-feature-trials) |
 | 2026-11-17 | Slot08, `SCREEN_RESOLUTION` 4→2 (1280×768) | Both blocks + exit accepted, PEC `0000` | Display tearing observed; stock slot08 restored, tearing gone | n/a | [display trial](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#screen_resolution-1280x768-can-trial) |
-| 2026-11-17 | Google (slot04)/Navigation (slot02)/Recorder (slot04) visibility=false/true | All transfers + exits accepted, PEC `0000` | No UI effect: icons/processes remained; recorder entry never appeared | n/a | [follow-ups](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#google-visibility-and-recorder-follow-ups) |
-| 2026-11-17 | Porch_View_Enabled=true, slot04 | Transfer + exit accepted, PEC `0000` | UI effect unverified; display-size gate (`SCREEN_RESOLUTION`) can make it ineffective | n/a | [porch-view trial](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#explicit-porch-view-enable-trial) |
-| 2026-11-16 | Slot0C SXM edit reconstructed (1448/1455 B variants), profiles 01/03/05/09, **no** CAN613/614 RAM intervention | `34 → 74 20 0F FF`; `36 01 → 7F 36 72`; immediate `F0F1=0015` | Rejected — signed-header verification failure, not a signature exemption | Genuine slot0C restored each time (`76 01`/`76 02`/`77`) | [header-signature rejection](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#direct-can5-repeat-and-header-signature-rejection-confirmed), [additional profiles](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#additional-can-security-profile-trials) |
-| 2026-11-25 | Full 14-slot `LTZ_CustomCAL.zip`, **with** CAN613/614 RAM override (saved/overridden/verified once for the whole batch) | `34 → 74 20 0F FF` on all 14; `36 01 → 7F 36 72` on all 14; no exit sent on any slot | Rejected on every slot despite the override being applied and verified — first full-package custom test; all prior successful custom writes above were one slot with a small edit | Genuine stock LTZ confirmed unchanged on all 14 via post-attempt `F182` readback | [full-package custom rejection](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#full-14-slot-custom-package-rejected-first-full-package-custom-test) |
-| 2026-11-25 | Slot0C, `SXM_Enabled` true→false (exact reproduction of the 2026-11-16 candidate), **with** the marker pair now packed little-endian on the wire + override written after `10 02` + 1022-byte `TransferData` chunks | `34 → 74 20 0F FF`; `36 01 → 76 01`; `36 02 → 76 02`; `37 → 77`; PEC `62 F0 F1 00 00` | Accepted — resolves the 2026-11-25 rejection above: the driver had been sending the override values byte-swapped (big-endian instead of RH850's native little-endian), a self-consistent-but-wrong write+verify bug, not a firmware/toolkit/scope issue | Not yet cold-cycle or AAOS-visually tested | [resolution](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#marker-pair-values-must-be-sent-in-wire-byte-order) |
+| 2026-11-17 | Google (slot04)/Navigation (slot02)/Recorder (slot04) visibility=false/true | All transfers + exits accepted, PEC `0000` | No UI effect: icons/processes remained; recorder entry never appeared | n/a | [follow-ups](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#google-visibility-and-recorder-follow-ups) |
+| 2026-11-17 | Porch_View_Enabled=true, slot04 | Transfer + exit accepted, PEC `0000` | UI effect unverified; display-size gate (`SCREEN_RESOLUTION`) can make it ineffective | n/a | [porch-view trial](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#explicit-porch-view-enable-trial) |
+| 2026-11-16 | Slot0C SXM edit reconstructed (1448/1455 B variants), profiles 01/03/05/09, **no** CAN613/614 RAM intervention | `34 → 74 20 0F FF`; `36 01 → 7F 36 72`; immediate `F0F1=0015` | Rejected — signed-header verification failure, not a signature exemption | Genuine slot0C restored each time (`76 01`/`76 02`/`77`) | [header-signature rejection](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#direct-can5-repeat-and-header-signature-rejection-confirmed), [additional profiles](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#additional-can-security-profile-trials) |
+| 2026-11-25 | Full 14-slot `LTZ_CustomCAL.zip`, **with** CAN613/614 RAM override (saved/overridden/verified once for the whole batch) | `34 → 74 20 0F FF` on all 14; `36 01 → 7F 36 72` on all 14; no exit sent on any slot | Rejected on every slot despite the override being applied and verified — first full-package custom test; all prior successful custom writes above were one slot with a small edit | Genuine stock LTZ confirmed unchanged on all 14 via post-attempt `F182` readback | [full-package custom rejection](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#full-14-slot-custom-package-rejected-first-full-package-custom-test) |
+| 2026-11-25 | Slot0C, `SXM_Enabled` true→false (exact reproduction of the 2026-11-16 candidate), **with** the marker pair now packed little-endian on the wire + override written after `10 02` + 1022-byte `TransferData` chunks | `34 → 74 20 0F FF`; `36 01 → 76 01`; `36 02 → 76 02`; `37 → 77`; PEC `62 F0 F1 00 00` | Accepted — resolves the 2026-11-25 rejection above: the driver had been sending the override values byte-swapped (big-endian instead of RH850's native little-endian), a self-consistent-but-wrong write+verify bug, not a firmware/toolkit/scope issue | Not yet cold-cycle or AAOS-visually tested | [resolution](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#marker-pair-values-must-be-sent-in-wire-byte-order) |
 
 All candidate/digest/hash values, the Type4/payload distinction, and the
 exact signature-verification trace addresses are owned by the linked
@@ -85,7 +85,7 @@ workflow doc — not restated here.
 
 The following CAN-mechanism/security content from the same working-recipes
 block (original L29–427) does **not** appear in
-`DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md` (checked: no `NoVIN`, `VHAL`,
+`CANABLE_CALIBRATION_BENCH_TRIALS.md` (checked: no `NoVIN`, `VHAL`,
 `20D`, `284`, `BSPMP`, `programming entry`, `F190`, `VehIdNmDig`, or
 "security-profile matrix" hits in that file). It is kept in full below
 rather than pointed.
@@ -96,7 +96,7 @@ Both calibration-write paths below are implemented, fixed and live-verified in
 [`tools/bench/bench_can/calibration_write_can5.py`](../tools/bench/bench_can/calibration_write_can5.py),
 the source of truth for exact byte sequences. This is a HOWTO; the per-trial results are in the
 entries below in this file and in the
-[custom calibration workflow doc](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md)
+[custom calibration workflow doc](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md)
 (search both for `2026-11-25`).
 
 #### A. Genuine/stock full-package write
@@ -175,7 +175,7 @@ compared the readback against that same wrong big-endian constant, so it *always
 "override+verify" success even though the real RAM value was never correct — invisible to
 live testing for most of a day, until recovery of the raw byte-level transcript of the one
 historically-successful write (see
-[the 2026-11-25 resolution](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#marker-pair-values-must-be-sent-in-wire-byte-order)).
+[the 2026-11-25 resolution](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#marker-pair-values-must-be-sent-in-wire-byte-order)).
 Current code (`MARKER_VALUES` in `calibration_write_can5.py`) packs both words with
 `struct.pack('<I', ...)` — do not revert this to a direct hex-string decode.
 
@@ -192,7 +192,7 @@ AAOS Radio.
 
 **Known limit (open item, not evidence either way):** only this one custom edit has ever
 been confirmed end-to-end. A full 14-slot custom *package* has never succeeded — the
-[2026-11-25 full-package attempt](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#full-14-slot-custom-package-rejected-first-full-package-custom-test)
+[2026-11-25 full-package attempt](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#full-14-slot-custom-package-rejected-first-full-package-custom-test)
 was rejected on every slot, and predates this byte-order fix; it has not been retried
 since. Do not claim a full custom package would work now; there is no evidence either
 way.
@@ -217,7 +217,7 @@ way.
   `10 02` sequence.
 - Still rejected after checking all of the above → you are likely hitting an
   unrecorded/unresolved precondition, not one of the four fixed bugs above; see the
-  [root-cause isolation entries](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#recompression-alone-triggers-rejection-not-the-edit)
+  [root-cause isolation entries](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#recompression-alone-triggers-rejection-not-the-edit)
   before re-deriving anything from scratch.
 
 #### Expanded validation campaign — 2026-11-16
@@ -410,7 +410,7 @@ at 8.419 s, completion ~14.943 s later, then request 3 and Propulsion at
 these inputs — not an exhaustive payload readback or a minimal recipe.
 
 **Modified-module follow-up (header-signature rejection):** owned by
-[workflow §header-signature rejection](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#direct-can5-repeat-and-header-signature-rejection-confirmed)
+[workflow §header-signature rejection](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#direct-can5-repeat-and-header-signature-rejection-confirmed)
 — the direct CAN5-side observations here (`7F 36 72` on first data block,
 genuine slot0C restored, PEC `0015`) match the research doc's trace and are
 not repeated.

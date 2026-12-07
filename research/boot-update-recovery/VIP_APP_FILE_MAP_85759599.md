@@ -5,8 +5,8 @@ Structural map of the Renesas RH850/F1K `VIP_APP` application firmware (Y175 pin
 part `85759599`): memory layout, function-density distribution, named-function inventory,
 largest functions, security/protocol-string cross-reference, entry-point trace, and the
 address-level location of the CAN613/614 debug interface cited by file-offset in
-`DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`. Does not restate the
-calibration-signature/SBA-ticket bypass mechanism itself (`DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`,
+`CANABLE_CALIBRATION_BENCH_TRIALS.md`. Does not restate the
+calibration-signature/SBA-ticket bypass mechanism itself (`CANABLE_CALIBRATION_BENCH_TRIALS.md`,
 `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`) or the RH850 hardware facts
 (`../../hardware/module/vip_mcu.md`) — cites them by address instead.
 
@@ -17,7 +17,7 @@ Unless noted, every address/size below is `[C]`, from
 `evidence/ghidra-projects/85759599_rh850` (program `VIP_APP_85759599`).
 
 ## Related
-`DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md` (the SBA-ticket RAM-exception finding this doc's
+`CANABLE_CALIBRATION_BENCH_TRIALS.md` (the SBA-ticket RAM-exception finding this doc's
 CAN613/614 section supports), `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` (SBA ticket, signature
 verifier, ProtoKey chain — central reference), `VIP_BOOT_FILE_MAP_85056831.md` (the bootloader
 that hands off to this image), `../../hardware/module/vip_mcu.md` (RH850 silicon memory map),
@@ -29,7 +29,7 @@ unwrapped program `VIP_APP_85759599`: RH850:LE:32, processor variant `Zeekr-RH85
 `0x00000000`, address range `0x00000000`–`0x001d8385`, **12,932 functions**, 7 external imports,
 one marked entry point (`0x000e5924`), SHA-256
 `d729fa4b59095b03b05ee26e09e3eb31dda36678055f77be11f24416dd1ad239` (matches the pinned reference
-hash cited throughout `DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md` and
+hash cited throughout `CANABLE_CALIBRATION_BENCH_TRIALS.md` and
 `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`).
 
 ## Memory layout
@@ -71,7 +71,7 @@ Full top-30 via `/functions` re-query against the live project; see Provenance.
 
 ## CAN613/614 debug interface — located and structurally confirmed
 
-Resolves the file-offset citations in `DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`
+Resolves the file-offset citations in `CANABLE_CALIBRATION_BENCH_TRIALS.md`
 ("dispatch at file offset `E5348` indexes the compiled table at runtime `73524`"; "its compiled
 callback at `10DA5A` maps to file offset `E5FE0`") against this live program.
 

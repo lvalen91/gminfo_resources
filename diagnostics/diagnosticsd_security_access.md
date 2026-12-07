@@ -4,7 +4,7 @@
 
 Seed profiles `01/03/05/09/0B/0D/11/13/15` granted on direct CAN5/F1 and T1 (known profiles tested, not an inventory of all OEM levels). Session/power-mode matrices and LTZ/HC writes: [CAN campaign](../platform/can_bench_experiments.md#expanded-validation-campaign--2026-11-16).
 
-Package authentication is a separate check from SecurityAccess. Level-01 CAN5 grant entered programming; an edited header and signature-only control were rejected at block 01 with PEC0015 (VIP signed-header verification failure branch). CAN03/05 reproduced PEC0015; Engineering 09 granted but rejected 021E before download. A custom SXM write succeeded via separate CAN613/614 temporary VIP RAM writes (words restored). No grant is a signature bypass. Record: [DPS Type4 workflow](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#direct-can5-repeat-and-header-signature-rejection-confirmed).
+Package authentication is a separate check from SecurityAccess. Level-01 CAN5 grant entered programming; an edited header and signature-only control were rejected at block 01 with PEC0015 (VIP signed-header verification failure branch). CAN03/05 reproduced PEC0015; Engineering 09 granted but rejected 021E before download. A custom SXM write succeeded via separate CAN613/614 temporary VIP RAM writes (words restored). No grant is a signature bypass. Record: [DPS Type4 workflow](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#direct-can5-repeat-and-header-signature-rejection-confirmed).
 
 ---
 
@@ -35,7 +35,7 @@ semantic effect or successful write is established. No E010 write was sent.
 It must not be described as an ADB/debug-enable or ELK boot control.
 
 The separate CAN613/614 memory/development interface has its own
-[command inventory](../research/eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md#development-interface-xcp-style-command-inventory).
+[command inventory](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#development-interface-xcp-style-command-inventory).
 
 **F000/8180:** Engineering `09` alone returned `7F3133` for
 `31 01 F000 8180 03`. Profile `0D` satisfied that routine's DCM security mask,

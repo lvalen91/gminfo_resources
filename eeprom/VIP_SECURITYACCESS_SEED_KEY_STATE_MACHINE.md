@@ -113,7 +113,7 @@ int FUN_ram_000b67d0(byte param_1,int param_2,int param_3,int param_4,char param
 `SPS_radioCal_and_OS_UpdateCHeck.pcapng` has two complete level-1 exchanges on radio ECU `0x80`:
 31-byte seed → 12-byte response → `67 02`. The fixed 16-byte prefix matches DID `F0F3`; the
 remaining 15 bytes vary. Seed/key/identity values omitted.
-[Capture timeline](../research/mdi2-bench-sessions/AUG24_SESSION_FULL_PCAP_TIMELINE.md).
+[Capture timeline](../research/gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md).
 
 `DPS+SPS.pcapng` programs amplifier ECU `0x81` (three containers); radio `0x80` has DID reads and
 seed-only DoIP probes there.

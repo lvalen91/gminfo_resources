@@ -27,7 +27,7 @@ NEITHER FORM IS SIGNED BY THIS MODULE. For the CSM form, reseal() recomputes onl
 mutable integrity field (the payload digest at 0x1e) and leaves the rest of the header
 -- including the RSA signature -- byte-identical to whatever source container it was
 given. That signature will therefore be stale relative to the new payload, exactly as
-documented for every hand-edited candidate in DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md.
+documented for every hand-edited candidate in CANABLE_CALIBRATION_BENCH_TRIALS.md.
 Getting a resealed-but-unsigned container accepted by real hardware requires the
 separate CAN613/614 VIP-RAM write (over the VIP's ASAM XCP interface) described there -- this module stops at producing a
 correctly-structured, correctly-digested container, nothing more. The applied .cmod form

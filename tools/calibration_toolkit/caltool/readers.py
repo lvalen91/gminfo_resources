@@ -90,7 +90,7 @@ def lookup(cal_id, *, details=False):
                   effects=_effects(row), site_count=len(sites))
     candidates = sorted({s["component"] for s in sites if s["level"] != "Read traced"} - set(readers))
     if cal_id in _BENCH:
-        result["bench_observation"] = {"effect": _BENCH[cal_id], "source": "docs/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md; docs/CALIBRATION_CUSTOMIZATION_GUIDE.md §1",
+        result["bench_observation"] = {"effect": _BENCH[cal_id], "source": "docs/CANABLE_CALIBRATION_BENCH_TRIALS.md; docs/CALIBRATION_CUSTOMIZATION_GUIDE.md §1",
                                        "trial": "2026-11-16/17"}
     if candidates:
         result["other_references"] = candidates

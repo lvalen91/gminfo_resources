@@ -7,10 +7,10 @@ a 2024/2025 Chevrolet Silverado. Covers only non-WiFi/internet traffic on the ca
 generic internet/telemetry excluded).
 
 **Not here:** the MDI2 D-PDU wire-protocol mechanics (framing, mid-opcode table, bring-up
-sequences, loopback-ident resolution) — owned by [MDI2_DPDU_API_PROTOCOL_AUG2026.md](MDI2_DPDU_API_PROTOCOL_AUG2026.md)
+sequences, loopback-ident resolution) — owned by [MDI2_DPDU_API_PROTOCOL_AUG2026.md](../mdi2-bench-sessions/MDI2_DPDU_API_PROTOCOL_AUG2026.md)
 (§10-11), this doc only cites findings against it. The MDI2 *Manager* 900x/9052 log-pull
 protocol (port bank, Blowfish-ECB, JSON session layer, Get-Log-Files container) — owned by
-[MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md](MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md). The captured
+[MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md](../mdi2-bench-sessions/MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md). The captured
 seed/key material's cryptographic meaning (CMAC algorithm, gate-independence table, signature
 verifier) — owned by [GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md](../eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md).
 This doc states only what each of the 6 captures independently shows and feeds those facts to the
@@ -46,7 +46,7 @@ on a different capture path.
 Across `capture_attempt1/2` and `multiple_intefaces_attempt1`, TCP/10123 opens successfully
 multiple times from the low-port dance + Manager IPC alone, before any vehicle is present on the
 bus. This confirms the persistent macOS-replay `ECONNREFUSED` documented in
-[MDI2_DPDU_API_PROTOCOL_AUG2026.md](MDI2_DPDU_API_PROTOCOL_AUG2026.md) §11 is not a
+[MDI2_DPDU_API_PROTOCOL_AUG2026.md](../mdi2-bench-sessions/MDI2_DPDU_API_PROTOCOL_AUG2026.md) §11 is not a
 vehicle-presence issue — it is the missing per-installation credential handed to the Manager over
 loopback (Finding 3). Mechanics of that credential exchange live in that doc's §11.5; not restated
 here.
@@ -54,7 +54,7 @@ here.
 ### Finding 3 — Loopback Manager IPC is per-cycle, two independent protocols
 - Binary protocol on `<LOOPBACK_IP>:8125` — opcode pairs `0x7f2/0x7f5` (identification),
   `0x8bf/0x8c0` (capability), `0x8d1/0x8d2` (device pairing with the 28-byte credential). Mechanics
-  owned by [MDI2_DPDU_API_PROTOCOL_AUG2026.md](MDI2_DPDU_API_PROTOCOL_AUG2026.md) §11.5; this
+  owned by [MDI2_DPDU_API_PROTOCOL_AUG2026.md](../mdi2-bench-sessions/MDI2_DPDU_API_PROTOCOL_AUG2026.md) §11.5; this
   capture's contribution is behavioral, not structural: `DPS+SPS.pcapng` shows it **re-invoked at
   every one of the 18 dance cycles**, each time staging a ~16.7KB blob.
 - A second, separate JSON/HTTP loopback API on `<LOOPBACK_IP>:31000/31010` (seen in
@@ -63,7 +63,7 @@ here.
   `{isDeviceConnected:false, isVehicleConnected:false, deviceSerialNumber:"", connectionVin:""}`.
   Looks like a higher-level session/health API distinct from the 8125 device-pairing protocol.
   Not part of the Manager's 14-port device bank (9001-9052) that
-  [MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md](MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md) owns — recorded
+  [MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md](../mdi2-bench-sessions/MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md) owns — recorded
   here as a capture fact; ownership of decoding it further belongs to whichever of those two docs
   picks it up next (neither currently claims it beyond citing its existence).
 
@@ -140,7 +140,7 @@ transfer group; its purpose is unestablished.*
 One-way, MDI2→tablet, back-to-back full-MTU segments over the same encrypted low-port channel used
 for the unlock dance — not diagnostic traffic (no 10123/13400 activity at that point). Port 9052
 is the same device port
-[MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md](MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md) identifies as the
+[MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md](../mdi2-bench-sessions/MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md) identifies as the
 Manager's encrypted Get-Log-Files channel (§4.3/§4.20 there: 28-byte request, Blowfish-ECB body,
 JSON-session-tagged log container). This capture's 221KB pull is consistent with a log/state pull
 over that same channel; decoding against MML's Blowfish-ECB key/derivation is routed to MML, not

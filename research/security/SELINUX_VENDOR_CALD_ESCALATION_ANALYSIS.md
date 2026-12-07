@@ -9,7 +9,7 @@ CIL; apr2026 and base Y181 CILs concur).
 
 Owner docs (not duplicated): `.calovride` container/checksum/loader —
 `../eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md` §3e; CAN613/614 custom
-calibration write — `../eeprom-calibration/DPS_TYPE4_CUSTOM_CALIBRATION_WORKFLOW.md`; CalDef/VIP
+calibration write — `../eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md`; CalDef/VIP
 tables — `../eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt`; updater caller boundary /
 DevCaloverrideInstaller — `../../platform/ota_update_stack.md`.
 
