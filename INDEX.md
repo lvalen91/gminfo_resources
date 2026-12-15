@@ -56,6 +56,7 @@ Routing page for the whole repository. Paths are the current layout; [PATH_MAP.m
 | Audio buses, HAL, effects | [audio/audio_subsystem.md](audio/audio_subsystem.md); zones/policies/focus in [audio/automotive_audio.md](audio/automotive_audio.md) |
 | Boot timing, memory pressure, known issues | [runtime/README.md](runtime/README.md) |
 | What third-party apps can access | [analysis/third_party_access.md](analysis/third_party_access.md), [analysis/platform_faq.md](analysis/platform_faq.md) |
+| Exported-component inventory of Y181 system/product APKs (static, 279 APKs) | [analysis/y181_component_inventory.md](analysis/y181_component_inventory.md); data in [evidence/reports/y181_component_inventory/](evidence/reports/y181_component_inventory/) |
 | ADB/fastboot enumeration data by build | [evidence/enumeration/README.md](evidence/enumeration/README.md); scripts in [tools/enumeration/](tools/enumeration/) |
 | Decompiled output and Ghidra data | [evidence/decompiled/](evidence/decompiled/), `evidence/ghidra-projects/` (gitignored), scripts in [tools/analysis-scripts/](tools/analysis-scripts/) — these read firmware/project paths from the `GM_RESEARCH_ROOT` and `GMINFO_REPO_ROOT` environment variables (unset by default; set them to your own checkout/working-tree locations before running) |
 | Corpus-wide open conflicts, retired docs, evidence-tag convention | [research/README.md](research/README.md) |
