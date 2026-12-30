@@ -35,6 +35,23 @@ body-read bound). Example well-formed frame: `SRC` arbitrary (unvalidated), `TGT
 variant sends the 8-byte header and withholds the declared payload (DoS measurements in
 Unverified below).
 
+## Dispatcher structure (verified, static)
+
+The dispatcher is single-threaded and `select()`-multiplexed. Disassembly of the byte-identical
+binary confirms this (sha256 03aace3b; `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/extracted_artifacts/vendor_binaries_real/diagnosticsd`):
+- `gm::diag::TCPServer::poll` (vaddr 0x422c0) builds an fd_set via `ConnectionManager::getReadFDSet`
+  and calls libc `select` over all client descriptors. One loop services every connection. The
+  only socket imports are `accept`/`select`/`recvfrom`, and there is no per-connection worker thread.
+- `SockAdaptor::pollRequest` (0x46370) reads the 8-byte header (`readHeader` 0x46260), then calls
+  `TCPConnection::readData` (0x41b20) inline for the full declared body length. `readData` is a
+  loop that blocks while it accumulates data (`readAvailableData` + `usleep`). It exits only when it
+  reaches the requested byte count, or when it exceeds an accumulated-idle budget (`[conn+0x10]`).
+- The body goes into a fixed per-adaptor member buffer (`[adaptor+0x28]`, the 4 MB receive
+  buffer), not a per-request heap allocation.
+
+So under stalled header-only connections, the resource that limits service is the single dispatch
+loop blocked in `readData`, not OS thread count or heap.
+
 ## Related documents
 - `diagnostics/ethernet_uds_diagnosticsd.md` — primary source: wire protocol, process profile, black-box test results.
 - `platform/ethernet_networking.md` — VLAN/firewall reachability for `:49156`.
@@ -47,8 +64,7 @@ All DoS-behavior measurements below are live black-box (Jul 2026 test); no retai
 - No pre-allocation on declared length: `VmRSS` flat at 9524 kB across 3 connections declaring up to 1 GiB `PAYLOAD_LEN` with zero payload sent (`/proc/<pid>/status`) — needs: bench re-run with retained capture.
 - Latency ramp with N stalled header-only connections: N=1 → 1.32 s, N=2 → 2.55 s, N=3 → ≥3 s (no response in test window), baseline ~20 ms — needs: bench re-run with retained capture.
 - 3 concurrent header-only connections stall all clients including the RTOS bridge on VLAN 4 — needs: bench re-run with retained capture.
-- OS thread count 10, unchanged under load; limiting resource inferred as logical handler/queue depth, not OS threads or heap — needs: bench re-run; disassembly confirmation of dispatcher structure.
+- OS thread count 10, unchanged under load — needs: bench re-run with retained capture. (The section above gives the dispatcher structure. It is a single `select()` loop, so the resource that limits service is that loop blocked in `readData`, not OS threads or heap.)
 - Immediate recovery to ~20 ms on connection close; no crash/PID/VmRSS change — needs: bench re-run with retained capture.
 - Reachability of `:49156` from VLAN 4/5 hosts (RTOS bridge `172.16.4.107`, `172.16.4.112`) beyond loopback uid=2000 — needs: test from an external network position.
 - Starvation of sibling HIDL services (`vendor.gm.diagnostics.{bridge,obd,internal}@1.0`, `vendor.gm.powermode@1.0`) — needs: bench test.
-- Dispatcher structure (single dispatcher loop vs small fixed pool; read-loop structure) — needs: disassembly of diagnosticsd.

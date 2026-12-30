@@ -24,6 +24,8 @@ Evidence path abbreviations:
 
 AudioFlinger, bus layout, PulseAudio crossbar: `audio_subsystem.md`. AVB transport and amplifier: `../platform/avb_audio_transport.md`.
 
+In `alsa_output.avb.csm_amp`, `csm` means CSM, the Center Stack Module. CSM is the A11 Radio itself and the AVB talker. `amp` is the listener. Evidence: ALLDATA `GM_research/AllData/2024 Chevy Truck Silverado 2500 4WD V8-6.6L/ALL Diagnostic Trouble Codes ( DTC )/Testing and Inspection/Diagnostic Trouble Code Descriptions/Diagnostic Trouble Code (DTC) List - Vehicle/B1B79 - Cellular, Entertainment, and Navigation/README.md:39` ("A11 Radio (Center Stack Module)"); GMHomeScreen string `updater_11_2_message_csm` "CSM Radio ECU Infotainment Licenses" (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/emu/hy/re/GMHomeScreen.jadx/resources/res/values/strings.xml:8231`; `values-tr-rTR/strings.xml:7055` "Center Stack Module - CSM").
+
 ### NME library sizes
 
 | Library | Bytes |
@@ -87,6 +89,15 @@ Source: `Y181B:vendor/etc/audio_policy_configuration.xml`; address from `evidenc
 | Echo-Reference | ECHO_REFERENCE | — | 48000 Hz |
 | mic_for_vc | BUS | Voice_Uplink | 8000, 16000, 24000 Hz |
 | mic_for_raw | DEFAULT | — | 48000 Hz |
+
+### HAL capture path (static)
+
+Source: `Y181B:vendor/etc/audio_routing_configuration.xml`.
+
+| Audio source on `AUDIO_DEVICE_IN_BUILTIN_MIC` | `ecnrcase` | Path | Lines |
+|---|---|---|---|
+| `AUDIO_SOURCE_VOICE_COMMUNICATION` | PhoneCall_Uplink | `Voice_Uplink`: `pcmMicRefIn_VC_c` → `connect_vc_ul` → `sse_vc_ul` (`/vendor/lib64/libaudioprocessingplugin-sse.so`, 24000 Hz, 4 ch) → stream | 139-145, 1202-1208, 765-778 |
+| `AUDIO_SOURCE_VOICE_RECOGNITION` | Projection_VR_Uplink | `GMVT_VR_Uplink_16k` / `_24k` / `_48k`: `pcmIntVRUL_*_c` → stream `GMVT_VR_Uplink` | 118-138, 1181-1195 |
 
 ### Encoder / transmit symbols (libNmeCarPlay.so)
 
@@ -157,6 +168,8 @@ Output effects declared: Bass Boost, Virtualizer, Equalizer, Volume (library `bu
 ## CarPlay SCD Files
 
 12 of the 21 files in `Y181B:vendor/etc/scd/` (full list: `audio_subsystem.md` § Harman SSE tuning files).
+
+ECNR scenarios (`Y181B:vendor/etc/sse.xml:4-39,88-123`; first file `DirectionType` 0, second `DirectionType` 1 at 48000 Hz): `ECNR_SCENARIO_CARPLAY_WB` 16000 Hz, `ECNR_SCENARIO_CARPLAY_NB` 8000 Hz, `ECNR_SCENARIO_CARPLAY_FT` 24000 Hz, `ECNR_SCENARIO_CARPLAY_WIFI_WB` 16000 Hz, `ECNR_SCENARIO_CARPLAY_WIFI_NB` 8000 Hz, `ECNR_SCENARIO_CARPLAY_WIFI_FT` 24000 Hz.
 
 | File |
 |------|
@@ -305,8 +318,7 @@ Source: `grep -a` over `lib64:libNme*.so`.
 - Duck levels (eCall mutes all; call -24 dB; nav -12 dB; assistant -12 dB; notification -6 dB on media) — needs: amp/HAL ducking config or measured capture.
 - System latency budget (jitter buffer 20-50 ms, decoder 5-10 ms, AudioFlinger 8 ms, HAL 8 ms, PulseAudio/AVB 2-5 ms, DSP 5-10 ms, total ~50-90 ms) — needs: end-to-end latency measurement.
 - External amplifier performs per-bus mixing, ducking, EQ, fading, speaker routing; T3 DSP part number (DSP presence proven: [automotive_audio.md](automotive_audio.md#t3-amplifier-firmware-sps-calibration-set)) — needs: amp tuning-DB decode or capture.
-- "CSM" expansion "Cabin Sound Manager" — needs: string or document citation.
-- Uplink processing order mic -> Harman AEC/NS/AGC -> mic_for_vc -> NME encoder -> AirPlay RTP; mic array processing — needs: HAL/NME runtime trace.
+- Audio source and device `libNmeCarPlay.so` opens for capture; AEC/NS/AGC stages active inside `sse_vc_ul`; encoder order up to AirPlay RTP; mic array processing — needs: HAL/NME runtime trace.
 - NME decode call sequence beyond `NmeCreateCodecAAC`/`SetPrimaryConfig` (`Initialize`, `Write`, `ConsumePTS`, `NormalizeBuffer`, `DeliverPCM` order) — needs: disassembly of `libNmeAudioAAC.so`/`libNmeAudio.so`.
 - `NmeResample` converts any input rate to 48 kHz — needs: disassembly or runtime log.
 - AVB output to amplifier is PTP-synchronized for the CarPlay path — needs: gPTP/AVTP capture during CarPlay playback.

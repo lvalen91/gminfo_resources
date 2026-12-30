@@ -9,7 +9,25 @@ Confidence tags: **[C]** confirmed against schematic circuit names/numbers or si
 
 Designators (`X1`…`X11`) and populated cavities differ by RPO and trim (ALLDATA has separate IOK/IOR end views, e.g. `A11 Radio X6 (IOK)` / `(IOR)`).
 
-ALLDATA paths: `GM_research/AllData/2024 Chevy Truck Silverado 2500 4WD V8-6.6L/Diagrams/Connector Views/Component Connector End Views/<connector>/README.md` (reference only).
+ALLDATA paths: `GM_research/AllData/2024 Chevy Truck Silverado 2500 4WD V8-6.6L/Diagrams/Connector Views/Component Connector End Views/<connector>/README.md` (reference only). BBM = `GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`; BBM page numbers are PDF pages.
+
+The BBM gives these designators for each radio variant (BBM pp. 234-250).
+
+| Designator | IOK | IOR |
+|------------|-----|-----|
+| X1 | No end view | 29-way (GN): power, ground, CAN 5, display discretes, radio switch signals |
+| X2 | Coax (BU): GPS antenna | 29-way (GY): speaker outputs, microphone |
+| X3 | Coax (CU): XM antenna | 4-way Mini 50: Ethernet Bus 2 |
+| X4 | No end view | 12-way HSAL-2 (BK): display LVDS and USB |
+| X5 | 29-way (BK) | Coax (OG): rear vision camera video |
+| X6 | 29-way (GY) | Coax (BK): AM/FM antenna (ALLDATA `A11 Radio X6 (IOR)`; the BBM has no end view) |
+| X7 | 12-way HSAL-2 (GY): display LVDS | Coax (CU): XM antenna |
+| X8 | 12-way HSAL-2 (BK): USB | Coax (BG): Wi-Fi antenna |
+| X9 | Coax (OG): video from K157 | No end view |
+| X10 | Coax (BG): Wi-Fi antenna | No end view |
+| X11 | 12-way CTS: Ethernet Buses 2, 4, 6 | No end view |
+
+The BBM and ALLDATA contain no DAB antenna connector for the two variants.
 
 ## 1. IOK Connector Table (ALLDATA, per cavity) — [C]
 
@@ -40,6 +58,17 @@ Receptacle has 29 cavities; the harness populates p1/3/9/10/11/12 only.
 
 p8 (LR speaker −, 116 GN/BK) appears in the ALLDATA superset end view but is not wired (see §1.4).
 
+Battery feed: fuse F32DR (15 A) in junction block X51R supplies circuit 2340. The circuit leaves X51R X2 pin 27 and goes to X5 pin 1 (BBM pp. 215, 219, 964). Ground: circuit 1051 goes from X5 pin 3 through splice J215 to ground G200 (BBM p. 991).
+
+Microphone wiring (BBM):
+
+- The left front microphone B24LF uses circuits 655 and 654 (p. 288).
+- The right front microphone B24RF uses circuits 7043 and 7044. These circuits go to X5 pins 11 and 12 (pp. 289, 241).
+- X5 pins 9 and 10 have two printed options (p. 241). Circuits 655 and 654 have the option string `- GF2- GF5- GFF+ IOK- UE1`. Circuits 5149 and 5152 (voice recognition audio) have the option string `IOK+ UE1`.
+- K73 X1 has circuits 655 and 654 at pins 22 and 21. It has circuits 5149 and 5152 at pins 15 and 14 (p. 526).
+- On a vehicle with UE1, the B24LF microphone thus goes to K73, and K73 sends voice recognition audio to X5 pins 9 and 10. This path comes from the circuit numbers. The BBM has no schematic of it.
+- The two microphone pairs go through inline connector X370A (p. 849).
+
 ### 1.2 X6 — as wired on the test vehicle
 
 Receptacle has 29 cavities; the harness populates p9/10/13 only.
@@ -47,7 +76,9 @@ Receptacle has 29 cavities; the harness populates p9/10/13 only.
 | Pin | Circuit | Function |
 |-----|---------|----------|
 | 9 / 10 | 4985 BU/WH / 4984 BU/YE | AUTOSAR CAN 5 ± (VIP/SDV1-GB, 29-bit). Amp-control serial data; radio end of the CAN 5 link to the Bose amplifier (T3 X3). Called "SER DATA 5" by the DPS gateway scan (`platform/vehicle_network.md`, Plane 1). |
-| 13 | 24 GN/WH | Backup lamp control |
+| 13 | 24 GN/WH | Backup lamp control (input to the radio) |
+
+Circuit 24 is an input to the radio. The K219 Lighting Control Module drives it from K219 X1 pin 3 when the backup lamps are on. The radio uses this voltage as the reverse signal for the rear camera (BBM pp. 61, 120, 121).
 
 Speaker-level outputs (p1–6/8: LR+ 199, LF1+ 201, RF−1 117, RR− 115, LF−1 118, RF1+ 200, RR+ 46)
 appear in the ALLDATA superset end view (`A11 Radio X6 (IOK)`); not wired on the test vehicle (see §1.4).
@@ -66,12 +97,16 @@ Six occupied pins, all wired.
 
 A11 Ethernet buses per ALLDATA: 2/4/5/6/14 (`platform/ethernet_networking.md` §Physical Automotive-Ethernet bus map). X11 on the test vehicle carries Buses 2/4/6.
 
+The BBM assigns circuits 7212/7213 to Ethernet Bus 5 and circuits 7230/7231 to Ethernet Bus 14 (BBM p. 171). No connector end view in the BBM contains these circuits. The Head-Up Display connectors P29 X1 and X2 contain no Ethernet circuit (BBM pp. 629-630). For all variants of this truck, the BBM shows no Bus 5 or Bus 14 wires to the radio.
+
 Mate: harness connector 13529935 = Delphi/Aptiv drawing 33283033 ("TAXI ASM CONN 12 F CTS 050"),
 12-way female CTS-050, male-plug shell with female sockets, CPA. Datasheet:
 [`datasheets/Delphi_33283033_TAXI_12way_F_CTS050_A11-X11_mate.pdf`](../datasheets/Delphi_33283033_TAXI_12way_F_CTS050_A11-X11_mate.pdf).
 
 **X11 p1/2 [?].** T1 tap on p1/2: bidirectional traffic, same VLAN trunk and same 9016/49156 service allow-list as Bus 2 (p3/4), opposite PHY master/slave role. No GM circuit number assigned to p1/2. Source (external archive, not in repo):
-`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §14. Function: unknown.
+`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §14. Function: not confirmed.
+
+The BBM shows X11 cavities 1 and 2 as not occupied (p. 250). K56 X3 shows two Ethernet Bus 2 pairs on an IOK vehicle: one pair at pins 9 and 10, and one pair at pins 7 and 8 (BBM p. 512). The BBM does not show the radio end of the second pair. The traffic on X11 p1/2 is probably the second Bus 2 pair from K56 X3 pins 7 and 8 (see Unverified).
 
 ### 1.4 Speaker-level cavities
 
@@ -116,12 +151,12 @@ Code-to-signal mapping is [C] from schematics (ALLDATA *Antennas*). Assignment o
 
 | Code | Color | Signal | Notes |
 |------|-------|--------|-------|
-| BK | Black | AM/FM antenna | A second black coax carries RR vision-camera video in some variants |
+| BK | Black | AM/FM antenna | |
 | CU | Curry | SDARS / SiriusXM antenna | |
 | BU | Blue | GPS/GNSS antenna | |
 | GN | Green | DAB antenna | |
 | BG | Beige | Wi-Fi antenna | Wi-Fi driver `bcmdhd.ko` (`Y181B_cleanroom/os/vendor/lib/modules/`) |
-| OG | Orange | Camera coax video → Video Processing Module | |
+| OG | Orange | Camera coax video: from the K157 Video Processing Module to X9 (IOK), or from the rear camera to X5 (IOR) | The video coax at the radio is orange in the two variants (BBM pp. 242, 248). The black coax connectors are at the camera end (BBM p. 322). |
 
 ## 4. Stac64 Signal / Power / Network Headers
 
@@ -131,8 +166,13 @@ Circuit names and numbers are [C] from service diagrams. Cavity numbers vary by 
 
 | Circuit | Wire (example) | Notes |
 |---------|----------------|-------|
-| Battery positive | RED/YEL 2340, or dual RED/GRY 28xx | Heavy gauge; single or dual feed by variant |
-| Signal ground | BLK/WHT 1051 | Multiple; e.g. G200 (right kick panel) |
+| Battery positive (IOK) | RD/YE 2340, 0.5 mm² | Fuse F32DR, 15 A, in junction block X51R. The feed leaves X51R X2 pin 27 and goes to A11 X5 pin 1 (BBM pp. 215, 219, 964). The same fuse supplies S76 on circuit 2340 and the USB receptacles on circuit 2640. |
+| Battery positive (IOR) | RD/GY 2840, two cavities | Fuse F45DR, 15 A, label `RADIO LO` (BBM pp. 216, 234). |
+| Signal ground | BK/WH 1051 | Circuit 1051 goes from A11 X5 pin 3 through splice J215 to ground G200. A22 X1 pin 8, X92IP X1 pin 3, T3 X1 pin 8, K73 X1 pin 4 and X83B X1 pin 3 use the same ground (BBM p. 991). |
+
+The fuse F32DR connects directly to the B+ bus of X51R (BBM p. 964). The IOK connectors X5, X6 and X11 contain no ignition circuit, no accessory circuit and no wake circuit (BBM pp. 241, 243, 250).
+
+The K9 Body Control Module is the power mode master, and the K56 gateway is the backup (BBM p. 1012). The radio gets the control of retained accessory power through serial data. Retained accessory power stops after approximately 10 minutes or when the driver door opens. The USB ports follow the radio (BBM p. 1016). Battery Saver Mode 3 shuts off the radio (BBM p. 1015).
 
 ### 4.2 Bus and network
 
@@ -150,11 +190,9 @@ On the test vehicle X6 populates only CAN 5 ± (p9, p10) and backup lamp control
 
 | Circuit | Wire | Notes |
 |---------|------|-------|
-| Backup lamp control | GRN/WHT 24 | To exterior lighting |
-| Radio switch power / buttons / volume ± | BRN/WHT, VIO/WHT, BLU, GRY/BRN | Steering-wheel / panel switch pack |
-| Display 5 V reference / low reference | BLU/RED, BLK/WHT | Display power/reference (panel is remote) |
-| Display LCD enable / backlight enable / backlight dimming | GRY/BLU, GRY/VIO, BLU/GRN | BBM labels; function on this unit: unknown |
-| Radio switch dimming control | BLU/GRY | |
+| Backup lamp control | GN/WH 24 | Input to the radio from the K219 Lighting Control Module (§1.2) |
+| Display 5 V reference, low reference, LCD enable, backlight enable, backlight dimming (circuits 11246, 11252, 11247, 11249, 11248) | BU/RD, BK/WH, GY/BU, GY/VT, BU/GN | IOR only. These circuits connect A11 X1 (IOR) to P53 X1 (BBM pp. 234, 634). No IOK connector contains them. |
+| Radio switch power, buttons, volume, dimming (circuits 11233, 11245, 11235, 11234, 11244) | BN/WH, VT/WH, BU, GY/BN, BU/GY | IOR only. These circuits connect A11 X1 (IOR), P53 X1 and S192 (BBM pp. 234-235, 634, 730). No IOK connector contains them. |
 | Cell-phone / voice-recognition mic | BLU (655/5149), BLK/BRN (654/5152), VIO/YEL 7043, BLU/BLK 7044 | Mic pairs |
 
 ### 4.4 Speaker outputs (variant dependent)
@@ -196,12 +234,10 @@ On the test vehicle X6 populates only CAN 5 ± (p9, p10) and backup lamp control
 - Wide black rear header (~40-way) is a Molex Stac64-family secondary I/O header (discretes, mic, controls) — needs: ALLDATA end-view match or connector P/N reading.
 - Multi-bay headers #5/#6 are Molex Stac64 family — needs: connector P/N reading.
 - Coax group A = brown/beige and group B = black/ivory/blue/yellow assignment to specific signals — needs: per-jack continuity or ALLDATA end view with position.
-- A second black coax carries RR vision-camera video in some variants — needs: ALLDATA variant end view.
+- Identity of IOK X1 and X4 — needs: an end view or a jack inspection. The BBM and ALLDATA have no end view for these two designators.
 - Camera coax terminates at an FPD-Link III DS90UB954-Q1 deserializer — needs: board marking or firmware string (0 hits for ds90u/ub954 in Y181B vendor/system).
-- X11 p1/2 traffic source: spare switch test port, as-wired Bus 5/14, or cavity-counting error — needs: harness continuity check.
-- Buses 5 and 14 are not optioned because the vehicle has no rear-seat video or HUD — needs: vehicle RPO list citation.
+- X11 p1/2 traffic is the second Ethernet Bus 2 pair from K56 X3 pins 7 and 8 (BBM p. 512) — needs: a continuity test or the retained pcap.
 - Display backlight path is in-band over FPD-Link I2C (serializer → panel register `0x20`, write-gated by GHS) — needs: citation in `video/display_subsystem.md` to capture/firmware offset.
-- Variant designator cross-reference (X1 AM/FM or power bay; X2 GPS or speaker/mic bay; X3 XM or Bus 2; X4 DAB or LVDS/USB; X5 RR camera coax or 29-way bay; X6 AM/FM or CAN bay; X7 LVDS or DAB; X8 USB or Wi-Fi coax) — needs: ALLDATA end views per variant.
 - Bench radio and display boot and operate on 12 V; bench USB state — needs: bench log.
 - Keying alone prevents X7/X8 cross-mating — needs: physical test or Molex HSAL-2 keying specification citation.
-- Signal ground example location G200 (right kick panel) — needs: ALLDATA ground-distribution page citation.
+- Location of ground G200 — needs: ALLDATA ground location view. The BBM does not give the location.

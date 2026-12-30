@@ -175,7 +175,7 @@ Neighbouring sample keys: `uptime_stability: 4.8_days`, `boot_count: 254`, `bott
 
 **Not yet observed, expected [INF]/[GM]:**
 - The radio is CAN **ECU `0x80`** (via gateway `0x45`) and Ethernet node `.100` (SOME/IP-SD peer, `172.16.4.100`). On removal, other modules are expected to log "lost communication with radio / IVI" U-network DTCs and SOME/IP-SD peers lose the node [INF]. Driver-visible warning vs silent stored DTC: untested. [INF/GM]
-- Telematics/OnStar (CGM `.107/.112`, EOCM `.12/.13/.15`) and remote features depend on the Ethernet fabric, not the radio, so are expected to survive [INF]; any HMI rendered through the radio is gone. [INF]
+- On an IOK vehicle, the only Ethernet pair of the K73 Telematic Control Module (bus 4) connects to the radio (Body Builder Manual PDF p.171, 250, 527). Radio removal thus disconnects the K73 Ethernet link. K73 stays on CAN 5 (PDF p.526). The effect on OnStar and remote functions is not tested. Any HMI rendered through the radio is gone. [GM/INF]
 - **SecOC is not a removal risk but is a replacement risk:** critical-control frames are authenticated with OEM-held keys, with no aftermarket provisioning path (Plane 1a). A Pi cannot forge SecOC'd frames; irrelevant if it stays on the Ethernet/FSA plane and never sources those CAN frames (recommended posture). [X->INF]
 
 Safety-critical function (cluster/RTOS) is independent of the radio; the radio is the camera compositor and whole-vehicle audio hub, riding GHS and AVB-Ethernet that a Pi does not natively reproduce. CAN is not the integration problem; Ethernet/FSA + AVB audio + GHS-hosted camera are. See [`pi_swap_feasibility.md`](pi_swap_feasibility.md), [`vehicle_network.md`](vehicle_network.md).
@@ -226,8 +226,8 @@ IPC serviceId 2027, port 9020, hosted by Visteon IPC (192.168.1.106:9020). Not c
 Wire format and service catalog: [`fsa_protocol.md`](fsa_protocol.md). (Owner of these lists is fsa_protocol per charter; kept here only as the vehicle-data view. Remove if the fsa_protocol copy is complete.)
 
 ## Open conflicts
-1. **Gateway `0x45` identity.** Section 7 (VN L476-493 region) calls `0x45` "the gateway" for radio ECU `0x80`; CN/OPR/VN disagree on whether `0x45` is the CGM. Unresolved here; see [`vehicle_network.md`](vehicle_network.md).
-2. **CGM `.107/.112` identity.** Section 7 cites telematics as "CGM `.107/.112`"; VN `.107/.112` identity is a flagged open conflict, while this doc also refers to `.107` as an RTOS partition separate from `.106` IPC. Not settled.
+1. **Gateway `0x45` identity.** Section 7 calls `0x45` "the gateway" for radio ECU `0x80`. The gateway is the K56 Serial Data Gateway Module, and the fuse label `CGM` is on the K56 feed (Body Builder Manual PDF p.169, 215). The telematics module is the K73 Telematic Control Module (RPO UE1), a different module (PDF p.171, 215). The manual does not give diagnostic addresses. Open: proof on the wire that CAN `0x45` is K56; see [`vehicle_network.md`](vehicle_network.md#open-items).
+2. **`.107/.112` identity.** The firmware labels for `.107` and `.112` are `CGM Host Processor` and `CGM_ETH` ([`ethernet_networking.md`](ethernet_networking.md)). These addresses are not telematics addresses. VN `.107/.112` identity is a flagged open conflict, while this doc also refers to `.107` as an RTOS partition separate from `.106` IPC. Not settled.
 3. **`hw.conf` Variant 177 vs "Y177".** Relationship undefined (forensic U13); kept as decoder label only.
 4. **CalDef storage, resolved for Y181B.** Section 8 identifies the factory and working databases. The external GIS-646 files provide calibration definitions and declared domains.
 5. **SELinux mode.** tech_specs sample says `selinux: permissive` (cmdline arg, annotated as not runtime); emulator real-kernel reports permissive vs real radio Enforcing. Owned by security.md/emulator.md.

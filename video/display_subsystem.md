@@ -39,7 +39,7 @@ Physical chain: Intel video → HDMI → DS90UH949-Q1 serializer → FPD-Link II
 
 | Component | Finding | Evidence |
 |---|---|---|
-| Y175B calibration | `calibration.img` contains `87846432.AA.08.cmod` (34 occurrences) and CalDef `GIS738_RVCVIDEOROBUSTNESSREQUIREMENT`; effective `CalSets.db` row `SCREEN_RESOLUTION=4`, `OverRiden=8` | `Y175B/calibration.img` |
+| Y175B calibration | `calibration.img` contains `87846432.AA.08.cmod` (34 occurrences); `/database/CalSets.db` (2,752,512 B, SHA-256 `f387e1d89b1f68cbea51bba4dabaef08b71156c247740b7133e0dc22ea7233f0`) `AllCalSets` row `CalName=SCREEN_RESOLUTION`: `CalValue=4`, `OverRiden=8`, `CalType=4`, `CalDefFileName=GIS738_RVCVIDEOROBUSTNESSREQUIREMENT`; `ModuleData` row `ModID=8`: part 87846432, DLS `AA`, `/mnt/vendor/calibration/applied_overrides/87846432.AA.08.cmod` | `Y175B/calibration.img` (`debugfs dump`, `sqlite3 -readonly`) |
 | GHS native calibration table | `ghs_storage.img` has `CALIBRATIONS` records at 0x10000 and 0x50000; selector byte at record offset `0x48 + 0x2f × 0x100`: 4 at 0x12f48, 2 at 0x52f48; `EARLY_CALS` sector (offset 0) is zero | `Y175B/ghs_storage.img` (read) |
 | GHS `Calibrations` server | loads table at 0x201021; reads row 0x2f (`SCREEN_RESOLUTION`) as s32 at 0x201424; sends 8-byte message at 0x201444; geometry case 4 = 2400×960 at 0x201614; copy selection by higher sequence at 0x200f9e | `OTA` disassembly (server-local) |
 | GHS `gvtg_server` | `ConnToCalibrations_GPU`; reads 8-byte message at 0x200074; EDID index use at 0x2054ff; port 2 indices 2/3/4 = 1280×768 / 1920×1080 / 2400×960 | `OTA` disassembly (server-local) |
@@ -149,6 +149,7 @@ Embedded firmware inputs (from the AAOS cleanroom): `ipu4_cpd_b0.bin` 4,861,952 
 | Address | port=35, model=0x400daead0a7958 | `DINFO:26` |
 | Physical display ID | 4615537251352926243 (`local:4615537251352926243`, HWC display 0) | `ENUM` SurfaceFlinger |
 | Resolution | 2400 × 960 (2.5:1) | `DINFO:26` |
+| Physical size (EDID) | 316 × 126 mm (detailed-timing image size; bytes 21/22 = 32 × 13 cm); diagonal √(316² + 126²) = 340.2 mm = 13.39 in; descriptor strings `DD134IA-01B`, `GM_13.43_CL27` | 2400×960 EDID at `Y175B/ghs_isys_a.img` offset 0xdea0ae (firmware EDID, not a DDC read of the panel) |
 | Refresh | 60.001434 Hz; single mode (modeId 1; SF mode id 0) | `DINFO:26,51-52` |
 | VSYNC period | 16,666,268 ns | `ENUM` SurfaceFlinger |
 | Presentation deadline | 14,666,268 ns | `DINFO:26` |
@@ -174,6 +175,15 @@ mScreenAcquired=1 mPrimaryHWVsyncEnabled=0 mHWVsyncAvailable=1
 
 Source: `ENUM:6983-7030`; `evidence/enumeration/Y181/jun2026/enumeration_report.txt:7111`. `SFC:7`: `HWC missed frame count: 63` (2026-09-09 capture).
 
+Composition state in the 2026-09-09 capture (`SFC`, a `grep`-filtered `dumpsys SurfaceFlinger`; gm_ccpa `CarPlayActivity` in the foreground):
+
+| Item | Value | Line |
+|---|---|---|
+| Display composition state | `usesClientComposition=true usesDeviceComposition=true flipClientTarget=false reusedClientComposition=false` | `SFC:24` |
+| HWC support | `wideColorGamut=false hdr10plus=false hdr10=false hlg=false dv=false metadata=0` | `SFC:26` |
+| HWC layers | 10; composition 9 `CLIENT`, 1 `DEVICE` (requested type `DEVICE` for all 10, `SFC:9-18`) | `SFC:53-62` |
+| Layer frames | `0 0 2400 960`; `0 0 1605 960`; `1605 118 2400 960` (×2); `2370 457 2400 621`; `2362 118 2400 960`; `0 0 2400 118`; `0 0 189 960`; `0 0 2400 95`; `0 865 2400 960` (the `DEVICE` layer) | `SFC:53-62` |
+
 ## Display manager (live, `DISP`, `ENUM`)
 
 | Item | Value |
@@ -189,6 +199,7 @@ Source: `ENUM:6983-7030`; `evidence/enumeration/Y181/jun2026/enumeration_report.
 | `mLightSensor` | null (`DISP:103`) |
 | `useAutoBrightness` (power request) | false (`DISP:107`) |
 | `mMinimumBrightnessCurve` | (0.0, 0.0), (2000.0, 50.0), (4000.0, 90.0) (`ENUM`) |
+| `SimpleMappingStrategy` `mSpline` (lux → brightness) | (0.0, 0.23228346), (50.0, 0.38976377), (300.0, 0.5472441), (720.0, 0.78346455), (2000.0, 0.98031497); `mMaxGamma=3.0` (`DISP:241-243`) |
 | `remote_display` service | stopped (`evidence/enumeration/Y181/jun2026/raw/init_services.txt:82`) |
 
 ## System UI layout
@@ -207,16 +218,13 @@ Non-whitelisted and third-party apps render in 1416 × 842; whitelisted apps can
 
 ## Unverified
 
-- Panel diagonal 13.39 in — needs: panel datasheet or EDID physical-size bytes cited.
 - Render intent Colorimetric; dataspace Unknown (0); frame-rate override not supported; idle timer off — needs: dumpsys SurfaceFlinger lines.
-- Layer stack (Wallpaper BBQ wrapper, `zeno.carlink/MainActivity`, LeftBar 189×960, ScreenDecorOverlay 2400×95 top/bottom) and "129 visible layers" — needs: `dumpsys SurfaceFlinger` layer capture (`SFC` shows DEVICE-composited layers only).
-- Composition statistics (client + device composition, reused client composition) and buffer-queue configuration (max acquired 2, dequeued 1, RGBA_8888, stride 2432, slot states) — needs: SurfaceFlinger buffer-queue dump.
+- Layer names for the HWC layer frames (Wallpaper BBQ wrapper, `zeno.carlink/MainActivity`, LeftBar, ScreenDecorOverlay) and "129 visible layers" — needs: unfiltered `dumpsys SurfaceFlinger` layer capture (`SFC:53-62` lists frames without layer names).
+- Buffer-queue configuration (max acquired 2, dequeued 1, RGBA_8888, stride 2432, slot states) — needs: SurfaceFlinger buffer-queue dump.
 - Missed frames 566 HWC / 536 GPU and static-screen percentage table — needs: the capture they came from (`SFC` shows 63 HWC missed).
-- Lux-to-brightness curve (0→0.232, 50→0.390, 300→0.547, 720→0.783, 2000→0.980) — needs: config_autoBrightness arrays from the framework-res overlay.
 - RenderEngine: EGL 1.4 Android META-EGL, GLES vendor Intel, `OpenGL ES 3.2 Mesa 21.1.5`, protected context unsupported, caches 3/27/3 — needs: `dumpsys SurfaceFlinger` RenderEngine section.
 - Status-bar/left-bar inset values beyond the cited §6/§16 sources — needs: WindowManager insets dump.
 - Optimal surface configuration recommendations (SurfaceView, DEVICE composition, opaque layers) — needs: tests on the unit.
-- Y175B `CalSets.db` row values `SCREEN_RESOLUTION=4`, `OverRiden=8` read via SQLite — needs: query output saved with the dump (only file-level strings were re-checked here).
 - GHS server-local addresses (0x201021, 0x201424, 0x201444, 0x201614, 0x200074, 0x2054ff, 0x200f9e, 0x2009e2, 0x201189, 0x20081f, 0x203f07, 0x200196, 0x20045a, 0x200c0d) and their described behaviour — needs: saved disassembly listing of the reconstructed `.display_i2c`/`gvtg_server`/`Calibrations` servers (not re-run for this revision).
 - Kernelflinger read-call addresses 0x12801186 / 0x12801105 and SPI ELK read call 0x128011e5 — needs: saved disassembly.
 - GPIO 467/449 from `vmlinux` offset 0x2231a60 — needs: saved read of `ti949_serdes_pdata`.
@@ -226,8 +234,8 @@ Non-whitelisted and third-party apps render in 1416 × 842; whitelisted apps can
 - Live serializer 0x03 read 0xD2 before writes; 0x5A read 0xCD before and after tables; deserializer 0x1C read 0x3B; 0xC7 read 0x60 — needs: retained probe session log.
 - Post-bring-up scan acks 0x0c, 0x12, 0x2c, 0x4b on `/dev/i2c-10` (`i2c_designware.7`, PCI 0000:00:17.3); faceplate reg 0x0F changed 0x07→0x02 — needs: retained probe session log.
 - maXTouch info block at 0x0000 `a4 3e 10 aa 21 40 28 75 fa 00 f2 17 00 25 c2 17` (family 0xA4, variant 0x3E, 33×64 matrix, 40 objects); T5 at 0x1845 size 11; T100 report IDs 0x3a-0x5d; touch coordinates (2135,41), (2399,657), (2271,97), (2394,782) with DETECT bit clear — needs: retained probe session log.
-- Probe04: `inteldrmfb` 2400×960 stride 9600 32 bpp; PID1 `paint()` overwrote fbdev each second; `kmsshow` on CRTC 50 / connector 90 held image; fb 106 → 105 — needs: probe session log and `display-init.c` source.
+- Probe04: `inteldrmfb` 2400×960 stride 9600 32 bpp; the PID1 `paint()` loop overwrote fbdev each second (source: `research/boot-update-recovery/elk-probe-builder/init.c:85-101,184,209`); `kmsshow` (`probe-tools/kmsshow.c`) on CRTC 50 / connector 90 held image; fb 106 → 105 — needs: probe session log.
 - Probe05: kernel options (logo, SUN12x22, debugfs, 4 MiB printk), 403 BusyBox applets, `panel-stock --init-link` behaviour, image 24,244,224 B SHA-256 `f4a2816c5dadf91518effb2eb66320497f297157e3024034d5bf48b7ba1499cc`, first-boot `*** buffer overflow detected ***` in helper and PATH_MAX fix, `PANEL: stock link initialization complete on /dev/i2c-10, status=cd` — needs: the image and session logs.
 - Probe06: kernel `4.19.283-elk-linux-probe-r06`; embedded firmware SHA-256 `120f0434…c420f` / `eb6f74de…76b0` / `0a0351e7…b28c`; images 25,653,248 B SHA-256 `282944532855e71be8ea2f2b8f4f64b33541f6e0db422e84db06c5113404c4a1` and `a80cf231ee30535fbe8dc70078ae0480b232aa4152559aca895ab0262be70bab`; CAN ELK entry response `7101f000818003`; USB 8087:09ef; IPU firmware 20181222 with 25 video nodes / 9 subdevs / 1 media device; regulatory.db rejected; `/init` at 0.437303 s; fb0 at 1.159639 s; link status 92 then CD — needs: images and boot logs.
-- Linux 7.3.5 stable images: helper errors `PANEL: display I2C controller missing or ambiguous` and `PANEL: reset line 33 identity differs; refusing reset`; pinctrl `pin 33 (GPIO_33)` on `INT3452:00`, gpiochip0 78 lines; r01 image SHA-256 `34a92caf9eea8cc488531d47ecbca9f0b5fddf3eefbca663d5ae96ab14c220d6`; helper SHA-256 `2eb7f924ffb7f88fd92fe20660b4f94cd055c59eab36d8545e8ae6f9e8432790`; stable02 image SHA-256 `f9977c166122b86d0839cb253779dba2eb26166938624513d34b966fc886d885`; serializer 0xCD on stable02; only power-button input registered — needs: images and boot logs.
+- Linux 7.3.5 stable images: occurrence of the helper errors `PANEL: display I2C controller missing or ambiguous` (message source: `research/boot-update-recovery/elk-probe-builder/stable735/panel.c:90`) and `PANEL: reset line 33 identity differs; refusing reset` (not in the retained `stable735/panel.c`, whose line-33 identity check at :38-49 prints `PANEL: reset pin identity not verified`); pinctrl `pin 33 (GPIO_33)` on `INT3452:00`, gpiochip0 78 lines; r01 image SHA-256 `34a92caf9eea8cc488531d47ecbca9f0b5fddf3eefbca663d5ae96ab14c220d6`; helper SHA-256 `2eb7f924ffb7f88fd92fe20660b4f94cd055c59eab36d8545e8ae6f9e8432790`; stable02 image SHA-256 `f9977c166122b86d0839cb253779dba2eb26166938624513d34b966fc886d885`; serializer 0xCD on stable02; only power-button input registered — needs: images and boot logs.
 - Native i2c bus numbering (native bus 10 = DesignWare 7 at 00:17.3, guest bus 7) — needs: retained sysfs listing.

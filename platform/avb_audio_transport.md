@@ -20,7 +20,7 @@ Evidence pointer abbreviations:
 | `ENGINE` | `Y181B:vendor/lib64/libias-media_transport-avb_streamhandler.so` |
 | `PLUGIN` | `Y181B:vendor/lib64/pluginias-media_transport-avb_configuration_reference.so` |
 | `T1-IV` | in-vehicle T1 pcaps `in-vehicle/t1_2026-12-04T{21-21-33,22-29-42,22-44-52,22-55-52}Z.pcap`, `.../sps-tool/Driving/t1_2026-12-04T{23-09-04,23-15-36}Z.pcap` (10,485,397 frames total across the 6 pcaps). Tap = unused radio T1 port; different radio unit than the bench unit. |
-| `ALLDATA BBM` | `GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`, Data Communications p.7-5 |
+| `ALLDATA BBM` | `GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`. All `ALLDATA BBM` page numbers are PDF pages. Data Communications: PDF p.171 |
 
 Bench T1 captures `t1c1`, `t1c11`, `t1c12` and the 2026-11-13 / 2026-11-15 bench captures are not retained on any
 evidence root. Measurements taken only from
@@ -34,10 +34,13 @@ those captures are listed under [Unverified](#unverified).
 | gPTP role | configured grandmaster (`-GM`) | `Y181B:vendor/etc/init/daemon_cl.rc:9` |
 | AVB StreamHandler version | 3.2.7.2 | `Y181B:vendor/bin/avb_streamhandler_app` string `Version -P- 3.2.7.2` (offset 0x10822) |
 | External audio endpoint | `192.168.1.103` = `AMP_ETH` | `Y181B:system/bin/init_ethernet.sh:38-39`; not observed in `T1-IV` |
-| Physical amp pair | Ethernet bus 6, circuits 7214/7215: A11 X11 pins 8/9 to T3 Audio Amplifier X3 pins 1/2 | `ALLDATA BBM` p.7-5 and connector end views |
+| Physical amp pair | Ethernet bus 6, circuits 7214/7215: A11 X11 pins 8/9 to T3 Audio Amplifier X3 pins 1/2 | `ALLDATA BBM` PDF p.171 and connector end views |
 | Audio output buses | 12: `bus0`-`bus8`, `bus11`-`bus13` | `Y181B:vendor/etc/audio_policy_configuration.xml` devicePort list |
 
-Speaker count and AVTP-position-to-speaker correspondence: unknown.
+The T3 Audio Amplifier has eight speaker output pairs (`ALLDATA BBM` PDF p.733 and p.734, T3 Audio Amplifier X1
+and X2). The outputs are: left front door, right front door, left rear door, right rear door, left front midrange,
+right front midrange, front center, and subwoofer. The `csm_amp` stream has six positions. Thus, the map from
+positions to speaker outputs is not one-to-one. The map from each AVTP position to each speaker output is unknown.
 
 ## 2. gPTP
 
@@ -51,9 +54,24 @@ Speaker count and AVTP-position-to-speaker correspondence: unknown.
 | Source MAC / clockIdentity | `02:00:00:00:00:03` / `02:00:00:ff:fe:00:00:03` port 4 | `T1-IV`; first frame `t1_2026-12-04T22-55-52Z.pcap` frame 9 |
 | `logMessageInterval` | -5 (matches `-INITSYNC -5`); measured 30.24 Sync/s | `T1-IV` files 2, 3 |
 
-The `T1-IV` gPTP source MAC is not the radio AVTP source MAC `02:04:00:00:01:00`. Elected grandmaster identity: unknown.
+The automotive gPTP profile (`persist.vendor.gptp.automotive_profile=y`) disables BMCA and gives the grandmaster
+role by static configuration. `T1-IV` contains 0 Announce frames, which is the on-wire signature of that profile.
+The radio I210 is the configured grandmaster (`daemon_cl ... -GM`, `daemon_cl.rc:9`). The backbone switch is a
+time-aware relay and is a slave of the radio I210.
 
-Bus 2 (A11 X11 pins 3/4 to K56, circuits 4758/4757; `ALLDATA BBM` p.7-5) VLAN/PCP on the T1 tap (`T1-IV`):
+The switch configuration is in `dot1asCfg`, byte offset 178281, of the switch firmware package (part 85759612;
+`ETHSW` in [ethernet_networking.md](ethernet_networking.md)):
+
+- `avnuClockState` is `slave`.
+- `intf 5` (the I210 uplink) has `avnuRole` `slave`.
+- All leaf ports have `avnuRole` `master`.
+
+Thus a relay port sends the on-wire Sync/Follow_Up frames. The source MAC is `02:00:00:00:00:03`, the clockIdentity
+is `02:00:00:ff:fe:00:00:03` and the port is 4. This MAC is not the radio AVTP MAC `02:04:00:00:01:00`. Only
+Announce frames carry the grandmasterIdentity. This profile does not send Announce frames, so the
+grandmasterIdentity is not on the wire.
+
+Bus 2 (A11 X11 pins 3/4 to K56, circuits 4758/4757; `ALLDATA BBM` PDF p.171) VLAN/PCP on the T1 tap (`T1-IV`):
 
 | Traffic | VLAN | PCP |
 |---|---|---|
@@ -64,9 +82,20 @@ Bus 2 (A11 X11 pins 3/4 to K56, circuits 4758/4757; `ALLDATA BBM` p.7-5) VLAN/PC
 
 Radio egress QoS map `0:1`: `Y181B:system/bin/init_ethernet.sh:5,8`.
 
-VLAN 2 content: 3 AAF streams (DMACs `91:e0:f0:00:fe:02`, `:03`, `:06`) + 1 subtype-5 stream (`91:e0:f0:00:fe:01`),
-2,999 pps total (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md:169-175`).
-4 streams x 750 pps = 3,000 pps.
+On the `T1-IV` tap, VLAN 2 contains only the clock-reference stream (`91:e0:f0:00:fe:01`) and `csm_rsi`
+(`91:e0:f0:00:fe:03`). Each stream has 750 pps (section 11.3). The backbone switch uses the multicast DMAC to
+forward each VLAN 2 stream to a different egress port. The source is the switch package `msrpCfg.streamCfg`, byte
+offset 180453 ([ethernet_networking.md §2.2](ethernet_networking.md#22-switch-port-labels)):
+
+- `csm_rsi` → port bit 0
+- `csm_amp` → bit 1
+- `csm_tcp` → bit 3
+- clock reference → bits 0/1/3
+
+The tap sees exactly the bit-0 membership (`csm_rsi` + clock reference). This membership identifies the tap port
+as the RSI leaf port. The switch forwards `csm_amp` (bit 1) and `csm_tcp` (bit 3) to other ports, and they are
+absent from `T1-IV`. The 2026-11-02 BUS2 direct tap (external source notes, not retained) saw all four talker
+streams because the tap was on the talker/uplink side.
 
 ## 3. Live AVTP player audio recovery
 
@@ -173,7 +202,10 @@ Two amplifier paths exist in firmware:
   - `init.audio.rc:35-45`: PulseAudio waits on `init.svc.vendor.avbstreamhandler=running` and
     `vendor.avb.streamhandler.ready=true`; the audio HAL restarts after PulseAudio is running.
   - `service vendor.earlyavbaudio /vendor/bin/early_audio_alsa_avb.sh`, started on `vendor.avb.streamhandler.ready=true`
-    (`Y181B:vendor/etc/init/hw/init.bxtp_gm.rc:729,735`).
+    (`Y181B:vendor/etc/init/hw/init.bxtp_gm.rc:729,735`). The script body is
+    `sleep 0.5 && alsa_aplay -vv -Dplug:avb:eavb_early_media -d5 /vendor/media/boot.wav`. The script plays the
+    early chime `/vendor/media/boot.wav` through the AVB early-media ALSA device
+    (`Y181B:vendor/bin/early_audio_alsa_avb.sh:3`).
   - Default `persist.vendor.audio.audioConf = AudioParameterFramework-tdf8532-no-eavb.xml`; alternates
     `...-eavb-master-raw.xml`, `...-eavb-master.xml`, `...-eavb-slave.xml` keyed on `persist.vendor.eavb.mode`
     (`init.bxtp_gm.rc:698-708`; files in `Y181B:vendor/etc/parameter-framework`).
@@ -182,7 +214,7 @@ Two amplifier paths exist in firmware:
     `MRB_Master_Audio`, `Y181B:vendor/build.prop:149`). No rc file or binary found reading `avb.profile.name`;
     the StreamHandler runs `-t GM3 -p CSM` (`avb_streamhandler_app.rc:10`).
   - `compatibility.audio=d6_1722a`: `avb_streamhandler_app.rc:17`; `init.bxtp_gm.rc:1126`.
-- **Physical path in this vehicle:** Ethernet bus 6 to T3 Audio Amplifier (`ALLDATA BBM` p.7-5).
+- **Physical path in this vehicle:** Ethernet bus 6 to T3 Audio Amplifier (`ALLDATA BBM` PDF p.171).
 - **Radio removal (user-observed):** with the A11 radio removed: no media audio, no turn-signal ticks, no door chimes.
   Mechanism (radio as mixer/source vs. loss of the gPTP/AVB domain): not determined. Related firmware strings:
   [vehicle_config.md §7](vehicle_config.md#7-removal-risk-behaviour-oem-radio-node).
@@ -391,15 +423,14 @@ Configured presentation offset: `tspec.presentation.time.offset.low` = 15,000,00
 - Streams are created from the static profile table (`activate` = 1, fixed multicast DMACs; 11.4).
 - `T1-IV` EtherTypes: `0x22f0`, `0x88f7`, `0x0800`, `0x86dd`, `0x0806`, `0x9101` (40 frames); no `0x22ea` (MSRP),
   `0x88f5` (MVRP), `0x88f6` (MMRP).
+- The backbone switch has a static stream-reservation table (switch package `msrpCfg.streamCfg`, byte offset 180453).
+  The table has nine entries. The entries set the VLAN, the multicast DMAC and the egress port mask of each stream.
+  The configuration also gives the SR-class bandwidth for each interface (`bwA.rate`). The configuration makes the
+  reservation. There are no MSRP messages at runtime.
 
-## Open conflicts
-
-1. **gPTP grandmaster status.** Firmware configures `-GM` (`daemon_cl.rc:9`). `T1-IV` Sync/Follow_Up source is
-   `02:00:00:00:00:03` (clockIdentity `02:00:00:ff:fe:00:00:03`), not the radio AVTP source MAC; no Announce frames.
-   Elected grandmaster: unknown.
-2. **Bus 6 stream set.** Bench Bus 6 result (only clock reference + `csm_amp`, not retained) vs `T1-IV` (clock
-   reference + `csm_rsi`, no `csm_amp`). Cause (switch forwarding by DMAC, `eavbmgr` calibration, tap point, radio
-   unit): unknown.
+The bench Bus 6 tap showed the clock reference and `csm_amp`. The `T1-IV` tap showed the clock reference and
+`csm_rsi`. The cause of this difference is that the switch forwards each stream by its DMAC (section 2). A Bus 6
+tap is on port bit 1 (`csm_amp`), and the `T1-IV` tap is on port bit 0 (`csm_rsi`).
 
 ## Unverified
 
@@ -418,7 +449,6 @@ Configured presentation offset: `tspec.presentation.time.offset.low` = 15,000,00
 - Tone frequency and channel-mute readbacks come from `Settings.Global`; setters forward to GMAudioService / IGMAudioControl — needs: decompiled class + method pointer.
 - Occupant zones: `driver_only` — needs: `dumpsys car_service` line pointer.
 - Audio blocks are Intel SST/SOF; display is i915 — needs: module/driver file pointers.
-- `early_audio_alsa_avb.sh` carries early chimes — needs: script content analysis or runtime log.
 - Default `no-eavb` config is a base-trim fallback; TDF8532 local path is the no-Bose variant — needs: trim-specific firmware/calibration evidence.
 - `getCompatibilityModeAudio()` returns 0 for no value, 1 for `"SAF"` — needs: disassembly of `ENGINE` 0x62b10 (no standalone `SAF` string found).
 - Mode 0 writes IEEE 1722-2016 form (`(rate << 4) | channels[9:8]` at offset 17) — needs: disassembly of `ENGINE` 0x67700.

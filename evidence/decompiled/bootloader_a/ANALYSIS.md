@@ -56,5 +56,11 @@ IBBP) is a separate stage; owner `../../../research/boot-update-recovery/BOOT_TR
   passing the full boot flow) — needs: caller/leaf-handler trace of `call [handler+8]` on the carved
   `soc_abl.elf`, or a 1-byte-modified `ghs_isys_a` bench test.
 - SlimBootloader Stage2 inside IBBP at container range `0x8b01c`-`0xcc01c` (signature-verify stage strings `signature:`, `oem.key`, `get key from FIT`, `sha256`, `Set yellow`/`green`) — needs: re-derivation against the IBBP/IFWI image (offsets not re-verified).
-- Whether a GHS image hash is stored in a signed manifest checked elsewhere (e.g. RBE
-  `$MN2`/`RbeVerifyHashSha256`, a string in the CSE portion of `bootloader_a`, not in `soc_abl.elf`).
+- A CSE signed-manifest + RBE hash-authentication mechanism exists in the boot firmware. The
+  reconstructed IFWI (`GM_research/.../emmc_dump/Y175_bench/IFWI/ifwi_mapped_ff800000_8MiB.reconstructed.bin`)
+  contains `$MN2` CSE manifest headers (×14), the `RbeVerifyHashSha256: Hash Authentication failed on
+  data:` routine, and the SlimBootloader Stage2 verify strings (`get key from FIT`, `oem.key`,
+  `signature:`, SHA256). So the SOC_ABL additive checksum is not the only integrity mechanism in the
+  chain. `[U]` residual: whether the RBE manifest's hash list specifically enumerates the GHS
+  (`ghs_isys`) image rather than only the IBB/OBB/CSE stages — needs: the `$MN2`/RBE manifest parsed
+  and its covered-region list extracted from the IFWI.

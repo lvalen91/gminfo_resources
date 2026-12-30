@@ -312,7 +312,7 @@ Protocol: `ProtocolType=GMLAN`, `BusType=CAN`, `UseGMParameterIDs=0`
 | Node ID | Description |
 |---------|-------------|
 | K16_BECM | Battery Energy Control Module |
-| K73_TCIC | Telematics Communication Control Module |
+| K73_TCIC | Telematic Control Module (telematics / OnStar, RPO UE1; `GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf` page 215, fuse block table) |
 | K9_BCM | Body Control Module |
 | K43_PSCM | Power Steering Control Module |
 | K17_EBCM | Electronic Brake Control Module |
@@ -745,5 +745,5 @@ DBC files © comma.ai contributors, MIT License (https://github.com/commaai/open
 ## Unverified
 - SecurityAccess degenerate exchange: 31-byte all-`0xFF` seed → 12-byte all-`0x00` key → `67 02` grant — needs: retained bench pcap of FF-seed/zero-key with per-level `67` responses; only captured SA (`14DA80F1`) uses non-FF challenge + non-zero key, contradicting a degenerate path (see `repo_audit/claims_verification/pass2/E1/uds_from_raw_can.md`).
 - SecurityAccess levels `03/05/09/0B/0D/11/13/15` granted via degenerate exchange — needs: per-level capture; only level 01 seen on the wire.
-- Trust tier hierarchy `VIP > ETHERNET > NOTIFICATION` and "ETHERNET tier" grant label — needs: no `VIP`/`ETHERNET`/`NOTIFICATION` tier string in the diagnosticsd binary (`rabin2 -z`); per-level allowed-SID table at 0x151d0 exists but is unnamed.
+- Trust tier *ordering* `VIP > ETHERNET > NOTIFICATION` — needs: a traced grant/precedence check. The diagnosticsd binary confirms the three scope names and the "ETHERNET" grant label as `gm::diag::MessageAccess` static members `MESSAGE_SECURITY_ACCESS_{VIP,ETHERNET,NOTIFICATION}` (`.dynsym`/BSS, `nm -D` `0x69648`/`0x69618`/`0x69630`). The earlier `rabin2 -z` negative missed them, because the names are symbol-table strings, not data-section strings. The symbol set does not establish their relative precedence. The per-level allowed-SID table at 0x151d0 is a per-SID lookup, not a scope-ordering table. See `diagnosticsd_security_access.md` Trust Model.
 - §4 exhaustive 0000-FFFF DID sweep counts (135 positive, 65376 NRC31, 21 NRC22, 4 NRC11; 4FF0=3960 bytes) — needs: retained raw 65536-request sweep capture/logcat (no sweep output file on any evidence root).

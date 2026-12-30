@@ -74,27 +74,37 @@ Implementation UUIDs: `FX:51-62`. Names and vendor strings: `strings` of the lib
 | loudness_enhancer | Loudness Enhancer | The Android Open Source Project | libldnhncr.so | fa415329-2034-4bea-b5dc-5b381c8d1e2c |
 | dynamics_processing | Dynamics Processing | The Android Open Source Project | libdynproc.so | e0e6539b-1781-7261-676f-6d7573696340 |
 
+## Effect Descriptors (static)
+
+The table shows `effect_descriptor_t` structs read from the libraries in `SFX` (type UUID, implementation UUID, `apiVersion`, `flags`, `cpuLoad`, `memoryUsage`, name, implementor; located by the implementation UUID from `FX`). API 2.0 is `apiVersion` `0x00020000` for all 15.
+
+| Effect | Type UUID | Flags | cpuLoad | memoryUsage | Library : file offset of impl UUID |
+|--------|-----------|-------|---------|-------------|------------------------------------|
+| ns | 58b4b260-8e06-11e0-aa8e-0002a5d5c51b | 0x00020203 | 0 | 0 | libharmanpreprocessing_gm.so : 0x2c84 |
+| aec | 7b491460-8d4d-11e0-bd61-0002a5d5c51b | 0x00020203 | 0 | 0 | libharmanpreprocessing_gm.so : 0x2bd8 |
+| agc | 0a8abfe0-654c-11e0-ba26-0002a5d5c51b | 0x00020203 | 0 | 0 | libharmanpreprocessing_gm.so : 0x2d30 |
+| bassboost | 0634f220-ddd4-11db-a0fc-0002a5d5c51b | 0x00000248 | 150 | 25 | libbundlewrapper.so : 0xf40 |
+| virtualizer | 37cc2c00-dddd-11db-8577-0002a5d5c51b | 0x00000250 | 120 | 25 | libbundlewrapper.so : 0xfec |
+| equalizer | 0bed4300-ddd6-11db-8f34-0002a5d5c51b | 0x00000048 | 220 | 25 | libbundlewrapper.so : 0x1098 |
+| volume | 09e8ede0-ddde-11db-b4f6-0002a5d5c51b | 0x00000050 | 0 | 25 | libbundlewrapper.so : 0x1144 |
+| reverb_pre_ins | 47382d60-ddd8-11db-bf3a-0002a5d5c51b | 0x00000048 | 470 | 91 | libreverbwrapper.so : 0xf94 |
+| reverb_pre_aux | 47382d60-ddd8-11db-bf3a-0002a5d5c51b | 0x00000001 | 470 | 91 | libreverbwrapper.so : 0xe3c |
+| reverb_env_ins | c2e5d5f0-94bd-4763-9cac-4e234d06839e | 0x00000048 | 470 | 91 | libreverbwrapper.so : 0x1040 |
+| reverb_env_aux | c2e5d5f0-94bd-4763-9cac-4e234d06839e | 0x00000001 | 470 | 91 | libreverbwrapper.so : 0xee8 |
+| downmix | 381e49cc-a858-4aa2-87f6-e8388e7601b2 | 0x00000008 | 0 | 0 | libdownmix.so : 0xb1c |
+| visualizer | e46b26a0-dddd-11db-8afd-0002a5d5c51b | 0x00000008 | 0 | 1 | libvisualizer.so : 0x814 |
+| loudness_enhancer | fe3199be-aed0-413f-87bb-11260eb63cf1 | 0x00000008 | 0 | 1 | libldnhncr.so : 0x768 |
+| dynamics_processing | 7261676f-6d75-7369-6364-28e2fd3ac39e | 0x00000050 | 0 | 1 | libdynproc.so : 0x1b10 |
+
+Library SHA-256 (Y181B image): `libharmanpreprocessing_gm.so` `80cb300333ddc86be248132bfa28e2e69206ba1ed07fba68f16fd8f8ded04706`; `libbundlewrapper.so` `adf9a9269f58531c580e8340cce96a6c08f323a15b264a808c3c4673d4eb5394`; `libreverbwrapper.so` `7d2983d8e873dac40ef34083e7c5b22e8e731d97b4426d290d913f15e70a836e`; `libdownmix.so` `aa71e3b84e0f7e22cd5dbc449aa42b7802831cd5cfdfa8191e60ef75f56f9c8c`; `libvisualizer.so` `7c102a2785ceb2b6e61ce263b1ecc6fbca9d1e6669c0ce6a2ea8985e19c506ee`; `libldnhncr.so` `3d588b47e907421cbddf1f9e6879b4df0036e47aefc0118975b21d94cecfedbc`; `libdynproc.so` `d42ef3d38d217836d7f419f67920d7a203d95ce5410f4252476ddbd7db611fde`.
+
+## Runtime Effect Load
+
+`Total Effects CPU: 0.000000 MIPS, Total Effects memory: 0 KB, Max memory used: 0 KB` (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/dumpsys_media_audio_policy.txt:2669`, capture 2026-09-09).
+
 ## Unverified
 
-Effect descriptor values below (type UUID, API version, flags) are not in device config; source would be `dumpsys media.audio_flinger` effect list (not retained on any evidence root).
-
-- ns: type 58b4b260-8e06-11e0-aa8e-0002a5d5c51b, API 2.0, flags 0x00020203 — needs: dumpsys media.audio_flinger effect descriptor.
-- aec: type 7b491460-8d4d-11e0-bd61-0002a5d5c51b, API 2.0, flags 0x00020203 — needs: dumpsys media.audio_flinger effect descriptor.
-- agc: type 0a8abfe0-654c-11e0-ba26-0002a5d5c51b, API 2.0, flags 0x00020203 — needs: dumpsys media.audio_flinger effect descriptor.
-- bassboost: type 0634f220-ddd4-11db-a0fc-0002a5d5c51b, API 2.0, flags 0x00000248 — needs: dumpsys media.audio_flinger effect descriptor.
-- virtualizer: type 37cc2c00-dddd-11db-8577-0002a5d5c51b, API 2.0, flags 0x00000250 — needs: dumpsys media.audio_flinger effect descriptor.
-- equalizer: type 0bed4300-ddd6-11db-8f34-0002a5d5c51b, API 2.0, flags 0x00000048 — needs: dumpsys media.audio_flinger effect descriptor.
-- volume: type 09e8ede0-ddde-11db-b4f6-0002a5d5c51b, API 2.0, flags 0x00000050 — needs: dumpsys media.audio_flinger effect descriptor.
-- reverb_pre_ins: type 47382d60-ddd8-11db-bf3a-0002a5d5c51b, API 2.0, flags 0x00000048 — needs: dumpsys media.audio_flinger effect descriptor.
-- reverb_pre_aux: type 47382d60-ddd8-11db-bf3a-0002a5d5c51b, API 2.0, flags 0x00000001 — needs: dumpsys media.audio_flinger effect descriptor.
-- reverb_env_ins: type c2e5d5f0-94bd-4763-9cac-4e234d06839e, API 2.0, flags 0x00000048 — needs: dumpsys media.audio_flinger effect descriptor.
-- reverb_env_aux: type c2e5d5f0-94bd-4763-9cac-4e234d06839e, API 2.0, flags 0x00000001 — needs: dumpsys media.audio_flinger effect descriptor.
-- downmix: type 381e49cc-a858-4aa2-87f6-e8388e7601b2, API 2.0, flags 0x00000008 — needs: dumpsys media.audio_flinger effect descriptor.
-- visualizer: type e46b26a0-dddd-11db-8afd-0002a5d5c51b, API 2.0, flags 0x00000008 — needs: dumpsys media.audio_flinger effect descriptor.
-- loudness_enhancer: type fe3199be-aed0-413f-87bb-11260eb63cf1, API 2.0, flags 0x00000008 — needs: dumpsys media.audio_flinger effect descriptor.
-- dynamics_processing: type 7261676f-6d75-7369-6364-28e2fd3ac39e, API 2.0, flags 0x00000050 — needs: dumpsys media.audio_flinger effect descriptor.
 - Harman preprocessing is tuned for GM cabin acoustics — needs: tuning data or firmware evidence.
-- Total effect CPU 0.00 MIPS, memory 0 KB — needs: dumpsys media.audio_policy "Total Effects CPU/Memory" with capture date.
 - Multichannel content is automatically downmixed to stereo on output — needs: runtime capture of a multichannel track's effect chain.
 - Music playback chain Decoder → Equalizer → Bass Boost → Virtualizer → Loudness Enhancer → Volume — needs: dumpsys media.audio_flinger effect chain during playback.
 - Effects load on demand and unload when not in use — needs: runtime log of effect create/release.

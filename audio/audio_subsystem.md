@@ -6,6 +6,7 @@
 | Platform | broxton (Intel Apollo Lake) | same file, `ro.board.platform` |
 | Android | 12 (API 32) | `Y181B_cleanroom/os/system/build.prop` |
 | Build | `W231E-Y181.3.2-SIHM22B-499.3` | Y181B system image |
+| SELinux mode (live `getenforce`, Y181) | Enforcing | `evidence/enumeration/Y181/raw/selinux_status.txt:1`; `apr2026:selinux_status.txt:1`; `evidence/enumeration/Y181/jun2026/raw/selinux_status.txt:1`; `enum0909:selinux_status.txt:1` |
 
 Evidence path abbreviations used below:
 
@@ -76,6 +77,8 @@ Rows are not in a verified total boot order (see Unverified).
 
 CarAudioService lists 8 output buses (bus0-bus7) (`apr2026:car_service.txt:419-513`). The audio policy has 12 output bus devices with patches (bus0-bus8, bus11-bus13; see Audio Patches); bus8/11/12/13 are absent from `car_audio_configuration.xml`.
 
+The Harman audio HAL routes bus8/11/12/13 the same way as bus0-bus7. These are `AUDIO_DEVICE_OUT_BUS` device ids 10-13 (`Y181B:vendor/etc/audio_routing_configuration.xml:64-87`), with playback paths to ALSA PCMs `pcmEcall_p`, `pcmUnduck_p`, `pcmCue_p`, `pcmHPMutex_p` (`audio_routing_configuration.xml:1141-1158`; `type pulse`, `device combined`, `Y181B:vendor/etc/asound.conf:75-93`). These PCMs are PulseAudio crossbar inputs (`Y181B:vendor/etc/pulse/crossbar.conf:74-91`). Harman source assigned to each: [automotive_audio.md](automotive_audio.md#output-buses).
+
 | Bus address | Usages | Evidence |
 |-------------|--------|----------|
 | `bus0_media_out` | MEDIA, GAME, UNKNOWN, EMERGENCY, SAFETY, VEHICLE_STATUS, ANNOUNCEMENT | [Usage to bus](#usage-to-bus) |
@@ -144,6 +147,8 @@ Source: `apr2026:car_service.txt:419-513`. Group default/current are CarVolumeGr
 ### Harman SSE tuning files
 
 21 files in `Y181B:vendor/etc/scd/` (all listed names present, none extra). `SSE_HF_GM_INFO3_` prefix abbreviated as `…`. Bandwidth column is from the file name (NB/WB/SWB).
+
+Sample rates per scenario (`Y181B:vendor/etc/sse.xml:4-159`, 13 scenarios, `DirectionType` 0 and 1 each): NB files 8000 Hz (FrameShift 128), WB files 16000 Hz (256), SWB / FT_SWB files 24000 Hz (256), `*_48khz_DL` files 48000 Hz (512, `DirectionType` 1). `ECNR_SCENARIO_AA_BT_WB` (index 10) uses `…GoogleAutoTelWB.scd` at 16000 Hz for both directions (`sse.xml:124-135`). `sse.xml` references the files under `/data/vendor/scd/`.
 
 | File | Bandwidth | Group |
 |------|-----------|-------|
@@ -390,6 +395,20 @@ Single primary zone, 6 volume groups (`Y181B:vendor/etc/car_audio_configuration.
 
 bus8_ecall_ring_out, bus11_mix_unduck_out, bus12_audio_cue_out, bus13_high_priority_mutex_out are in no volume group.
 
+### Harman HAL volumeGroup ids
+
+Source: `<volumeGroup>` of each `<AudioSource>` in `Y181B:vendor/etc/audioConfigurations.xml` (line = block start). These ids are not the CarAudioService group ids above.
+
+| `volumeGroup` | Sources (examples) |
+|---------------|--------------------|
+| 1 | SOURCE_MUSIC (228), SOURCE_TTS (327), SOURCE_RADIO_FM (1015), SOURCE_RADIO_SXM (1048) |
+| 2 | SOURCE_SYSTEM (196), SOURCE_CONFIRMATION_TONE (1200) |
+| 3 | SOURCE_APP_TTS (462), SOURCE_CP_SIRI (664), SOURCE_NATIVE_VR (865) |
+| 5 | SOURCE_VOICE_CALL (180), SOURCE_RING (212), SOURCE_CP_VOICE_CALL (681), SOURCE_EXT_VOICE_CALL (782) |
+| 6 | SOURCE_NAV_GUIDANCE (882), SOURCE_CP_NAVI (631), SOURCE_EXT_VOICE_COMMAND (798) |
+| 7 | SOURCE_NOTIFICATION (260) |
+| 8 | SOURCE_ALARM (244), SOURCE_CHIME (597) |
+
 ### Usage to bus
 
 | Usage (AudioAttributes int) | CarAudioContext | Output bus | Policy mix |
@@ -464,9 +483,13 @@ Source: `Y181B:vendor/etc/pulse/crossbar.conf`, `Y181B:vendor/etc/pulse/default.
 | Target / platform | `-t GM3 -p CSM` | `avb_streamhandler_app.rc` |
 | Scheduling | SCHED_FIFO 50 | same |
 | gPTP | `daemon_cl eth0 -G audio -V -GM ...` (service `vendor.gptp_a`) for `persist.vendor.eavb.mode=m` + `automotive_profile=y` | `Y181B:vendor/etc/init/daemon_cl.rc` |
+| TX streams (`-p CSM` profile) | `csm_amp` 6 ch, stream ID `91e0f000fe810001`, DMAC `91:e0:f0:00:fe:02`; `csm_rsi` 4 ch, `91e0f000fe810002`, `91:e0:f0:00:fe:03`; `csm_tcp` 1 ch, `91e0f000fe810003`, `91:e0:f0:00:fe:06` | `Y181B:vendor/lib64/pluginias-media_transport-avb_configuration_reference.so` file offsets 0xf7b0, 0xf7d8, 0xf800; [../platform/avb_audio_transport.md](../platform/avb_audio_transport.md) §11.4 |
+| RX streams (`-p CSM` profile) | `91e0f000fe820001` DMAC `91:e0:f0:00:fe:04` 2 ch; `91e0f000fe840001` DMAC `91:e0:f0:00:fe:05` 2 ch; `91e0f000fe850001` DMAC `91:e0:f0:00:fe:07` 4 ch | same file, offsets 0xf708, 0xf758, 0xf730; same section |
 | Oversleep warnings | strings `more oversleep events occurred since the last message`, `overslept more than` present; 0 occurrences in 4 device logcats (Y175 20260117; Y181 20251220, 20260407, 20260909) | strings of streamhandler .so; `grep -ci oversleep` |
 
-Physical amplifier path, links, T3 amplifier: `platform/avb_audio_transport.md` §7, `hardware/interfaces/audio.md` §3-4.
+Physical amplifier path, links, T3 amplifier: `platform/avb_audio_transport.md` §7, `hardware/interfaces/audio.md` §3-4. UQA wiring: Ethernet Bus 6 circuits 7215/7214 at T3 X3 pins 1/2, AUTOSAR CAN Bus 5 circuits 4985/4984 at T3 X3 pins 11/12 (ALLDATA `Diagrams/Connector Views/Component Connector End Views/T3 Audio Amplifier X3/README.md:35-36,40-41`; schematic `Accessories and Optional Equipment/Diagrams/Electrical (OE)/Radio-Navigation System Schematics (IOK)/Audio Amplifier Power, Ground and Serial Data (UQA)`).
+
+Speaker system variants (`GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`, PDF pages): the RPO list defines three speaker systems: U95 (base, two speakers), UQF (standard audio), and UQA (premium audio with a branded amplifier) (page 14, General Information). The fuse table of the X53AF junction block assigns fuse F16DL (30 A) to the T3 Audio Amplifier for UQA (page 211, X53AF Body Wiring Harness Junction Block). Ethernet bus 6 connects only the A11 Radio and the T3 Audio Amplifier (page 171, Data Communications). The T3 connectors have no analog audio input from the radio (pages 733 to 735, T3 Audio Amplifier X1, X2 and X3). Thus, Ethernet bus 6 is the only audio path from the radio to the amplifier. The test vehicle is a 2024 Silverado 2500 HD LTZ with RPO UQA, the Bose premium audio system with the T3 amplifier (owner-confirmed 2026-12-30).
 
 ### EAVB mode -> AudioParameterFramework config
 
@@ -500,7 +523,10 @@ pcm_type.smartx {
 | Source | `/dev/i2c-3` owner / mode |
 |--------|---------------------------|
 | `Y181B:vendor/etc/init/hw/init.audio.rc:8-9` | `chown audioserver audioserver`, `chmod 0660` |
+| `Y181B:vendor/etc/init/vendor.harman.tuner-service.rc:36-42` | comment `# I2C[0] Saturn, I2C[1] TEF Background, I2C[3] Dirana`; `chmod 666 /dev/i2c-3` |
 | Runtime listing `evidence/enumeration/Y181/raw/i2c_devices.txt:5` | `audioserver audioserver`, `crw-rw-rw-` (0666) |
+
+`/dev/i2c-3` is the Dirana bus: AM/FM tuner option `i2cTuner12="/dev/i2c-3/38"` (`Y181B:vendor/etc/tuner/dev-tuner-amfm_options.xml:5`); `Y181B:vendor/lib64/libhmdirana3layer.so` opens ``/dev/i2c-%d`` (strings `Audio DSP Error: Could not open file`, `nxp775x I2C write error`, source path `ampcontrolplugin/imp/pf/common/dirana3_interface/systemAPIs/Linux/i2c_access.c`). Kernel codec modules `snd_soc_tdf8532` and `snd_soc_sst_bxt_tdf8532` drive TDF8532 (`apr2026:kernel_modules.txt:14-15`). No config or binary string ties it to `/dev/i2c-3`.
 
 ---
 
@@ -514,7 +540,7 @@ Source: `enum0909:dumpsys_audio.txt`.
 | Multi Audio Focus | `false` | :29 |
 | Focus owner | dynamic (holder at capture: `zeno.gmccpa`) | — |
 
-The package that registered the external focus policy is not shown in retained dumps. `com.gm.gmaudio.tuner` exists as a process (`apr2026:processes.txt`).
+`com.android.car` (uid 1000, pid 1505) registers the external focus policy: `registerAudioPolicy … u/pid:1000/1505 with config:reg:751690915:ap:0` (`enum0909:dumpsys_audio.txt:337`; `enum0909:processes.txt:214`). The policy `reg:751690915:ap:0` has `is focus policy= true` and `has focus listener= true` (`:242`, `:322-325`).
 
 ---
 
@@ -525,16 +551,12 @@ The package that registered the external focus policy is not shown in retained d
 - FastMixer 48000 Hz, 384 frames, warmup ~40.5 ms, 6 cycles — needs: `dumpsys media.audio_flinger` capture.
 - Output statistics (17,405 writes, 0 delayed, 0 underruns, 0 overruns, 13,367,040 frames) and jitter (avg 0.028 ms, sd 0.181 ms, min -1.165 ms, max 1.186 ms) — needs: retained `dumpsys media.audio_flinger` capture.
 - `AUDIO_OUTPUT_FLAG_FAST` denied by AudioFlinger for third-party apps; `PERFORMANCE_MODE_LOW_LATENCY` unusable — needs: AudioFlinger log/dump showing the denial.
-- bus8/11/12/13 are Harman-HAL-internal routing-graph nodes (`AudioRoutingConfigParser`/`GraphManager`) — needs: HAL binary analysis of the Harman audio HAL.
-- bus8/11/12/13 controlled directly by the external DSP/amplifier — needs: HAL/amp control trace.
-- Harman VAC hardware vgroup numbering CALL=1, RING=2, MUSIC=3, VOICE_COMMAND=4, PROMPT=5, SYSTEM=6 mapping to CSM amplifier channels — needs: vehicleaudiocontrol/HAL binary analysis or log.
+- Names of Harman `volumeGroup` ids 0-8 (`vendor.gm.audio.control@1.0::VolumeGroupType`) and their mapping to amplifier channels — needs: enum decode from `vendor.gm.audio.control@1.0` / vehicleaudiocontrol binary analysis or log.
 - `harman_Preprocessing` active during Siri sessions — needs: runtime log during a Siri session.
 - Processed mic channel masks indicate Harman preprocessing at device level — needs: HAL binary analysis.
 - HAL performs stereo-to-mono downmix for `bus6_tcp_prompt_in`/`bus12_tcp_mixprompt_in` — needs: HAL binary analysis.
 - Flat 0 dB curves mean volume control is performed in the DSP — needs: HAL/amp volume trace.
-- AVB Rx multicast streams `91:e0:f0:00:fe:{04,05,07}` and 3 Tx streams for the GM3/CSM target — needs: decode of target selection in `pluginias-media_transport-avb_configuration_reference.so` or T1 pcap stream IDs.
 - SmartX is the ALSA routing layer between PulseAudio and hardware — needs: runtime ALSA PCM open trace.
-- `/dev/i2c-3` is used for TDF8532 codec control — needs: kernel DT/ACPI or HAL binary showing the TDF8532 address on i2c-3.
-- Active amp path on this vehicle (RPO UQA) is Ethernet AVB over Bus 6 (circuits 7215/7214) to the T3 Bose amplifier; amp control on CAN 5 (4985/4984) — needs: ALLDATA document/section citation or T1 capture of AVB streams to the amp.
+- The `csm_amp` stream is on the vehicle Bus 6 pair — needs: a retained Bus 6 T1 capture.
 - Link speeds I210 1 Gbps, 100BASE-T1 vehicle links 100 Mbps — needs: link-state capture (`ethtool`/dmesg).
-- SELinux enforcing on Y181 (3596 `avc:` records all `permissive=0`; live `getenforce` Enforcing) and on Y177 — needs: cited log files and line counts in the security doc.
+- 3596 `avc:` records all `permissive=0` in the Y181B 2026-11-10..12 log set; SELinux mode on Y177 at runtime — needs: retained log set (not in repo `evidence/` or `GM_research/`); live Y177 read.

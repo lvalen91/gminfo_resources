@@ -7,7 +7,7 @@ Related: [`connectors.md`](connectors.md), [`display.md`](display.md),
 
 Confidence tags: **[C]** confirmed · **[?]** open.
 
-ALLDATA paths are relative to `GM_research/AllData/2024 Chevy Truck Silverado 2500 4WD V8-6.6L/` (reference only).
+ALLDATA paths are relative to `GM_research/AllData/2024 Chevy Truck Silverado 2500 4WD V8-6.6L/` (reference only). BBM = `GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`; BBM page numbers are PDF pages.
 
 ## 1. X8 Connector and Cable — [C]
 
@@ -21,7 +21,9 @@ ALLDATA paths are relative to `GM_research/AllData/2024 Chevy Truck Silverado 25
 
 ### 1.1 Pin positions
 
-Per-pin map of IOK X8: not published in ALLDATA or the BBM (X8 listed summary-only, `USB Serial Data`). Positions of VBUS, D+, D−, GND within the populated row: unknown.
+ALLDATA and the BBM do not give a per-pin map of IOK X8. The X8 entry is a summary only, `USB Serial Data` (BBM p. 246). The positions of VBUS, D+, D− and GND in the populated row are unknown.
+
+On the IOR radio, connector X4 is a 12-way HSAL-2 (BK) that carries display LVDS and USB. Its USB circuits are on cavities 7 (supply), 9 (data +), 10 (data −) and 12 (low reference) (BBM p. 240). This map applies to IOR X4 only. No source gives the IOK X8 map.
 
 ### 1.2 Unpopulated cavities — [?]
 
@@ -35,7 +37,7 @@ Source: ALLDATA `Diagrams/Connector Views/Component Connector End Views/X83B Aud
 |------------|-----|----------|------|----------|
 | X83B Audio/Video Receptacle | UBC | Floor console | Yes (2× Mini-B, power) | Main / service |
 | X92IP USB 2-Port Receptacle | UBJ | Instrument-panel lower | Yes (2× Mini-B, power) | Secondary |
-| X92CD Dual Charge-Only Receptacle | UBI | Floor console rear | No (power, dimming, ground only) | Charge only |
+| X92CD Dual Charge-Only Receptacle | UBI | Floor console rear | No (retained accessory power, dimming, ground only) | Charge only |
 
 Electrically X83B is downstream of X92IP on the daisy chain (§3). No ALLDATA connector view for X92CF exists in `GM_research/AllData`.
 
@@ -49,11 +51,15 @@ Electrically X83B is downstream of X92IP on the daisy chain (§3). No ALLDATA co
 | X92IP | X1 | 13920633 | 6-way F 0.64 Gen-Y (BK) | Battery+ (2640 RD/VT), LED dimming (6817 YE), signal ground (1051 BK/WH) |
 | | X2 | 111014-9501 | 5-way M 2.0 Mini-B USB (GY) | USB serial data |
 | | X3 | VP000109 | 5-way M 2.0 Mini-B USB (BK) | USB serial data |
-| X92CD | X1 | 2035363-4 | 6-way F 0.64 Gen-Y (BK) | LED dimming + ground only; no USB |
+| X92CD | X1 | 2035363-4 | 6-way F 0.64 Gen-Y (BK) | Retained accessory power (4701 VT) on pin 1, LED dimming (6817 YE) on pin 2, ground (1350 BK) on pin 3; no USB (BBM p. 781) |
 
-## 3. Topology (ALLDATA *Auxiliary Inputs (D07)*) — [C]
+## 3. Topology (ALLDATA *Auxiliary Inputs (D07)* and BBM) — [C]
 
-Source: ALLDATA `Accessories and Optional Equipment/Diagrams/Electrical (OE)/Radio-Navigation System Schematics (IOK)/Auxiliary Inputs (D07)`.
+Sources:
+
+- ALLDATA `Accessories and Optional Equipment/Diagrams/Electrical (OE)/Radio-Navigation System Schematics (IOK)/Auxiliary Inputs (D07)`: the USB data chain, the A90 blocks, fuse F32DR, circuit 2640, splices J304 and J337, inline X210 cavity 59, inline X226, and circuits 1051 and 6817. The sheet does not show X92CD.
+- BBM: inline X227 cavities 6, 48 and 52, inline X211 cavity 48, and the X92CD feed (KR76, F26DR, circuits 4701 and 1350). The list below the diagram gives the pages.
+- The two sources give different X227 cavities for circuit 2640. The ALLDATA sheet shows cavity 29. The BBM shows cavity 6 (pp. 824, 827). The diagram uses the BBM value (see Unverified).
 
 ```
 DATA (single USB link, daisy chain):
@@ -62,17 +68,21 @@ DATA (single USB link, daisy chain):
   X92IP upstream (on the radio); X83B downstream
 
 POWER (parallel from fuse, not from the radio):
-  B+ ─▶ F32DR 15 A (X51R IP junction block) ─▶ 2640 RD/VT ─┬─▶ X92IP X1 p1
-                                      (J304/J337,           └─▶ X83B X1 p1   (X92CD by same pattern)
-                                       inline X227 c29 / X210 c59)
+  B+ ─▶ F32DR 15 A (X51R X1 p4) ─▶ 2640 RD/VT ─▶ J304 ─┬─▶ inline X210 c59 ─▶ X92IP X1 p1
+                                                         └─▶ inline X227 c6 (BBM) ─▶ X83B X1 p1
+  B+ ─▶ relay KR76 ─▶ F26DR 10 A (X51R X1 p6) ─▶ 4701 VT ─▶ inline X227 c48 ─▶ X92CD X1 p1 (BBM)
   Ground: X92IP/X83B X1 p3 = 1051 BK/WH ─▶ G200 · Dimming: 6817 YE ─▶ each X1 p2
 ```
 
-- Receptacle power: 2640 (Battery+, F32DR 15 A), 1051 (ground, G200), 6817 (dimming).
-- The sheet shows one radio USB link (A11 X8) for the chain.
+- X92IP and X83B power: circuit 2640 is Battery+ (F32DR 15 A), circuit 1051 is ground (G200) and circuit 6817 is dimming (BBM pp. 215, 964, 991).
+- Circuit 2640 goes through inline X210 cavity 59 to X92IP and through inline X227 cavity 6 to X83B (BBM pp. 811, 824, 964). With RPO K4C, splice J337 is between X227 and X83B.
+- The X83B ground goes through inline X227 cavity 52 and inline X211 cavity 48 to G200 (BBM p. 991).
+- X92CD power: the Accessory Time Delay Cutoff Relay KR76 and fuse F26DR (10 A) supply circuit 4701 (retained accessory power). The X92CD ground is circuit 1350 (BBM pp. 781, 964, 984).
+- The same fuse F32DR supplies the radio on circuit 2340 ([`connectors.md`](connectors.md) §4.1).
+- The ALLDATA sheet shows one radio USB link (A11 X8) for the chain.
 - X92IP X2 = IN (from radio), X3 = OUT (to X83B).
-- Inline X226 is a real 5-way Mini-B connector (OEM 13699757 / VP000109). X227 (cav 29) and X210
-  (cav 59) carry only the 2640 power feed.
+- Inline X226 is a real 5-way Mini-B connector (OEM 13699757 / VP000109). X227 (cavity 6) and X210
+  (cavity 59) carry the 2640 power feed, not USB data.
 - X83B X3 destination: not shown.
 
 ## 4. On-Board USB-UART
@@ -97,6 +107,7 @@ See [`../module/identity_bom.md`](../module/identity_bom.md) §4.2.
 - Service cable PN 23103558 "USB Data Cable HMI to Center" — needs: GM parts catalog citation.
 - Bench: X8 wired to Micro-B/Type-A breakouts on the OPU emulator harness gives VBUS ~5 V but no device enumerates (mis-pinned D+/D− suspected) — needs: bench log/measurement record.
 - Unpopulated X8 cavities form a second USB interface mapped to an xHCI host port (SoC has one device controller `dwc3.0.auto`; guest DSDT has no port objects) — needs: continuity probe with a device attached while watching `/sys/bus/usb/devices`.
-- X92CF (USB 2-Port, floor console front, RPO UBD, fuse F26DR 10 A "SEO/USB CHARGE") is not equipped; vehicle RPOs are UBC/UBI/UBJ only — needs: vehicle RPO list citation.
-- Each data receptacle is an active hub with internal `A90 Logic` controller; an unpowered hub passes no data; A90 fans IN to its Type-A/Type-C ports and forwards OUT — needs: ALLDATA D07 page citation of A90 or receptacle teardown.
+- X92CF (USB 2-Port, floor console front, RPO UBD) is not installed, and the vehicle RPOs are UBC/UBI/UBJ only — needs: vehicle RPO list citation. The BBM puts X92CF on fuse F32DR, 15 A (p. 215).
+- Each data receptacle is an active hub with internal `A90 Logic` controller; an unpowered hub passes no data; A90 fans IN to its Type-A/Type-C ports and forwards OUT — needs: ALLDATA D07 page citation of A90 or receptacle teardown. The BBM uses the label "A90 Logic" for the logic block inside A22 Radio Control (pp. 120-121). The label is not specific to a USB hub.
+- Circuit 2640 uses cavity 6 of inline X227. The ALLDATA *Auxiliary Inputs (D07)* sheet shows cavity 29 at X227. The BBM shows circuit 2640 in cavity 6 and shows cavities 28 and 29 as not occupied (pp. 824, 825, 827). The ALLDATA X227 end views agree with the BBM (`Diagrams/Connector Views/Inline Harness Connector End Views/X227 Front Floor Console Wiring Harness to Body Wiring Harness (D07)/README.md:54,70`) — needs: a continuity test at inline X227.
 - Native Linux node for MCP2200 is `/dev/ttyACM0` — needs: native-kernel log.

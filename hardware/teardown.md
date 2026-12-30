@@ -658,7 +658,6 @@ br0:        192.168.5.1/24     -- WiFi bridge (AP mode)
 
 - Boot Guard FPF/OTP fuse enforcement state on this unit (hash mismatch rejected vs only measured) — needs: physical TXE FPF/OTP fuse read (BPM digests match the boot blocks, so verified-capable; enforcement not established).
 - `OEMLock` varstore backing — SPI-NOR-resident (offline-settable) vs eMMC RPMB (replay-protected) — needs: physical ISSI IS25WP064A SPI dump.
-- RH850/F1K full ordering-code suffix (AFP) and 44-pins/side pin count — needs: higher-resolution package photo; markings "15873", "3TC 2251", "TM52176" are legible, the rest is inferred.
 - MEC counter variation (207/241/227 across captures) cause — needs: new dumps tied to known programming events (owner question Q3).
 - ELK cold-boot entry after complete eMMC corruption/erasure without a working SoC OS — needs: a reproduction from blank eMMC.
 - A3960 cross-platform deployment comparison (Fisker Ocean, Polestar 2) — external FCC/teardown references only; not firmware-verifiable for this unit.

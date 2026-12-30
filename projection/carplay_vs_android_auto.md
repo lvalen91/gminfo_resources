@@ -12,11 +12,14 @@ Paths compared: native CarPlay (CINEMO/NME), CarPlay via CPC200-CCPA adapter (th
 
 ```
 iPhone → usb0 (NCM, IPv6 link-local) → AirPlay → libNmeCarPlay.so
-       → libNmeVideoSW.so (NvdecSW SW H.264) → libNmeVideoRenderer.so (VMR)
+       → libNmeVideo.so codec list: NmeCodecGAVD (MediaCodec, libNmeVideoGAVD.so), then NmeCodecNvdecSW (libNmeVideoSW.so)
+       → libNmeVideoRenderer.so (VMR)
        → ANativeWindow + EGL (libNmeVideoDevice.so) → SurfaceFlinger → panel
 ```
 
-Library strings and sizes: [../video/carplay_video_pipeline.md](../video/carplay_video_pipeline.md). Entry points `H264Create`, `H264DeliverAnnexB`, `H264Free`; source paths `vrbsp.cpp`, `vrbsp_sequence.cpp` (`libNmeVideoSW.so` strings). Keyframe request symbol `AirPlayReceiverSessionForceKeyFrame` (`libNmeCarPlay.so`).
+Decoder selection (static code): the CarPlay service requests hardware decode by default. `SystemProperties.getBoolean("persist.hw.decoder.cp", true)` sets `Cinemo.OPTION_VIDEO_HARDWARE_DECODE` = `"TRUE"` (jadx of `system/priv-app/DelayedWKSApp/DelayedWKSApp.apk`, SHA-256 `8a4fd60db9d0cb7e7cd0037d2f4059cb78bf3d0d8b9577833728430f3e78cfb9`, classes `com.gm.server.carplay.service.internals.GMCinemoManager`, `PlayerManager.startPlayer()`). The property is not set on the unit (0 hits for `hw.decoder` in `evidence/enumeration/Y181/{raw,apr2026/raw,jun2026/raw}/all_properties.txt`). `libNmeVideo.so` lists `NmeCodecGAVD` ahead of `NmeCodecNvdecSW` (function at VA 0x116b0). Detail: [../video/carplay_video_pipeline.md](../video/carplay_video_pipeline.md#decoder-selection-static-code). The codec used in a running session is unknown (no stock CarPlay session capture). The default of `video_software_decode`, and so whether `NmeCodecNvdecSW` is in the stock candidate list, is unknown.
+
+Library strings and sizes: [../video/carplay_video_pipeline.md](../video/carplay_video_pipeline.md). `libNmeVideoSW.so` entry points `H264Create`, `H264DeliverAnnexB`, `H264Free`; source paths `vrbsp.cpp`, `vrbsp_sequence.cpp` (`libNmeVideoSW.so` strings). Keyframe request symbol `AirPlayReceiverSessionForceKeyFrame` (`libNmeCarPlay.so`).
 
 ### CarPlay video (via CPC200-CCPA adapter)
 
@@ -39,7 +42,7 @@ Runtime HW decoders (live codec list `GM_research/.../gmccpa_probe_20260909_2254
 
 Declared blocks-per-second 1-972000 limits 3840x2160 to 30 frames/s (972000 / 32400). Detail: [../video/video_codecs.md](../video/video_codecs.md).
 
-Native CarPlay SW decoder: `libNmeVideoSW.so` (661,016 B), H.264 only (`F_VIDEO_H264*SW` UUID string).
+`libNmeVideoSW.so` (661,016 B) is the CINEMO software decoder library. It decodes H.264 only (`F_VIDEO_H264*SW` UUID string). It is second in the `libNmeVideo.so` codec list, after the MediaCodec path `NmeCodecGAVD` ([../video/carplay_video_pipeline.md](../video/carplay_video_pipeline.md#decoder-selection-static-code)).
 
 ## Android Auto resolution configuration
 
@@ -99,6 +102,8 @@ SSE_HF_GM_INFO3_WiFi_CarPlayTelSWB.scd
 SSE_HF_GM_INFO3_WiFi_CarPlayTelWB.scd
 SSE_HF_GM_INFO3_WiFi_CarPlayTelWB_48khz_DL.scd
 ```
+
+SCD sample rates (`/Volumes/Y181B_cleanroom/os/vendor/etc/sse.xml:4-159`): NB scenarios 8000 Hz, WB 16000 Hz, FT / SWB 24000 Hz; `*_48khz_DL` files 48000 Hz (`DirectionType` 1). The Android Auto telephony scenario `ECNR_SCENARIO_AA_BT_WB` uses `SSE_HF_GM_INFO3_GoogleAutoTelWB.scd` at 16000 Hz in both directions (`sse.xml:124-135`). The Harman source `SOURCE_VOICE_CALL` (stream name `AA_VOICE_CALL`, priority `BT_Call`) is on `bus7_bt_dnlink_in` (`vendor/etc/audioConfigurations.xml:180-195`).
 
 ## Protocol comparison
 
@@ -176,7 +181,7 @@ Source: `reference/GIS-646_CalDef_Database_Info3.7_and_Info3.8_V7.0.8_19April202
 |---|---|---|
 | APK | `/system/app/GMCarPlaySrc/GMCarPlay.apk` | 36,297,336 (34.6 MiB) |
 | Protocol | `libNmeCarPlay.so`, `libNmeIAP.so` | 1,060,128; 3,001,488 |
-| Codec | `libNmeVideoSW.so`, `libNmeAudioAAC.so` | 661,016; 329,776 |
+| Codec | `libNmeVideoGAVD.so` (MediaCodec, requested by default), `libNmeVideoSW.so`, `libNmeAudioAAC.so` | —; 661,016; 329,776 |
 | Base | `libNmeBaseClasses.so` | 5,046,008 (4.81 MiB) |
 
 27 `libNme*.so` total 20,390,008 B (19.45 MiB): [../video/cinemo_nme_framework.md](../video/cinemo_nme_framework.md).
@@ -184,7 +189,8 @@ Source: `reference/GIS-646_CalDef_Database_Info3.7_and_Info3.8_V7.0.8_19April202
 ## Unverified
 
 - Native CarPlay renders 1416x842 @ 30 fps windowed; HU reports fps=60 — needs: capture cited by `hardware/specs.md` §6 or NME log of negotiated size/rate.
-- Reasons native CarPlay uses SW decode (AirPlay timing, SEI, ForceKeyframe, quality control, clock sync) — needs: decoder-selection code analysis or log.
+- Codec instantiated in a stock CarPlay session (`NmeCodecGAVD` / `OMX.Intel.hw_vd.h264` vs `NmeCodecNvdecSW`) — needs: stock CarPlay session log.
+- Default of `INmeOptions::video_software_decode()` — needs: decompile of the INmeOptions implementation.
 - CPC200 path: adapter terminates AirPlay/iAP2, decodes AAC to PCM, passes H.264 with a 36-byte header (20 B video header + framing) over USB bulk VID 0x1314 PID 0x1521; host decodes with `OMX.Intel.hw_vd.h264` color format 256 at 2400x960 @ 30 fps; High (100) L5.0; 1.2-5.3 Mbit/s; SPS 25 B / PPS 8 B; PTS at header offset 12 (ms LE); ~248 ms first-packet-to-first-frame; ~30 ms decode latency; zero drops — needs: February 2026 CPC200 rig logs (external, `CPC200-CCPA_resources`).
 - CPC200 adapter strips AirPlay SEI; WebRTC AEC/NS/AGC on adapter; adapter downlink 48 kHz stereo media / 16 kHz mono Siri — needs: adapter firmware analysis or captures.
 - Android Auto runtime decoder `OMX.Intel.hw_vd.h264` (MediaCodec code path proven: [../video/README.md](../video/README.md#android-auto-video-path-static-code)); use of `CarService`, `CarAudioService`, `media_projection`, `companiondevice`; AA error recovery via `MediaCodec.Callback.onError()` — needs: an Android Auto session log.
@@ -194,9 +200,9 @@ Source: `reference/GIS-646_CalDef_Database_Info3.7_and_Info3.8_V7.0.8_19April202
 - Consequences of missing AA config (default 720p/1080p, touch misalignment, letterboxing) — needs: Android Auto session on the unit.
 - Log label "Android Auto" in Y181B gmlogger belongs to `GM GALMediaBrowserService`, not an AA session — needs: the 2026-11-12 gmlogger capture (not in evidence roots).
 - CarPlay codecs AAC-LC 44.1/48 kHz, AAC-ELD 16/24 kHz, Opus 8-48 kHz, PCM; uplink AEC/NS/AGC in Harman HAL then AAC-ELD/Opus encode — needs: NME session log or decompilation.
-- Siri source rate 16-48 kHz, phone call 8-16 kHz; SCD NB = 8 kHz, WB = 16 kHz, FT_SWB = 24 kHz — needs: SCD file header decode or call capture.
-- Android Auto audio codecs (AAC, MP3, Opus, Vorbis, FLAC, AMR, G.711) used for AA; AA telephony uses Bluetooth HFP SCD files only — needs: AA session log.
+- Siri source rate 16-48 kHz, phone call 8-16 kHz — needs: call/Siri session capture.
+- Android Auto audio codecs (AAC, MP3, Opus, Vorbis, FLAC, AMR, G.711) used for AA; SCD loaded during an AA call — needs: AA session log.
 - Wireless CarPlay transport Wi-Fi + Bluetooth pairing; FairPlay (AES-128) encryption; AA wireless Wi-Fi Direct + BT; AA SSL/TLS; Google certificate authentication — needs: session captures or binary analysis.
-- Decode latency (native SW 10-15 ms, CPC200 ~30 ms, AA ~5 ms), audio latency (50-90 / 50-90 / 40-60 ms), memory usage (85-100 / 50-60 / 50-60 MB) — needs: on-device measurement.
+- Decode latency (native 10-15 ms, CPC200 ~30 ms, AA ~5 ms), audio latency (50-90 / 50-90 / 40-60 ms), memory usage (85-100 / 50-60 / 50-60 MB) — needs: on-device measurement.
 - gm_ccpa via OCBM box decodes HEVC 2400x960 with `OMX.Intel.hw_vd.h265`, AAC-LC 48 kHz playback — needs: 2026-11-12 retained `main` log (not in evidence roots).
 - gm_ccpa traffic is CarPlay (`_airplay`/`_carplay-ctrl`, iAP); media label "GM CCPA" — needs: capture cited by line.

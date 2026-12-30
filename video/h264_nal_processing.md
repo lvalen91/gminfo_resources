@@ -2,7 +2,7 @@
 
 Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.3`. EV (470, Qualcomm) not covered.
 
-Scope: strings in the stock CarPlay H.264 path. Source: `/Volumes/Y181B_cleanroom/os/system/lib64/` — `libNmeVideoSW.so` (661,016 B), `libNmeVideo.so` (123,680 B), `libNmeCarPlay.so` (1,060,128 B); `strings -a`. `NvdecSW`/`NvdecError_*` are CINEMO symbol names for its software decoder.
+Scope: strings of the CINEMO software H.264 decoder (`NmeCodecNvdecSW`) and its callers. `libNmeVideo.so` lists this decoder after the MediaCodec-based `NmeCodecGAVD` when hardware decode is enabled ([carplay_video_pipeline.md](carplay_video_pipeline.md#decoder-selection-static-code)). Source: `/Volumes/Y181B_cleanroom/os/system/lib64/` — `libNmeVideoSW.so` (661,016 B), `libNmeVideo.so` (123,680 B), `libNmeCarPlay.so` (1,060,128 B); `strings -a`. `NvdecSW`/`NvdecError_*` are CINEMO symbol names for its software decoder.
 
 The H.264 bitstream structure (Annex B start codes, NAL header F/NRI/type fields, NAL types 1/5/6/7/8/9, emulation-prevention byte removal) is defined by ITU-T H.264 §7.3.1 and Annex B; it is not restated here.
 

@@ -4,7 +4,7 @@ Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.
 
 Source: `/Volumes/Y181B_cleanroom/os/system/lib64/libNme*.so`; sizes from `ls -l`, strings from `strings -a` of the library named in each row. KiB = 1024 B, MiB = 1024 KiB.
 
-`NvdecSW`, `Cinemo/nvdec/H264DEC`, `NmeCreateCodecNvdecSW`, `NvdecError_*` are symbol/module names of the CINEMO software H.264 decoder. The unit's GPU is `Intel(R) HD Graphics 505 (APL 3)` (`vendor/lib64/hw/vulkan.broxton.so` strings).
+`NvdecSW`, `Cinemo/nvdec/H264DEC`, `NmeCreateCodecNvdecSW`, `NvdecError_*` are symbol/module names of the CINEMO software H.264 decoder (`libNmeVideoSW.so`, SONAME `libNmeVideoSW.so`, SHA-256 `8eae7a8905a5855f3b7bca3b9bed41b2d7e509e4c5e1e557d144bc68a74224da`). The unit's GPU is `Intel(R) HD Graphics 505 (APL 3)` (`vendor/lib64/hw/vulkan.broxton.so` strings).
 
 ## Library inventory (27 files)
 
@@ -40,6 +40,15 @@ Source: `/Volumes/Y181B_cleanroom/os/system/lib64/libNme*.so`; sizes from `ls -l
 
 Total: 20,390,008 B = 19.45 MiB (20.39 MB decimal).
 
+## Build identification
+
+| String | Library |
+|---|---|
+| `androidndk_GMHarman_CSM_Info3_MY24` | 26 of the 27 libraries (`grep -l -a`); absent from `libNmeUsbTransport.so` |
+| `scm/pm/cinemo-1031-harman-info38-my24.git` | same 26 libraries |
+| `Info3.8 MY24`, `release_2022.w30`, `2022.w30.000.p001031.def71a2f`, `Aug  5 2022` | `libNmeVideo.so` |
+| `www.cinemo.com` | `libNmeEncoder.so` |
+
 ## Module identifiers
 
 | String | Library |
@@ -69,6 +78,34 @@ Total: 20,390,008 B = 19.45 MiB (20.39 MB decimal).
 | `libNmeVideoRenderer.so` | `INmeVideoRenderer`, `NmeVmr`, `OnSurfaceAllocate`, `OnSurfaceFreeze`, `SignalOutputPreviousFrame` |
 | `libNmeVideoDevice.so` | `ANativeWindow_fromSurface`, `ANativeWindow_acquire`, `ANativeWindow_getWidth`, `eglCreateWindowSurface`, `eglCreatePbufferSurface`, `(Landroid/graphics/SurfaceTexture;)V` |
 
+## Class hierarchy (RTTI)
+
+This table comes from the `__si_class_type_info` / `__vmi_class_type_info` objects and their relocations in each library (derived ← base).
+
+| Library | Classes |
+|---|---|
+| `libNmeVideo.so` | `ICinemoUnknown` ← `INmeUnknown` ← `INmeDecode` ← `INmeVideoDecode`; `INmeVideoDecodeQuality`, `INmeVideoCodecCallback`, `INmeVideoAcceleratorConfig` ← `INmeUnknown`; `NmeVideo` ← `INmeVideoDecode`, `INmeVideoDecodeQuality`, `INmeVideoCodecCallback`, `INmeVideoAcceleratorConfig`, `NmeFilter`; `NmeCodecNullVideo` ← `NmeVideoCodec` |
+| `libNmeVideoSW.so` | `NmeCodecNvdecSW` ← `NmeCodecNvdec` ← `NmeVideoCodec` |
+| `libNmeVideoGAVD.so` | `NmeCodecNvdecGAVD` ← `NmeCodecNvdec` ← `NmeVideoCodec`; `NvdecGAVD::v_dxva` ← `NvdecDXVA` |
+| `libNmeVideoDevice.so` | `NmeVideoDevice` ← `NmeDeviceClass`, `INmeVideoDevice`, `INmeWindowCallback`, `INmeVideoTasks`; `NmeDeviceANW`, `NmeDeviceConsole`, `NmeDeviceInputEvent` ← `NmeVideoDevice`; `NmeDeviceSwapChain` ← `NmeVideoDevice`, `INmeSwapChainCallback`, `INmeVideoPainter`; `NmeDeviceSoftVideo` ← `NmeDeviceSwapChain`; `NmeSwapChain` (no base); `NmeSwapChainAutoResize`, `NmeSwapChainDummy`, `NmeSwapChainPainter` ← `NmeSwapChain`; `NmeLayerANW` ← `NmeVideoLayer`; `NmeWindowAndroid` ← `NmeWindow` ← `INmeWindow` |
+| `libNmeVideoRenderer.so` | `NmeVmr` ← `NmeVmrBase`, `INmeWindowCallback`, `INmeTimer`; `NmeVmrBase` ← `NmeFilter`, `INmeVideoRenderer`; `NmeVmrBasePin` ← `NmeInputPin`, `INmeVideoAccelerator` |
+
+`NmeVideoCodec`, `NmeFilter`, `NmeDeviceClass`, `NmeInputPin` are imported typeinfo symbols (defined outside these five libraries).
+
+## Video codec registry (`libNmeBaseClasses.so`)
+
+`<class_id>` → `<create_dll>` entries with interface `INmeVideoCodec` (`strings -a`):
+
+| Class ID | Create function | DLL | Library in `system/lib64` |
+|---|---|---|---|
+| `NmeCodecNvdecSW` | `NmeCreateCodecNvdecSW` | `NmeVideoSW` | `libNmeVideoSW.so` |
+| `NmeCodecGAVD` | `NmeCreateCodecGAVD` | `NmeVideoGAVD` | `libNmeVideoGAVD.so` |
+| `NmeCodecNvdecHW` | `NmeCreateCodecNvdecHW` | `NmeVideoHW` | none |
+| `NmeCodecOMX` | `NmeCreateCodecOMX` | `NmeVideoOMX` | none |
+| `NmeCodecAMC` | `NmeCreateCodecAMC` | `NmeVideoAMC` | none |
+
+`libNmeVideo.so` builds the candidate list from `video_hardware_decode` / `video_software_decode`: `NmeCodecGAVD` first when hardware decode is enabled, then `NmeCodecNvdecSW`. The stock CarPlay service sets `video_hardware_decode` to `TRUE` by default. Detail: [carplay_video_pipeline.md](carplay_video_pipeline.md#decoder-selection-static-code).
+
 ## AirPlay (`libNmeCarPlay.so`)
 
 | Item | Strings |
@@ -86,7 +123,9 @@ AirPlay session ended: Dur=%u seconds Reason=%#m
 
 ## Video options (`libNmeVideo.so`)
 
-`video_hardware_decode`, `video_software_decode`, `video_max_h264_level`, `video_extra_surfaces`, `video_frame_drop_threshold`.
+`video_hardware_decode`, `video_software_decode`, `video_max_h264_level`, `video_extra_surfaces`, `video_frame_drop_threshold`, `video_codec_parameters` (imported `INmeOptions::<name>() const` accessors).
+
+Values set by the stock CarPlay service (`DelayedWKSApp.apk`, `GMCinemoManager` / `PlayerManager.startPlayer()`): `Cinemo.OPTION_VIDEO_HARDWARE_DECODE` `TRUE` (when `persist.hw.decoder.cp` is true, the default), `Cinemo.OPTION_VIDEO_FRAME_DROP_THRESHOLD` `0`, `Cinemo.OPTION_VIDEO_CODEC_PARAMETERS` `?is_zero_display_delay=1`. The code reads the Java constants through JNI getters (`getDynamic_CINEMO_OPTION_VIDEO_*`); their correspondence to the accessors above is by name.
 
 ## Error strings
 
@@ -134,15 +173,14 @@ WarmUpResampler() resampler delay %d frames
 | `../../NmeCarPlay/r14/src/NmeCarPlayVideo.cpp` | `libNmeCarPlay.so` |
 | `../../NmeCarPlay/r14/src/NmeCarPlayAudioDecoder*` | `libNmeCarPlay.so` |
 
-`libNmeVideoGAVD.so`: NEEDED `libmediandk.so`, imports `AMediaCodec_*` (NDK MediaCodec wrapper); only reference in the image is the `libNmeBaseClasses.so` class registry entry `NmeCodecGAVD` → `create_dll NmeVideoGAVD` (`objdump -p`, `strings -a`, `grep -rl -a libNmeVideoGAVD` over `/Volumes/Y181B_cleanroom/os`). Android Auto video does not use it: [README.md](README.md#android-auto-video-path-static-code).
+`libNmeVideoGAVD.so`: NEEDED `libmediandk.so`, imports `AMediaCodec_*` (NDK MediaCodec wrapper). The file name occurs in no other file of the image (`grep -rl -a libNmeVideoGAVD` over `/Volumes/Y181B_cleanroom/os`). The `libNmeBaseClasses.so` class registry entry `NmeCodecGAVD` → `create_dll NmeVideoGAVD` loads it, and `libNmeVideo.so` requests class `NmeCodecGAVD` (`objdump -p`, `strings -a`). Android Auto video does not use it: [README.md](README.md#android-auto-video-path-static-code).
 
 ## Unverified
 
 - Library purposes beyond the name/strings (e.g. `libNmeSDK.so` "main SDK interface", `libNmeVfs.so` virtual filesystem, `libNmeRedSource.so` media source) — needs: export/symbol analysis per library.
-- Vendor attribution "developed by Harman/Samsung"; NME = "Native Media Engine" — needs: a string or document in the image naming the vendor and expansion.
-- Interface hierarchy (`INmeVideoDecode` → `NmeVideoCodec` → `NvdecSW`; `INmeDevice` → `NmeDeviceANW`/`NmeSwapChain`) — needs: vtable/RTTI analysis; only the names are evidenced.
+- Expansion of the `Nme` prefix — needs: vendor documentation; no expansion string exists in the 27 libraries (`strings -a`).
 - `QualityControl()` decision flow (reference-frames-only mode, catch-up) — needs: decompilation; the `QualityControl(...)` strings are present in `libNmeVideo.so` (10) and `libNmeVideoRenderer.so` (5) (`strings -a`, Y181B `system/lib64`).
-- Option types (bool/int) and `video_frame_drop_threshold` in ms — needs: decompilation of option parsing.
+- Option value types, defaults, and the unit of `video_frame_drop_threshold` — needs: decompilation of the `INmeOptions` implementation.
 - Decode path latency (MediaCodec HW ~5 ms vs NvdecSW ~10-15 ms) and CPU usage — needs: on-device measurement.
-- Reasons CINEMO uses SW decode for stock CarPlay (AirPlay timing, SEI handling, quality control, ForceKeyframe, clock sync) — needs: decoder-selection code analysis or runtime log.
+- Codec instantiated at runtime in a stock CarPlay session (`NmeCodecGAVD` or `NmeCodecNvdecSW`) — needs: a stock CarPlay session logcat.
 - gm_ccpa decodes HEVC 2400x960 through `OMX.Intel.hw_vd.h265` — needs: the 2026-11-12 retained `main` log (not in evidence roots).

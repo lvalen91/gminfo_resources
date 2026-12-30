@@ -51,7 +51,7 @@ GHS exposes an `emmc-health` interface (`/dev/ghs/emmc-health`; absent in the em
 
 ## 3. Partition map
 
-26 partitions with A/B redundancy, exposed to the Android guest as virtio block devices `vda1`-`vda26` (guest view; native Linux sees the same GPT on `mmcblk*`). **Byte offsets and sizes below are from a GPT parse of the full Y175 user-area image (63,996,690,432 B / 60 GiB).** The parse independently corroborates §4.1: `super` offset `0x16a00000` = 379,584,512 B matches the measured `super` byte offset. Row descriptions other than the count and `super` are from the static/boot-chain analysis, not a per-name GPT read (see Open conflicts).
+The GPT has 26 partitions with A/B redundancy. The Android guest sees them as the virtio block devices `vda1`-`vda26` (guest view; native Linux sees the same GPT on `mmcblk*`). **The partition names, byte offsets and sizes below come from a direct GPT parse of the full Y175 eMMC image (`Y175B_Full_emmc.bin`, 63,996,690,432 B / 60 GiB; 512-byte LBA, 128 GPT entries).** Each row name is the GPT partition-name field, not a static inference. The parse agrees with §4.1: the `super` first LBA 741376 = byte offset `0x16a00000` = 379,584,512 B, which is equal to the measured `super` byte offset. The live Y181 radio has the same 26-partition name set in the same order (by-name symlink reads, `gm_enum_*/raw/partitions.txt`).
 
 | Device | Partition | Offset | Size | Description |
 |--------|-----------|--------|------|-------------|
@@ -72,7 +72,7 @@ GHS exposes an `emmc-health` interface (`/dev/ghs/emmc-health`; absent in the em
 | vda22 | config | `0x47e700000` | 8 MiB | ext4 -> `/mnt/vendor/oem_config` |
 | vda23 | calibration | `0x47ef00000` | 16 MiB | ext4 -> `/mnt/vendor/calibration` |
 | vda24 | ghs_log | `0x47ff00000` | 640 MiB | GHS log storage |
-| vda25 | update_cache | `0x4a7f00000` | 2 GiB | ext4, OTA staging (GM `.mnf`/`.smd` packages) |
+| vda25 | update_cache | `0x4a7f00000` | 2000 MiB | ext4, OTA staging (GM `.mnf`/`.smd` packages) |
 | vda26 | data | `0x524f00000` | 39960 MiB | f2fs ~39 GB, user data (file-based encryption) |
 
 Critical partitions (subset of the rows above): `ghs_isys_a/b`, `boot_a/b`, `vbmeta_a/b`, `misc` (GHS rollback counter, BCB), `super`, `data` (~39GB f2fs).
@@ -83,7 +83,7 @@ Notes:
 - The Y175 `misc` offsets match Intel kernelflinger's BCB read at `0x800` ([`external_references.md`](external_references.md) §1.1, `kernelflinger.c`).
 - `data` on Y175 per fastbootd `getvar` is `0x9C1800000` = 39960 MiB [V]; the Y177 snapshot lists `data_partition` 39936 (section 6) [C, consistent within ~0.1%].
 - Fastbootd `getvar all` on Y175 also disclosed sizes for `boot`/`vbmeta`/`bootloader_{a,b}`, `misc` and `metadata` (security.md); the individual values are not recorded in the platform docs.
-- `update_cache` is the mount behind `/update_cache/...` paths (update staging, `recovery/command`, `calibrations` symlink, `bootup_log`, `update/moduleinfo`). Several docs read exports "from `/cache`"; whether `/cache` is the same filesystem is not stated (Open conflicts).
+- `update_cache` (vda25) is the mount for the `/update_cache/...` paths (update staging, `recovery/command`, `calibrations` symlink, `bootup_log`, `update/moduleinfo`). The live Y181 `/proc/mounts` and fstab contain only `/update_cache` on `/dev/block/vda25` (ext4). There is no separate `/cache` mount (`gm_enum_20260909_225158/raw/{mounts,fstab}.txt`). Some documents say that exports came "from `/cache`". Those documents refer to this same filesystem. GM changed the name of the AOSP `cache` mount to `update_cache`.
 - Hardware areas outside the user GPT (Y175 image, 2026-11-20): the eMMC HW boot partitions `boot0`/`boot1` (2× 32 MiB) are **empty** (all-zero, unused); **RPMB** (~4 MiB, replay-protected) was **not captured** (0-byte stub); it is the one authenticated/replay-protected store not yet examined (relevant to the GHS-image-authentication question, [BOOT_TRUST_ANCHOR_AND_KEYS.md §8](../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md#8-ghs-image-authentication-is-the-verifier-itself-verified)).
 - `cert_a/b` are present in the GPT but **empty** on this image.
 
@@ -183,13 +183,10 @@ Values as recorded in `gminfo3.7_tech_specs.md` L74-89 (units not stated in the 
 
 1. **Y181B `super` size.** An "8.6GB dynamic" figure for `super` is unexplained and unverified; no current source measures Y181B `super`. Y175 measures 18000 MiB twice (section 4.1). The 8.6GB figure does not match the Y175 group size 8996 MiB = 8.79 GiB. Treat the Y181B size as unknown.
 2. **Does real Y181B hardware resolve partitions via the SSDT or the plain-text fstab?** emulator.md and boot_chain.md mark it unconfirmed. Y175 evidence refutes the SSDT path (no `android_dt_dir`); the Y181B update engine proves `super` is in use at runtime but not how first-stage mount resolves it. No Y181B GPT read exists.
-3. **`/cache` vs `/update_cache`.** Several docs say exports were "pulled from `/cache`" (ota_programming_roles.md, ota_update_stack.md, vehicle_network.md) while the partition map has only `update_cache` (vda25). Whether `/cache` is a bind/symlink to it or a separate mount is not established.
-4. **Partition-map row evidence.** Rows other than the count (26) and p13 `super` are from the static/boot-chain analysis, not a per-name GPT read; Y181 vs Y175 GPT identity of names, order and sizes is not verified.
-5. **`vda` vs `mmcblk` numbering.** The `vda1`-`vda26` numbering in the map is the guest view; native Linux naming changed between `mmcblk2` and `mmcblk1` across boots. Mapping between `vdaN` and native partition indices is assumed identical (p13 `super` agrees with vda13 on Y175).
+3. **`vda` vs `mmcblk` numbering.** The `vda1`-`vda26` numbering in the map is the guest view; native Linux naming changed between `mmcblk2` and `mmcblk1` across boots. Mapping between `vdaN` and native partition indices is assumed identical (p13 `super` agrees with vda13 on Y175). On the live Y181 guest, the `vdaN` assignment of the two equal-size 64 MiB partitions `ghs_isys_a`/`ghs_isys_b` is not stable between boots. One session read `ghs_isys_a`→`vda1`, and a different session read `ghs_isys_a`→`vda2`. The GPT name set and order are fixed. The guest virtio enumeration order is not fixed.
 
 ## Unverified
 
 - Y181B `super` partition size — needs: a Y181B GPT read (the "8.6GB" figure is unexplained; Open conflicts #1).
 - How real Y181B hardware resolves first-stage partition mounts (SSDT vs plain-text fstab) — needs: a Y181B first-stage trace or GPT read (Open conflicts #2).
-- Whether `/cache` is the same filesystem as `update_cache` (vda25) — needs: a mount table from the live radio (Open conflicts #3).
-- Per-name GPT identity of the partition-map rows other than the count and `super`, and Y181 vs Y175 GPT identity — needs: a per-name GPT read (Open conflicts #4).
+- Y181 per-name GPT byte offsets and sizes — needs: a Y181 GPT read. On the live radio, `/proc/partitions` gives a permission-denied error, and the by-name symlinks give only the names and the order. The Y181 name set and order agree with the Y175 GPT. The Y175 offsets and sizes come from a confirmed GPT parse (§3). No independent read of the Y181 offsets and sizes for each partition exists.

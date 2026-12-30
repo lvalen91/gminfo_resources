@@ -38,7 +38,17 @@ and `gm_authToken_service` (:1409/:1405); `system_app` has `add` only on
 Confirmed-clean (`/Volumes/Y181B_cleanroom/os/vendor/bin/diagnosticsd`, 426,824 B, sha256
 03aace3b):
 - Body-read length bound `≤ 0x3fffff` at vaddr 0x463d3 (`cmp r12d, 0x3fffff` after
-  `gm::diag::eth::SockAdaptor.readHeader`) matches the fixed 4 MB receive buffer; no overflow.
+  `gm::diag::eth::SockAdaptor.readHeader`) matches the fixed 4 MB receive buffer; no overflow. The
+  body is read into a fixed per-adaptor member buffer (`[adaptor+0x28]`), not a per-request heap
+  allocation or stack buffer.
+- UDS response serialization (`gm::diag::eth::SockAdaptor::sendResponse`, vaddr 0x467b6) builds the
+  outbound frame in a 0x20008-byte (128 KB) stack buffer. Three limits bound the buffer:
+  - a `payload+9 > 0x20000` pre-check that rejects with `Payload size too large: %d` (vaddr 0x46815);
+  - an `__memcpy_chk` with destlen `0x1fff7` (vaddr 0x4692b);
+  - a stack canary.
+
+  There is no overflow. This is the only ≥128 KB stack frame in the binary (single
+  `sub rsp, 0x20008` prologue).
 - UDS TransferData handler streams to file via `fwrite` with sequence + total-size checks.
 - `libpal_security.so` `CommIPC::readMessage` is length-guarded: rejects when the declared IPC
   size exceeds the read buffer (logs "Read buffer size ... less than IPC message size") before

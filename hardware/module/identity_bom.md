@@ -13,9 +13,9 @@ Confidence tags: **[C]** confirmed (schematic, label or legible marking) · **[I
 |-------|-------|
 | Platform | gminfo37 (GM Info 3.7), Harman/Samsung |
 | ECU address | `0x80` (A11 Radio) |
-| GM service P/N | 3765210 [see Unverified] |
-| Harman assembly P/N | 91.UMAF2HG.GS6FAAG (owner-observed module label; photos not preserved) |
-| HWID | ZQ68GEC80317, EC-Index 20 (owner-observed module label; photos not preserved) |
+| GM service P/N | 3765210 (module label, `schematics/board_map/photos/Top_CPU-Side.png`) |
+| Harman assembly P/N | 91.UMAF2HG.GS6FAAG (module label, `schematics/board_map/photos/Top_CPU-Side.png`) |
+| HWID | ZQ68GEC80317, EC-Index 20 (module label, `schematics/board_map/photos/Top_CPU-Side.png`) |
 | Production serial / mfg trace | `<PRODUCTION_SERIAL>` / `<MANUFACTURING_TRACE>` (redacted) |
 | Device ID | `<DEVSERIAL_REDACTED>` (redacted) |
 | Test vehicle | 2024 Chevrolet Silverado 2500 HD LTZ, 6.6 L L8T gas; VIN redacted |
@@ -36,7 +36,7 @@ Connector, audio and USB variants in this repository are anchored to these codes
 | IOK | Radio Infotainment 3.X Mid/High HMI, Enhanced Connectivity 2.0, voice recognition | Selects the IOK connector variant |
 | UQA | Premium audio, branded amplifier (Bose) | Digital audio over AVB Ethernet to external amplifier; radio drives no speakers |
 | URD | Infotainment display TFT, 13.4 in, 2400×960 | Panel: Chimei Innolux DD134IA-01B (`hardware/specs.md:34`) |
-| UV2 / UVN / TRG | 360° mono HD vision / cargo-bed camera / trailer inside-rear view | FPD-Link camera feeds on OG coax X9 → DS90UB954 deserializer |
+| UV2 / UVN / TRG | 360° mono HD vision / cargo-bed camera / trailer inside-rear view | The K157 Video Processing Module receives the camera feeds. One OG coax carries the K157 video output to X9 (`GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf` p. 121). Deserializer: see §4.3. |
 | U2K | Digital audio S-band (SiriusXM) | Coax X3 (CU) |
 | U73 | Fixed radio antenna | AM/FM coax (BK) |
 | UE1 | OnStar | Gates X5 pin 9 (VR / telematics mic); proven populated (Option IOK+UE1) |
@@ -131,7 +131,7 @@ Index of photos: `hardware/schematics/board_map/README.md`.
 | Item | Result |
 |------|--------|
 | A3960 compute module | Sub-board soldered onto the Harman carrier (owner-observed), carrying the SoC and all four LPDDR4 packages, with an adjacent shielded RF module (`photos/soc_a3960_ram_rf_module.jpeg`, `photos/soc_a3960_lpddr4_closeup.jpeg`; these photo files are not preserved in this repository). [C] |
-| Module label | Service P/N 3765210 and Harman P/N 91.UMAF2HG.GS6FAAG legible (`photos/module_label_region.jpeg`, `photos/module_label_closeup.jpeg`; not preserved in this repository). OCR variant "91.LUMAF2HG…" is the same part number. [C] |
+| Module label | Service P/N 3765210, Harman P/N 91.UMAF2HG.GS6FAAG, HWID ZQ68GEC80317 and EC-Index 20 are legible (`../schematics/board_map/photos/Top_CPU-Side.png`). OCR variant "91.LUMAF2HG…" is the same part number. [C] |
 | Second RF module | `7685H.G05` / `40488847`, see §4.2. [I] |
 | PCB fabricator | AT&S; consistent with `photos/carrier_top_overview.jpeg`, `photos/carrier_bottom_overview.jpeg` (not preserved in this repository; board-level photos now in `hardware/schematics/board_map/photos/`). [C] |
 | RH850, M24C64 | Legible close-ups: `hardware/schematics/board_map/photos/rh850_vip_region_on_board.png`, `hardware/schematics/board_map/photos/eeprom_m24c64_microscope.png`. [C] |
@@ -145,8 +145,6 @@ Index of photos: `hardware/schematics/board_map/README.md`.
 
 ## Unverified
 
-- GM service P/N `3765210` — needs: a primary source (absent from `DPS_Radio_Info.png` module-ID list and all searched roots; `hardware/connectors.md:33` records the same gap; only occurrences are doc prose).
-- Harman P/N `91.UMAF2HG.GS6FAAG`, HWID `ZQ68GEC80317` — needs: a preserved module-label photo (owner-observed; photos not in repo; no other source in roots).
 - §2 RPO-manifest source files (`RPO Codes.pdf`, ALLDATA CarId 65566) — needs: the files themselves (absent from all evidence roots); individual RPO codes stand only where cross-referenced elsewhere.
 - UE1 OnStar "proven populated" — needs: a connector/firmware pointer for the X5 pin-9 population claim.
 - Second RF module (`7685H.G05` / `40488847`) identity (cellular vs GNSS front end) — needs: a schematic or firmware/driver match.

@@ -38,7 +38,7 @@ Intel A3960 SoC (AudioFlinger -> PulseAudio)
 | Android output format | 48 kHz, PCM 16-bit stereo | `Y181B_cleanroom/os/vendor/etc/audio_policy_configuration.xml` |
 | CarAudioService | 8 buses (bus0-bus7), 6 volume groups | `evidence/enumeration/Y181/apr2026/raw/car_service.txt:419-513` |
 | Other output buses | bus8, bus11, bus12, bus13: audio-policy output devices not in any CarAudioService volume group | [`../../audio/README.md`](../../audio/README.md) |
-| `/dev/i2c-3` | `chown audioserver audioserver`, `chmod 0660` (`init.audio.rc:8-9`); `chmod 666` (`vendor.harman.tuner-service.rc:42`) | `Y181B_cleanroom/os/vendor/etc/init/hw/init.audio.rc`; `vendor/etc/init/vendor.harman.tuner-service.rc` |
+| `/dev/i2c-3` | `chown audioserver audioserver`, `chmod 0660` (`init.audio.rc:8-9`); `chmod 666` (`vendor.harman.tuner-service.rc:42`). Dirana tuner bus, not a TDF8532/SAF7751 control node (SELinux `dirana3_device`; `i2cTuner12="/dev/i2c-3/38"`) | `Y181B_cleanroom/os/vendor/etc/init/hw/init.audio.rc`; `vendor/etc/init/vendor.harman.tuner-service.rc:36`; `vendor/etc/tuner/dev-tuner-amfm_options.xml:5` |
 
 Shipped Marvell port-speed settings and port numbering:
 [`platform/ethernet_networking.md` §2.3](../../platform/ethernet_networking.md#23-shipped-switch-speeds-c).
@@ -73,15 +73,19 @@ Source: ALLDATA `Diagrams/Connector Views/Component Connector End Views/T3 Audio
 Radio X5/X6 speaker-level cavities: per-pin circuit numbers in [`connectors.md`](connectors.md) §1.1
 (X5), §1.2 and §4.4 (X6).
 
+The Radio X5/X6 cavities belong to the U95-UQF speaker variant. In the ALLDATA Speakers (U95-UQF) schematic,
+the A11 Radio connectors X5 and X6 (`CONN_X5`, `CONN_X6`) drive the speakers. In the ALLDATA Speakers (UQA)
+schematic, the T3 amplifier connectors X1 and X2 drive the same speaker circuits, and the schematic does not
+contain X5/X6. Thus the UQA truck has no wires on the Radio X5/X6 speaker outputs. The test vehicle (2024 Silverado 2500 HD LTZ) has RPO UQA, the Bose premium audio system with the T3 amplifier (owner-confirmed 2026-12-30). Source: ALLDATA `Radio-Navigation System
+Schematics (IOK)/Speakers (U95-UQF)/README.md:24,62-65` and `Speakers (UQA)/README.md:36,49`; connector
+end views `T3 Audio Amplifier X1/README.md:35-40` and `X2/README.md:35-43`.
+
 ## Unverified
 
-- Test vehicle RPO UQA uses the "Mid/High W/ Amplifier" configuration — needs: vehicle RPO list citation (`module/identity_bom.md` source) or ALLDATA page.
 - NXP SAF7751 is the tuner + audio DSP feeding the SoC over I2S/TDM — needs: board marking photo/teardown evidence with path.
 - NXP TDF8532 is inside the T3 Bose amplifier (ALSA card `broxtontdf8532` is on the radio) — needs: amplifier teardown.
-- SAF7751/TDF8532 are controlled over i2c-3 — needs: i2cdetect or driver/HAL binary analysis showing device addresses on bus 3.
 - I210 link speed 1000 Mbit/s on the AVB path — needs: ethtool/link log.
 - Switch is BCM89551 on the MY22/DV unit and Marvell 88Q5050 on the live Y181 radio — needs: hardwareid property from each unit mapped through `init.bxtp_gm.rc:17-68`.
 - AVB streams 3 RX + 3 TX, FIFO priority 50 — needs: AVB config/firmware citation (see `platform/avb_audio_transport.md` §4).
 - Ethernet Bus 6 and CAN 5 are independent so loss of one does not disable the other — needs: fault-injection test.
-- Radio X5/X6 speaker cavities belong to the U95-UQF variant and are not wired on the UQA truck — needs: ALLDATA Speakers (UQA) vs (U95-UQF) page citation or vehicle inspection.
-- X4 duplicates X1 as a second housing or mating half — needs: ALLDATA component-location view or amplifier inspection.
+- T3 X4 is a second housing or the mate of X1. The Body Builder Manual shows three T3 connectors (X1, X2, X3) and no X4 (same PDF, pages 733 to 735, T3 Audio Amplifier X1, X2 and X3) — needs: ALLDATA component-location view or amplifier inspection.

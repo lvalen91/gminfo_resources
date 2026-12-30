@@ -16,7 +16,7 @@ Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.
 | Aspect | CarPlay (native) | CarPlay (via CPC200) | Android Auto |
 |---|---|---|---|
 | Framework | CINEMO/NME (`libNme*.so`, 27 files, 20,390,008 B = 19.45 MiB) | third-party app, MediaCodec | GALService (`DelayedWKSApp.apk`), `libautoreceiver_jni.so`; no CINEMO ([../video/README.md](../video/README.md#android-auto-video-path-static-code)) |
-| Video decoder | `libNmeVideoSW.so` (NvdecSW SW H.264) present | unverified | `MediaCodec.createDecoderByType("video/avc")` (static code); runtime component unknown |
+| Video decoder | hardware decode requested by default (`persist.hw.decoder.cp` default true → `Cinemo.OPTION_VIDEO_HARDWARE_DECODE` `"TRUE"`); `libNmeVideo.so` lists `NmeCodecGAVD` (MediaCodec, `libNmeVideoGAVD.so`) ahead of `NmeCodecNvdecSW` (`libNmeVideoSW.so`); runtime codec unknown ([../video/carplay_video_pipeline.md](../video/carplay_video_pipeline.md#decoder-selection-static-code)) | unverified | `MediaCodec.createDecoderByType("video/avc")` (static code); runtime component unknown |
 | Protocol string | `AirPlay/320.17.8` (`libNmeCarPlay.so`) | CPC200 USB protocol | AAP |
 | Transport | `usb0` NCM + IPv6 link-local (`carplay.sh`); gadget VID 0x0451 PID 0xD101 (`init.carplay.rc`) | USB VID 0x1314 PID 0x1521 (unverified) | unknown |
 | Audio libraries | `libNmeAudioAAC.so`, `libNmeAudioDevice.so` | — | — |

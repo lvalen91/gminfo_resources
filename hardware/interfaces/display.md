@@ -32,7 +32,7 @@ Service diagram label for the link: "LVDS / INFOTAINMENT DISPLAY SIG" (ALLDATA).
 | Connector | 12-way M 2.0 mm HSAL-2, GY keying, OEM 13511515 | ALLDATA `A11 Radio X7 (IOK)` |
 | Board silkscreen | `LVDS` (grey), contacts numbered 6…1 | PCB photo |
 | Shell | Same shell type as X8 (USB, BK); keying color differs ([`connectors.md`](connectors.md) §1.6) | ALLDATA X7/X8 end views |
-| Display power/control discretes | On the harness ([`connectors.md`](connectors.md) §4.3) | BBM |
+| Display power | A22 X1: battery positive on pin 1, ground on pin 8. The IOK harness has no display control discretes ([`connectors.md`](connectors.md) §4.3). | BBM p. 255 |
 
 ## 3. A22 Radio Control — [C] link
 
@@ -50,12 +50,14 @@ Source: BBM; ALLDATA `A11 Radio X7 (IOK)`, `A22 Radio Control X1 (IOK)`, `A22 Ra
 - These six circuits appear only at A11 X7 and A22 X2 in the 1028-page BBM.
 - A11 X7: 12-way HSAL-2 (GY), OEM 13511515. A22 X2: 6-way M HSAL-2 (BK), OEM 13522802.
 - A22 X1 (8-way Mini-50, OEM 35068228): Battery+ p1 (1340 RD/WH), signal ground p8 (1051 BK/WH). Fuse F30 (SDM/AOS, 10 A).
+- The BBM schematics show the P7 Display and a logic block inside A22 Radio Control. The LVDS cable connects A11 X7 (GY) to A22 X2 (BK) (BBM pp. 120-121). The BBM does not show the touch sensor.
 
 ## 4. Runtime-Identified Components
 
 | Item | Value | Evidence |
 |------|-------|----------|
 | Panel | CMN DD134IA-01B, productId 41268, 2400×960, 60.001 fps | `ENUM/jun2026/raw/display_info.txt:26,49` |
+| Panel size | 13.4 in. RPO URD is the 13.4 in, 2400×960 infotainment display. It is the only 2400×960 display option in the BBM RPO list. | BBM p. 14 |
 | Density | 200 (`ro.sf.lcd_density`) | `ENUM/jun2026/raw/all_properties.txt:412` |
 | Touch driver | `atmel_mxt_ts` loaded; `irq/145-atmel_m` thread | `ENUM/apr2026/raw/kernel_modules.txt:13`; `ENUM/apr2026/raw/processes.txt:123` |
 | `/dev/i2c-7` | `crw-rw---- system system` | `ENUM/jun2026/raw/i2c_devices.txt` |
@@ -65,11 +67,15 @@ Source: BBM; ALLDATA `A11 Radio X7 (IOK)`, `A22 Radio Control X1 (IOK)`, `A22 Ra
 
 ## 5. Backlight
 
-Backlight control path: see `video/display_subsystem.md`. Harness discretes named LCD enable / backlight enable / dimming: [`connectors.md`](connectors.md) §4.3 (function unknown).
+Backlight control path: see `video/display_subsystem.md`. The IOK harness has no LCD enable, backlight enable or backlight dimming circuit. Those circuits are on the IOR harness only ([`connectors.md`](connectors.md) §4.3).
 
 ## 6. Camera Input (X9)
 
 X9: 1-way F coax (OG), OEM 33340320, Video Processing Module coax video (ALLDATA `A11 Radio X9`; [`connectors.md`](connectors.md) §1).
+
+With RPO UV2, each camera connects to the K157 Video Processing Module by a coax cable. K157 sends one processed image to the radio by a different coax cable, from K157 X3 to A11 X9 (BBM pp. 121, 123). The radio has one coax video input. Without UV2, the rear camera connects directly to the radio, and the radio supplies camera power through the coax (BBM pp. 120, 122). The BBM names the camera circuits at K157 "LVDS coaxial" signals (pp. 548-551). It does not name the signal type on X9.
+
+The BBM RPO list defines UV2 as 360-degree vision (mono, HD digital), UVN as the cargo bed camera and TRG as the trailer inside rear view (BBM p. 14). The cargo bed camera connects to K157 X4. The trailer cameras connect to K157 X5 through the tow receptacle X88B (BBM pp. 121, 548-549).
 
 ## 7. Sources
 
@@ -82,12 +88,10 @@ X9: 1-way F coax (OG), OEM 33340320, Video Processing Module coax video (ALLDATA
 - Serializer is TI DS90UH949-Q1 — needs: legible board marking photo or firmware string (0 hits for ds90u/uh949/fpd-link in Y181B vendor/system).
 - HWC 2.1, triple-buffered, VSYNC 16.67 ms — needs: dumpsys SurfaceFlinger.
 - Link is FPD-Link III over one cable, not parallel LVDS; two pairs (LVDS, LVDS 2) carry the panel as dual link — needs: serializer identification and link configuration from firmware/log.
-- A22 is the remote touchscreen/HMI assembly housing the panel (BBM has no prose stating this) — needs: A22 inspection or service description.
-- Panel diagonal ~13.4 in — needs: panel datasheet citation or measurement.
+- A22 contains the touch sensor — needs: A22 inspection or service description.
 - Touch controller at i2c bus 7, address 0x4B — needs: sysfs device path or dmesg showing `7-004b`.
 - Vulkan 1.1.0 — needs: dumpsys/vulkaninfo or `ro.vulkan` property capture.
 - LT3899 dual boost LED driver is the backlight driver, panel-side — needs: board/panel inspection.
 - Live backlight path is an in-band I2C write (panel register `0x20`, faceplate controller `0x12`) over the FPD-Link I2C, write-gated by GHS; no SoC-side backlight driver — needs: capture/firmware offset cited in `video/display_subsystem.md`.
 - Camera path coax → FPD-Link III → TI DS90UB954-Q1 → CSI-2 → A3960 ISP; video is not analog composite — needs: board marking or firmware string (0 hits in Y181B vendor/system/GHS isys strings).
 - GHS drives the backup/surround overlay so the camera works during an Android reboot — needs: runtime observation log or GHS binary analysis.
-- Camera options UV2 (360° mono HD vision), UVN (cargo-bed camera), TRG (trailer inside-rear view) — needs: RPO list citation.

@@ -81,7 +81,6 @@ Evidence: `evidence/enumeration/Y181/jun2026/raw/kernel_config.txt`.
 ## Unverified
 
 - A/B metadata CRC32 failure is a warning (`"VMM: Warning: A/B metatdata CRC failure!"`, ghs_str.txt:43973) rather than a hard abort — needs: boot test with corrupted misc CRC.
-- RSA-1024 private-key candidate in ghs_integrity.elf (decimal offset 12924442, 609 bytes, sha1 78d9a50f) — needs: DER parse and public-key match; see `research/security/RSA1024_PRIVATE_KEY_GHS_INTEGRITY.md`.
 - VIP `J6_CDD` string `"Diag Elk Reboot Req"` SID/DID — needs: VIP_APP disassembly of the dispatch path.
 - INTEL_IOMMU runtime enable state at boot — needs: `/proc/cmdline` or runtime capture (shell access was denied).
 - diagnosticsd (PID 599) capabilities `0x3fffffffff`, no seccomp, `NoNewPrivs=0`, no OS-level peer-credential check — needs: a retained `/proc/599/status` capture (none present; the only process-capabilities block in `evidence/enumeration/Y181/jun2026/enumeration_report.txt:8286-8288` is the shell uid-2000 process, CapEff 0).

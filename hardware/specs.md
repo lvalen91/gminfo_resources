@@ -40,7 +40,7 @@ Platform-wide values; Y177 = snapshot build W231E-Y177.6.1, Y181B = W231E-Y181.3
 | Bluetooth | 5.0; profiles HFP, A2DP, AVRCP, PBAP, MAP, HID. `net.bt.name=Android` in all property sets [`all_properties.txt`]. |
 | Ethernet | Intel **I210** GbE, 1 Gbps, gPTP master, feeding the on-board automotive-Ethernet switch. **Board-variant switch IC:** Broadcom BCM89551 on the MY22/DV teardown unit, **Marvell 88Q5050 on the live Y181 bench radio** (part 85759612, `MVL88Q5050_globalB_234702AB_02_09_1003`; `ethmvlctrlmgr` / `UpdateService-ModuleVersionUtil module=52` in `main.log`, 2026-11-12 [read]). Same spec, not a contradiction. Only `I210` appears in artifacts; the `WGI210CL rev A3` variant marking is prose-only; "I211" was an unverified near-twin reading (see `hardware/teardown.md`). Kernel uses a custom `igb_avb` driver; mainline `igb`/`CONFIG_IGB` is disabled per the Jun-2026 capture. eth0 MAC `02:04:00:00:01:00`, VLANs vlan4 172.16.4.100 and vlan5 192.168.1.100 (Y177 snapshot). Switch speeds / numbering: [ethernet_networking.md](../platform/ethernet_networking.md). |
 | Audio HAL | HAL interface `android.hardware.audio@5.0` [`vintf/manifest.xml`], service instance `vendor.hardware.audio@5.0-harman-custom-service` [`evidence/enumeration/Y181/raw/processes.txt:159`]; Dirana3 amplifier plugin [`vendor/etc/ampcontrolplugin_config/ampcontrolplugin.json` Dirana3Plugin -> libhmdirana3layer.so]. speakerNum/micNum: see Unverified. |
-| Audio transport | Ethernet AVB to NXP TDF8532 codec -> external amplifier (CSM). See [avb_audio_transport.md](../platform/avb_audio_transport.md). |
+| Audio transport | Ethernet AVB to NXP TDF8532 codec -> external amplifier. "CSM" (Center Stack Module) is the name of the A11 Radio. The A11 Radio is this head unit, not the amplifier (ALLDATA `B1B79 - Cellular, Entertainment, and Navigation/README.md:39`). See [avb_audio_transport.md](../platform/avb_audio_transport.md). |
 | GPS | u-blox receiver, GPS+DR fusion, UART to GENIVI pipeline |
 | EEPROM | ST M24C64, 8 KB, I2C. See [eeprom_i2c_security.md](../platform/eeprom_i2c_security.md). |
 
@@ -143,7 +143,7 @@ Also decode flags: HEVC 8/10-bit, VP9, VC1 true. Gen9 HD505 has NO AV1 hardware 
 - **HDR:** none; no wide color gamut, no VRR (single 60 Hz mode). **Max luminance** 500 nits. **Backlight** min=0.035, max=1.0, default=0.398 (`brightness_default 0.39763778`).
 - **HWC:** composer HAL `android.hardware.graphics.composer` @2.1/@2.2/@2.3 declared (`evidence/enumeration/Y181/apr2026/raw/hal_list.txt:128-130`). HAL module selected by `ro.hardware.hwcomposer=broxton` (`hwcomposer.broxton`, §1 GPU driver row); `iahwcomposer` (Intel Automotive HWComposer) is the composer name reported in logcat (`VERIFICATION.md`; no raw capture in `evidence/`). These name different layers of the same composer, not alternatives. Explicit sync, high quality scaling, no DCI-P3. DEVICE + CLIENT composition, triple buffering. **SurfaceFlinger:** GLES backend, no blur support. **Flags:** FLAG_SECURE and FLAG_SUPPORTS_PROTECTED_BUFFERS supported.
 - **System UI geometry:** App Dock 189-190 px left, Status Bar 118 px top (`CardView_InitManager: cardViewHeight = 842, statusBarHeight = 118, heightPixels = 960`; see `analysis/platform_faq.md` CardView section), CardView 793 px right, windowed content 1416-1417x842 within 2400x960 full.
-- **GM CarPlay windowed area:** 1416x842 (after subtracting bars), rendered at 30 fps.
+- **GM CarPlay advertised screen:** 1416x842. The CarPlay service hard-codes the frame rate at 30 fps (`Cinemo.CARPLAY_DISPLAY_MAXFPS` in `CarPlayManager.registerScreen()`). `registerDisplay()` subtracts the status bar, the left bar and 636 dp from 2400×960 to get 1416×842. This number is the advertised screen size, not a measured session rate. Source: jadx of Y181B `os/system/priv-app/DelayedWKSApp/DelayedWKSApp.apk`; see [carplay_video_pipeline.md](../video/carplay_video_pipeline.md).
 - Y177 touch_dimensions [2400, 960].
 
 Gating of display behaviour by SystemUI: [gmsystemui_app_gating.md](../platform/gmsystemui_app_gating.md).
@@ -173,7 +173,7 @@ Gating of display behaviour by SystemUI: [gmsystemui_app_gating.md](../platform/
 | Item | Value |
 |---|---|
 | HAL / service | `android.hardware.audio@5.0` via `vendor.hardware.audio@5.0-harman-custom-service`; Dirana3 amplifier plugin [`ampcontrolplugin.json`]. speakerNum/micNum: see Unverified. |
-| Codec control | TDF8532 on i2c-3 (owner `audioserver`) |
+| Codec control | The kernel codec modules `snd_soc_tdf8532` / `snd_soc_sst_bxt_tdf8532` control the TDF8532. The control path is not i2c-3 (i2c-3 is the Dirana tuner bus). |
 | Sample rates | 8000, 16000, 24000, 44100, 48000 [Y181B audio_policy/usb/a2dp/r_submix XMLs samplingRates attrs]. 11025/12000/22050/32000/96000: no config source (see Unverified) |
 | Channels / effects | max 8; AEC, NS, AGC, preprocessing |
 | Virtual buses (Y177 snapshot) | 8; **live `media.audio_policy` 2026-11-15: 12 output buses (0-8 and 11-13)**; `audio_zones: unverified` (logical buses do not establish zone count) |
@@ -227,7 +227,7 @@ AAOS guest view:
 | i2c-0 | crw-rw-rw- | root | Guest node present; physical slave population not determined by enumeration (unknown). The M24C64 is read/written by the RH850 VIP only; Android requests EEPROM content from the VIP (owner-observed). |
 | i2c-1 | crw-rw-rw- | root | ELMOS antenna controller |
 | i2c-2 | crw-rw-rw- | system | General system |
-| i2c-3 | crw-rw-rw- | audioserver | TDF8532 codec control |
+| i2c-3 | crw-rw-rw- | audioserver | Dirana tuner bus (`i2cTuner12="/dev/i2c-3/38"`) |
 | i2c-4 to i2c-6 | crw------- | root | Reserved |
 | i2c-7 | crw-rw---- | system | Atmel maXTouch (0x4B) touchscreen |
 | i2c-8 to i2c-10 | crw------- | root | Reserved |
@@ -315,7 +315,7 @@ Single-sample keys from the Y177 tech_specs snapshot, kept for completeness; the
 1. **Visible RAM:** Y177-era guest `MemTotal` 5530 MiB vs Y181B recovery E820 5743.55859375 MiB vs native probe05 `MemTotal` 5,963,784 KiB. Different builds/contexts; relationship to the 7830 MiB static grant not established.
 2. **CPU frequency contexts:** datasheet 800 MHz LFM / 1.9 GHz HFM / 2.4 GHz burst [Intel 336256] vs 1881.6 MHz hypervisor-visible [`cpuinfo.txt`] vs native `intel_pstate` 800-2400 MHz driver-reported limits. Not reconciled.
 3. **I2C numbering:** AAOS touch on i2c-7 @ 0x4B vs native display controller "i2c-10"; MFi AAOS `/dev/i2c-2` vs native bus 5. Numbering differs by kernel; no per-bus mapping established.
-4. **Camera hardware:** ACPI ADV7481A/B unbound declarations vs TI DS90UB954 deserializer on the teardown board. Not reconciled.
+4. **Camera hardware:** ACPI ADV7481A/B unbound declarations vs TI DS90UB954 deserializer on the teardown board. Not reconciled. The vehicle harness gives the radio one coax video input, X9, from the K157 Video Processing Module (`GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf` p. 121).
 
 ---
 

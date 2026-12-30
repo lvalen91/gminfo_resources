@@ -188,9 +188,8 @@ python3 mdi2_seed_test.py
 > flipped High Country -> LTZ (14/14 per-slot records matching the package), `F199` programming
 > date equal to the write date, all 14 `F0F0` slots present, VIN intact, and the module rebooted
 > and responded. Two bugs were caught live and fixed (see the client README and
-> `SPS_RECAL_UDS_SEQUENCE_AUG2026.md` [**file not found in repo, 2026-11-12** — `find`/`rg` over
-> the full tree returns no match; the bug detail below is retained from this doc's own prose,
-> not re-verified against that source] for specifics: a missing `0x85`/`0x28` prefix-length entry
+> `GM_research/diagnostics/gm_dps/docs/SPS_RECAL_UDS_SEQUENCE_AUG2026.md` (owner's out-of-repo
+> archive, not checked into this repo) for specifics: a missing `0x85`/`0x28` prefix-length entry
 > plus a required `28 03 01` communicationType byte, and a required `10 01` default-session
 > link-bounce before `10 03` at finalization). The SecurityAccess exchange used in this write was
 > the degenerate all-FF path (this module's MEC is flipped nonzero); the example below remains unverified
@@ -248,8 +247,8 @@ python3 mdi2_seed_test.py
 > **Satisfied live 2026-11-10:** these preconditions were met for the live LTZ write —
 > key/accessory OFF (BCM `F085`=0x00), battery alone at ~12.3-12.7 V, matching ECU/profile
 > identity, and the documented state sequence; see `tools/mdi2_client/README.md` and
-> `SPS_RECAL_UDS_SEQUENCE_AUG2026.md` [**file not found in repo, 2026-11-12**] for the executed
-> sequence and outcome.
+> `GM_research/diagnostics/gm_dps/docs/SPS_RECAL_UDS_SEQUENCE_AUG2026.md` (owner's out-of-repo
+> archive) for the executed sequence and outcome.
 > An independent offline inspection of the SPS calibration capture found BCM response
 > `62 F0 85 00` in event stream 297, before the radio programming stream 317/318. This supports
 > OFF as the mode observed before that run, but does not establish the value throughout every
@@ -428,10 +427,10 @@ This is not an accepted custom-calibration deployment recipe.
 
 | Claim | Accurate | Actual | Evidence |
 |---|---|---|---|
-| "MDI2 is locked to DPS/SPS" | ✗ | MDI2 is a full J2534 device; **DPS constrains itself to SPS policy, not the hardware** | `GM_DOIP_32.dll` disasm, `MDI2_LINUX_MACOS_ANALYSIS.md` |
+| "MDI2 is locked to DPS/SPS" | ✗ | MDI2 is a full J2534 device; **DPS constrains itself to SPS policy, not the hardware** | `GM_DOIP_32.dll` disasm, `GM_research/diagnostics/gm_dps/docs/MDI2_LINUX_MACOS_ANALYSIS.md` |
 | "Can only send signed SPS bundles via MDI2" | ✗ | Via the D-PDU API (TCP/10123) or DoIP you can move raw UDS frames outside DPS's SPS policy | `MDI2_DPDU_API_PROTOCOL_AUG2026.md`, `udsoncan` proof-of-concept |
 | "Raw `$27` requires a different adapter" | ✗ | Your MDI2 carries raw UDS over its D-PDU/DoIP transport — no extra adapter | D-PDU capture; **NOT** via `PassThru*Msgs` (only `Open`/`ReadVersion`/`Connect`/`Ioctl`/`Disconnect`/`Close` observed on `bvtx4j32.dll`) |
-| "Linux/macOS users cannot use MDI2" | ✗ | DoIP (Ethernet) interface works on any OS; Python `udsoncan` client is cross-platform | `MDI2_LINUX_MACOS_ANALYSIS.md` |
+| "Linux/macOS users cannot use MDI2" | ✗ | DoIP (Ethernet) interface works on any OS; Python `udsoncan` client is cross-platform | `GM_research/diagnostics/gm_dps/docs/MDI2_LINUX_MACOS_ANALYSIS.md` |
 
 ---
 
@@ -448,7 +447,7 @@ This is not an accepted custom-calibration deployment recipe.
 
 ## 6. Open-Source UDS Libraries
 
-From `OPENSOURCE_ECU_RESET_ANALYSIS.md`:
+From `GM_research/diagnostics/gm_dps/docs/OPENSOURCE_ECU_RESET_ANALYSIS.md`:
 
 ```bash
 # Python UDS stack (all necessary)
@@ -738,18 +737,18 @@ authenticated root `adb`.
 
 ## 8. References
 
-> **Broken-link note (2026-11-12):** none of the five filenames below (also cited inline at
-> lines ~197, ~255, ~416, ~419, ~436) exist anywhere in this repo (`find`/`rg` over the full
-> tree returns no match) and none are listed in `INVENTORY.md`. Treat the specific claims
-> these citations were meant to back (D-PDU prefix-length/`28 03 01` fix detail, cross-platform
-> DoIP usage, the `udsoncan` template source, the ADB/MEC scope claim) as uncited pending
-> relocation or recreation of the source doc, not as independently false.
+> **Source location (2026-12-30):** the five filenames below are not checked into this repo;
+> they live in the owner's out-of-repo DPS archive under
+> `GM_research/diagnostics/gm_dps/docs/`. The owner read each one there, and each one backs its
+> cited claim (D-PDU prefix-length/`28 03 01` fix detail, cross-platform DoIP usage, the `udsoncan`
+> template source, the ADB/MEC scope claim, MEC effect on `$27`). They are reference material,
+> not repo evidence files.
 
-- `DPS_MASTER_REFERENCE.md` — J2534 architecture and DPS layers. **[file not found in repo, 2026-11-12]**
-- `MDI2_LINUX_MACOS_ANALYSIS.md` — DoIP interface and cross-platform usage. **[file not found in repo, 2026-11-12]**
-- `OPENSOURCE_ECU_RESET_ANALYSIS.md` — `udsoncan` Python templates (already proven working). **[file not found in repo, 2026-11-12]**
-- `EEPROM_CALIBRATION_MAPPING.md` — UDS seed bypass scope (ADB + programming `$27` both use MEC). **[file not found in repo, 2026-11-12]**
-- `SBI_SECURITY_SCOPE_ANALYSIS.md` — Confirms MEC affects UDS `$27` responses. **[file not found in repo, 2026-11-12]**
+- `GM_research/diagnostics/gm_dps/docs/DPS_MASTER_REFERENCE.md` — J2534 architecture and DPS layers.
+- `GM_research/diagnostics/gm_dps/docs/MDI2_LINUX_MACOS_ANALYSIS.md` — DoIP interface and cross-platform usage (Ethernet/DoIP works on Linux/macOS; USB/WiFi/BT J2534 are Windows-only).
+- `GM_research/diagnostics/gm_dps/docs/OPENSOURCE_ECU_RESET_ANALYSIS.md` — `udsoncan` Python templates (`pip install python-can can-isotp udsoncan`).
+- `GM_research/diagnostics/gm_dps/docs/EEPROM_CALIBRATION_MAPPING.md` — UDS seed bypass scope (SBI at `0x0440`/`0x0A80`; MEC 0 vs 207 correlates with the `$27` seed state).
+- `GM_research/diagnostics/gm_dps/docs/SBI_SECURITY_SCOPE_ANALYSIS.md` — MEC affects UDS `$27` seed (real ECUID challenge vs all-`0xFF`), scoped to the VIP/PROTOKEY layer.
 
 ---
 

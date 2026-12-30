@@ -76,6 +76,8 @@ Encoder limits also in `APEX:242-323`.
 | `c2.android.g711.mlaw.decoder` | :154 | 6 | 8000-48000 | 64000 |
 | `c2.android.raw.decoder` | :308 | 8 | 8000-96000 | 1-10000000 |
 
+`c2.android.aac.decoder` profile/levels (`LIVE:199-206`, level 0 for each): 2 LC, 5 HE, 29 HE_PS, 23 LD, 39 ELD, 20 ERScalable, 42 XHE. The alias entry `OMX.google.aac.decoder` lists the same seven (`LIVE:222-229`).
+
 ## Codec2 SW audio encoders (`LIVE`)
 
 | Codec | `LIVE` | Max ch | Sample rates (Hz) | Bitrate (bit/s) | Modes |
@@ -130,7 +132,6 @@ At 1920x1080 the declared HEVC SW range (27-32 fps) exceeds the AVC SW range (11
 
 ## Unverified
 
-- AAC profile ID list (2 LC, 5 HE, 29 HE_PS, 23 LD, 39 ELD, 20 ERScalable, 42 XHE) for `c2.android.aac.decoder` — needs: `profile/levels` lines of the AAC entry in `LIVE` cited by line.
 - RenderEngine fallback composition: SkiaGL, protected context unsupported, program cache 3, image cache 27, framebuffer cache 3 — needs: `dumpsys SurfaceFlinger` RenderEngine section.
 - SW codec buffer counts (video decoder in 8-16 / out 8-12; video encoder 9 / 8; audio 4 / 4) — needs: codec dump or log; only the `max-video-encoder-input-buffers=9` setting is evidenced.
 - Conditions that trigger SW decode (unsupported profile, resolution limits, secure path unavailable, HW busy) — needs: MediaCodec selection logs on the unit.

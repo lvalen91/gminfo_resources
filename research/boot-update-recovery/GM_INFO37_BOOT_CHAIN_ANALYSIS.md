@@ -115,7 +115,7 @@ Vehicle Battery → A11 Power Supply
 | `cal_soc_soh_timeout_msec` | 1500ms | State-of-Health check |
 | `cal_hypervisor_startup_timeout_ms` | 300ms | GHS boot timeout |
 | `cal_shutdown_timeout_msec` | 3500ms | Graceful shutdown |
-| `cal_startup_fault_timeout_sec` | 6000ms (conflicts with §4.8, see [Open Conflicts #1](#open-conflicts)) | Full boot timeout |
+| `cal_startup_fault_timeout_sec` | 15 sec | Full boot timeout |
 
 ### Wake Sources
 
@@ -149,7 +149,7 @@ VIP_BOOT Sequence:
 |----------|-------|--------|
 | **VIP_APP version (Y181B, live `moduleinfo`)** | `2B.B5.01.01`, build `25Jun19-2209`, image `appl`, part 86331656 | `update_cache/update/moduleinfo`, direct read |
 | **VIP_BOOT version** ("Bolo") | `B2.9C.01.01`, build `23Jul28-1212`, part 85056831 | Same across Y175/Y177/Y181B; part identical, `platform/firmware_versions.md` |
-| **SoC-side module (part 85738845)** | version `2344` | Live-read, module slot 72 (naming conflict with "SOC_ABL" §5.2/§10.1, see [Open Conflicts #3](#open-conflicts)) |
+| **SOC_ABL (part 85738845)** | version `2344` | Live-read, module slot 72. Name `SOC_ABL` per GM `delivery_manifest.csv` (Y177/Y181/Y181B) and `OTA_MODULE_PROGRAMMING_ROLES`; the DPS read reports only the part number, no symbolic name |
 | **FIDM** | version `6`, part 84961617 | module 81 |
 | **ARXML Version** | 22.22.158 | — |
 | **IPC Version** | 4.1.0 | — |
@@ -168,12 +168,15 @@ VIP_APP Module Init:
 ├── IPC_S       - Inter-Processor Communication Server
 ├── AMP_MGR_SWC - Audio Amplifier Manager
 ├── PROTOKEY    - Security key management
-├── SBAT        - keyNBID/appNBID generation numbers
+├── SBAT        - SbaTicketValidation: keyNBID/appNBID anti-rollback generation numbers
 ├── IOHWAB_MIC  - Microphone Hardware Abstraction
 └── NAV         - Navigation/GNSS interface
 ```
 
-SBAT full expansion is not confirmed from firmware strings (see [Unverified](#unverified)).
+The VIP firmware names this subsystem `SbaTicketValidation` (log tag `[SBAT]`). It validates a
+secure-boot authorization ticket against NVM blocks F0F3/F0F4 and the `keyNBID`/`appNBID`
+anti-rollback generation IDs (`[SBAT] SbaTicketValidation:` strings, §6; VIP UART boot log). No
+firmware string spells out the leading "SBA" below "Sba Ticket" further.
 SBAT/ProtoKey gate-independence: `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`.
 
 ### 4.4 EEPROM Read (M24C64)
@@ -211,7 +214,7 @@ Reading Y177 at the fixed offset `0xb67d0` lands 4 bytes early on the tail of th
 
 This function is a `$27`/seed-access validator, not the ADB gate and not SELinux. No
 `selinux`/`enforce`/`permissive` strings exist in the VIP image. ADB-gate resolution:
-[Open Conflicts #2](#open-conflicts).
+[Open Conflicts #1](#open-conflicts).
 
 ### 4.6 ProtoKey Processing
 
@@ -246,7 +249,7 @@ Power Sequence:
 |----------|---------|---------|
 | `cal_background_sleep_timeout_sec` | 10 | Background sleep delay |
 | `cal_sleep_fault_timeout_sec` | 900 | Sleep fault timeout (15 min) |
-| `cal_startup_fault_timeout_sec` | 15 (conflicts with §3, see [Open Conflicts #1](#open-conflicts)) | Boot timeout |
+| `cal_startup_fault_timeout_sec` | 15 | Boot timeout |
 | `cal_suspend_to_ram_en` | 1 | S2R enabled |
 | `cal_str_min_temp_threshold` | -10 | Min temp for S2R |
 | `cal_hypervisor_startup_timeout_ms` | 300 | GHS boot timeout |
@@ -697,7 +700,7 @@ POWER ON (T=0ms)
 | Layer | Mechanism | Bypassable? | Notes |
 |-------|-----------|-------------|-------|
 | **VIP_BOOT** | Harman checksum | Requires RE | Internal RH850 flash |
-| **VIP_APP Security** | Function @ 0xb67d0 | Requires RE | Full ~906B in all builds (§4.5) — `$27`/seed-access validator, not SELinux, not the ADB gate ([Open Conflicts #2](#open-conflicts)) |
+| **VIP_APP Security** | Function @ 0xb67d0 | Requires RE | Full ~906B in all builds (§4.5) — `$27`/seed-access validator, not SELinux, not the ADB gate ([Open Conflicts #1](#open-conflicts)) |
 | **EEPROM MEC** | None (no CRC) | Yes (hardware) | I2C accessible — `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` |
 | **Intel CSE** | Hardware root of trust | No | OTP fuses |
 | **SOC_ABL / Boot Guard** | Intel Boot Guard, FPF fuses | Unknown (rejection profile not established) | FPF fuse configuration committed (`SocCfgLock`=1); FWSTS3 IBB verification done/pass (`platform/elk_recovery.md §2.3`). Whether a hash mismatch is rejected (Verified profile) vs only measured is open: MSR 0x13A absent on this Apollo Lake core, FIT pointer window closed post-boot, top 1 MiB SPI-NOR (KM/BPM) hardware Protected-Range-blocked (`FLOCKDN`). Full detail: `platform/elk_recovery.md §2.3`, `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`. |
@@ -1027,16 +1030,9 @@ a software shim; hard-blocker = absent, stays dead)
 
 ## Open Conflicts
 
-1. **`cal_startup_fault_timeout_sec`: 6000ms (§3) vs 15 sec (§4.8) — UNRESOLVED.** Same variable,
-   two values in two cal tables. May be a units mismatch (6000ms = 6s ≠ 15s) or two tables from
-   different units/builds. Both values kept, flagged at both rows.
-2. **VIP-vs-SoC-side ADB gate.** The VIP function (§4.5) is a `$27`/seed-access validator; the ADB
+1. **VIP-vs-SoC-side ADB gate.** The VIP function (§4.5) is a `$27`/seed-access validator; the ADB
    unlock decision is SoC-side (MEC/`is_secure_mode` via DID 0xF1A0), owned by
    `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md §0.9/§0.10`, `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`.
-3. **Module 72 naming: "SOC_ABL" vs "SOC_BOOT".** §4.2 reads module slot 72 / part 85738845 from the
-   live Y181B unit; §5.2 calls the identical file (85738845) "SOC_ABL" (DPS/manifest-role name). No
-   source reconciles the manifest/DPS-role name against the name the live radio reports. Also routed
-   to `platform/ota_programming_roles.md` Open Conflicts.
 
 ---
 
@@ -1044,7 +1040,7 @@ a software shim; hard-blocker = absent, stays dead)
 
 - TI DP83TC811 Ethernet PHY identity — needs: direct part read or schematic citation (currently "likely").
 - Phase-time estimates (§2, Appendix B typical-time column) — needs: an independent boot timing trace (UART/logic-analyzer timestamps).
-- SBAT full name expansion — needs: a firmware string or GM doc defining the acronym.
+- SBAT acronym: the firmware names the subsystem `SbaTicketValidation` (§4.3/§6), so SBAT = "Sba Ticket". No firmware string or GM doc spells out the leading "SBA" yet — needs: a GM doc that defines the acronym.
 - VIP security validator ~906-byte size/semantics (@Y175 0xb6708 / Y177 0xb67d4 / Y181 0xb67d0) — needs: RH850 disassembly of 85759599 (D1 Ghidra project `85759599_rh850`); image+offset present, function boundary/size not re-derived (ledger D2a-033).
 - GHS-image signature runtime enforcement via one-byte sig-corrupt A/B boot test (§5.2) — needs: preserved `runA_capture.txt`/`runB_capture.txt` ioreg/USB-enum captures or a cold-boot UART of a flipped-byte GHS flash; sig cryptographic validity is verified (BOOT_TRUST §8), the reject-to-fastboot behavior is not on disk (ledger D2a-008).
 - A/B-metadata CRC32 manipulation vector (§11.5) and MEC≠0 "modified boot path" (§11.6) — needs: a bench demonstration or runtime capture; currently `[inferred]`.

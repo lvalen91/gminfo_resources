@@ -208,6 +208,21 @@ The inspected application checks include:
 
 **Per-level allowed-SID table:** `UDSSecurityLevelCheckRequestHandler::checkSecurityLevelTable(int,int,int)` at `0x49f80` (references string `checkSecurityLevelTable` at `0x13f87`) iterates a 16-byte-stride table at `0x151d0` keyed by SID (`0x10,11,14,19,22,23,28,2a...`) with per-index 00/01 allowed flags. It is the per-level allowed-service lookup — which SIDs a level may call once granted — not a MEC/seed-key gate. See [memory-access security table](diagnosticsd_dids_and_dtc.md#memory-access-and-additional-security-levels). Evidence: `repo_audit/claims_verification/APPLY_CORRECTIONS.tsv` D3-009.
 
+**Access-scope categories (VIP / ETHERNET / NOTIFICATION):** `diagnosticsd` defines a
+`gm::diag::MessageAccess` class. Its static members name three access scopes for the gated
+services. `nm -D` confirms these `.dynsym` (BSS) exports:
+
+- `MESSAGE_SECURITY_ACCESS_VIP` (`0x69648`), `MESSAGE_SECURITY_ACCESS_ETHERNET` (`0x69618`),
+  `MESSAGE_SECURITY_ACCESS_NOTIFICATION` (`0x69630`).
+- DTC-scoped `MESSAGE_DTC_READ_VIP` (`0x696f0`), `MESSAGE_DTC_READ_ETHERNET`,
+  `MESSAGE_DTC_CLEAR_ETHERNET`, `MESSAGE_DTC_CONTROL_ETHERNET`.
+- Format helpers `reqDtcMsgFmtVip`/`reqDtcMsgFmtEth`.
+
+So the SecurityAccess request carries one of three named scopes (VIP, ETHERNET, NOTIFICATION), and
+the DTC services carry VIP/ETHERNET scopes. Evidence: `nm -D` over
+`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/extracted_artifacts/vendor_binaries_real/diagnosticsd`.
+The symbol set does not fix the privilege *ordering* among the three (see `## Unverified`).
+
 **gm_protokey:** `gm_protokey` is the boot-time proto-key / disk-encryption
 (`DATA_LOCKED`) state validator (`init.protokey.rc`, kernel-netlink `setKey`,
 sets `vendor.gm.security.state`); it is unrelated to UDS SecurityAccess. See
@@ -227,4 +242,4 @@ chain or the seed-to-key algorithm.
 
 ## Unverified
 - SecurityAccess level-1 degenerate form: 31-byte all-`0xFF` seed returned and all-zero 12-byte key accepted → `67 02` — needs: retained bench pcap of the FF-seed/zero-key exchange. No such capture on any evidence root; the one retained SA capture (`14DA80F1`, `repo_audit/claims_verification/pass2/E1/uds_from_raw_can.md`) shows a non-FF 15-byte challenge and non-zero 12-byte key, contradicting a degenerate all-FF/all-zero path.
-- Privilege tier names/ordering `VIP > ETHERNET > NOTIFICATION` — needs: a tier string in the binary. No `VIP`/`ETHERNET`/`NOTIFICATION` tier string exists (`rabin2 -z`); `NOTIFICATION` absent entirely. The per-level allowed-SID table at `0x151d0` is confirmed but unnamed.
+- Privilege *ordering* among the access scopes (whether VIP outranks ETHERNET outranks NOTIFICATION) — needs: a traced grant/precedence check. The three scope names are present (`gm::diag::MessageAccess::MESSAGE_SECURITY_ACCESS_{VIP,ETHERNET,NOTIFICATION}`, see Trust Model). The symbol set alone does not establish their relative precedence. The per-level allowed-SID table at `0x151d0` is confirmed, but it is a per-SID lookup, not a scope-ordering table.

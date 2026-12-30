@@ -25,23 +25,28 @@ Question: GM OTA pushed to the radio can include calibration of other modules �
    SecurityAccess unlock. It performs SPS/DPS-style operations for **its own domain**.
 2. The A11 flashes **its own sub-modules itself**: `gm_update_engine → IPC → VIP MCU (RH850) →
    UDS/CAN`.
-3. **Telematics/CGM is the cellular download conduit** (Cloud → CGM → `gmConnectionService` →
-   `gm_update_engine`) + an independent direct-CAN command path — **not**, on the evidence here,
-   the module flasher.
+3. **The telematics module (K73) is the cellular download conduit** (Cloud → telematics →
+   `gmConnectionService` → `gm_update_engine`). It also has an independent direct-CAN command path.
+   On the evidence here, it is **not** the module flasher. The gateway (CGM, K56) is a different module.
 4. Cross-module reflash of *foreign* ECUs is **defined** in the CalDefs (Programming Master / RRM
    addressing the central gateway `0x45`) but **not captured** in any log here — the only reflash
    traffic documented is radio-domain modules via the VIP.
 
-**CAN gateway `0x45` = the CGM (Central Gateway Module)** — GIS763 CalDef records
+**CAN gateway `0x45` = the CGM.** The GIS763 CalDef records
 `GIS763_Gateway = 69 (0x45)` = "Diagnostic Address of the CGM" ([C], see
-[CalDef evidence](#caldef-evidence-for-the-orchestration-role)), and the DPS scan confirms `0x45`
-as the diagnostic gateway. What is **not** established is that this CGM (as opposed to the
-radio's VIP MCU) *executes* foreign-ECU reflash: every file that names the programmer names the
-**radio's VIP MCU**; telematics/CGM appears only as transport + an independent command path.
-Unresolved: CGM-executes-foreign-reflash (no live multi-module OTA capture; [Open
-conflicts](#open-conflicts) #1). Whether CAN node `0x45` is the same physical module as the
-Ethernet-side telematics (`.107/.112`) / inter-VLAN router (`.102`) is tracked in
-[`vehicle_network.md`](vehicle_network.md) (Join points, open item #3).
+[CalDef evidence](#caldef-evidence-for-the-orchestration-role)). The DPS scan confirms `0x45`
+as the diagnostic gateway. It is **not** established that this CGM, and not the radio's VIP MCU,
+*executes* the foreign-ECU reflash. Each file that names the programmer names the
+**radio's VIP MCU**. The telematics module and the CGM appear only as transport and as an independent
+command path. Unresolved: CGM-executes-foreign-reflash (no live multi-module OTA capture; [Open
+conflicts](#open-conflicts) #1).
+
+`ALLDATA BBM` = `GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`
+(PDF page numbers). The manual does not use the term CGM. The fuse label `CGM` identifies the K56
+Serial Data Gateway Module (`ALLDATA BBM` p.215, fuse F12). The telematics module is the K73
+Telematic Control Module (RPO UE1), a different module (`ALLDATA BBM` p.171, 215, 508, 526). The
+proof that links CAN `0x45` to the `CGM_ETH` addresses is open item 3 in
+[`vehicle_network.md`](vehicle_network.md#open-items).
 
 ### Programming machinery (summary)
 
@@ -51,7 +56,7 @@ cloud leg passes through telematics.
 ```
 GM Cloud (vtmpub.oboservices.mobi)                     ── or ──   USB / DPS-TIS2WEB
         │ HTTPS/OMA-DM                                                │
-   Telematics (CGM/EOCM)  ── cellular download conduit ──┐            │
+   Telematics (K73)       ── cellular download conduit ──┐            │
         │ internal Ethernet                              ▼            ▼
    gmConnectionService → Binder IPC →      gm_update_engine  (root, block-device write)
                                                  │  exec()
@@ -71,7 +76,8 @@ The AAOS-side update state machine and components are in
   drives it, the **VIP enforces** it (PROTOKEY / MEC / SBAT on the VIP); GM backend supplies the key.
 - The Android update stack (`gm_update_engine`, `rb_ua`, `libpal_swupdate_ecu.so`, `IECUUpdate`
   HAL, the GHS `OTA_InitialTask` + `/dev/ghs/ota-isys`) all live **on the radio**.
-- Radio's CAN reach is **only via the VIP**; the CGM/telematics has **direct** CAN.
+- The radio gets access to CAN **only through the VIP**. The CGM (K56) and the telematics module (K73) each have
+  **direct** CAN pins (`ALLDATA BBM` p.508, 526).
 
 ## DPS: authentication, services, module IDs and signing
 
@@ -155,7 +161,9 @@ written 2026-11-12 13:10 AKST), directly read [V].
 - **Modules 28/29/51** are listed in the package table with the USB package's part numbers
   (85843750 / 85121980 / 85155539). The radio currently reports `TUNER_XM` 86404694 (DLS AC), `GPS`
   part 0, `TUNER_DIGITAL` part 0 (DLS AA each). The installed set differs from this package for
-  those three; unreconciled (see [Open conflicts](#open-conflicts)).
+  those three. The hardware variant value `0xB1020260` has SXM 1, GPS 0, DAB 0 and HD 0
+  ([`vehicle_config.md`](vehicle_config.md)). These flags agree with a valid part in slot 28 and
+  part 0 in slots 29 and 51 (see [Open conflicts](#open-conflicts)).
 - **Installed versions:** VIP_BOOT (71) 85056831 DLS AA `B2.9C.01.01` (build 23Jul28-1212, image
   `bolo`); VIP_APP (1) 86331656 DLS CN `2B.B5.01.01` (build 25Jun19-2209); SOC_HOSTOS (21)
   85098662 DLS BM `INTEGRITY IoT 2020.18.19 MY22-026`.
@@ -311,23 +319,23 @@ per-ECU, SPS3 pricing and bypass, cloud-auth composition — is summarized with 
 - The author's `$27`-always-against-the-central-gateway model is Cadillac-specific / unconfirmed
   here: on this platform the DPS capture shows `$27` as a **per-ECU** exchange (seed/key direct to
   ECU `0x80` radio — `LIVE_DPS_CAPTURE_ECU80_AUG2026.md`, which captures only ECU `0x80`).
-- The author's SDGM = SGM = CGM equation does not hold here: "SGM" in this repo = Shanghai-GM
-  (SAIC-GM regional key backend, `tisvcsv4.dll`), a name collision. CGM = CAN `0x45` per CalDef
-  (above).
+- The author's SDGM = CGM equation agrees with this vehicle: the fuse label `CGM` is on the feed of
+  the K56 Serial Data Gateway Module (`ALLDATA BBM` p.215). The "SGM" part of the equation does not
+  apply here. In this repo, "SGM" = Shanghai-GM (SAIC-GM regional key backend, `tisvcsv4.dll`). This
+  is a name collision. CGM = CAN `0x45` per CalDef (above).
 - The author's "telematics module performs the actual OTA download, radio only kicks off the
-  campaign" aligns with the Cloud → CGM → `gmConnectionService` → `gm_update_engine` chain above.
+  campaign" agrees with the Cloud → telematics → `gmConnectionService` → `gm_update_engine` chain above.
 
 ## Open conflicts
 
-1. **CAN `0x45` identity.** CAN `0x45` = CGM per GIS-763 CalDef ("Diagnostic Address of the CGM") [C], consistent with `vehicle_network.md` (Join points) and `security.md`. Open: whether this CAN node is the same physical module as the Ethernet-side telematics (`.107/.112`) / inter-VLAN router (`.102`). "CGM executes foreign reflash" = unverified (no live multi-module OTA capture).
+1. **CAN `0x45` identity.** CAN `0x45` = CGM per GIS-763 CalDef ("Diagnostic Address of the CGM") [C], consistent with `vehicle_network.md` (Join points) and `security.md`. The CGM is the K56 Serial Data Gateway Module. The telematics module is K73, a different module (`ALLDATA BBM` p.215, 508, 526). Open: a correlated CAN and Ethernet capture that links CAN `0x45` to the `CGM_ETH` addresses. "CGM executes foreign reflash" = unverified (no live multi-module OTA capture).
 2. **SXM part number across package/installed.** Package table module 28 SXM = 85843750 (`firmware_versions.md` DPS list; Y181 `delivery_manifest.csv` module 28); Y175 package SXM = 84999468 / 824,608 B and Y181B package SXM = 86404694 / 2,237,910 B (size table above); the live radio reports `TUNER_XM` 86404694 (DLS AC). 85843750 matches neither the Y175 nor Y181B measured package. Unreconciled.
-3. **Module 28/29/51 installed vs package.** Radio reports `GPS` part 0 and `TUNER_DIGITAL` part 0, vs package GPS 85121980 / TUNER 85155539 (Y181 `delivery_manifest.csv` modules 29/51). Unreconciled.
-4. **Module naming.** Package-side `SOC_BOOT` = module 23 (86331652), radio-side `SOC_BOOT` = module 72 (85738845); radio calls 23 `SOC_ANDROID_BOOT`. Name collision, not a data conflict; use module IDs.
-5. **Whether modules 53/54/81 ship as package parts** — not established.
+3. **Module 29/51 installed vs package.** Radio reports `GPS` part 0 and `TUNER_DIGITAL` part 0, vs package GPS 85121980 / TUNER 85155539 (Y181 `delivery_manifest.csv` modules 29/51). The hardware variant flags GPS 0, DAB 0 and HD 0 show that the options for slots 29 and 51 are not installed on this radio ([`vehicle_config.md`](vehicle_config.md)). The A11 X2 (IOK) view shows a GPS antenna input (`ALLDATA BBM` p.236). Open: the function that slot 29 programs, because the radio has a GPS antenna input and the GPS flag is 0.
+4. **Whether modules 53/54/81 ship as package parts** — not established.
 
 ## Unverified
 
 - `moduleinfo` table (18 modules; `/cache` export timestamp): the source `/cache` export is not retained in the evidence roots — needs: the retained `/cache` moduleinfo export. (The version strings themselves match the Y181 VIP files.)
 - SXM stock-file CAN attempt (34/36 requests, `74 20 0F FF`, `7F 36 72`, `F0F1 000A/000F`, cleanup NRCs; `000C9520` string): no CAN log is retained (the string appears only in this doc) — needs: the retained bench CAN capture of the attempt.
 - "CGM executes foreign-ECU reflash" — needs: a live multi-module OTA capture (Open conflicts #1).
-- Whether CAN node `0x45` is the same physical module as the Ethernet-side telematics (`.107/.112`) / inter-VLAN router (`.102`) — needs: a correlated CAN + Ethernet capture.
+- CAN node `0x45` and the Ethernet addresses with the firmware labels `CGM_ETH` and `CGM Host Processor` are all K56 — needs: a correlated CAN + Ethernet capture.

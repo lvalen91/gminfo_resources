@@ -175,7 +175,9 @@ from GHS `Calibrations`. [Display resolution and link initialization](../../vide
 | `uart` | UART | Serial passthrough |
 | `i2c` | I2C | I2C passthrough |
 
-21 named drivers; Appendix A's function-count block states 22 — see Open Conflicts.
+The firmware has 22 PCI driver registration records (`__ghsentry_pci_device_driver_*`, byte-verified
+in FW 85098662). The table shows 21 rows, because `xhc` and `xhci` are two distinct registration
+records that this table joins into one row.
 
 ---
 
@@ -709,7 +711,7 @@ saved.
 
 **This section's relevance to §12:** it is the only targeted live-binding trace attempted against
 the "GHS can independently capture/transmit" capability claim below, and it found no AVTP producer
-and no live driver-binding evidence. See Open Conflicts §3.
+and no live driver-binding evidence. See Open Conflicts §2.
 
 ### 7A.5 Guest platform (what Linux sees)
 
@@ -964,7 +966,7 @@ Capability inference layered on the static RE above, not a behavioural finding. 
 below is backed by a named function/driver present in the binary (`[FW]`); whether GHS exercises
 any of them independently of Android is not established (`[inferred]`). §7A.4's Ethernet-ownership
 trace is the one targeted live-binding check attempted (camera→network); it found no corroborating
-evidence (Open Conflicts §3).
+evidence (Open Conflicts §2).
 
 ### 12.1 Capability summary
 
@@ -979,7 +981,7 @@ evidence (Open Conflicts §3).
 | USB devices | Capability present | xHCI passthrough (§3, §7A.4) | `[FW]` |
 | Ethernet | Capability present | `gm_eth_passthru` (§7A.4: granted to Guest1, VMM1 brokers) | `[FW]`; no live AVTP/independent-TX binding found (§7A.4) |
 | WiFi | Capability present | `gm_wifi_passthru` (§7A.4: granted to Guest1) | `[FW]` |
-| Intel HECI | ME interface present | `heci` driver (§3) | `[FW]` driver exists; "covert channel" use `[inferred]`, uncorroborated — see Open Conflicts §4 |
+| Intel HECI | ME interface present | `heci` driver (§3) | `[FW]` driver exists; "covert channel" use `[inferred]`, uncorroborated — see Open Conflicts §3 |
 
 ### 12.2 Evidence strings
 
@@ -1032,18 +1034,18 @@ any guest memory `[FW]`; no evidence of such use `[inferred]`.
 
 ### 12.3 Cross-boundary data-flow
 
-Normal path: cameras → Intel IPU4 → display via Android app. The function names in §12.2 (camera capture, audio/display buffers, `ReadGuestMemory`, `KETH_WritePacket`, WiFi/Ethernet/HECI interfaces) establish that a GHS-side capture-to-network path is constructible `[FW]`; no such path is traced live `[inferred]` (§7A.4, Open Conflicts §3-4).
+Normal path: cameras → Intel IPU4 → display via Android app. The function names in §12.2 (camera capture, audio/display buffers, `ReadGuestMemory`, `KETH_WritePacket`, WiFi/Ethernet/HECI interfaces) establish that a GHS-side capture-to-network path is constructible `[FW]`; no such path is traced live `[inferred]` (§7A.4, Open Conflicts §2-3).
 
 ### 12.4 Capability vs. corroboration
 
 | Capability | Evidence | Corroboration status |
 |------------|----------|--------------|
 | **Camera Capture** | Intel IPU4 driver, `StartCapture`, Heartbeat | `[FW]` driver exists; no independent-of-Android capture trace attempted |
-| **Independent Networking** | kethernet TCP/IP stack, `KETH_WritePacket` | `[FW]` stack exists; §7A.4 found no AVTP producer / live binding for independent TX — **uncorroborated**, Open Conflicts §3 |
+| **Independent Networking** | kethernet TCP/IP stack, `KETH_WritePacket` | `[FW]` stack exists; §7A.4 found no AVTP producer / live binding for independent TX — **uncorroborated**, Open Conflicts §2 |
 | **Guest Memory Access** | `ReadGuestMemory`, `WriteGuestMemory` | `[FW]` functions exist and are architecturally unavoidable for a Type-1 hypervisor; use against live secrets untested |
 | **Audio Access** | `gm_audio_passthru`, Audio DSP | `[FW]` driver exists |
 | **Screen Access** | `ConnToVMM_Display`, GPU connections | `[FW]` connections exist |
-| **Covert Communication (HECI/IPC)** | Intel HECI, IPC channels | **Uncorroborated inference** — no independent trace of HECI as a covert channel exists anywhere in this corpus, Open Conflicts §4 |
+| **Covert Communication (HECI/IPC)** | Intel HECI, IPC channels | **Uncorroborated inference** — no independent trace of HECI as a covert channel exists anywhere in this corpus, Open Conflicts §3 |
 | **WiFi Control** | `gm_wifi_passthru`, direct driver | `[FW]` driver exists; granted to Guest1 per §7A.4, so "direct" GHS control competes with the guest's own ownership |
 | **Snapshot Capability** | `snapshot-dbg`, `SnapshotDev` | `[FW]` device exists, accepts commands (§9, §11.1) |
 
@@ -1065,9 +1067,9 @@ GHS Tasks: 14+
 IPC Connections: 70+
 ```
 
-Two counts in this appendix are not reconciled elsewhere in this doc: the Ghidra project (§ Image
-identity, header) reports 9,424 functions against this 8,209; and "22" PCI drivers here against 21
-named rows in §3. See Open Conflicts §1-2.
+This doc does not reconcile the function count in this appendix elsewhere: the Ghidra project
+(§ Image identity, header) reports 9,424 functions against this 8,209. See Open Conflicts §1. The
+"22" PCI drivers is the count of `__ghsentry_pci_device_driver_*` registration records (§3).
 
 ---
 
@@ -1098,10 +1100,7 @@ interpretation in [BOOT_TRUST_ANCHOR_AND_KEYS.md §9](BOOT_TRUST_ANCHOR_AND_KEYS
 1. **Function count:** radare2 reports 8,209 total functions (Appendix A); the Ghidra project used
    for the §7A.4 address-level trace reports 9,424 (header, "Image identity"). Different tools,
    different analysis passes; the two are not reconciled. Keep both.
-2. **PCI driver count:** Appendix A's summary block states 22 PCI device drivers; §3's table lists
-   21 named rows. Not reconciled — could reflect an unlisted 22nd driver or a stale Appendix A
-   count.
-3. **Independent camera-capture / independent-network-transmission capability (§12.1/§12.3-12.4)
+2. **Independent camera-capture / independent-network-transmission capability (§12.1/§12.3-12.4)
    vs. the 2026-11-14 Ethernet-ownership trace (§7A.4):** the capability claim ("GHS can capture
    frames/transmit independently of Android") is an undated inference from function-name presence;
    §7A.4's dated, targeted RE pass found concrete PCI Ethernet provisioning and a named `GmEth`
@@ -1111,7 +1110,7 @@ interpretation in [BOOT_TRUST_ANCHOR_AND_KEYS.md §9](BOOT_TRUST_ANCHOR_AND_KEYS
    proof of absence of the behaviour, but the capability claim should not be read as corroborated
    either. Keep both framings distinct; do not let §7A.4 be cited as either confirming or refuting
    §12's inference.
-4. **Intel HECI as a "covert channel" (§12.1/§12.4):** asserted in the original privacy assessment
+3. **Intel HECI as a "covert channel" (§12.1/§12.4):** asserted in the original privacy assessment
    and carried forward here as an explicitly uncorroborated inference. No document in this corpus
    independently traces GHS using HECI as a data channel (distinct from HECI/CSE boot-time
    handshake functions, which are separately and concretely traced — see `cseseed_iodevice.c`,

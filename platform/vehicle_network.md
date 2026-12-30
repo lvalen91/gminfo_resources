@@ -15,6 +15,8 @@ given; the log contains the VIN, not reproduced). ARP = `../evidence/enumeration
 ENUM = [`../evidence/enumeration/Y181/enumeration_report.txt`](../evidence/enumeration/Y181/enumeration_report.txt).
 PROBE = `../evidence/enumeration/Y181/jun2026/claims_probe.txt`. F1–F3 = in-vehicle CAN logs
 ([can_network.md](can_network.md#evidence-and-capture-notation)).
+`ALLDATA BBM` = `GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf` (PDF page numbers;
+licensed manufacturer service documentation, external archive).
 
 ---
 
@@ -23,7 +25,7 @@ PROBE = `../evidence/enumeration/Y181/jun2026/claims_probe.txt`. F1–F3 = in-ve
 | Item | Value | Evidence |
 |---|---|---|
 | Tool | DPS 4.56.0000 | DPS:1 |
-| Subnet | LS-CAN, link `CAN7: LS-CAN (L)` | DPS:83–84 |
+| Subnet | LS-CAN, link `CAN7: LS-CAN (L)`. This name is a DPS tool label. The manual has no low-speed bus (see [Serial data buses](#serial-data-buses-manual)) | DPS:83–84 |
 | Tester address | `F2` for every ECU (ReqCANId `14DA{ecu}F2`) | DPS:146–169 |
 | ECUs enumerated | 24: `0x11 0x18 0x1A 0x28 0x31 0x40 0x41 0x45 0x58 0x59 0x60 0x68 0x6D 0x75 0x80 0x81 0x97 0xA4 0xA8 0xB9 0xBA 0xBD 0xBE 0xBF` | DPS:146–169 |
 | Gateway `0x45` | ReqCANId `0x14DA45F2`, RspCANId `0x14DAF245` (all other ECUs respond on `141AF2xx`/`142AF2xx`/`144AF2xx`/`145AF2xx`); `Gateway Wake-up Enabled!` precedes the ECU scan | DPS:153, DPS:106–107 |
@@ -54,6 +56,19 @@ SecurityAccess: [security.md](security.md#mec-manufacturer-enable-counter). UDS 
 
 Cadillac VIN IDs `0x712`, `0x75F` ([qualcomm_cadillac_platform.md](qualcomm_cadillac_platform.md))
 do not occur in F1–F3; `0x49B` occurs without VIN characters.
+
+### Serial data buses (manual)
+
+The K56 Serial Data Gateway Module connects CAN 1, CAN 2, CAN 3, CAN 4 and CAN 5. CAN 6 and CAN 7 connect
+the X84 Data Link Connector to K56 only. CAN 6 is the bus for service diagnostics. CAN 7 is the bus for
+assembly plant programming, on X84 terminals 1 and 9. The manual does not use the names HS-CAN or LS-CAN.
+CAN 2 operates at 2 Mbit/s. CAN 6 and CAN 7 operate at 5 Mbit/s. The other four buses operate at 500 kbit/s
+(`ALLDATA BBM` p.169–171, Data Link Communications; p.508–510, K56 X1 and X2; p.774, X84).
+
+The radio is on CAN 5 (circuits 4984/4985) at A11 X6 pins 9/10 (`ALLDATA BBM` p.243, A11 Radio X6 (IOK)).
+The other CAN 5 nodes are A26, K56, K73, P16, T3 and T22 (`ALLDATA BBM` p.263, 508, 526, 618, 735, 760).
+The fuse tables show K73 with RPO UE1, T3 with RPO UQA and T22 with RPO K4C (`ALLDATA BBM` p.211, 215).
+The test vehicle has these RPOs ([`../hardware/module/identity_bom.md`](../hardware/module/identity_bom.md)).
 
 ---
 
@@ -109,6 +124,19 @@ Radio interfaces (PROBE:101–109; ENUM:7167–7173):
 
 All other ARP entries use locally administered `02:xx` MACs (bit 1 of the first octet set).
 
+### Physical Ethernet buses (manual)
+
+Ethernet bus 2 (circuits 4757/4758) connects A11 to K56. On an IOK vehicle, Ethernet bus 4 (7210/7211)
+connects A11 to K73. Ethernet bus 6 (7214/7215) connects A11 to T3. Ethernet bus 7 (7216/7217) connects K56
+to P16. Ethernet bus 1 connects the X84 Data Link Connector to K56 (`ALLDATA BBM` p.170–171, Ethernet Bus
+Description). The manual describes bus 5 (A11 to P22F) and bus 14 (A11 to P29), but no connector view
+contains their circuits.
+
+The A11 X11 (IOK) connector has three Ethernet pairs: bus 2 on pins 3/4, bus 6 on pins 8/9 and bus 4 on
+pins 11/12. The view shows pins 1/2 as not occupied (`ALLDATA BBM` p.250). The K56 X3 view shows two
+Ethernet bus 2 pairs on an IOK vehicle: pins 9/10 and pins 7/8 (`ALLDATA BBM` p.512). The manual does not
+show the radio end of the second pair. Per-pin detail: [ethernet_networking.md](ethernet_networking.md#physical-automotive-ethernet-bus-map).
+
 ### Reachable services and host firewall (topology summary; findings: security.md)
 
 Listening sockets on the Y181 radio (ENUM:7375–7395; netstat truncates IPv4-mapped addresses
@@ -137,14 +165,25 @@ FSA wire format: [fsa_protocol.md](fsa_protocol.md). `diagnosticsd` protocol:
 - **Radio** — CAN `0x80` via the VIP MCU; Ethernet `.100` on vlan5/vlan4. VIP↔SoC HDLC IPC is
   the CAN↔Android path ([vip_ipc_ghs.md](vip_ipc_ghs.md), [emulator.md](emulator.md)).
 - **Gateway `0x45`** — DPS wake-up and gateway reads route through `0x45` (DPS:95–107, 153).
+- **Module names** — The fuse label `CGM` identifies the K56 Serial Data Gateway Module. The fuse label
+  `TCP` identifies the K73 Telematic Control Module (`ALLDATA BBM` p.215, fuse F12). The label of
+  fuse F32 contains `CSM`, and fuse F32 supplies the A11 Radio (`ALLDATA BBM` p.215). K56 and K73 are different modules with
+  different connectors (`ALLDATA BBM` p.508–512, 526–529). K56 is on CAN 1 to CAN 5 and on Ethernet buses
+  1, 2 and 7. K73 is on CAN 5 and on Ethernet bus 4. K73 has two cellular antenna connectors
+  (`ALLDATA BBM` p.528–529).
+- **Firmware labels** — The firmware label `TCP_ETH` uses the abbreviation that the fuse table uses for
+  K73. The labels `CGM_ETH` and `CGM Host Processor` use the abbreviation for K56. The label `AMP_ETH`
+  agrees with T3 on Ethernet bus 6. The label `IPC` agrees with P16 on Ethernet bus 7, which is on the K56
+  switch. The manual does not give an IP address for a module.
 
 ---
 
 ## Open items
 
-1. Per-pair capture of Ethernet buses 4/5/6/14 ↔ IP segment.
+1. Per-pair capture of Ethernet buses 4 and 6 ↔ IP segment.
 2. CAN address → function map for the ECUs in the DPS scan other than `0x45` and `0x80`.
-3. Whether CAN `0x45` and the Ethernet nodes `.102`, `.107`, `.112` are the same physical module.
+3. Proof on the wire that CAN `0x45` and the Ethernet addresses with the firmware labels `CGM_ETH` and
+   `CGM Host Processor` are all K56.
 4. SecOC on this vehicle: CMAC construction, data IDs, keys, and whether the VIP verifies any MAC.
 5. VLAN-502 CAN-over-Ethernet mirror on the vehicle side.
 
@@ -157,27 +196,24 @@ FSA wire format: [fsa_protocol.md](fsa_protocol.md). `diagnosticsd` protocol:
 ## Unverified
 
 - ECU census of 27 from a live MDI2 DoIP read (`dps_readx80`, F1B0 broadcast), adding `0x6B` `0x84` `0x96` as Ethernet/DoIP nodes — needs: the `dps_readx80` log (not found on any evidence root).
-- Segmented buses behind `0x45`: HS-CAN + LS-CAN + "SER DATA 5"; "SER DATA 5" = "AUTOSAR CAN 5" = circuits 4984/4985, radio X6 p9/10, also carrying the Bose amp control link — needs: ALLDATA section/page citation.
 - `0x45` = CGM (Central Gateway Module) per GIS763 CalDef `GIS763_Gateway = 69` — needs: CalDef file and offset.
 - Ethernet diagnostic address `0x0084`, 8-byte header, validated tester `0x00F4`, F4 + extended session yields 31-byte `0xFF` seed and `67 02` — needs: retained TCP capture.
 - Radio SecurityAccess: 31-byte seed (16-byte fixed + 15-byte varying), 12-byte key, `67 02`; MEC `F1A0=FF` bypasses the SoC ADB client-certificate requirement — needs: retained UDS capture / firmware pointer.
 - SecOC freshness is a 64-bit BE counter; Central Gateway forwards selectively and sometimes checks the MAC; SecOC key provisioning via RoutineControl using the SHE KDF (M1/M2/M3) — needs: validation on this vehicle (source [S2] only).
 - Switch IC Broadcom BCM89551 (MY22/DV) vs Marvell 88Q5050 (MY23+) selected by `persist.vendor.harman.hardwareid`; bench hardwareid `MY23DV1`; Y181 bench `ethmvlctrlmgr: Marvell firmware version: 02_09_1003, config version: 234702AB`, part 85759612 — needs: log file pointer.
-- Three automotive-Ethernet connections to the switch in the vehicle trim — needs: user-observed record or ALLDATA citation.
 - Bench SOME/IP-SD silent: IGMP joins mDNS `224.0.0.251`/`ff02::fb` and `224.0.0.1` but not `239.192.0.1`; 25 s / 20 s listens returned 0 packets (2026-10-06) — needs: retained `/proc/net/igmp` output and listener log.
 - SOME/IP-SD multicast `239.192.0.1` UDP 30490 — needs: capture or config pointer.
-- vlan5 labels: `.102` Ethernet gateway/router `TCP_ETH` (DNS, SOME/IP-SD, shares MAC with `172.16.4.1`); `.103` AMP_ETH Bose amplifier; `.104`/`.105` RSI1/RSI2; `.106` IPC (Visteon); `.107` CGM host; `.108`/`.110` LOWRADIO/PDR; `.112` CGM_ETH/CGM_OTA; `.101` ADB; `.109` allow-listed source — needs: FSA DeviceInformation / config file pointer.
+- vlan5 labels: `.102` `TCP_ETH` with an Ethernet gateway/router role (DNS, SOME/IP-SD, shares MAC with `172.16.4.1`); `.103` AMP_ETH Bose amplifier; `.104`/`.105` RSI1/RSI2; `.106` IPC (Visteon); `.107` CGM host; `.108`/`.110` LOWRADIO/PDR; `.112` CGM_ETH/CGM_OTA; `.101` ADB; `.109` allow-listed source — needs: FSA DeviceInformation / config file pointer.
 - vlan4 labels: `.1` router, `.14` ACP, `.12/.13/.15` EOCM, `.107` RTOS/GHS partition (TTL 255), `.112` external CGM (TTL 64); other subnets `192.168.118.x`, `172.16.5.x` code-referenced — needs: capture/config pointer.
 - OUI `10:66:50` = Robert Bosch — needs: IEEE/nmap OUI registry copy on an evidence root (`../evidence/enumeration/Y181/apr2026/network_scan.txt`:32 says "possibly Harman/Samsung", :42 "OUI unknown").
-- Physical bus map: Bus 2 4757/4758 A11↔K56; Bus 4 7210/7211 ↔K73; Bus 5 7212/7213 ↔P22F; Bus 6 7214/7215 ↔T3 Bose amp; Bus 14 7230/7231 ↔P29 HUD — needs: ALLDATA "Data Link Communications" page citation.
 - Bus 2 carries VLAN 2 (PCP 2, AVTP ~2,900 pps, 3 AAF + 1 TSCF/ACF streams), VLAN 5 (PCP 1), VLAN 4 (PCP 1) and untagged traffic; a switch in the tap path stripped 802.1Q tags — needs: retained T1 pcap (tap notes `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` (external archive, not in repo) are not raw captures).
 - 146 gPTP frames from the radio MAC to `01:80:c2:00:00:0e`; configured grandmaster `daemon_cl -GM` — needs: retained pcap and init-script pointer.
 - Radio SYNs every ~4 s toward 9005/9012 — needs: retained pcap.
-- X11 pins 1/2 live with the same VLAN trunk and opposite PHY master/slave role — needs: retained pcap.
+- X11 pins 1/2 are the second Ethernet bus 2 pair from K56 X3 pins 7/8 — needs: a continuity test. X11 pins 1/2 are active, with the same VLAN trunk and the opposite PHY master/slave role — needs: retained pcap.
 - Allow-listed sources: `192.168.1.100:9016` ← `.102`, `.112`; `:9002` ← `.106`, `.109`, `.112`; `172.16.4.100:49156` ← `.107`, `.112`; no other allow-listed identity or listening port in either /24 — needs: retained sweep output / iptables dump.
 - `INPUT` default DROP, `OUTPUT` ACCEPT, rules keyed on (source IP, dest port) only; ADB relocated to an allow-listed port passes; inbound TCP/5555 dropped — needs: iptables dump and test log.
 - FSA services by port (9002 RemoteModuleHMI, 9005 OnStarFunctions, 9010 DeviceInformation, 9011 ProgrammingMaster not instantiated, 9012/9018 RemoteReflash, 9016 NAM, 9020 DisplaysCoordination); header magic `0x5AA5`; no authentication; NAM brokers EAP-AKA — needs: decompiled-source pointer and capture.
-- CGM / telematics has direct CAN access and a cellular link to `vtmpub.oboservices.mobi` — needs: capture or config pointer.
+- The telematics module (K73) has a cellular link to `vtmpub.oboservices.mobi` — needs: capture or config pointer.
 - VLAN 502 CAN-over-Ethernet mirror (UDP 59200, `172.16.50.207→239.192.0.9`), element framing per [S2] below; bench negatives (30.019 s capture, 89,385 frames, 0 VLAN-502; `radio-en12-20261114.pcapng` 615,366 frames, 0 matches) — needs: retained bench pcaps; vehicle-side capture.
 
   Frame encapsulation per [S2] (little-endian `element_id`):

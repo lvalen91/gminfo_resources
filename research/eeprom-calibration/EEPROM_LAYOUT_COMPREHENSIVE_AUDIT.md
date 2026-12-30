@@ -444,7 +444,7 @@ do not establish a field's application meaning.
 | `/dev/i2c-0` | `crw-rw-rw-` | root:root | **WORLD READABLE/WRITABLE**; general purpose. The M24C64 is read/written by the RH850 VIP only; Android requests EEPROM content from the VIP (owner-observed). This guest node is not a confirmed in-band SoC path to the M24C64; its physical slave population is unknown `[U]` |
 | `/dev/i2c-1` | `crw-rw-rw-` | root:root | **WORLD READABLE/WRITABLE**; general purpose, ELMOS antenna controller |
 | `/dev/i2c-2` | `crw-rw-rw-` | system:system | system access; system bus |
-| `/dev/i2c-3` | `crw-rw-rw-` | audioserver:audioserver | audio access; TDF8532 codec control |
+| `/dev/i2c-3` | `crw-rw-rw-` | audioserver:audioserver | audio access; Dirana tuner bus (SELinux `dirana3_device`; `i2cTuner12="/dev/i2c-3/38"`) |
 | `/dev/i2c-4/5/6/8/9/10` | `crw-------` | root | root only; reserved |
 | `/dev/i2c-7` | `crw-rw----` | system | system access; Atmel maXTouch (`0x4B`) touchscreen |
 

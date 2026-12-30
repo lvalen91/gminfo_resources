@@ -13,7 +13,7 @@ Dec-2025 / Apr-2026 / Jun-2026 live).
 | eMMC | KLMCG4JEUD, 64 GB | teardown |
 | Display maker | Chimei Innolux (PnP `CMN`) | `dumpsys display` |
 | Audio buses | 8 CarAudioService buses bus0–bus7; bus8–bus13 are Harman-HAL-internal graph nodes, not CarAudioService buses | `car_service.txt` |
-| Audio HAL | `android.hardware.audio@5.0` (HarmanHAL); "Titan" = SoC platform codename | hal_list |
+| Audio HAL | `android.hardware.audio@5.0` (HarmanHAL); "Titan" = Harman program name on the Broxton/Apollo Lake SoC (the SoC codename is Broxton/Apollo Lake, not Titan) | hal_list; `evidence/enumeration/Y175/raw/kernel_config.txt:290` (`CONFIG_TITAN_X86_BROXTON_PROGRAM=y`); `evidence/enumeration/Y175/pulled_files/vendor_sepolicy.cil:798` (`hal_bluetooth_titan_harman`) |
 | VIP_APP fn count | 115 | `ls out_vip_app/*.c` |
 | VHAL RANGE_REMAINING | present, 0x11600308 (= 291504904) | `evidence/enumeration/Y181/apr2026/raw/vehicle_properties.txt:35` |
 | VHAL FUEL_LEVEL_LOW | 0x11200405 | VHAL dump |
@@ -43,7 +43,8 @@ Dec-2025 / Apr-2026 / Jun-2026 live).
   HalAudioFocus unsupported (car_service.txt + logcat).
 - Video/display: OMX.Intel.hw_vd.h264 (HW path) coexists with c2.android.{avc,hevc,vp8,vp9}.decoder
   (Jun-2026 `dumpsys media.player`; `/vendor/etc/media_codecs_google_video.xml` present); window
-  geometry T:118/L:189/CardView/1416×842; keyframe 2.5 s/30 s; no HDR/VRR.
+  geometry T:118/L:189/CardView/1416×842; keyframe 2.5 s/30 s; no HDR/VRR. Y181B
+  `os/system/lib64/libNmeVideoSW.so` has SONAME `libNmeVideoSW.so` and RTTI class `NmeCodecNvdecSW`.
 - VHAL/cluster: 535 props (49 SYSTEM + 486 VENDOR); Cluster HAL mIsCoreSupported:false → VMS via
   com.gm.vmsplugin/.VMSClusterService, channels 10002/10003.
 - USB/ADB: ADB role-entry is the Developer-Options USB-debugging toggle (owner-confirmed 2026-10-10;
@@ -51,7 +52,14 @@ Dec-2025 / Apr-2026 / Jun-2026 live).
   `usb_otg_switch.sh`; `intel_xhci_usb_sw-role-switch/role` → XDCI `OTGD` ACPI OpRegion; XDCI
   `_ADR 0x00150001`); dabridge `dabr_udc.0`, bridgeport 1-6.0→1-6.3; id_table VID `0x2996` (Aptiv)
   PID `0x0100–0x0105`. GHS `85098662` is a mediated PCI passthrough of xHCI `8086:5AA8` / XDCI
-  `8086:5AAA` (`usb_passthru_emul.c`), no role/gadget logic in GHS.
+  `8086:5AAA` (`usb_passthru_emul.c`), no role/gadget logic in GHS. The GM screen-projection service
+  sets `sys.usb.controller=dabr_udc.0`, `sys.dabridge.host.portnum` (`1-6.0`) and
+  `sys.dabridge.dev.portnum` (`1-6.3`) at runtime (`com.gm.server.screenprojection`, live binder
+  `RDMSADBHandler`). A static `setprop` in system/product does not set them. `UsbUtils.java`
+  (`SystemProperties.set("sys.dabridge.{host,dev}.portnum", …)`) and the CarLife/Aptiv Apple state
+  machines (`SystemProperties.set("sys.usb.controller", DA_BRIDGE_UDC_FORMAT…)`) set them in the
+  decompiled RemoteDeviceService (GM_research CT5 sibling build). The Silverado unit runs the same
+  service and reports these values live.
 - GMSystemUI: WhiteList static-init class; VisibilityController 8 lists (a–h); NAV_SCREEN_FULL /
   SPManager; Maps-only CardViewControl gate — confirmed in decompiled GMSystemUI.
 - USB receptacle topology (ALLDATA connector set — separate archive `GM_research/AllData`, not
@@ -70,8 +78,6 @@ Dec-2025 / Apr-2026 / Jun-2026 live).
   gap unresolved; needs: GHS guest-memory map confirmation.
 - EEPROM I²C `0x50` raw read — `/dev/i2c-7` is `system:system 0660`, shell cannot open; needs: root
   or privileged read.
-- `libNmeVideoSW.so` name — partition `strings` only; needs: binary confirmation.
-- Where `sys.usb.controller=dabr_udc.0` / `sys.dabridge.*.portnum` are set — system/product EROFS not
-  extracted; needs: those partitions extracted. Physical root-port→console-Type-C mapping open.
+- The physical root-port→console-Type-C mapping is open.
 - "Separate GHS rollback counter in misc" — the block is field-observed; the separate-counter model
   is inference; needs: counter write/read confirmation.

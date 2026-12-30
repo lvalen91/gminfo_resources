@@ -79,6 +79,8 @@ insmod snd-soc-sst_bxt_tdf8532.ko
 setprop vendor.modules.audio.ready true
 ```
 
+The kernel loads `snd_soc_sst_bxt_tdf8532` and `snd_soc_tdf8532` at runtime (`evidence/enumeration/Y181/apr2026/raw/kernel_modules.txt:14-15`). The kernel config sets `CONFIG_SND_SOC_TDF8532=m` and `CONFIG_SND_SOC_INTEL_BXT_TDF8532_MACH=m` (`evidence/enumeration/Y181/raw/kernel_config.txt:4041,4138`). `/dev/i2c-3` is the Dirana bus (`Y181B:vendor/etc/init/vendor.harman.tuner-service.rc:36`), not a TDF8532 control node: [audio_subsystem.md](audio_subsystem.md#i2c).
+
 ---
 
 ## Stack Layers
@@ -231,8 +233,8 @@ Other input ports: `audio_subsystem.md` § Input Audio Devices.
 
 - IAS SmartX is not reachable by third-party apps (below the HAL) — needs: SELinux/service-access analysis of the SmartX client interfaces.
 - "IAS" = "Intelligent Audio Subsystem"; "SSE" expansion — needs: string or document citation.
-- TDF8532 is a 4-channel class-D amplifier-codec controlled over `i2c-3` — needs: NXP TDF8532 datasheet citation (document, section) and kernel DT/ACPI or i2c probe tying the device to i2c-3.
-- Active output path on this vehicle is Ethernet AVB (bus 6) to the Bose T3 amplifier; local TDF8532 path used on base trim — needs: ALLDATA section citation and AVB capture (see `../platform/avb_audio_transport.md` §7).
+- TDF8532 is a 4-channel class-D amplifier-codec. The I2C bus number of the TDF8532 codec is unverified — needs: NXP TDF8532 datasheet citation (document, section); kernel ACPI table or `dmesg` probe line.
+- The local TDF8532 path is the U95/UQF output path. The test vehicle has RPO UQA ([audio_subsystem.md](audio_subsystem.md)), so this path does not drive its speakers — needs: trim-specific firmware or calibration evidence.
 - Per-bus use by CarPlay and Android Auto (bus0-bus4, bus6 yes; bus5, bus7 no) — needs: CarPlay/AA session logs with usage per stream.
 - Stock CarPlay audio path AirPlay -> `libNmeCarPlay.so` -> `libNmeAudioAAC.so` -> AudioFlinger -> Intel HAL -> SmartX -> PulseAudio -> AVB -> amp — needs: runtime trace of a stock CarPlay session.
 - Microphone path Intel SST -> Harman AEC/NS/AGC -> Intel HAL -> AudioFlinger -> `libNmeCarPlay.so` -> AirPlay — needs: runtime trace.

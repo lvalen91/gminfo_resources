@@ -57,7 +57,7 @@ and `evidence/enumeration/Y181/raw/i2c_devices.txt`.
 | i2c-0 | root:root | `crw-rw-rw-` | world read/write |
 | i2c-1 | root:root | `crw-rw-rw-` | world read/write |
 | i2c-2 | system:system | `crw-rw-rw-` | world read/write |
-| i2c-3 | audioserver:audioserver | `crw-rw-rw-` | world read/write; audio-chip control (see Unverified) |
+| i2c-3 | audioserver:audioserver | `crw-rw-rw-` | world read/write; Dirana tuner bus (SELinux `dirana3_device`; `i2cTuner12="/dev/i2c-3/38"`) |
 | i2c-4 | root:root | `crw-------` | root-only |
 | i2c-5 | root:root | `crw-------` | root-only |
 | i2c-6 | root:root | `crw-------` | root-only |
@@ -81,7 +81,5 @@ Modes from `evidence/enumeration/Y175/raw/i2c_devices.txt`.
 
 - Service names for ports 9016/9002 ("NetworkAccessManager"/"RemoteModuleHMI") — needs: a
   process→port map (netstat PID column is `-`; names come from analysis docs, not the capture).
-- i2c-3 attribution to SAF7751/TDF8532 control — needs: a driver/ACPI/devicetree pointer (owner
-  `audioserver` is confirmed from `i2c_devices.txt`; the specific chip binding is not).
 - /dev/ttyS1/ttyS2/ttyS3 roles — confirmed via SELinux device labels in
   [`../../platform/vip_ipc_ghs.md`](../../platform/vip_ipc_ghs.md); raw evidence file named there.

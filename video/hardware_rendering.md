@@ -14,7 +14,7 @@ Evidence tags:
 
 ## Native Linux GPU acceleration (probe runs)
 
-Native (non-AAOS) Linux probe images on the same hardware. No log or capture of these runs exists in the evidence roots (searched GM_research, in-vehicle, Intel-Apollo-Lake, repo `evidence/` for `gpu-render-test` and the probe07 SHA-256). All statements from this run are listed under [Unverified](#unverified).
+Native (non-AAOS) Linux probe images on the same hardware. Test tool source: `research/boot-update-recovery/elk-probe-builder/probe-tools/gpu-render-test.c` (256×256 FBO, 256 draws, `glReadPixels(64,192)`, expected `64,192,64,255` tolerance 1, :29-43). No output log or capture of these runs exists in the evidence roots (searched GM_research, in-vehicle, Intel-Apollo-Lake, repo `evidence/` for `gpu-render-test` and the probe07 SHA-256). [Unverified](#unverified) lists all run results.
 
 ## CPU
 
@@ -88,6 +88,40 @@ app duration: 17166268 ns   SF duration: 13666268 ns
 present offset: 0 ns   VSYNC period: 16666268 ns
 ```
 
+EGL extensions printed by `dumpsys SurfaceFlinger` (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/sf_composition.txt:50`):
+
+```
+EGL_ANDROID_front_buffer_auto_refresh
+EGL_ANDROID_get_frame_timestamps
+EGL_ANDROID_get_native_client_buffer
+EGL_ANDROID_presentation_time
+EGL_EXT_surface_CTA861_3_metadata
+EGL_EXT_surface_SMPTE2086_metadata
+EGL_KHR_get_all_proc_addresses
+EGL_KHR_swap_buffers_with_damage
+EGL_ANDROID_image_native_buffer
+EGL_ANDROID_native_fence_sync
+EGL_ANDROID_recordable
+EGL_EXT_buffer_age
+EGL_EXT_pixel_format_float
+EGL_IMG_context_priority
+EGL_KHR_config_attribs
+EGL_KHR_create_context
+EGL_KHR_create_context_no_error
+EGL_KHR_fence_sync
+EGL_KHR_gl_colorspace
+EGL_KHR_gl_renderbuffer_image
+EGL_KHR_gl_texture_2D_image
+EGL_KHR_gl_texture_3D_image
+EGL_KHR_gl_texture_cubemap_image
+EGL_KHR_image
+EGL_KHR_image_base
+EGL_KHR_no_config_context
+EGL_KHR_reusable_sync
+EGL_KHR_surfaceless_context
+EGL_KHR_wait_sync
+```
+
 Panel, mode and HDR data: [display_subsystem.md](display_subsystem.md).
 
 ## HWC display configuration (`IMG/vendor/etc/hwc_display.ini`)
@@ -159,7 +193,7 @@ GPIO exports (same file):
 
 ## Ethernet switch hardware ID
 
-Canonical: [platform/ethernet_networking.md](../platform/ethernet_networking.md).
+`IMG/vendor/etc/init/hw/init.bxtp_gm.rc:17-69`: `on property:persist.vendor.harman.hardwareid=<id>` triggers set `vendor.harman.ethernetswitch` to `bcm` for ED, DV1, DV2, DV4, DV6, PV1, MY22PV01-MY22PV05, PV1BCMX28, MY22PV07, MY22PV08 and to `mrvl` for MY23DV0, MY23DV1, PV1MVLX28, MY24DV1. Canonical: [platform/ethernet_networking.md](../platform/ethernet_networking.md).
 
 ## Unverified
 
@@ -170,7 +204,7 @@ Canonical: [platform/ethernet_networking.md](../platform/ethernet_networking.md)
 - Native Linux probe07: kernel `4.19.283-elk-linux-probe-r07`, boot image 97,849,344 B, SHA-256 `197098cd51b0f76d87d5f6ca1f797a7a965b440aa365cbe14fd344c6340b8666`, QEMU checks passed, not booted on radio — needs: the image file and QEMU log.
 - Native Linux 7.3.5-probe-stable02 i915 framebuffer output with automatic panel init — needs: stable02 boot log.
 - EGL version `1.4 Android META-EGL`; GLES vendor `Intel`; GLES version string `OpenGL ES 3.2 Mesa 21.1.5` reported at runtime — needs: `dumpsys SurfaceFlinger` GLES section (Mesa 21.1.5 is evidenced only by library strings).
-- EGL extension list and GLES extension list (s3tc, rgtc, bptc, astc_ldr, ETC1, geometry/tessellation shader, `GL_INTEL_conservative_rasterization`, etc.) — needs: runtime GL extension dump.
+- GLES extension list (s3tc, rgtc, bptc, astc_ldr, ETC1, geometry/tessellation shader, `GL_INTEL_conservative_rasterization`, etc.) — needs: runtime GL extension dump.
 - Vulkan not used by any runtime component; SurfaceFlinger uses GLES only — needs: `dumpsys SurfaceFlinger` RenderEngine line / process maps.
 - RenderEngine type SkiaGL; protected context unsupported; program cache 3; image cache 27; framebuffer cache 3 — needs: `dumpsys SurfaceFlinger` RenderEngine section.
 - Max graphics buffer producers 4096; ~129 visible layers — needs: `dumpsys SurfaceFlinger` capture.
@@ -181,6 +215,5 @@ Canonical: [platform/ethernet_networking.md](../platform/ethernet_networking.md)
 - `gt_min_freq_mhz 300` is required for IPU camera integration — needs: source rationale; the rc only places it in mixin `camera/ipu4`.
 - C-state disable is for deterministic init timing — needs: source rationale.
 - System never enters kernel suspend at runtime — needs: full-uptime kernel log; the `nosleeptillbrooklyn` wake_lock write is evidenced, the runtime outcome is not.
-- `persist.vendor.harman.hardwareid` selects the Ethernet switch driver; Broadcom IDs (ED, DV1, DV2, DV4, DV6, PV1, MY22PV01-08) vs Marvell IDs (MY23DV0, MY23DV1, MY24DV1); MY23 and later use Marvell — needs: init script / driver-select code reference.
 - Recommended playback settings (H.264/H.265 HW, 1080p60, NV12, SurfaceView over TextureView) — needs: playback tests on the unit.
 - Triple-buffer latency and shared-memory (no VRAM) statements — needs: measurement; Apollo Lake shared memory is a datasheet fact not cited here.

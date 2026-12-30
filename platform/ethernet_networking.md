@@ -22,7 +22,7 @@ Evidence pointer abbreviations:
 | `Y181-0909` | `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/` |
 | `ETHSW` | `GM_research/aaos/gm_aaos/2024_Silverado_ICE/firmware/update_packages/Y175/USB_Files/85759612` (1,497,632 bytes; byte-identical copy in `Y181B/USB_Files/`, sha256 `89505f43...`) |
 | `T1-IV` | in-vehicle T1 pcaps `in-vehicle/t1_2026-12-04T{21-21-33,22-29-42,22-44-52,22-55-52}Z.pcap`, `.../sps-tool/Driving/t1_2026-12-04T{23-09-04,23-15-36}Z.pcap` (10,485,397 frames total across the 6 pcaps); tap = the unused automotive-Ethernet port used on the bench (`in-vehicle/SESSION_TIMELINE_2026-12-04.md`), which `ALLDATA BBM` identifies as X11 pins 1/2 "Not Occupied" |
-| `ALLDATA BBM` | `GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`, Data Communications p.7-4/7-5 |
+| `ALLDATA BBM` | `GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`. All `ALLDATA BBM` page numbers are PDF pages. Data Communications: PDF p.170/171 |
 
 ---
 
@@ -57,16 +57,30 @@ property.
 | Broadcom | ED, DV1, DV2, DV4, DV6, PV1, MY22PV01-05, PV1BCMX28, MY22PV07, MY22PV08 | `bcm` | `ethctrlmgr` |
 | Marvell 88Q5050 | MY23DV0, MY23DV1, PV1MVLX28, MY24DV1 | `mrvl` | `ethmvlctrlmgr` |
 
-- `ETHSW` offset 186597: `MVL88Q5050_globalB_234702AB_02_09_1003.bin`.
+- `ETHSW` is package `ethernet_gb_combined`. It contains the two switch images: the Broadcom image `BCM89530B0_globalB_22484A_3.1.3` (fwversion string at offset 173672) and the Marvell file `MVL88Q5050_globalB_234702AB_02_09_1003.bin` (offset 186597).
 - Y181 runtime: `init.svc.ethmvlctrlmgr=running`, `init.svc.ethctrlmgr=stopped` (`Y181-JUN/all_properties.txt:105-106`;
   also `Y181-0909/all_properties.txt`); `ethmvlctrlmgr.rc` user `vendor_ethctrlmgr`.
 - Y175 runtime: `ethctrlmgr` running, `ethmvlctrlmgr` stopped (`Y175-ENUM/all_properties.txt:104-105`).
 - `Y181B:vendor/etc/ethmvlctrl_globalB.cfg`: switch name `marvell_88q5050` (:3), RMU interface `eth0` (:8).
 - hardwareid-to-driver map in the video stack: [../video/hardware_rendering.md](../video/hardware_rendering.md).
 
-### 2.2 Switch-port labels (source unconfirmed)
+### 2.2 Switch-port labels
 
-No primary source located; see [Unverified](#unverified).
+`ETHSW` `msrpCfg.streamCfg` (key at byte offset 180453) connects each VLAN 2 multicast stream to an egress
+port set. Each `mask` is a decimal bitmask and uses the same port numbers as
+[section 2.4](#24-configured-vlans-and-port-numbering-reconciliation):
+
+| Stream DMAC | Stream | `mask` | Port bit(s) | Switch port |
+|---|---|---:|---|---|
+| `91:e0:f0:00:fe:03` | `csm_rsi` TX | 1 | 0 | RSI leaf |
+| `91:e0:f0:00:fe:02` | `csm_amp` TX | 2 | 1 | AMP leaf (Bose T3, Ethernet bus 6) |
+| `91:e0:f0:00:fe:06` | `csm_tcp` TX | 8 | 3 | TCP leaf |
+| `91:e0:f0:00:fe:01` | clock reference | 11 | 0, 1, 3 | the three audio-sink leaves |
+| `91:e0:f0:00:fe:04`, `:05`, `:07` | RX streams | 32 | 5 | I210 uplink |
+
+Port bit 1 is the Bose T3 amplifier (`csm_amp` = `AMP_ETH`, Ethernet bus 6; [avb_audio_transport.md](avb_audio_transport.md)).
+Port bit 5 is the gigabit uplink to the I210. The RX streams (endpoint-to-radio) come back on this port. The
+audio table does not give labels for port bits 2 and 4.
 
 ### 2.3 Shipped switch speeds [C]
 
@@ -92,9 +106,12 @@ No primary source located; see [Unverified](#unverified).
 | port7 | slave | 1000 | 51-58 |
 
 - `ETHSW` offset 164019: CLI help `avb port speed set <port> <auto|100|1000>`.
-- Mapping of `intf` indices and `portN` names to physical ports: unknown.
+- `portCfg intf 5` (1000) = `ethmvlctrl_globalB.cfg` `port7` (1000) = the I210 uplink (= stream-mask bit 5,
+  section 2.2). The other `intf` / `portN` indices are the 100BASE-T1 leaf ports. Only the AMP leaf has a known
+  physical connector (port bit 1 = Ethernet bus 6, section 2.2). A map from the other leaves to physical
+  connectors is not established.
 
-### 2.4 Configured VLANs and port-numbering reconciliation [?] OPEN
+### 2.4 Configured VLANs and port-numbering reconciliation
 
 `ETHSW` `dot1qCfg.vlanCfg` (key at byte offset 182024), decimal bitmasks in the config's own numbering domain:
 
@@ -107,6 +124,9 @@ No primary source located; see [Unverified](#unverified).
 | 6 | 13 | 0 | 0, 2, 3 |
 | 9 | 10 | 0 | 1, 3 |
 
+- The VLAN 2 tagged member mask 43 (bits 0, 1, 3, 5) is equal to the union of the stream egress masks in
+  [section 2.2](#22-switch-port-labels) (`csm_rsi` 1 | `csm_amp` 2 | `csm_tcp` 8 | clock reference 11 | RX 32 = 43).
+  The union is the three audio-sink leaves and the I210 uplink. The VLAN 2 mask and the port-to-stream map agree.
 - VLAN IDs observed in `T1-IV`: untagged, 2, 4, 5. VLAN 6 and VLAN 9: not observed; function unknown.
 - VLAN 2: [avb_audio_transport.md](avb_audio_transport.md). Physical bus map:
   [Physical Automotive-Ethernet bus map](#physical-automotive-ethernet-bus-map); connector detail `../hardware/connectors.md`.
@@ -216,7 +236,11 @@ SRV port 7000, target `Android.local`; A `192.168.1.100` / `172.16.4.100`; AAAA 
 | `pi` | `<AIRPLAY_PERSISTENT_UUID>` |
 | `srcvers` | `320.17.8` |
 
-`model=myChevrolet` equals `net.hostname` (section 1). Boot-time capture context:
+`model=myChevrolet` equals `net.hostname` (section 1). The `deviceid` is a dedicated AirPlay identifier
+with a different OUI. It does not come from a vehicle interface MAC. Thus it is not equal to the `wlan0` MAC or to
+the Ethernet MACs (`T1-IV` files 1, 2). The `pi` persistent identifier does not change between announcements
+(`T1-IV` files 1, 2).
+Boot-time capture context:
 [Ethernet boot timing](../runtime/boot_timing.md#y175-ethernet-capture-boot-timing-2026-11-13).
 
 ## 6. WiFi and Bluetooth
@@ -280,7 +304,7 @@ IPC link: [vip_ipc_ghs.md](vip_ipc_ghs.md).
 
 ## Physical Automotive-Ethernet bus map
 
-`ALLDATA BBM` p.7-4/7-5 (Ethernet Bus Description): point-to-point single twisted pair, 100/1000 Mbit, no terminating
+`ALLDATA BBM` PDF p.170/171 (Ethernet Bus Description): point-to-point single twisted pair, 100/1000 Mbit, no terminating
 resistors; switch hosts A11 Radio and K56 Serial Data Gateway Module; other nodes are leaves. Shipped switch speeds:
 [section 2.3](#23-shipped-switch-speeds-c).
 
@@ -304,16 +328,21 @@ K56 <-> K161 Perf Data Recorder <-> P22F passenger seat back display.
 
 - Amplifier CAN: AUTOSAR CAN 5 (4985/4984), radio X6 pins 9/10 <-> T3 X3 pins 11/12 (`ALLDATA BBM` A11 Radio X6 (IOK),
   T3 X3). Radio Ethernet is on X11, not X6. Detail: [`../hardware/connectors.md`](../hardware/connectors.md).
-- X11 pins 1/2: `ALLDATA BBM` "Not Occupied"; `T1-IV` tap on these pins carries untagged, VLAN 2, 4, 5 traffic.
+- X11 pins 1/2: the A11 X11 (IOK) view shows these pins as not occupied (`ALLDATA BBM` PDF p.250). The K56 X3 view
+  shows two Ethernet bus 2 pairs on an IOK vehicle: pins 9/10 and pins 7/8 (`ALLDATA BBM` PDF p.512). The manual
+  does not show the radio end of the second pair. The `T1-IV` tap on X11 pins 1/2 carries the VLAN 2 membership of
+  switch port bit 0 (`csm_rsi` + clock reference; section 2.2), and also VLAN 4/5 and untagged traffic. The switch
+  leaf port is thus active. Hypothesis: X11 pins 1/2 are the second bus 2 pair from K56 X3 pins 7/8 (see
+  [Unverified](#unverified)).
 
 ### Ethernet 1 - service diagnostics / programming (X84 DLC <-> K56)
 
-`ALLDATA BBM` p.7-4/7-5: Ethernet 1 = 1R (4972/4973) + 1T (4974/4975), X84 Data Link Connector <-> K56; Ethernet
+`ALLDATA BBM` PDF p.170/171: Ethernet 1 = 1R (4972/4973) + 1T (4974/4975), X84 Data Link Connector <-> K56; Ethernet
 enable circuit 7207.
 
 X84 (16-cavity) pinout: T1 CAN 7 [+], T2 PP-CAN 1 [+], T3 Eth 1R [+], T4 scan-tool ground, T5 signal ground, T6 CAN 6
 [+], T7 PP-CAN 2 [+], T8 Eth 1 enable, T9 CAN 7 [-], T10 PP-CAN 1 [-], T11 Eth 1R [-], T12 Eth 1T [+], T13 Eth 1T [-],
-T14 CAN 6 [-], T15 PP-CAN 2 [-], T16 scan-tool B+ (`ALLDATA BBM` p.7-5, X84 Data Link Connector).
+T14 CAN 6 [-], T15 PP-CAN 2 [-], T16 scan-tool B+ (`ALLDATA BBM` PDF p.171, X84 Data Link Connector).
 
 - X11 mating plug datasheet (Delphi/Aptiv drawing 33283033):
   [`../hardware/datasheets/Delphi_33283033_TAXI_12way_F_CTS050_A11-X11_mate.pdf`](../hardware/datasheets/Delphi_33283033_TAXI_12way_F_CTS050_A11-X11_mate.pdf).
@@ -329,6 +358,10 @@ IPC: [vip_ipc_ghs.md](vip_ipc_ghs.md). Calibration / diagnostic authentication:
 
 Audio amplifier Ethernet endpoint: `192.168.1.103` `AMP_ETH` (`init_ethernet.sh:38-39`; not observed in `T1-IV`).
 CAN mechanism and signal dictionary: [can_network.md](can_network.md).
+
+The K9 Body Control Module is the Power Mode Master. The K56 Serial Data Gateway Module is the backup master.
+The power modes are Off, Accessory, Run, Propulsion and Start (`ALLDATA BBM` PDF p.1012, Power Mode Description
+and Operation). The VIP reads the power mode from CAN ([can_network.md](can_network.md), `284`).
 
 ## Pointers (content owned elsewhere)
 
@@ -349,8 +382,9 @@ CAN mechanism and signal dictionary: [can_network.md](can_network.md).
 1. **Y175 switch package vs running manager.** `ETHSW` (Marvell) is in the Y175 package; Y175 runtime runs
    `ethctrlmgr`. Manager selection is by `persist.vendor.harman.hardwareid` (section 2.1). Y175 bench unit hardwareid
    value: not captured.
-2. **Port-numbering domains.** `ETHSW` `intf` 0-8/100/101, `ethmvlctrl_globalB.cfg` port1-4/7, and physical connectors:
-   mapping unknown.
+2. **Port-numbering domains.** The gigabit uplink agrees in the three domains (`ETHSW` `intf` 5 =
+   `ethmvlctrl_globalB.cfg` `port7` = stream-mask bit 5 = the I210 uplink; section 2.2). A full map from the other
+   leaf indices (`intf` 0-4/6/8/100/101 and `port1-4`) to physical connectors is not established.
 
 ## Unverified
 
@@ -366,7 +400,6 @@ CAN mechanism and signal dictionary: [can_network.md](can_network.md).
 - SPI NOR IS25LP016D (16 Mbit, SOIC8, week 43/2022) holds the switch firmware on the MY22/DV teardown unit — needs: teardown photo / NOR dump pointer.
 - Marvell 88Q5050: 8 ports, 4 fixed 100BASE-T1 PHYs, configurable set (1x 100BASE-T1, 1x 100BASE-TX, 2x MII/RMII/RGMII, 1x GMII, 1x SGMII), no 1000BASE-T1 PHY, AEC-Q100, Cortex-M7 250 MHz, 128-pin LQFP 14x20 mm — needs: Marvell datasheet (document, page).
 - `intf 5` (1000) is the SGMII/GMII uplink to the I210 — needs: Marvell register map or board schematic.
-- Switch-port labels 0 = RSI, 1 = AMP, 2 = CGM, 3 = TCP, 5 = Host — needs: primary source.
 - `172.16.4.14` = ACP (Application Control Processor); FSA catalog `Device.ACP` = `172.16.4.14` (`VehicleDataHubACPFunctions` 9001) — needs: FSA catalog file pointer (firmware label is HDLM).
 - `172.16.4.112` TTL 64, Bosch JuP1 Linux — needs: capture frame pointer.
 - `172.16.4.1` (2026-07-01, cellular antenna connected) accepts TCP 9010 (DeviceInformation) and 9012 (RemoteReflash); other ports silently dropped; accept-then-close single-client behaviour — needs: retained scan log.
@@ -378,8 +411,6 @@ CAN mechanism and signal dictionary: [can_network.md](can_network.md).
 - IHU client targets `192.168.1.102:9005/9012/9018` — needs: socket capture.
 - Radio ADB listener 9040 reachable over T1; macOS bench relay on 19040 — needs: retained bench log.
 - USB ADB and T1 ADB on 9040 operational following the MDI2 recovery — needs: retained bench log.
-- mDNS `deviceid` final octet `a0` vs wlan0 MAC final octet `9e` — needs: `T1-IV` TXT `deviceid` extraction.
-- `pi` identifier unchanged between announcements — needs: `T1-IV` TXT `pi` comparison.
 - Post-factory-reset capture `radio-en12-20261114.pcapng`: CarPlay-control queries, no mDNS responses, DHCP Discover, `_adb*` queries from another source — needs: retained pcapng.
 - WiFi PCI ID `14e4:43ef` (BCM4359, ELK) — needs: raw device log.
 - WiFi 802.11a/b/g/n/ac 2.4 + 5 GHz — needs: driver/dumpsys pointer.
@@ -396,5 +427,5 @@ CAN mechanism and signal dictionary: [can_network.md](can_network.md).
 - No UV6/HUD and no rear-seat video RPO on the test vehicle — needs: RPO list (VIN-specific; not in repo).
 - GM cloud endpoints: `vtmpub.oboservices.mobi:443` (OTA/OMA-DM), `vehicle.api.gm.com:443` (registration), `:20445` (security logging), `:20647` (auth/personalization) — needs: firmware string/config pointer.
 - IPC: 20 channels on `/dev/ttyS1`, HDLC v16, 1 Mbps — needs: pointer (owned by vip_ipc_ghs.md).
-- Power mode states Run / Accessory / Crank / Off managed by VIP — needs: pointer.
+- X11 pins 1/2 are the second Ethernet bus 2 pair from K56 X3 pins 7/8 — needs: a continuity test.
 - CAN: 24 ECUs (inventory owned by CAN docs); CSM address `0x80`; VIP RH850/F1K is CAN gateway — needs: pointer (owned by CAN docs).

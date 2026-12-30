@@ -29,7 +29,11 @@ Evidence pointers:
 - Y175 live confirmation 2026-10-05 (`/tmp/radio_audit/20261005_232227/raw/`): fingerprint (security_props), kernel (00_whoami), patch (security_props), `ro.boot.bootloader` = `ro.bootloader` = 2121-1 (props), build date (props), SKU gv221.
 - Y181 / Y181B build, kernel, bootloader, patch and SKU are live getprop bench reads (R2 bench, user-observed 2026-11-12; section 2.1), not static-verified.
 - SELinux: the kernel command line carries `ro.boot.selinux=permissive` / `androidboot.selinux=permissive` on Y175 and Y181B, yet runtime is Enforcing (Y175: 00_whoami, all 179 captured avc lines `permissive=0`). On Y181B the same retained cmdlines also carry a later `enforcing=1` / `androidboot.selinux=enforcing` pair; "later pair wins" is [I]. Posture details: [security.md](security.md).
-- VIP firmware diff is the only structural difference measured between Y177 and Y181 (section 7).
+- Y177→Y181 module differences (Y177 vs Y181 `delivery_manifest.csv`):
+  - All SoC Android modules have a new part number: system (`86283152`→`86331654`), boot (`86283154`→`86331652`), bootloader-utils (`86283164`→`86331623`), vendor (`86283156`→`86331650`), acpio (`86283162`→`86331630`), vbmeta (`86283158`→`86331644`), product (`86283160`→`86331636`).
+  - VIP_APP has a new part number (`86283151`→`86331656`).
+  - The security/boot-trust modules are byte-identical in the two builds: VIP_BOOT `85056831`, SOC_HostOS/GHS `85098662`, SOC_ABL `85738845`.
+  - VIP_APP is the only *extracted image* that has a byte comparison (549,518 B, 28.4%). No difference in security behaviour is established (section 7).
 
 ### Y175 vs Y181 behavioural differences
 

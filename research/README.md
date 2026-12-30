@@ -166,14 +166,11 @@ section.
    any defined function with zero verified inbound references (orphaned/unreachable in current
    analysis). See GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md and
    EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md.
-2. **Module 72 naming** — "SOC_ABL" (manifest/DPS-role naming) vs "SOC_BOOT" (what the live
-   Y181B radio itself reports for the same part). See GM_INFO37_BOOT_CHAIN_ANALYSIS.md and
-   `../platform/ota_programming_roles.md`.
-3. **VMM1/.vmm1 task-code bitness** — 32-bit ELF class vs disassembly that only decodes cleanly
+2. **VMM1/.vmm1 task-code bitness** — 32-bit ELF class vs disassembly that only decodes cleanly
    as 64-bit task code. See VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md.
-4. **DoIP-responder topology/ownership** — unresolved. See AUG24_SESSION_FULL_PCAP_TIMELINE.md;
+3. **DoIP-responder topology/ownership** — unresolved. See AUG24_SESSION_FULL_PCAP_TIMELINE.md;
    also touches `../platform/ethernet_networking.md`.
-5. **Y181→Y177 downgrade rejection point** — early-reject-at-write-time vs boot-time-AVB-
+4. **Y181→Y177 downgrade rejection point** — early-reject-at-write-time vs boot-time-AVB-
    verification models, unresolved within the owning doc itself. See
    GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt.
 

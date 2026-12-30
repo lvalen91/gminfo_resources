@@ -610,10 +610,11 @@ animation-status sweep; find the actual welcome-video command.
 4** (distinct from `529`'s CAN animation-status 0–7) trace through selector
 chain `70498`→`50FFC`→`89B1E`→request word `FEBD3464`→`73D62` (an instruction boundary inside `FUN_00073d38`; no opcode/constant `43` is present there — bytes `1d40` = `mov r29,r8`). [per `APPLY_CORRECTIONS.tsv` D3-023]
 Action wrappers: `704D0` requests 4, `7053A` requests 2, `70500/70516/70556`
-request 3, `705AC` requests 1. The observed driver-door shutdown matches
-GM's documented retained-accessory-power behaviour (driver door ends radio
-RAP after Off) — [body-builder manual](https://www.gmupfitter.com/wp-content/uploads/2022/10/23_Silverado_1500_Electrical_Body_Builder_SM_en_US_2022OCT24.pdf)
-§7-972, behavioural corroboration only.
+request 3, `705AC` requests 1. The observed driver-door shutdown agrees with
+the retained accessory power (RAP) behaviour in the GM manual: the driver door stops the radio
+RAP after Off (`GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`
+PDF p.1016, Retained Accessory Power). This is behavioural corroboration only. The manual gives approximately
+10 minutes for RAP after the Off mode.
 
 **Wake test:** from Sleep, repeating `529` with animation status 2 did not
 wake the radio (5 queued, 3 admission echoes, zero radio RX, no UART change

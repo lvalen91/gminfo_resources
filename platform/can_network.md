@@ -356,7 +356,7 @@ not occur in F1–F3.
 
 - `0x1F1`: external Global A enum (Off/Accessory/Run/Crank) vs no FW181 slot-3 route and
   absence from F1–F3.
-- Gateway `CAN 0x45` identity vs Ethernet `.107/.112`: [`vehicle_network.md`](vehicle_network.md#open-items) item 3.
+- Proof on the wire that CAN `0x45` and the Ethernet addresses with the firmware labels `CGM_ETH` and `CGM Host Processor` are all K56: [`vehicle_network.md`](vehicle_network.md#open-items) item 3.
 
 ## Related
 - [`vehicle_network.md`](vehicle_network.md) — topology, ECU census, diagnostic addressing.
@@ -461,7 +461,7 @@ radio transmits `14DAF180`/`F380`/`F580` and `14DA45F6`; `14DCF180`–`F580`, `1
 - `529` b1 bit 1 controls IPC HMI Ready; omission → no HmiInit, startup-fault timeout +16.231 s; late restore → HMI Ready at +31.5 ms — needs: retained bench CAN + UART log.
 - `20D` omission: HmiInit +7.909 s, Propulsion +21.222 s, no startup fault — needs: retained bench log.
 - `20D` b5 bit 7 = remote-programming-active input; T1 programming response `7F 10 22` → `50 02` — needs: retained bench CAN + T1 capture.
-- `284` b4 bits 3–5 raw 0 = Off, 1 = Accessory, 2 = Run, 4 = Propulsion (UART `SystemState=`, DID `F085` readback); raw 3 meaning — needs: retained bench CAN + UART log; raw 3 ground truth.
+- `284` b4 bits 3–5 raw 0 = Off, 1 = Accessory, 2 = Run, 4 = Propulsion (UART `SystemState=`, DID `F085` readback); raw 3 meaning — needs: retained bench CAN + UART log; raw 3 ground truth. The manual lists a fifth mode, Start (`GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf` PDF p.1012, Power Mode Description and Operation). The raw value for Start is not known.
 - `529` b1 bit 7: 1 → On/internal mode 2, 0 → Off/internal mode 0 — needs: retained bench log.
 - `529` b0 bits 5–7: 0 = not ready, 1 = complete, 2–7 = ready/incomplete — needs: retained bench log.
 - `53B` b7 bit 3 = 1 advances Sleep → AnimationInit — needs: retained bench log.

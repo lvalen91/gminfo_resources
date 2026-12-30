@@ -9,6 +9,9 @@ Sources:
 - `AP` = `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/dumpsys_media_audio_policy.txt`
 - `DA` = `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/dumpsys_audio.txt`
 - `CS` = `evidence/enumeration/Y181/apr2026/raw/car_service.txt`
+- `HAC` = `/Volumes/Y181B_cleanroom/os/vendor/etc/audioConfigurations.xml` (Harman audio HAL source table; line = `<AudioSource>` block start)
+- `ARC` = `/Volumes/Y181B_cleanroom/os/vendor/etc/audio_routing_configuration.xml`
+- `CalDef` = `reference/GIS-646_CalDef_Database_Info3.7_and_Info3.8_V7.0.8_19April2023/caldefs/`
 
 ## Layer counts
 
@@ -40,6 +43,17 @@ Usage lists: `DA:250-318` (AudioMix usage matches, one mix per CarAudio context)
 | bus12_audio_cue_out | 93 | not in any CarAudio context |
 | bus13_high_priority_mutex_out | 101 | not in any CarAudio context |
 
+Harman HAL source assignment and playback path of the four buses outside CarAudioService (`HAC`; `ARC:1141-1158`; PCMs are `type pulse`, `device combined` in `Y181B_cleanroom/os/vendor/etc/asound.conf:75-93` and crossbar inputs in `pulse/crossbar.conf:74-91`):
+
+| Bus | `audioSrcName` | `prioritySrcName` | `streamName` | `HAC` line | ALSA PCM |
+|-----|----------------|-------------------|--------------|-----------|----------|
+| bus8_ecall_ring_out | SOURCE_BREAK_DOWN_CALL | Onstar_Ring | ECALL_RING | 512 | `pcmEcall_p` |
+| bus11_mix_unduck_out | SOURCE_CP_NAVI | Alt_Audio | CP_NAVI | 631 | `pcmUnduck_p` |
+| bus12_audio_cue_out | SOURCE_CONFIRMATION_TONE | SplashScreenAudio | NATIVE_BEEP | 1200 | `pcmCue_p` |
+| bus13_high_priority_mutex_out | SOURCE_EXT_SAFETY_ALERT | High_Priority_Mutex | EXT_SAFETY_ALERT | 765 | `pcmHPMutex_p` |
+
+Harman mix tables (`HAC:1271-3083` `CrossActionTableSettings`, `HAC:3456-7599` `MixTableSettings`): 21 background/current sources; 441 cross actions = 351 `MIX` + 90 `STOPPED`; `<attenuate>`/`<canAttenuate>` = `00000000` in 420 mix entries and `00085A00` in the 21 entries whose incoming source is `Onstar_Ring` (value encoding not decoded).
+
 bus0 runtime output 13 profile: 8000/16000/24000/48000 Hz, mono and stereo (`AP:2335`); static `APC:106-110` mixPort declares 48000 Hz stereo.
 
 ## Input Buses
@@ -63,15 +77,42 @@ Source: `APC` devicePorts (`AUDIO_DEVICE_IN_BUS`) and mixPorts. All devicePorts:
 
 bus7_bt_dnlink_in routing: see [`audio_subsystem.md`](audio_subsystem.md).
 
+Harman HAL source per input bus (`HAC`; all `extRoutingSrc` 1, `isExternalBus` 1 at `HAC:86-148`):
+
+| Bus | `audioSrcName` | `prioritySrcName` | `streamName` | `HAC` line |
+|-----|----------------|-------------------|--------------|-----------|
+| bus3_sxm_in | SOURCE_RADIO_SXM | SXM_DAB_Tuner | RADIO_SATELLITE | 1048 |
+| bus4_lvm_in | SOURCE_AUX_IN | Aux | AUX_IN0 | 496 |
+| bus5_tcp_phone_dnlink_in | SOURCE_EXT_VOICE_CALL | Onstar_Call | ECall | 782 |
+| bus6_tcp_prompt_in | SOURCE_APP_TTS | Onstar_prompts | EXT_TTS | 462 |
+| bus7_bt_dnlink_in | SOURCE_VOICE_CALL | BT_Call | AA_VOICE_CALL | 180 |
+| bus8_tuner_in | SOURCE_RADIO_FM | Tuner | RADIO_FM | 1015 |
+| bus9_tcp_phone_emerg_dnlink_in | SOURCE_TBM | Onstar_emergency_call | ECall | 1183 |
+| bus10_tuner_am_in | SOURCE_RADIO_AM | Tuner | RADIO_AM | 915 |
+| bus11_lvm_prompt_in | SOURCE_EXT_VOICE_COMMAND | LVM_Prompt | EXT_VOICE_COMMAND | 798 |
+| bus12_tcp_mixprompt_in | SOURCE_EXT_NAV_GUIDANCE | Onstar_mix_prompts | EXT_NAV_GUIDANCE | 748 |
+| bus13_dab_in | SOURCE_RADIO_DAB | SXM_DAB_Tuner | RADIO_DAB | 999 |
+| bus14_rsi_in | SOURCE_RSI | Aux | RSE | 479 |
+
+Bus-name abbreviations (GM module designators):
+
+- LVM = Low Volume Module (`CalDef:GIS309_TouchLINInterface.caldef:22`).
+- RSI = Rear Seat Infotainment (`CalDef:Global_Info3.caldef:122`; "Rear Audio Control Module on Ethernet Bus (RSI)", `CalDef:GIS641_DiagnosticCalDef_GlobalB.caldef:1347`).
+- TCP = Telematics Communication Interface Control Module (`CalDef:GIS641_DiagnosticCalDef_GlobalB.caldef:1027`).
+
 ## Physical Amplifier & Speaker Output (T3 / UQA Bose)
 
 Service-manual reference facts (ALLDATA, `GM_research/AllData`); per-circuit detail in [`../hardware/interfaces/audio.md`](../hardware/interfaces/audio.md#3-radio--amplifier-links-alldata-uqa-schematic--c) §3 and [§4](../hardware/interfaces/audio.md#4-amplifier-connectors-t3--c).
 
 | Item | Value | Source |
 |------|-------|--------|
-| Audio data link | Ethernet bus 6, circuits 7214/7215, to T3 Audio Amplifier X3 pins 1/2 | ALLDATA BBM p.7-5 |
+| Audio data link | Ethernet bus 6, circuits 7214/7215, to T3 Audio Amplifier X3 pins 1/2 | ALLDATA BBM PDF p.171 |
 | Amplifier control link | CAN 5, circuits 4984/4985 | ALLDATA UQA schematic (via `hardware/interfaces/audio.md` §3) |
 | gPTP | see [`../platform/avb_audio_transport.md`](../platform/avb_audio_transport.md#2-gptp) §2 | capture |
+| T3 speaker-level outputs | X1: Left/Rear Subwoofer (346/1794), Right Front Speaker 1 (200/117), Left Front Speaker 1 (201/118); X2: Left Front Midrange (1857/1957), Right Front Midrange (1853/1953), Left Rear (199/116), Right Rear (46/115), Front Center (1860/1960) | ALLDATA `Diagrams/Connector Views/Component Connector End Views/T3 Audio Amplifier X1/README.md:34-40`, `T3 Audio Amplifier X2/README.md:35-47` |
+| ANC microphone 1 | T3 X3 pin 5 signal (3005), pin 13 feedback (3008) | ALLDATA `Diagrams/Connector Views/Component Connector End Views/T3 Audio Amplifier X3/README.md:38,42` |
+| Speaker driver, UQA | `T3 Audio Amplifier` (X1, X2) drives the speakers; no A11 Radio object on the schematic | ALLDATA `Accessories and Optional Equipment/Diagrams/Electrical (OE)/Radio-Navigation System Schematics (IOK)/Speakers (UQA)/diagram-01.svg` (component `T3`), legend `README.md:36,49` |
+| Speaker driver, U95/UQF | `A11 Radio` (X5, X6) drives the speakers; no T3 object on the schematic | ALLDATA `.../Radio-Navigation System Schematics (IOK)/Speakers (U95-UQF)/diagram-01.svg` (component `A11`), legend `README.md:24,62` |
 
 ### T3 amplifier firmware (SPS calibration set)
 
@@ -135,6 +176,7 @@ Runtime: `AP:2891-3004`. Static: `VOL`.
 |----------|-------|----------|
 | Multi Audio Focus | false | `DA:29` |
 | External focus policy | registered | `DA:14`, `DA:322` (`is focus policy= true`) |
+| Focus policy registrant | `com.android.car` (uid 1000, pid 1505): `registerAudioPolicy … u/pid:1000/1505 with config:reg:751690915:ap:0`; policy `reg:751690915:ap:0` (8 AudioMix) has `is focus policy= true`, `has focus listener= true` | `DA:242`, `DA:322-325`, `DA:337`; `gm_enum_20260909_225158/raw/processes.txt:214` |
 
 ## Microphone Routing (static)
 
@@ -142,6 +184,15 @@ Runtime: `AP:2891-3004`. Static: `VOL`.
 |--------------|------|-------|----------|
 | mic_for_vc | `AUDIO_DEVICE_IN_BUS`, address `Voice_Uplink` | to `mixport_mic_for_vc` | `APC:257`, `APC:567-568` |
 | Built-In Mic | `AUDIO_DEVICE_IN_BUILTIN_MIC` | — | `APC:247` |
+
+Harman HAL capture path per input source for `AUDIO_DEVICE_IN_BUILTIN_MIC` (`ARC` device table 88-145, paths 1161-1208):
+
+| Audio source | `ecnrcase` | HAL path | Connections | `ARC` lines |
+|--------------|-----------|----------|-------------|-------------|
+| `AUDIO_SOURCE_VOICE_COMMUNICATION` | PhoneCall_Uplink | `Voice_Uplink` | `pcmMicRefIn_VC_c` → `connect_vc_ul` → `sse_vc_ul` (`libaudioprocessingplugin-sse.so`) → stream | 139-145, 1202-1208, 765-778 |
+| `AUDIO_SOURCE_VOICE_RECOGNITION` | Projection_VR_Uplink | `GMVT_VR_Uplink_16k` / `_24k` / `_48k` | `pcmIntVRUL_16k2ch_c` / `pcmIntVRUL_24k2ch_c` / `pcmIntVRUL_16k2ch_c` → stream `GMVT_VR_Uplink` | 118-138, 1181-1195 |
+| `AUDIO_SOURCE_MIC`, `AUDIO_SOURCE_DEFAULT` | — | `DefaultMic` | `pcmMic_Raw_c` → stream | 88-99, 1161-1165 |
+| `AUDIO_SOURCE_UNPROCESSED` | — | `VR_Raw_Uplink` | `pcmMic_Raw_c` → stream | 100-105, 1166-1170 |
 
 ## Configuration Files
 
@@ -166,17 +217,14 @@ Source: `evidence/enumeration/Y181/apr2026/raw/all_properties.txt` (`init.svc.*`
 | earlyaudioalsa | stopped |
 | rtpolicy_pulseaudio | stopped |
 
+- `earlyaudioalsa` is `/vendor/bin/early_audio_alsa.sh` (oneshot, `Y181B_cleanroom/os/vendor/etc/init/hw/init.bxtp_gm.rc:723-727`). The script loops until `alsa_amixer cset name='Speaker Switch' on` succeeds. It then plays `/vendor/media/boot.wav` with `alsa_aplay -Dplug:map_1_4` (`Y181B_cleanroom/os/vendor/bin/early_audio_alsa.sh:2-8`).
+- `rtpolicy_pulseaudio` is `/vendor/bin/rtpolicyd --verbose --oneshot` (oneshot, `init.full_gminfo37_gb.rc:178-186`; rc comment `Start rtpolicyd to change pulseaudio,daemon(gptp),avbstream Policy,Priority,Affinity`). `Y181B_cleanroom/os/vendor/etc/rtpolicy.conf` sets the scheduler policy, priority and CPU affinity for `daemon_cl`, `/vendor/bin/pulseaudio` and `avb_streamhandler_app` threads.
+
 ## Unverified
 
-- Focus policy owner is `com.gm.gmaudio.tuner` — needs: dumpsys output naming the package that registered the external focus policy.
 - Mixing, ducking, EQ, gain, routing and fading are performed by an external DSP/amplifier — needs: HAL/DSP firmware analysis or runtime log.
 - Focus priority order eCall > phone > navigation > voice assistant > alarms > notifications > media — needs: focus arbitration log or CarAudioFocus interaction matrix from firmware.
 - Duck levels: bus8 active mutes all; bus4 ducks bus0 -24 dB; bus1 -12 dB; bus2 -12 dB; bus6 -6 dB — needs: DSP config or measurement.
 - Audio on bus11_mix_unduck_out is never ducked — needs: DSP config or runtime measurement.
-- Purposes of bus8 (eCall ring, highest priority), bus11 (unduckable), bus12 (cues/earcons), bus13 (safety alerts, mutually exclusive) — needs: HAL/DSP firmware or runtime log of these outputs in use.
-- Input bus sources: bus3 SiriusXM, bus8 FM tuner, bus10 AM tuner, bus13 DAB, bus9 emergency phone downlink; LVM and RSI expansions unknown — needs: HAL routing config/firmware tying addresses to sources.
 - CarPlay/Android Auto source to usage mapping (media→USAGE_MEDIA, navigation→NAVIGATION_GUIDANCE, voice assistant→ASSISTANT, call→VOICE_COMMUNICATION, notification→NOTIFICATION) — needs: projection session audio_policy dump.
-- In-call microphone selection uses mic_for_vc; voice recognition uses Built-In Mic — needs: runtime capture during call/recognition.
-- T3 amplifier drives subwoofer, L/R front midrange, front center, LF/RF/LR/RR and an ANC mic pair (circuits 3005/3008); radio drives no speakers directly on UQA; base `U95-UQF` drives speakers from radio X5/X6 — needs: ALLDATA UQA/UQF schematic page citation (`GM_research/AllData`) or vehicle inspection.
 - gPTP grandmaster is the IHU — needs: capture citation (see `platform/avb_audio_transport.md` §2).
-- earlyaudioalsa plays boot sounds; rtpolicy_pulseaudio is the PulseAudio policy service — needs: init rc service definition.

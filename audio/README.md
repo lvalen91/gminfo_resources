@@ -33,6 +33,7 @@
 | CarAudioService output buses | 8 (bus0-bus7) | `evidence/enumeration/Y181/apr2026/raw/car_service.txt:419-513`; `Y181B_cleanroom/os/vendor/etc/car_audio_configuration.xml` |
 | Input buses | `AUDIO_DEVICE_IN_BUS` devicePorts: mic_for_vc, bus3_sxm_in, bus4_lvm_in, bus5_tcp_phone_dnlink_in, bus6_tcp_prompt_in, bus7_bt_dnlink_in, bus8_tuner_in, bus9_tcp_phone_emerg_dnlink_in, bus10_tuner_am_in, bus11_lvm_prompt_in, bus12_tcp_mixprompt_in, bus13_dab_in, bus14_rsi_in | `audio_policy_configuration.xml:257-530` |
 | Effects | Harman preprocessing + NXP bundle | `Y181B_cleanroom/os/vendor/etc/audio_effects.xml` |
+| `Titan` | Harman platform/program name, not a HAL name: kernel config section `Titan Kernel Configurations` with `CONFIG_TITAN_X86_BROXTON_PROGRAM=y`; SELinux types `hal_bluetooth_titan_harman*`; tuner trace config `Mercury/Dirana5/Titan variant` | `evidence/enumeration/Y181/raw/kernel_config.txt:288-290`; `evidence/enumeration/Y181/pulled_files/vendor_sepolicy.cil:800-807`; `Y181B_cleanroom/os/vendor/etc/tuner/platformTunerApp.hbtc:12-14` |
 
 ### Audio Bus Overview
 
@@ -100,6 +101,8 @@ Focus observed for uid 1010123 (`zeno.gmccpa.av.AacPlayer`): `USAGE_MEDIA`, `GAI
 
 Android Auto audio (static code, jadx DelayedWKSApp.apk `com.google.android.projection.sink.audio.AudioPlayer`): AAC decoded with `MediaCodec.createDecoderByType("audio/mp4a-latm")`, PCM played with `new AudioTrack(AudioAttributes.setUsage(audioUsage), …)`; no CINEMO reference in GAL code ([../video/README.md](../video/README.md#android-auto-video-path-static-code)). Runtime AA session log: none in evidence roots.
 
+Android Auto telephony (static config): the ECNR scenario `ECNR_SCENARIO_AA_BT_WB` (index 10) loads `SSE_HF_GM_INFO3_GoogleAutoTelWB.scd` at 16000 Hz in both directions (`Y181B_cleanroom/os/vendor/etc/sse.xml:124-135`). The Harman source `SOURCE_VOICE_CALL` (priority `BT_Call`, stream name `AA_VOICE_CALL`) is on the input bus `bus7_bt_dnlink_in` (`Y181B_cleanroom/os/vendor/etc/audioConfigurations.xml:180-195`).
+
 See [carplay_audio_pipeline.md](carplay_audio_pipeline.md).
 
 ## Below-HAL Audio Architecture
@@ -111,7 +114,13 @@ See [carplay_audio_pipeline.md](carplay_audio_pipeline.md).
 | Transport (I2S/TDM) | `pcmHwTDM3TX_p` | 8ch s32le 48 kHz, card `broxtontdf8532` | `default.pa:22`; `asound.conf` |
 | Transport (AVB) | `avb_csm_amp` | 6ch s16le | `default.pa:72` (commented in static file); `asound.conf:514-555`; `crossbar.conf:129-131` |
 | Transport (AVB) | `avb_csm_tcp` | 1ch s16le | `default.pa:73` (commented in static file); `asound.conf:514-555` |
-| Physical (AVB) | T3 Audio Amplifier | Ethernet bus 6 | ALLDATA BBM p.7-5; [../platform/avb_audio_transport.md](../platform/avb_audio_transport.md) §1, §7 |
+| Physical (AVB) | T3 Audio Amplifier | Ethernet bus 6 | ALLDATA BBM PDF p.171; [../platform/avb_audio_transport.md](../platform/avb_audio_transport.md) §1, §7 |
+
+AVB stream name tokens (`csm_amp`, `csm_tcp`, `csm_rsi`):
+
+- `csm` = Center Stack Module, the A11 Radio itself (ALLDATA `ALL Diagnostic Trouble Codes ( DTC )/Testing and Inspection/Diagnostic Trouble Code Descriptions/Diagnostic Trouble Code (DTC) List - Vehicle/B1B79 - Cellular, Entertainment, and Navigation/README.md:39` "A11 Radio (Center Stack Module)").
+- `tcp` = GM module designator TCP, "Telematics Communication Interface Control Module on Ethernet Bus (TCP)" (`reference/GIS-646_CalDef_Database_Info3.7_and_Info3.8_V7.0.8_19April2023/caldefs/GIS641_DiagnosticCalDef_GlobalB.caldef:1027`).
+- `rsi` = Rear Seat Infotainment (`caldefs/Global_Info3.caldef:122`; "Rear Audio Control Module on Ethernet Bus (RSI)", `GIS641_DiagnosticCalDef_GlobalB.caldef:1347`).
 
 See [intel_audio.md](intel_audio.md).
 
@@ -138,13 +147,10 @@ No `dumpsys media.audio_flinger` output exists on any evidence root.
 
 ## Unverified
 
-- Meaning of `tcp` in `avb_csm_tcp` ("telemetry") — needs: firmware/config evidence naming the stream function.
 - NXP TDF8532 is a local I2S/TDM 4-ch class-D amplifier-codec used on the base-trim path — needs: board inspection or trim-specific config/firmware evidence.
-- T3 amplifier speaker count/map and DSP part number (DSP presence and `TAS6584`/`TAS6424` driver strings: [automotive_audio.md](automotive_audio.md#t3-amplifier-firmware-sps-calibration-set)) — needs: amplifier teardown or T3 tuning-DB decode.
-- Android Auto telephony uses standard BT HFP (`SSE_HF_GM_INFO3_GoogleAutoTelWB.scd` exists) — needs: Android Auto call session log showing loaded SCD.
+- T3 amplifier map from the six `csm_amp` AVTP positions to the eight speaker output pairs, and the DSP part number (speaker-level outputs: [automotive_audio.md](automotive_audio.md#physical-amplifier--speaker-output-t3--uqa-bose); DSP presence and `TAS6584`/`TAS6424` driver strings: [automotive_audio.md](automotive_audio.md#t3-amplifier-firmware-sps-calibration-set)) — needs: amplifier teardown or T3 tuning-DB decode.
 - CarPlay and Android Auto share the same AudioFlinger bus routing and Harman preprocessing — needs: projection session audio_policy dump.
 - Focus types: Navigation and Voice Assistant `GAIN_TRANSIENT_MAY_DUCK`, Phone Call `GAIN_TRANSIENT` — needs: focus log for each source.
-- "Titan" is the SoC platform codename (not a HAL name) — needs: firmware string/property naming Titan.
 - External DSP performs mixing and ducking — needs: HAL/DSP firmware analysis or runtime log.
 - Opus used for low-latency VoIP; G.711 used for telephony — needs: runtime codec selection log.
 - gm_ccpa 2026-11-12 `main` log: 10 `requestAudioFocus` from uid 1010123 (7 `USAGE_ASSISTANT`, 2 `USAGE_VOICE_COMMUNICATION`, 1 `USAGE_MEDIA`); Siri sink `AudioTrack(usage=16)` AAC-ELD 16 kHz mono; mic `VOICE_COMMUNICATION` 16 kHz mono — needs: the 2026-11-12 gmlogger `main` log (not found in GM_research/, in-vehicle/, repo evidence/).
