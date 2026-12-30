@@ -55,7 +55,7 @@ Three-processor design on a single PCB.
 GM Info 3.7 main PCB — AT&S MX3 SH 94V-0, fab A922114, drawing G071-4010-03MN, board 4050897 REVA
 
   Intel SOM (soldered)
-    Atom x7-A3960, Apollo Lake, 14 nm Goldmont, quad-core, SREKE (e1), J238G327, AEC-Q100
+    Atom x7-A3960, Apollo Lake, 14 nm Goldmont, quad-core, SREKE (F-1 stepping), J238G327, circled `e1` (JEDEC lead-free mark), AEC-Q100
       CSE: own uC + SRAM, hardware root of trust; AES-CMAC master key (fuse-protected)
       GPU: HD 505    VPU: hardware decode
     4x Micron MT53E512M32D2DS-053 LPDDR4 (8 GB, 2400 MT/s)
@@ -83,7 +83,7 @@ Notes:
 
 | Component | Part number | Package | Notes |
 |-----------|-------------|---------|-------|
-| CPU | Intel Atom x7-A3960 (J238G327 e1, SREKE, 72MS459202251) | BGA on SOM | 14 nm Goldmont, quad-core. Hypervisor-reported clock 1.88 GHz; datasheet LFM/HFM/burst 0.8/1.6/2.0 GHz (`hardware/specs.md`) |
+| CPU | Intel Atom x7-A3960 (J238G327 e1, SREKE, 72MS459202251) | BGA on SOM | 14 nm Goldmont, quad-core. Hypervisor-reported clock 1.88 GHz; datasheet LFM/HFM/burst 0.8/1.9/2.4 GHz (`hardware/specs.md`) |
 | RAM | 4× Micron MT53E512M32D2DS-053 (2TE77) | BGA on SOM | 8 GB LPDDR4, 2400 MT/s, dual-die 3733 Mbps |
 | eMMC | Samsung KLMCG4JEUD (SEC 228, B04P, NT24G0046) | BGA-153 | 64 GB (`hardware/specs.md:32`); eMMC 5.1 — see Unverified |
 | IFWI/TXE boot flash | ISSI IS25WP064A-JHLA3 (P3B37364) | BGA | 8 MB NOR on CS0 (`hardware/specs.md:32`). Contents (flash descriptor, TXE 3.0, UEFI, PMC, microcode, SMIP, Boot Guard v2) per `hardware/specs.md:32`; not dumped from this unit — see Unverified. |

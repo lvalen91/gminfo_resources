@@ -222,10 +222,9 @@ Disclosed by `getvar all`: A/B slots (`slot-count 2`, `current-slot:b`); dynamic
 - **C3: Display touch/reset numbering.** GPIO467 (reset, probe05 row; HW L76, L85) vs line 33 of the 78-line `INT3452:00` bank (stable02 helper, HW L54-56): the former is an older-kernel global mapping. Native display controller "native i2c-10" (HW L83) vs AAOS touch on i2c bus 7 @ 0x4B (HW L29/L168, owned by ../hardware/specs.md): bus numbering differs by kernel; no explicit reconciliation in source.
 - **C4: Camera.** ACPI ADV7481A/B declarations vs TI DS90UB954 on the teardown board: not reconciled; tracked in [hardware/specs.md](../hardware/specs.md#unreconciled-observations) Unreconciled observations item 4.
 - **C5: RAM.** Probe05 MemTotal 5,963,784 KiB (HW L74) vs historical MemTotal ~5530 MiB / Y181B E820 5743 MiB (HW L24; owned by ../hardware/specs.md). Different builds, not reconciled. (5,963,784 KiB = ~5824 MiB.)
-- **C6: CPU frequency.** probe05 intel_pstate 800-2400 MHz (HW L74) vs 800 MHz / 1.6 GHz / 2.0 GHz burst (HW L14) and 1881.6 MHz (HW L18); owned by ../hardware/specs.md.
-- **C7: Lock-state backend by revision.** `OEMLock` UEFI NV variable, not RPMB (SOC_ABL 85738845, 2026-10-08) vs physical RPMB or emulation in `teedata` (Y175 ELK, 2026-11-17). Each is scoped to its revision; not a settled generalization across revisions.
-- **C8: ELK vs AAOS lock report.** ELK `unlocked:yes` while AAOS `locked/green` across a round trip ([security.md](security.md#secure-boot-chain--locked-radio-posture)); not reconciled, flagged by source as not establishing disabled verification. Android fastbootd separately reports `unlocked:no` (this doc §4).
-- **C9: Super size** from fastbootd `getvar` (0x465000000 = 18000 MiB) vs 8.6 GB in the pre-consolidation boot_chain partition table: owned by [partitions_storage.md](partitions_storage.md).
+- **C6: Lock-state backend by revision.** `OEMLock` UEFI NV variable, not RPMB (SOC_ABL 85738845, 2026-10-08) vs physical RPMB or emulation in `teedata` (Y175 ELK, 2026-11-17). Each is scoped to its revision; not a settled generalization across revisions.
+- **C7: ELK vs AAOS lock report.** ELK `unlocked:yes` while AAOS `locked/green` across a round trip ([security.md](security.md#secure-boot-chain--locked-radio-posture)); not reconciled, flagged by source as not establishing disabled verification. Android fastbootd separately reports `unlocked:no` (this doc §4).
+- **C8: Super size** from fastbootd `getvar` (0x465000000 = 18000 MiB) vs 8.6 GB in the pre-consolidation boot_chain partition table: owned by [partitions_storage.md](partitions_storage.md).
 
 ## Unverified
 

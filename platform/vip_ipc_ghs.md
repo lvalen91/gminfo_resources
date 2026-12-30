@@ -66,7 +66,7 @@ The backup camera works **during Android reboot**. GHS receives CAN gear positio
 
 Identification: **R7F7015873AFP**, marking **15873**, 176-pin LFQFP. **TM52176 is a trace code.** Owner-reported VIP console TX is **pin 52 / P1_9 / RLIN34TX**; pin 53 provides the matching RX function, with reception unverified. Package evidence, manual and full UART table: [hardware teardown](../hardware/module/vip_mcu.md#2-uart-rlin3-pinout).
 
-Pin-map discrepancy vs. owner bench identification: Renesas RH850/F1KH and F1KM 176-pin LQFP datasheet (Table 2A.1, renesas.com/document/dst/rh850f1kh-rh850f1km-datasheet) lists pin 52 as P1_9 / DPIN20 / INTP21 only, with no RLIN alternate function; it places RLIN34TX at pin 88 (P8_9) primary and pin 171 (P12_2) alternate, RLIN34RX at pin 87 (P8_8) primary / pin 170 (P12_1) alternate, RLIN35TX at pin 8 (P11_8) primary / pin 74 (P1_5) alternate. The R7F7015873AFP is RH850/F1KM-S4; the public datasheet covers F1KH/F1KM, and alternate-function assignments can differ between sub-families. The pin-52 RLIN34TX identification is bench-observed, not from the F1KM datasheet.
+Pin map: the R7F7015873AFP is in the RH850/F1K Group (F1K hardware manual Rev. 1.10, Table 1.2 Product Lineup, p. 75: 176-pin, 2048 KB code flash). Its Table 2.3 (176-pin LQFP, p. 90) lists pin 52 as P1_9 / RLIN34TX / DPIN20 and pin 53 as P1_8 / RLIN34RX / INTP14 (alternates: RLIN34TX pin 171 / P12_2, RLIN34RX pin 170 / P12_1), matching the bench-observed console on pin 52 ([`Renesas_RH850_F1K_HW_manual_rev110.pdf`](../hardware/datasheets/Renesas_RH850_F1K_HW_manual_rev110.pdf)).
 
 Role: power, CAN gateway, early boot, EEPROM. The VIP manages the power-state machine (VIP `SS_LOG` `st=` states incl. `Propulsion`/`Accessory`/`OffModeActive`; [`../hardware/module/vip_mcu.md`](../hardware/module/vip_mcu.md) §4.5).
 
@@ -105,7 +105,7 @@ Source: `evidence/enumeration/Y175/Y175_VIP.log:82-88` (`plc_timer_value for ...
 
 ### 2.3 VIP Calibration Values
 
-`cal_` values stored in EEPROM/NVM, applied at every boot (controls power management, CAN parameters, timing; updated independently from Android OTA). The values below are from `evidence/enumeration/Y175/Y175_VIP.log:18-49`. The total count ("31") is in Open items / Unverified. Full CalDef/VIP-cal tables belong to [vehicle_config.md](vehicle_config.md).
+`cal_` values stored in EEPROM/NVM, applied at every boot (controls power management, CAN parameters, timing; updated independently from Android OTA). The values below are from `evidence/enumeration/Y175/Y175_VIP.log:14-51`, which prints 32 `[SS_SWC] cal_` values, the same set as the 32 distinct `[SS_SWC] cal_<name> = %d` strings in Y181 `VIP_APP`. Full CalDef/VIP-cal tables belong to [vehicle_config.md](vehicle_config.md).
 
 **Power:**
 - `cal_background_sleep_timeout_sec` = 10
@@ -143,8 +143,9 @@ A full 14-slot custom calibration write (`cal.write`, `0x613/0x614` XCP header-v
 for modified containers) was captured on an RX-only VIP debug UART at 115200 8N1 over the whole
 operation. Evidence: [`../evidence/bench/uart/vip_uart_cal_write_20261202.log`](../evidence/bench/uart/vip_uart_cal_write_20261202.log)
 (filtered from the 2723-line raw capture). The capture file's own header labels the port
-`/dev/ttyS1 pin 10, 115200`; that label conflicts with §3.1 (`/dev/ttyS1` = 1 Mbps HDLC IPC,
-root-only) and the pin-52/115200 RLIN34 console in [`../hardware/module/vip_mcu.md`](../hardware/module/vip_mcu.md) — see Unverified. The write is **not** a VIP-local store operation — the
+`/dev/ttyS1 pin 10, 115200`: the Pi bench host's mini-UART on GPIO-header pin 10
+(`../pibench/core/coordinators/uart.py:3-6`), wired to the VIP pin-52 RLIN34 console in
+[`../hardware/module/vip_mcu.md`](../hardware/module/vip_mcu.md). The write is **not** a VIP-local store operation — the
 VIP is the CAN diagnostic front-end and orchestrator, but it streams the calibration to the SoC
 over **SPI-IPC** and the SoC is an active participant.
 
@@ -371,13 +372,11 @@ The GHS firmware emits log entries of the form `"ShutdownReason: 0x%02x"` (forma
 - IPC version scheme: wire protocol is `protocol_version=0x10` (=16; `ipc4.cfg:8`), IPC library/API is `4.1.0 / API 0404` — needs: confirmation whether 4.1.0/API 0404 is a library revision distinct from the wire protocol (both values kept).
 - Channel numbering: `ipc4.cfg` defines 19 lchannel entries (indices 0, 2–17, 19, 20; `ipc4.cfg:14-32`), channel 0 carries flow control (Probe08) — needs: a source stating the application-vs-control split and the role of each index.
 - Calibration index groups: 4 listed (indices 0–3); the cal-write reboot observed `GetCal Index 0..14` (§2.5) — needs: the roles/sizes of indices 4–14.
-- VIP `cal_` value total on the Y175 build: 11 are listed here from `Y175_VIP.log`; the Y181 `VIP_APP` has 32 distinct `[SS_SWC] cal_<name> = %d` strings — needs: the Y175 `VIP_APP` string count to confirm the same set on that build.
 - VIP validation body in the Y175 and Y177 images (build-specific entry addresses, byte count, and whether both copies are present) — needs: Ghidra/RH850 disassembly of the Y175 and Y177 VIP_APP images (only Y181 `dbdbb9da` disassembled; §2.1).
 - Exact entry and size of the second (Ghidra-undefined) validation copy near `0x000b67d0`, and the role split between the two copies and the `0x000b67cc` stub — needs: a clean RH850 disassembly defining the region.
 - IPC peer identity on `/dev/ttyS1`: Probe08 (§3.4) shows CRC-valid HDLC with the VIP — needs: exclusion of a GHS intermediary on the stock path (VIP identity otherwise [INF]).
 - `/dev/ghs` children (table §4.3): firmware/static only — needs: a live GHS-backed unit (UNVERIFIABLE on Y175 live and the Y181.3.2 emulator reference).
 - SPI-IPC vs HDLC transport (§2.5): the cal-write log names the VIP→SoC path `SPI-IPC`, §3.1 documents HDLC-over-UART on `/dev/ttyS1` — needs: a wire capture establishing whether a distinct SPI IPC link exists.
-- Cal-write capture port label (§2.5): the capture header labels the port `/dev/ttyS1 pin 10, 115200`, conflicting with `/dev/ttyS1` = 1 Mbps HDLC (§3.1) and the pin-52 RLIN34 console (`../hardware/module/vip_mcu.md`) — needs: the true probe pin/port for that 115200 debug stream.
 - GHS `ShutdownReason` per-code occurrence counts (§4.6) — needs: `ghs.log` (absent from evidence roots); `runtime/boot_timing.md:53` gives different counts (0x00 ×22 / 0x23 ×10 / 0x37 ×24).
 - Probe08 (§3.4) channel-0 "21 entries" flow-control message and channel-3 payloads — needs: the retained bounded-tool capture (not preserved as a file).
 - `ConnToCamera` instance count (§4.4) — needs: a source for "6"; only the connection name is in `ghs_str.txt`.

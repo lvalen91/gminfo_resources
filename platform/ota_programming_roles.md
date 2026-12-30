@@ -84,7 +84,7 @@ DPS (Data Protection Service):
 - Handles license verification and calibration integrity.
 
 UDS service table and the CalDef/VIP-calibration tables (security calibrations such as
-`GIS763_PROGRAMMING_ENABLED`, `GIS763_SigningCertificateIssuer`, the 31 VIP `cal_` values) live in
+`GIS763_PROGRAMMING_ENABLED`, `GIS763_SigningCertificateIssuer`, the 32 VIP `cal_` values) live in
 [`vehicle_config.md`](vehicle_config.md). Two separate calibration systems exist: CalDef
 (Android/SoC, part of the OTA-updated system image) and VIP calibrations (RH850 firmware, updated
 independently of Android OTA).

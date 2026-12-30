@@ -705,7 +705,7 @@ configuration block at file `0x1CC40–0x1D400` (runtime `0x446BA+`):
 ### 13b. T1-vs-CAN5 DID exposure divergence
 
 The two transports expose different DID sets:
-- T1 sweep of 220 of 221 firmware-table DIDs: 139 positive / 63 `NRC 31` / 13 `NRC 22` / 4 `NRC 11` / 1 `NRC 33`; `F085` and `C019-C01C` in the rejected set (consistent with §4 65536-DID T1 sweep, which does not list `F085` positive).
+- T1 sweep of 220 of 221 firmware-table DIDs: `F085` and `C019-C01C` are rejected on T1, consistent with the §4 65536-DID T1 sweep (which does not list `F085` positive).
 - Identity/NvM-backed DIDs (`F180/F181/F182/F190/F0F0-F0F3/F198/F199`) read identically on both transports (same backing store). Live-computed vehicle-state DIDs (`F085`, `F095`, `C0xx` telemetry block) are raw-CAN/`0x80` only and return `NRC 31` on T1/`0x0084`.
 
 ### 13c. Live-reactive DIDs on raw-CAN (not in §4/§11b, which cover T1 only)

@@ -21,7 +21,7 @@ Platform-wide values; Y177 = snapshot build W231E-Y177.6.1, Y181B = W231E-Y181.3
 | Compute module | Intel A3960 + RAM on a sub-board; SoC is BGA1296, soldered to the sub-board. The compute sub-board is soldered onto the larger Harman carrier board (owner-observed), not a removable/socketed sub-board. |
 | CPU part # | LH8066803226000 |
 | CPU ID | "IoT CPU 1.0" (cpu family 6, model 92, stepping 10) |
-| CPU clock | 1881.6 MHz (hypervisor-visible), BogoMIPS 3763.20 |
+| CPU clock | 1881.6 MHz (hypervisor-visible; typical `cpu MHz`, per-sample variable: 1864-1871 in `evidence/enumeration/Y181/jun2026/raw/cpuinfo.txt`, 2050-2108 in `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/cpuinfo.txt`), BogoMIPS 3763.20 |
 | CPU cache | 1024 KB L2 per core in guest view; datasheet: 2 MB L2 shared |
 | CPU address | 39-bit physical, 48-bit virtual |
 | DalvikVM ISA | x86_64, variant `silvermont` |

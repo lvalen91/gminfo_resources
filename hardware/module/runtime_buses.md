@@ -31,8 +31,7 @@ The guest IP `192.168.1.100` (vlan5) appears in the same capture only as a clien
 
 | Network | Role | Evidence |
 |---------|------|----------|
-| 192.168.1.100 | Guest (Android) IP on `vlan5@eth0` | `evidence/enumeration/Y175/raw/network_interfaces.txt` (vlan5 `inet 192.168.1.100/24`) |
-| 192.168.1.1 | VM↔host IPC endpoint (LISTEN 9002/9010/9016) | `evidence/enumeration/Y175/raw/open_ports.txt` |
+| 192.168.1.100 | Guest (Android) IP on `vlan5@eth0`; LISTEN 9002/9010/9016 | `evidence/enumeration/Y175/raw/network_interfaces.txt` (vlan5 `inet 192.168.1.100/24`) |
 | 192.168.5.1/24 | WiFi AP/hotspot (br0) | `evidence/enumeration/Y175/raw/open_ports.txt` (53 LISTEN on 192.168.5.1) |
 
 eth0 driver `igb_avb` (custom AVB): `evidence/enumeration/Y181/apr2026/raw/kernel_modules.txt`;

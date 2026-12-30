@@ -40,9 +40,10 @@ Sources (this dir): `enumeration_report.txt`, `raw/`, `claims_probe.txt`, `secur
 - SW video decoders present: `dumpsys media.player` lists `c2.android.avc.decoder`,
   `c2.android.hevc.decoder`, `c2.android.vp8.decoder`, `c2.android.vp9.decoder`;
   `/vendor/etc/media_codecs_google_video.xml` present. Encoders not separately confirmed.
-- Networking (Jun 2026): guest IP `192.168.1.100` (eth0/vlan5), no `.1` interface/route; 9002,
-  9010, 9016 all LISTEN on 192.168.1.100; 0.0.0.0:7000 LISTENING. State can vary by
-  session/projection activity.
+- Networking (Jun 2026): guest IP `192.168.1.100` (eth0/vlan5), no `.1` interface
+  (`raw/network_interfaces.txt:21,27`); 9002, 9010, 9016 all LISTEN on 192.168.1.100
+  (`claims_probe.txt:91,92,96`, `ss`); 0.0.0.0:7000 LISTENING. `raw/open_ports.txt` is netstat
+  output whose 23-char address column clips `192.168.1.100` to `192.168.1.1`. State can vary by session/projection activity.
 
 ## Additional runtime data
 

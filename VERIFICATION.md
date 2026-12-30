@@ -18,7 +18,7 @@ Dec-2025 / Apr-2026 / Jun-2026 live).
 | VHAL RANGE_REMAINING | present, 0x11600308 (= 291504904) | `evidence/enumeration/Y181/apr2026/raw/vehicle_properties.txt:35` |
 | VHAL FUEL_LEVEL_LOW | 0x11200405 | VHAL dump |
 | VHAL HVAC | standard AOSP HVAC IDs present (0x15400500/501 fan, 0x15600502/503 temp) | CarHvacManager |
-| Listening ports (Jun-2026 live) | 9002/9010/9016 LISTEN on 192.168.1.1; 7000/6363/49156 on 0.0.0.0; `192.168.5.1:53` + `127.0.0.1:53` DNS; guest eth0/vlan5 192.168.1.100 is the client side of 9002/9010/9016 (source column truncated); vlan4 172.16.4.100 | `evidence/enumeration/Y181/jun2026/raw/open_ports.txt:3-17` |
+| Listening ports (Jun-2026 live) | 9002/9010/9016 LISTEN on guest eth0/vlan5 192.168.1.100; 7000/6363/49156 on 0.0.0.0; `192.168.5.1:53` + `127.0.0.1:53` DNS; vlan4 172.16.4.100 | `evidence/enumeration/Y181/jun2026/claims_probe.txt:91,92,96` (`ss`); `evidence/enumeration/Y181/jun2026/raw/open_ports.txt:3-17`; `evidence/enumeration/Y181/jun2026/raw/network_interfaces.txt:21,27` |
 | CAN tester ID | DPS-declared: 0x14DA80F2 / 0x145AF280 (F2); F1 = generic OBD tester address. Wire: request 0x14DA80F1 / response 0x14DAF180 (F1); no 0x145A… ID on the wire | `evidence/dps-logs/A11_CSM_x80.Txt:160`; [ethernet_uds_diagnosticsd.md](diagnostics/ethernet_uds_diagnosticsd.md) |
 | Y181 EEPROM MEC | `0x0441` = stored MEC (NvM block `0x18`); `0x0A81` = separate diagnostic state (NvM block `0x15`) | [EEPROM layout audit](research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting) |
 | misc/BCB slot-metadata magic | `\0AB0` (distinct from vbmeta `AVB0`); vbmeta header upstream libavb RSA2048/SHA256, flags 0 | `vbmeta.img` offset 0 = `41 56 42 30` |

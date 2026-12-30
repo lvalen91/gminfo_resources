@@ -815,11 +815,11 @@ without those checks (§10.4).
 | `85098662` | 14.9 MB | SOC_HOSTOS (GHS INTEGRITY) |
 | `85738845` | 6.0 MB | SOC_ABL (Intel Bootloader) |
 | `86331656` | 1.9 MB | VIP_APP (Y181 Renesas firmware) |
-| `86331636` | 1.4 GB | SOC_ANDROID (Android system) |
-| `86331654` | 1.5 GB | SOC_ANDROID_VENDOR (Vendor image) |
-| `86331650` | 467 MB | SOC_ANDROID_PRODUCT (Product image) |
+| `86331636` | 1.4 GB | SOC_PRODUCT (Android /product image) |
+| `86331654` | 1.5 GB | SOC_SYSTEM (Android /system image) |
+| `86331650` | 467 MB | SOC_VENDOR (Android /vendor image) |
 
-File hashes (SHA-256/MD5): `BOOT_CHAIN_ANALYSIS.txt`, except the §4.5 comparison in Appendix D.
+Android image roles per `GM_research/aaos/gm_aaos/2024_Silverado_ICE/firmware/update_packages/Y181B/USB_Files/delivery_manifest.csv` (modules 57/22/26). File hashes (SHA-256/MD5): `BOOT_CHAIN_ANALYSIS.txt`, except the §4.5 comparison in Appendix D.
 
 ### Documentation Files Consulted
 
@@ -911,7 +911,7 @@ Typical-time column is estimated, not from an independent timing trace (see [Unv
 | **Window Size** | 5 |
 | **IFRAME Timeout** | 50ms |
 | **UFRAME Timeout** | 20ms |
-| **Physical** | UART (115200 8N1) |
+| **Physical** | UART `/dev/ttyS1`, 1,000,000 baud (`/vendor/etc/ipc4.cfg` `com_speed=1000000`, read from the SOC_VENDOR image `GM_research/aaos/gm_aaos/2024_Silverado_ICE/firmware/update_packages/Y181/86331650`; `platform/vip_ipc_ghs.md` §3.3). |
 
 This HDLC/IPC framing is the VIP↔SoC link at the GHS-task level. On the Android guest side there is
 no `N_HDLC` line discipline in the kernel (kernel `.config` extraction); the guest never owns
