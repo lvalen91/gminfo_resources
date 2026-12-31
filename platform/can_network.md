@@ -3,7 +3,9 @@
 This document is a CAN ID, DLC, period and field reference. It covers the radio's local CAN segment in the test vehicle
 (2024 Silverado HD) and the A11 VIP_APP receive/transmit configuration. For bench experiment
 records, see [`can_bench_experiments.md`](can_bench_experiments.md). For vehicle topology, ECU census,
-and diagnostic addressing, see [`vehicle_network.md`](vehicle_network.md).
+and diagnostic addressing, see [`vehicle_network.md`](vehicle_network.md). For the full frame
+catalogue from the in-vehicle captures, with an evidence tag on every identifier, see
+[`can_dictionary.md`](can_dictionary.md).
 
 ## CAN mechanism (brief)
 
@@ -229,7 +231,7 @@ These are the FW181 gear-related descriptors (base file `0x2812A`):
 | `0xDCB` | `0x10D` (`40B`) | 3 | 37 | b4 bits 5–7 |
 | `0xDC8` | `0x10D` (`40B`) | 2 | 35 | b4 bits 3–4 |
 | `0xCAC` | `0x31` (`264`) | 1 | 30 | b3 bit 6 |
-| `0xCAD` | `0x31` (`264`) | 4 | 31 | b3 bit 7 + b4 bits 0–2 |
+| `0xCAD` | `0x31` (`264`) | 4 | 31 | b2 bits 2–0 + b3 bit 7 |
 | `0xDDA` | `0x10F` (`229`) | 15 | 41 | b5 bit 1 … b4 bit 7 |
 
 ### Exact standard-ID slot-3 inventory
@@ -425,7 +427,7 @@ These are slot-3 IDs with a firmware-descriptor field, a VHAL signal name, or a 
 | `229`, `22A` | 7 | vehicle speed, 1/64 km/h | [§In-vehicle decoded fields](#in-vehicle-decoded-fields) |
 | `40C` | 8 | `VODVP_VehOdoDispValAuth` | FRAMEMAP:27 |
 | `40B` | 5 | b4 bits 5–7 gear value (`0xDCB`); b4 bits 3–4 counter (`0xDC8`) | FW181 descriptors; F1–F3 |
-| `264` | 8 | b3 bit 6 validity (`0xCAC`); b3 bit 7 + b4 bits 0–2 value (`0xCAD`) | FW181 descriptors |
+| `264` | 8 | b3 bit 6 validity (`0xCAC`); b2 bits 2–0 + b3 bit 7 value (`0xCAD`) | FW181 descriptors |
 | `204` | 6 | authenticated format (companion `208`) | F1–F3 |
 
 Other slot-3 IDs are configured, with no field evidence. 200 of 277 occur in F1–F3.
@@ -433,7 +435,7 @@ Other slot-3 IDs are configured, with no field evidence. 200 of 277 occur in F1�
 ### PRNDL/gear receive path
 
 FW181 descriptors: `0xDCB` (`40B` b4 bits 5–7, 3-bit, ComIPdu handle `0x10D`), `0xCAC` (`264`
-b3 bit 6), and `0xCAD` (`264` b3 bit 7 + b4 bits 0–2, 4-bit, handle `0x31`). See
+b3 bit 6), and `0xCAD` (`264` b2 bits 2–0 + b3 bit 7, 4-bit, handle `0x31`). See
 [§Signal-descriptor table decode](#signal-descriptor-table-decode). `40B` b0–b3 are the
 authenticated-format prefix (companion `705`). For the vehicle raw-value candidate mapping, see
 [§In-vehicle signal candidates](#in-vehicle-signal-candidates). `1F5` has no slot-3 entry.
