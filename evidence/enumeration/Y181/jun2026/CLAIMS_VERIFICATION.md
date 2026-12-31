@@ -1,8 +1,8 @@
 # Y181 jun2026 Live Verification
 
 Device: gminfo37, fingerprint `gm/full_gminfo37_gb/gminfo37:12/W231E-Y181.3.2-SIHM22B-499.3/231`.
-Build date Tue Jul 22 2025 (same Y181.3.2 firmware as the `apr2026` dump; runtime snapshot).
-Capture date 2026-06-21. Access: `shell` uid 2000, SELinux Enforcing, no `su`.
+The build date is Tue Jul 22 2025. The firmware is the same Y181.3.2 firmware as the `apr2026` dump. This capture is a runtime snapshot.
+The capture date is 2026-06-21. Access is `shell` uid 2000. SELinux is Enforcing. There is no `su`.
 Sources (this dir): `enumeration_report.txt`, `raw/`, `claims_probe.txt`, `security_check.txt`.
 
 ## Confirmed against live device
@@ -37,24 +37,25 @@ Sources (this dir): `enumeration_report.txt`, `raw/`, `claims_probe.txt`, `secur
 
 ## Live values differing from other docs
 
-- SW video decoders present: `dumpsys media.player` lists `c2.android.avc.decoder`,
-  `c2.android.hevc.decoder`, `c2.android.vp8.decoder`, `c2.android.vp9.decoder`;
-  `/vendor/etc/media_codecs_google_video.xml` present. Encoders not separately confirmed.
-- Networking (Jun 2026): guest IP `192.168.1.100` (eth0/vlan5), no `.1` interface
-  (`raw/network_interfaces.txt:21,27`); 9002, 9010, 9016 all LISTEN on 192.168.1.100
-  (`claims_probe.txt:91,92,96`, `ss`); 0.0.0.0:7000 LISTENING. `raw/open_ports.txt` is netstat
-  output whose 23-char address column clips `192.168.1.100` to `192.168.1.1`. State can vary by session/projection activity.
+- SW video decoders are present. `dumpsys media.player` lists `c2.android.avc.decoder`,
+  `c2.android.hevc.decoder`, `c2.android.vp8.decoder`, `c2.android.vp9.decoder`.
+  `/vendor/etc/media_codecs_google_video.xml` is present. No separate check confirms the encoders.
+- Networking (Jun 2026): the guest IP is `192.168.1.100` (eth0/vlan5). There is no `.1` interface
+  (`raw/network_interfaces.txt:21,27`). Ports 9002, 9010, 9016 all LISTEN on 192.168.1.100
+  (`claims_probe.txt:91,92,96`, `ss`). Port 0.0.0.0:7000 is in the LISTEN state.
+  `raw/open_ports.txt` is netstat output. Its 23-char address column clips `192.168.1.100` to `192.168.1.1`.
+  The state can vary by session and projection activity.
 
 ## Additional runtime data
 
-- WiFi AP bridge `br0 = 192.168.5.1/24` (wlan1+wlan2), DNS (:53) on br0 + loopback.
-- VLANs on eth0: `vlan5=192.168.1.100`, `vlan4=172.16.4.100`.
-- Projection app running during capture: `zeno.carlink/com.carlink.MainActivity`.
-- Load avg ~5.5 at 2 min uptime.
+- The WiFi AP bridge is `br0 = 192.168.5.1/24` (wlan1+wlan2). DNS (:53) listens on br0 and the loopback.
+- The VLANs on eth0 are `vlan5=192.168.1.100` and `vlan4=172.16.4.100`.
+- The projection app ran during capture: `zeno.carlink/com.carlink.MainActivity`.
+- The load average is about 5.5 at 2 minutes of uptime.
 
 ## Not obtainable via adb (root/SELinux gated)
 
-- Raw EEPROM / I²C `0x50`: `/dev/i2c-7` is `system:system 0660`; shell(2000) cannot open.
-- eMMC part number (KLMCG4JEUD): guest sees `vda`, not eMMC; teardown-sourced.
-- `/proc/partitions`, `/proc/cmdline`, `/proc/version`, `/system|/vendor/build.prop`: denied.
-- Full VHAL property count (535): `CarPropertyService` dump not reachable as shell.
+- Raw EEPROM / I²C `0x50`: `/dev/i2c-7` is `system:system 0660`. The shell (2000) cannot open it.
+- eMMC part number (KLMCG4JEUD): the guest sees `vda`, not eMMC. The source is the teardown.
+- `/proc/partitions`, `/proc/cmdline`, `/proc/version`, `/system|/vendor/build.prop`: access is denied.
+- Full VHAL property count (535): the shell cannot reach the `CarPropertyService` dump.

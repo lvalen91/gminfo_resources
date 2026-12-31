@@ -2,8 +2,8 @@
 
 ## 1. Introduction
 
-Python tool to parse, edit and repackage GM CalOvride modules for the A11 (gminfo37 CSM)
-radio. Surfaces: CLI, macOS AppKit UI, local web UI. Runtime dependencies are bundled in
+This Python tool parses, edits and repackages GM CalOvride modules for the A11 (gminfo37 CSM)
+radio. The tool has three surfaces: CLI, macOS AppKit UI and local web UI. The runtime dependencies are in
 `vendor/` and `vendor_mac/`. Dated changes: [changelog](CHANGELOG.md).
 
 **Terms:**
@@ -17,9 +17,9 @@ radio. Surfaces: CLI, macOS AppKit UI, local web UI. Runtime dependencies are bu
   Y181B AAOS (`data/reader_evidence.json.gz`; `source`: aaos `Y181B W231E-Y181.3.2-SIHM22B-499.3`,
   database `Y175B`, hostos `85098662`, workbook SHA-256 `23f51e6ef3dc61bb3e86cd9a774f1ca9b8da3371fea2cce54b9c76d612fc2bf2`).
 - **Known effect** — Y175 map rule, observed result, or labelled prediction (`data/known_effects.json`).
-- **Safety gate** — acknowledgment required before editing an entry in a group listed in
-  `caldef.SAFETY_RESTRICTED_GROUPS` (`caltool/caldef.py:51-66`). Not a security boundary: JSON
-  edited by hand is not checked.
+- **Safety gate** — acknowledgment that the user must give before the user edits an entry in a group listed in
+  `caldef.SAFETY_RESTRICTED_GROUPS` (`caltool/caldef.py:51-66`). The gate is not a security boundary. The tool does not check JSON
+  that the user edits by hand.
 
 ### Reader coverage
 
@@ -41,11 +41,11 @@ Source: `data/reader_evidence.json.gz` `counts` (2,574 entries).
 | Unresolved keys with a GHS receiver slot | 0 | `level == "No downstream reader resolved"` ∩ GHS peers |
 | Host release of both Y175B host slots | 85098662 | `source.hostos` |
 
-Requester behaviour for the 202 VIP/PAL keys is unknown. Trim applicability of unresolved keys is unknown.
+The requester behaviour for the 202 VIP/PAL keys is unknown. The trim applicability of unresolved keys is unknown.
 
 ## 2. System overview
 
-Desktop UI and web UI both call `caltool/service.py` (`gui.py:24`, `web/app.py:24`); the CLI
+The desktop UI and the web UI both call `caltool/service.py` (`gui.py:24`, `web/app.py:24`). The CLI
 calls `caltool` modules directly (`cli.py:22`).
 
 ```
@@ -66,7 +66,7 @@ calls `caltool` modules directly (`cli.py:22`).
 ```
 
 JSON form of an `Override`: `calovride.to_jsonable` / `from_jsonable` (`caltool/calovride.py:349,361`).
-Output of `cli.py ingest` is accepted by `set`, `add`, `pack` and the web UI.
+The commands `set`, `add` and `pack`, and the web UI, accept the output of `cli.py ingest`.
 
 ## 3. Component descriptions
 
@@ -89,7 +89,7 @@ Output of `cli.py ingest` is accepted by `set`, `add`, `pack` and the web UI.
 
 ## 4. Installation / setup
 
-No install step. Run from the folder:
+The toolkit has no install step. Run it from the folder:
 
 ```sh
 python3 run.py selftest
@@ -101,7 +101,7 @@ python3 run.py selftest
 | `web` | Python 3.10+; Flask from `vendor/` | `run.py:39-40` |
 | `gui` | macOS and CPython 3.14 (bundled PyObjC), or a Python with its own PyObjC | `run.py:29-35`; wheel tag above |
 
-The selftest skips tests the current interpreter cannot run (e.g. `tests/test_toolkit.py:300`).
+The selftest skips the tests that the current interpreter cannot run (e.g. `tests/test_toolkit.py:300`).
 
 CalDef directory: `data/caldefs/`, overridden by `CALTOOL_CALDEF_DIR` (`caldef.py:106`).
 `GMINFO_REPO_ROOT` is not read by any toolkit module (grep).
@@ -144,10 +144,9 @@ python3 run.py cli calsetsdb /path/to/CalSets.db --slot 12        # one slot's o
 python3 run.py cli calsetsdb /path/to/CalSets.db --calid <CalID>  # one row, with reader evidence
 ```
 
-Subcommands and flags: `cli.py:223-276`. `IntegerArray`, `FloatArray`, `StringArray`,
-`EnumIntegerMap`, `EnumFloatMap`, `Record`, `BinaryFile` values are ingested and re-packed
-unchanged; adding or restructuring them requires editing the ingested JSON (shapes:
-`caltool/calovride.py` dataclasses) and running `pack`.
+Subcommands and flags: `cli.py:223-276`. The tool ingests and re-packs `IntegerArray`, `FloatArray`, `StringArray`,
+`EnumIntegerMap`, `EnumFloatMap`, `Record` and `BinaryFile` values unchanged. To add or restructure them, edit the ingested JSON (shapes:
+`caltool/calovride.py` dataclasses) and run `pack`.
 
 ### Desktop UI (macOS)
 
@@ -164,7 +163,7 @@ python3.14 run.py gui 85102312 set.zip      # or pass files to open
 | Add Entry | ⇧⌘N | `gui.py:1224` |
 | Export | container ⌘E, XML ⇧⌘E, all as zip ⌥⌘E | `gui.py:1226-1228` |
 | Decision alerts | verb button plus Cancel, no default button | `gui.py:397` |
-| Save target | files loaded in the session are never overwritten | `gui.py:362` |
+| Save target | the tool never overwrites files loaded in the session | `gui.py:362` |
 
 ### Web UI
 
@@ -177,7 +176,7 @@ Routes (`web/app.py:118-195`): `/` (upload, edit, download as XML or container),
 `/help` (condensed slot table, safety-group list, type schema; `web/templates/help.html`),
 `/api/ingest`, `/api/ingest_zip`, `/api/caldef/search`, `/api/caldef/entry`,
 `/api/caldef/groups`, `/api/export`, `/api/export_zip`. Container download reuses the
-uploaded header; digest recomputed, signature unchanged (`container.reseal`).
+uploaded header. The tool recomputes the digest and does not change the signature (`container.reseal`).
 Non-scalar types in the add-entry search show "not supported here" (`editor.js:883`).
 Full detail: [`CALIBRATION_SLOT_MAP.md`](docs/CALIBRATION_SLOT_MAP.md),
 [`CALIBRATION_CUSTOMIZATION_GUIDE.md`](docs/CALIBRATION_CUSTOMIZATION_GUIDE.md).
@@ -218,27 +217,27 @@ open("custom_container", "wb").write(outer)
 
 **Bundled copies** (`sync_bundle.py`): CalDefs, `data/CALDEF_SOURCE.txt`,
 `data/known_effects.json`, the seven `docs/*.md`, `tests/fixtures/ltz_trim_sample.calovride`.
-Custom sets and the reader audit are not synced. Edit originals in a `gminfo_resources`
-checkout, then:
+The sync does not copy custom sets and the reader audit. Edit the originals in a `gminfo_resources`
+checkout, then run:
 
 ```sh
 python3 sync_bundle.py /path/to/gminfo_resources
 python3 sync_bundle.py /path/to/gminfo_resources --check
 ```
 
-Links in copied docs that leave the bundle are rewritten to `label (not bundled: \`research/eeprom-calibration/…\`)` (`sync_bundle.py:35-48`).
-`caltool/slotinfo.py` and `web/templates/help.html` are not synced.
+The sync rewrites links in copied docs that leave the bundle to `label (not bundled: \`research/eeprom-calibration/…\`)` (`sync_bundle.py:35-48`).
+The sync does not copy `caltool/slotinfo.py` and `web/templates/help.html`.
 
-**Known-effect snapshot:** `data/known_effects.json` is generated from
+**Known-effect snapshot:** `build_known_effects.py` generates `data/known_effects.json` from
 `research/calibration-map/map.json`, `research/calibration-map/rules.py` and
-`predicted_effects.json` (`build_known_effects.py:7-8`). `sync_bundle.py` rebuilds it; alone:
+`predicted_effects.json` (`build_known_effects.py:7-8`). `sync_bundle.py` rebuilds it. To rebuild it alone, run:
 
 ```sh
 python3 build_known_effects.py /path/to/gminfo_resources
 python3 build_known_effects.py /path/to/gminfo_resources --check
 ```
 
-**Reader audit refresh** (`openpyxl` needed for import only, `import_reader_evidence.py:15`):
+**Reader audit refresh** (the import needs `openpyxl`; `import_reader_evidence.py:15`):
 
 ```sh
 python3 import_reader_evidence.py /path/to/Y181B_calibration_consumers.xlsx
@@ -247,21 +246,21 @@ python3 import_reader_evidence.py /path/to/Y181B_calibration_consumers.xlsx --ch
 
 Reference values in the audit: `y175b_bench` and `factory` (`reader_evidence.json.gz`
 `reference_values`). Recorded bench trial: `SCREEN_RESOLUTION` 4 → 2 caused display tearing
-on the bench panel and was rolled back (user-observed; `caltool/readers.py:17`).
+on the bench panel. The user rolled it back (user-observed; `caltool/readers.py:17`).
 
 **Tests:** `python3 run.py selftest` runs offline on an unsigned synthetic container built
-from the bundled sample; it does not cover the real-container round-trip.
+from the bundled sample. It does not cover the real-container round-trip.
 
 **Open defects:**
-- `BinaryFile` `Length`/`Checksum` are not verified on ingest or recomputed on edit;
+- The tool does not verify `BinaryFile` `Length`/`Checksum` on ingest and does not recompute them on edit;
   `calovride.verify_checksum()` (`calovride.py:138`) has no caller.
 
 **Known limitations:**
 - `pack --template` of an unmodified container is not byte-identical to the original: gzip
   header bytes 8-9 differ (genuine `85102312` outer `00 00`, inner `04 00`; Python
-  `gzip.compress(mtime=0)` `00 ff`). The digest is computed over the bytes written.
+  `gzip.compress(mtime=0)` `00 ff`). The tool computes the digest over the bytes written.
 - CalDef declared versions can differ from the version in a shipped override.
-- Concurrent CLI writes to the same JSON file are unlocked.
+- The tool does not lock the JSON file when concurrent CLI writes use the same file.
 
 ## 8. Appendices
 
@@ -303,13 +302,12 @@ empty, twelve value types ([§3](#3-component-descriptions)). CalIDs are EMF ids
 
 **`CalSets.db`** (`caltool/calsetsdb.py`, read-only) — SQLite at `database/CalSets.db` in the
 same `calibration.img`. Table `AllCalSets`, `_id TEXT PRIMARY KEY`, 2,574 rows. `OverRiden`
-holds the owning slot/ModID (2–15); 0 = stock (1,592 rows). 982 rows nonzero; 982/982 match
+holds the owning slot/ModID (2–15); 0 = stock (1,592 rows). 982 rows are nonzero; 982/982 match
 the slot of the `.cmod` containing that CalID; no CalID occurs in two `.cmod` files.
-`AllCalSets` has no ModID column and `calsetsdb.py` binds only `_id`; the slot partition is
-not schema-enforced.
+`AllCalSets` has no ModID column and `calsetsdb.py` binds only `_id`. The schema does not enforce the slot partition.
 
-**Hardware acceptance:** the RSA signature over the CSM header is not produced by this tool.
-Acceptance of a resealed module: see
+**Hardware acceptance:** this tool does not produce the RSA signature over the CSM header.
+For acceptance of a resealed module, see
 [CANable calibration bench trials](docs/CANABLE_CALIBRATION_BENCH_TRIALS.md).
 
 **Reference material:**

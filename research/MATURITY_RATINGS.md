@@ -1,8 +1,8 @@
 # Research Maturity Ratings
 
-Per-document ratings for `research/`. Rating is one of Verified / Mixed / Speculative; basis
+This document gives per-document ratings for `research/`. Each rating is one of Verified / Mixed / Speculative. The basis is
 `read` (a reader read the file in full) or `regex` (mechanical tag count only — provisional).
-Referenced from [INDEX.md](../INDEX.md).
+[INDEX.md](../INDEX.md) references this document.
 
 Not yet rated: `calibration-map/README.md`,
 `datetime/Y181_vip_can_datetime_decode.txt`, `datetime/Y181B_aaos_datetime_analysis.txt`,

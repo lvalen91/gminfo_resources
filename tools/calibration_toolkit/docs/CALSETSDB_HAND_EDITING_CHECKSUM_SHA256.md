@@ -70,8 +70,8 @@ EnumID = _PWvKYIQHEeWHkIX-EVZFdA
 ```
 
 Across `AllCalSets` there are zero BLOB cells (1,852 integer / 154 real / 567 text). The checksum and
-SHA-256 wrap the transfer/override container, not the DB cell. Editing the DB directly (Layer B, §4)
-and sealing a UDS payload (Layer A) are separate operations.
+SHA-256 wrap the transfer/override container, not the DB cell. A direct edit of the DB (Layer B, §4)
+and the sealing of a UDS payload (Layer A) are separate operations.
 
 Enum options (`EnumSets`):
 ```
@@ -86,7 +86,7 @@ Enum options (`EnumSets`):
 
 ## 1. Checksum algorithm
 
-Not a CRC: a 16-bit additive checksum with a fixed XOR finalizer. From `bin__diagnosticsd`
+This is not a CRC. It is a 16-bit additive checksum with a fixed XOR finalizer. The source is `bin__diagnosticsd`
 `fcn.00028d20` (called by `createCalibrationRequest`, compared against a stored 16-bit field):
 
 ```asm
@@ -117,21 +117,21 @@ def cal_checksum16(data: bytes) -> int:
     return s ^ 0xA55A
 ```
 
-- 16-bit modular accumulator; the `movsx` sign-extension preserves the low 16 bits, reducing to
+- The accumulator is 16-bit and modular. The `movsx` sign-extension preserves the low 16 bits, reducing it to
   `(Σ bytes) mod 0x10000`.
-- Final constant `0xA55A`.
-- The native parser reads a 16-bit word at message offset 3 (§3b); this is not an in-container field
-  of the stock CSM envelope (§2). Wire mapping to the public UDS path is open (see Unverified).
+- The final constant is `0xA55A`.
+- The native parser reads a 16-bit word at message offset 3 (§3b). This is not an in-container field
+  of the stock CSM envelope (§2). The wire mapping to the public UDS path is open (see Unverified).
 
 ---
 
 ## 2. SHA-256 scope in stock CSM containers
 
 The 32 bytes at container offset `0x1e` equal `SHA256(container[858:end])`. Module data begins at
-`0x35a`, fourteen bytes before the gzip CalOvride XML at `0x368`. A plain digest whose stored value
-lies inside the RSA-signed header. Verified offline for all 14 stock files. Native symbols
+`0x35a`, fourteen bytes before the gzip CalOvride XML at `0x368`. This is a plain digest. Its stored value
+lies inside the RSA-signed header. This was verified offline for all 14 stock files. The native symbols
 `generateSHA256`, `SHA256_Init/Update/Final`, `CAL_MESSAGE_DIGEST_FAILURE` identify this integrity
-check; it does not establish absence of signature verification elsewhere.
+check. This does not establish the absence of signature verification elsewhere.
 
 ---
 
@@ -148,8 +148,8 @@ and T1 SecurityAccess sequence owned by `../../diagnostics/diagnosticsd_security
 
 ### 3b. Calibration message parse header (`createCalibrationRequest`, `fcn.0002fde0`)
 
-Internal native CAN calibration message, not the public TCP RequestDownload payload. The native
-pipeline selects bus type 2 and internal service values 10-12; the TCP `34/36/37` interceptor uses the
+This is the internal native CAN calibration message, not the public TCP RequestDownload payload. The native
+pipeline selects bus type 2 and internal service values 10-12. The TCP `34/36/37` interceptor uses the
 Java installer/staging-file path.
 
 `[C]` native parser offsets (CAN-side bridge mapping to public UDS is open; not the stock CSM
@@ -168,7 +168,7 @@ offset 5 : .. calibration DATA payload   (add r13,5 ; data begins here)
 | `createCalibrationTransferRequest` | Transfer: offset BE32 followed by data |
 | `createCalibrationFinalizeRequest` | Finalize: SHA-256 digest, 32 bytes |
 
-Builder names identify internal operations; correspondence to public UDS service names is not
+The builder names identify internal operations. The correspondence to public UDS service names is not
 established.
 
 ### 3c. `calserviced` override package (Layer B container)
@@ -176,12 +176,12 @@ established.
 `[C]` The method name `processZippedModFile` does not establish a ZIP archive. In the pinned Y175
 `calserviced` reference, RVA `0x58A70` reads a 0x368-byte header and inflates the inner gzip, matching
 the unwrapped CSM layout. The override storage/application path processes module metadata and database
-rows; distinct from a bare XML/database write.
+rows. This differs from a bare XML/database write.
 
 ### 3d. UDS override reachability and per-value write stub
 
-"Override" is a storage/application concept, not proof of an unsigned UDS setter. Stock LTZ CSM
-packages supply override modules applied over the base calibration database; neither the package-path
+"Override" is a storage/application concept. It is not proof of an unsigned UDS setter. Stock LTZ CSM
+packages supply override modules applied over the base calibration database. Neither the package-path
 name nor the `OverRiden` DB field (§4) establishes a separate arbitrary per-row wire command.
 `OverRiden` records module ownership, not a Boolean edit flag.
 
@@ -208,7 +208,7 @@ Clear/recovery outcome owned by `../../diagnostics/diagnosticsd_routines_and_rec
 
 ### 3e. Standalone XML loader, theme/UI inventory, and GMBrand/`SCREEN_RESOLUTION` live trials
 
-A compiled plaintext XML loader exists. Y175 cleanroom `os/vendor/bin/calserviced`, x86-64 ELF,
+A compiled plaintext XML loader exists. It is the Y175 cleanroom `os/vendor/bin/calserviced`, x86-64 ELF,
 SHA-256 `36d66b4050c5ba14d173ae691c332d4e25118ec3b15b5a24c9f31d82726c9559` (not byte-matched to the
 live protected file).
 
@@ -222,31 +222,31 @@ live protected file).
 
 The main path tests the pending-override directory, emits a development-build warning, and calls
 `process_dir_members(..., ".calovride", 0)` regardless of the warning's log-verbosity condition
-(compiled-code presence only, not live authorization). Prepared scalar statement:
+(compiled-code presence only, not live authorization). This is the prepared scalar statement:
 
 ```sql
 UPDATE AllCalSets set CalVersion=?, CalValue=?, OverRiden=? WHERE _id=?
 ```
 
-`xml_char_data` binds the raw value `1` to parameter 3 (the `OverRiden` field, i.e. module/ownership
-context) and parameter 6 of a broader prepared UPDATE. A targeted XML can be structurally narrower
-than clear-all but still modifies persistent calibration (version/ownership included); not a temporary
+`xml_char_data` binds the raw value `1` to parameter 3 (the `OverRiden` field, which is the module/ownership
+context) and to parameter 6 of a broader prepared UPDATE. A targeted XML can be structurally narrower
+than clear-all but still modifies persistent calibration, including version and ownership. It is not a temporary
 UI setting or a public UDS per-value setter. Startup branches copy the base DB and replay applied
-modules when the current DB is missing/invalid/version-mismatched, and can call
+modules when the current DB is missing, invalid, or version-mismatched, and can call
 `requestShutdownOnNextPowerCycle`. No local loader/file test was run against the radio.
 
 GMBrand/HomeScreen theme consumer: the live HomeScreen APK matches the Y175 cleanroom APK (SHA-256
-`772e0135de7eb70f7d4b88369d0e2ea35bb865206b00993599e616130c9d5693`). Obfuscated `z0.b`
+`772e0135de7eb70f7d4b88369d0e2ea35bb865206b00993599e616130c9d5693`). The obfuscated `z0.b`
 (`ThemeUtils.kt`) builds a `CalibrationManager` and reads `GMBrand`/`GMModel`/`GMTrim`. Brand 3 selects
-`CHEVY_THEME` (except model 10, Corvette); brand 4 retains `GMC_THEME`; the constructor fallback is
-`GMC_THEME`, so `GMBrand = 0` (`GM_Brand_None`) retains `GMC_THEME` rather than a blank UI. Cached on
-the instance (getter only, no theme setter). After the live CAN trial below (user-observed): ADB
-`persist.sys.cal.brand` read `GM_Brand_None` (model unchanged, `Silverado`) and the owner observed a
-theme change (GMC-style HomeScreen accents). This does not catalogue every asset/overlay as GMC.
+`CHEVY_THEME` (except model 10, Corvette). Brand 4 retains `GMC_THEME`. The constructor fallback is
+`GMC_THEME`, so `GMBrand = 0` (`GM_Brand_None`) retains `GMC_THEME` rather than a blank UI. This is cached on
+the instance (getter only, no theme setter). After the live CAN trial below (user-observed), ADB
+`persist.sys.cal.brand` read `GM_Brand_None` (model unchanged, `Silverado`), and the owner observed a
+theme change (GMC-style HomeScreen accents). This does not catalog every asset or overlay as GMC.
 
-The user-10 Chevrolet framework overlay is immutable in this build: installed mutable overlays were
-Maps-cruise overlays only; shipped GMC framework/app overlay manifests specify static overlays and
-require `persist.vendor.gm.brand=GM_Brand_GMC`, not registered as a mutable switch.
+The user-10 Chevrolet framework overlay is immutable in this build. The only installed mutable overlays were
+Maps-cruise overlays. The shipped GMC framework/app overlay manifests specify static overlays and
+require `persist.vendor.gm.brand=GM_Brand_GMC`. They are not registered as a mutable switch.
 
 Theme/UI calibration-definition inventory (checked-in GIS-646 V7.0.8 definitions; definition inventory
 only, not proof every control is consumed by the installed Y175 UI):
@@ -268,14 +268,14 @@ ERay=11, ZR1=12, ZORA=13, WT=14, LT=15, LTZ=16, SLE=17, SLT=18. Source owners: G
 GIS501_HomeScreenUI, BrandAnimationsAudioCues, DisplayGesturesAndTimeouts under
 `reference/GIS-646_CalDef_Database_Info3.7_and_Info3.8_V7.0.8_19April2023/caldefs`.
 
-CAN readback (user-observed): a fresh `22 F1 82` returned 28 module-identity records including
+CAN readback (user-observed): a fresh `22 F1 82` returned 28 module-identity records, including
 slot04/85045386 and slot08/87846432. HC source containers encode GMBrand=3/GMModel=4/GMTrim=1 in
-slot04 and `SCREEN_RESOLUTION=4` in slot08 (archive-derived expected values corroborated by current
-module identity, not individual live CAN value readbacks). HC slot04/part85045386 contains GMBrand
+slot04 and `SCREEN_RESOLUTION=4` in slot08 (archive-derived expected values corroborated by the current
+module identity, not individual live CAN value readbacks). HC slot04/part85045386 contains the GMBrand
 CalID `_6jigAG6rEeSIp5iyPWbHnw`, override version 1, enumeration value 3 (SHA-256
-`46777ba9b55859b27472e9b6294a0d0cbea4cdccfaf423301fc0e598c859ba30`); brand-0 changes that enumeration
+`46777ba9b55859b27472e9b6294a0d0cbea4cdccfaf423301fc0e598c859ba30`). Brand-0 changes that enumeration
 to 0 (an inner compressed-XML record, not a fixed CAN payload bit). `DISPLAY_SCREEN_SIZE` is absent
-from the HC override containers; its separate camera-related definition defaults to 0 (2940x816, a
+from the HC override containers. Its separate camera-related definition defaults to 0 (2940x816, a
 default, not a live observation).
 
 GMBrand-zero CAN trial (user-observed, CAN613/614 scoped-memory method for brand 0). Pre-trial:
@@ -285,40 +285,40 @@ rebuilt (GMBrand enumeration 3→0); XML comparison confirmed every other record
 - Original slot04 SHA-256: `46777ba9b55859b27472e9b6294a0d0cbea4cdccfaf423301fc0e598c859ba30`.
 - Custom slot04 (13,237 bytes) SHA-256: `85dc07017fdf255aefdcdfd21c0046322966874d23097038eabba6c3c71cf931`.
 
-Only the inner gzip and payload digest were regenerated; the original signer record and header
-signature were retained (accepted-custom-CAN-write path, not a forged signature). Profile 01
-preparation succeeded; the scoped CAN613/614 intervention temporarily set two verifier words (both
-verified before transfer). `RequestDownload` returned `74 20 0F FF`; all 13 data blocks returned
-matching `76` counters `01`-`0D`; transfer exit returned `77`. Verifier words restored to zero and read
-back; immediate PEC `0000`; `F1 82` matched the pre-write baseline. Immediate cleanup returned
-`7F 10 22`, `7F 28 7F`, `7F 85 7F`; default-session requests accepted; a subsequent immediate status
+Only the inner gzip and payload digest were regenerated. The original signer record and header
+signature were retained (an accepted-custom-CAN-write path, not a forged signature). Profile 01
+preparation succeeded. The scoped CAN613/614 intervention temporarily set two verifier words, both
+verified before transfer. `RequestDownload` returned `74 20 0F FF`. All 13 data blocks returned
+matching `76` counters `01`-`0D`. The transfer exit returned `77`. The verifier words were restored to zero and read
+back; the immediate PEC was `0000`; `F1 82` matched the pre-write baseline. Immediate cleanup returned
+`7F 10 22`, `7F 28 7F`, `7F 85 7F`. Default-session requests were accepted. A subsequent immediate status
 request timed out. After the trial: ADB `sys.boot_completed=1`; `persist.sys.cal.brand`
-`GM_Brand_Chevrolet` → `GM_Brand_None` (model unchanged); all 14 calibration-slot statuses read `00`,
-F0F1/F0F2 `0000`; owner observed the theme change. No physical supply-off persistence test for brand 0.
+went `GM_Brand_Chevrolet` → `GM_Brand_None` (model unchanged); all 14 calibration-slot statuses read `00`,
+and F0F1/F0F2 read `0000`. The owner observed the theme change. There was no physical supply-off persistence test for brand 0.
 
-VM evidence boundary: Y175 VM notes document direct DB edits from Cadillac brand 2 to Chevrolet brand 3
-(plus model/name edits) followed by an accent change across reboots, and report `calserviced`
+VM evidence boundary: the Y175 VM notes document direct DB edits from Cadillac brand 2 to Chevrolet brand 3
+(plus model/name edits), followed by an accent change across reboots, and report `calserviced`
 overwriting a property-only theme attempt. The VM's DB access does not prove radio filesystem
 permissions, a UDS setter, signature acceptance, or safe loader behavior on the physical unit.
 
 Bounded non-calibration attempt: for user 10, the myChevrolet launcher activity
-(`com.gm.mybrand/.splash.view.SplashActivity`) was available with default component state. A
+(`com.gm.mybrand/.splash.view.SplashActivity`) was available with the default component state. The
 component-disable attempt was rejected:
 ```text
 java.lang.SecurityException: Shell cannot change component state for com.gm.mybrand/com.gm.mybrand.splash.view.SplashActivity to 2
 ```
-The default-state request was also rejected (target `0`); readback showed `enabled=0` (default),
-launcher activity available. An ADB PackageManager operation, not UDS; no positive visual override.
+The default-state request was also rejected (target `0`). The readback showed `enabled=0` (default),
+and the launcher activity was available. This is an ADB PackageManager operation, not UDS. There was no positive visual override.
 
 Single-file `.calovride` deployment and USB MediaStore attempt: a one-value artifact
-(`calibration_prototypes/a11_gmbrand_gmc_single.calovride`; link only) containing one `OverrideValue`
+(`calibration_prototypes/a11_gmbrand_gmc_single.calovride`; link only) contains one `OverrideValue`
 (GMBrand, stock LTZ Version 1, enumeration value 4/GMC, 308-byte XML), extracted from stock LTZ part
 85045371 after verifying the pinned CSM-container SHA-256
-`27aa0cb3427225518e51cd1a5c53d6139462609ea11df106bf27bde2a7136231`. Staged to `/data/local/tmp`;
-copying onto the calibration filesystem failed with `Permission denied` (`adbd` cannot run as root in
-production builds). Never installed into the loader's input directory; brand readback stayed
+`27aa0cb3427225518e51cd1a5c53d6139462609ea11df106bf27bde2a7136231`. The test staged it to `/data/local/tmp`.
+The copy onto the calibration filesystem failed with `Permission denied` (`adbd` cannot run as root in
+production builds). It was never installed into the loader's input directory, and the brand readback stayed
 `GM_Brand_Chevrolet`. A follow-on USB MediaStore deployment wrote the same XML byte-exactly to FAT32 as
-`a11brand.calovride`; no calibration-discovery/install event occurred. Updater/installer mechanics owned
+`a11brand.calovride`. No calibration-discovery or install event occurred. Updater/installer mechanics owned
 by `../../platform/ota_update_stack.md` (not bundled: `platform/ota_update_stack.md`).
 
 ---
@@ -339,17 +339,17 @@ UPDATE AllCalSets
 UPDATE AllCalSets SET CalValue = CalValue + 1 WHERE _id = 'UPDATE_INDICATOR';
 ```
 
-`OverRiden` is not a Boolean flag; it records module ownership (`ModuleData.ModID`). Y175B live DB
-(`calibration.img` `database/CalSets.db`): 2574 rows, 982 nonzero `OverRiden`, every nonzero value a
-`ModuleData.ModID` (2–13, 15); `SXM_Enabled` 1/`OverRiden` 12. Image copies (Y181B `os`/`boot`
-`vendor/calibrations/CalSets.db`, `2024_Silverado_ICE/emu/hy/cald/gmv/CalSets.db*`): 2573 rows, all
+`OverRiden` is not a Boolean flag. It records module ownership (`ModuleData.ModID`). The Y175B live DB
+(`calibration.img` `database/CalSets.db`) has 2574 rows, 982 nonzero `OverRiden`, with every nonzero value a
+`ModuleData.ModID` (2–13, 15); `SXM_Enabled` is 1 and `OverRiden` is 12. Image copies (Y181B `os`/`boot`
+`vendor/calibrations/CalSets.db`, `2024_Silverado_ICE/emu/hy/cald/gmv/CalSets.db*`) have 2573 rows, all with
 `OverRiden = 0`. The SQL above is a template, not a validated deployment.
 
-The cell is a native integer; no per-cell checksum/digest is stored. Direct DB modification requires
-filesystem authorization: the directory is labeled `calibration_data_file`, owned by Unix identity
+The cell is a native integer. No per-cell checksum or digest is stored. Direct DB modification requires
+filesystem authorization. The directory is labeled `calibration_data_file`, owned by Unix identity
 `vendor_cald` (mode 770), daemon SELinux domain `calserviced`. A root UID alone does not establish the
-required SELinux access; ordinary ADB shell has no verified write path. Full SELinux/DAC reachability
-audit owned by
+required SELinux access. An ordinary ADB shell has no verified write path. The full SELinux/DAC reachability
+audit is owned by
 `SELINUX_VENDOR_CALD_ESCALATION_ANALYSIS.md` (not bundled: `research/security/SELINUX_VENDOR_CALD_ESCALATION_ANALYSIS.md`).
 
 ---
@@ -361,8 +361,8 @@ checksum = (sum(native_message_body) & 0xffff) ^ 0xa55a
 assert hashlib.sha256(stock_csm_container[858:]).digest() == stock_csm_container[30:62]
 ```
 
-The first concerns the native transport message body (§1); the second the stock container (§2).
-Different byte ranges; not a complete signing procedure. RSA signed spans and public-key checks owned
+The first line concerns the native transport message body (§1). The second concerns the stock container (§2).
+These are different byte ranges, and together they are not a complete signing procedure. The RSA signed spans and public-key checks are owned
 by [`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`](GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md).
 
 ---
@@ -370,18 +370,18 @@ by [`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`](GM_SEED_KEY_AND_CALIBRATION_SIG
 ## 6. What is established for `$27` and custom writes
 
 The stock LTZ write used the radio's MEC-dependent all-FF SecurityAccess exchange, then transferred and
-finalized all 14 stock containers (authorization for the stock write in that state, not proof a custom
-package is accepted). Real-seed CMAC remains unverified on hardware (owned by GSK). Modified-package
+finalized all 14 stock containers. This authorizes the stock write in that state; it does not prove a custom
+package is accepted. The real-seed CMAC remains unverified on hardware (owned by GSK). Modified-package
 attempts were rejected with `7F 36 72` after recomputing the payload digest. The signature-only
-control, immediate PEC0015, and VIP-branch trace confirm header-signature rejection for the tested Y175
-CAN5 path; SXM-disable trials reproduced PEC0015 under profiles 03/05 with genuine recovery. Full
-chronology owned by [`CANABLE_CALIBRATION_BENCH_TRIALS.md`](CANABLE_CALIBRATION_BENCH_TRIALS.md).
+control, immediate PEC0015, and VIP-branch trace confirm the header-signature rejection for the tested Y175
+CAN5 path. SXM-disable trials reproduced PEC0015 under profiles 03/05, with genuine recovery. The full
+chronology is owned by [`CANABLE_CALIBRATION_BENCH_TRIALS.md`](CANABLE_CALIBRATION_BENCH_TRIALS.md).
 
-Signed-container forgery (a modified/resigned CSM container accepted by the radio) has not been achieved
+Signed-container forgery (a modified or resigned CSM container accepted by the radio) has not been achieved
 by any route tried. Accepted custom CAN/VIP writes (GMBrand-0, SXM-disable, transient
 `SCREEN_RESOLUTION`) go through the CAN613/614 scoped-VIP-RAM channel, which does not forge a signature.
 Local `*.calovride`/database application (§§3e-4), a development override installer, and a named
-Signature-Bypass Ticket are candidate paths, none demonstrated as a production custom-calibration
+Signature-Bypass Ticket are candidate paths. None is demonstrated as a production custom-calibration
 bypass. An ADB shell alone does not prove `vendor_cald` access (§4).
 
 ---
@@ -389,20 +389,20 @@ bypass. An ADB shell alone does not prove `vendor_cald` access (§4).
 ## 7. Validation boundary
 
 A custom-write result must establish the active build-specific loader, complete protocol
-acknowledgements, and post-reset database/display behavior. Matching stock metadata or computing a
-correct checksum/digest (§§1-2) does not establish those. A direct SQLite value change (§4) does not
-prove the display accepts the selected mode.
+acknowledgements, and post-reset database/display behavior. A match to stock metadata, or a
+correct checksum or digest (§§1-2), does not establish those. A direct SQLite value change (§4) does not
+prove that the display accepts the selected mode.
 
 ---
 
 ## Direct T1 override-clear result
 
-Calibration clearing is not a current procedure. The authorized native `02 49` start completed over T1,
-returned `71 01 02 49`, produced the daemon `ALL OVERRIDES CLEARED` log; all 14 reported
-calibration-module identities changed to `70008/00`. MEC remained `FF` (no MEC reset/write issued).
-After an owner power cycle, RH850 entered `NoCalibration (0xe)`; T1 reads still worked; MEC stayed `FF`.
-The MDI2 client then restored the pinned stock LTZ package (one-time in-memory source exception + VIN
-restoration from the owner-supplied value); all 14 slots and VIN matched post-reset readback; later
+Calibration clearing is not a current procedure. The authorized native `02 49` start completed over T1 and
+returned `71 01 02 49`, producing the daemon `ALL OVERRIDES CLEARED` log. All 14 reported
+calibration-module identities changed to `70008/00`. MEC remained `FF` (no MEC reset or write was issued).
+After an owner power cycle, RH850 entered `NoCalibration (0xe)`. T1 reads still worked, and MEC stayed `FF`.
+The MDI2 client then restored the pinned stock LTZ package (a one-time in-memory source exception plus VIN
+restoration from the owner-supplied value). All 14 slots and VIN matched the post-reset readback. Later
 UART boots reached HMI-ready with calibration state `2`. Anchors:
 clear (not bundled: `diagnostics/diagnosticsd_routines_and_recovery.md`),
 fault (not bundled: `diagnostics/diagnosticsd_routines_and_recovery.md`),
@@ -411,23 +411,23 @@ recovery (not bundled: `diagnostics/diagnosticsd_routines_and_recovery.md`).
 ## `SCREEN_RESOLUTION` 1280x768 CAN trial
 
 User-observed. After the full stock LTZ restore and a CAN factory reset, a fresh `F1 82` matched the
-LTZ set and all 14 `F0F0` statuses read `00`. The trial changed only `SCREEN_RESOLUTION`
-(`__-Jk4IQIEeWHkIX-EVZFdA`) from enum 4 (`SIZE_2400_BY_960`) to enum 2 (`SIZE_1280_BY_768`), preserving
+LTZ set, and all 14 `F0F0` statuses read `00`. The trial changed only `SCREEN_RESOLUTION`
+(`__-Jk4IQIEeWHkIX-EVZFdA`), from enum 4 (`SIZE_2400_BY_960`) to enum 2 (`SIZE_1280_BY_768`), preserving
 override version 1 in slot08/part87846432. `GIS738_RVCVideoRobustnessRequirement.enumdef` confirms the
 enum mapping.
 
 - Pinned stock container SHA-256: `c97114731de14bc5f748f98ed10f931fb5e0a432b40bb1e75c01efd43b7055b4`.
 - Candidate (1,542 bytes) SHA-256: `68e230c8ad7f7c71f3124bf8ca3e204f1dc8d8cfb2f78c74575c72e3d56a1608`.
 
-XML comparison verified identical ID sets and exactly one changed record; the original signer/header
-bytes were preserved except the updated payload digest. Profile 01 preparation and temporary verifier
-words were accepted. Download returned `74 20 0F FF`, data blocks returned `76 01`/`76 02`, exit
-returned `77`, PEC `0000`, `F1 82` unchanged. Verifier words restored and read back. The owner reported
-visible tearing artifacts: the transfer succeeded but the display outcome was unacceptable. The
-original 1,563-byte stock slot08 was restored (both blocks + exit `77`, PEC `0000`, `F1 82` unchanged,
-without modifying verifier RAM words); the owner confirmed the display returned to normal. Settled CAN
-checks: all 14 module statuses `00`, F0F1/F0F2 `0000`. The porch-view override (§3e) is absent after
-the stock LTZ restore; the programmed set is all stock LTZ.
+XML comparison verified identical ID sets and exactly one changed record. The original signer/header
+bytes were preserved, except for the updated payload digest. Profile 01 preparation and temporary verifier
+words were accepted. The download returned `74 20 0F FF`; the data blocks returned `76 01`/`76 02`; the exit
+returned `77`, PEC `0000`, and `F1 82` was unchanged. The verifier words were restored and read back. The owner reported
+visible tearing artifacts: the transfer succeeded, but the display outcome was unacceptable. The
+original 1,563-byte stock slot08 was restored (both blocks plus exit `77`, PEC `0000`, `F1 82` unchanged,
+without modifying verifier RAM words), and the owner confirmed the display returned to normal. Settled CAN
+checks: all 14 module statuses read `00`, and F0F1/F0F2 read `0000`. The porch-view override (§3e) is absent after
+the stock LTZ restore. The programmed set is all stock LTZ.
 
 ---
 
@@ -444,13 +444,13 @@ the stock LTZ restore; the programmed set is all stock LTZ.
 
 ## Unverified
 
-- Native checksum field wire mapping to the public UDS path (message offset 3). needs: independent
+- Native checksum field wire mapping to the public UDS path (message offset 3). This needs an independent
   CAN↔UDS bridge trace.
 - Y181B recovery-export DB (`update_cache.zip` `update_cache/bootup_log/vendor/CalSets.db`) row count,
-  `OverRiden` population and `SCREEN_RESOLUTION` value — needs: `update_cache.zip` (sha256 `af151140…`);
-  not found by `find -iname 'update_cache*'` / `-iname '*CalSets*'` over all evidence roots.
-- `writeCalValueResponse` status `0x12` enum identity. needs: enum definition.
-- Named Signature-Bypass Ticket as a write path. needs: an implemented setter/loader with authorization
+  `OverRiden` population and `SCREEN_RESOLUTION` value — this needs `update_cache.zip` (sha256 `af151140…`).
+  It was not found by `find -iname 'update_cache*'` / `-iname '*CalSets*'` over all evidence roots.
+- `writeCalValueResponse` status `0x12` enum identity. This needs the enum definition.
+- Named Signature-Bypass Ticket as a write path. This needs an implemented setter/loader with authorization
   and a recoverable value.
-- Cold-cycle persistence of GMBrand-0; display-layout outcome of the porch-view override. needs:
-  physical supply-off test / UI capture.
+- Cold-cycle persistence of GMBrand-0; display-layout outcome of the porch-view override. This needs a
+  physical supply-off test and a UI capture.

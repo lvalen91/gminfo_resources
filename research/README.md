@@ -1,14 +1,14 @@
 # Deep-Dive Research Corpus
 
-Security/calibration/boot-chain research notes, one level deeper and narrower than the
-`../platform/` reference tree. One document per topic; each doc states its scope, cites the
+This corpus holds security, calibration, and boot-chain research notes. It goes one level
+deeper and narrower than the `../platform/` reference tree. There is one document per topic. Each doc states its scope. Each doc cites the
 original source lines it carries, and links the owner of anything it only points at.
-Cross-topic facts live in exactly one doc; everywhere else gets a pointer, not a copy.
+Cross-topic facts live in exactly one doc. Everywhere else, the reader finds a pointer, not a copy.
 
 Evidence tags (`[C]` confirmed by disassembly/live measurement, `[S]` static/structural,
 `[I]`/`[inferred]` pattern-based, `[U]` unverified hypothesis, `[FW]` firmware-stated, `[X]`
-external) are defined at the top of each doc. Contradictions not settled by evidence are kept,
-with citations, in each doc's own "Open conflicts" section; cross-doc items are in
+external): each doc defines these at the top of the doc. Each doc keeps the contradictions
+that evidence does not settle in its own "Open conflicts" section, with citations. Cross-doc items are in
 [Open conflicts (corpus-wide)](#open-conflicts-corpus-wide) below.
 
 ## Documents
@@ -154,7 +154,7 @@ the [USB connector and topology reference](../hardware/interfaces/usb.md).
 | `UPDATE_PROCESS_ANALYSIS.txt` | GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md, GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt + `../platform/ota_update_stack.md`, `../platform/ota_programming_roles.md`, `../platform/security.md` |
 
 ## Open conflicts (corpus-wide)
-These span more than one doc; the per-doc-local items stay in that doc's own "Open conflicts"
+These items span more than one doc. The per-doc-local items stay in that doc's own "Open conflicts"
 section.
 1. **MEC increment trigger** — the ADB-gate semantics are settled (nonzero MEC `[1,255]` =
    bypass; 0/query-failure/≥256 = cert check enforced; code-verified, not a

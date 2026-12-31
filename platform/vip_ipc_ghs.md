@@ -5,7 +5,7 @@ Boot ordering and GHS init tasks live in [boot_chain.md](boot_chain.md); compone
 
 Evidence tags (as used in the sources): [C] live-confirmed on a running unit, [FW] firmware/static extraction, [INF] inferred, [X] external source, [UNVERIFIED] not established. "UNVERIFIABLE-FROM-LIVE" = not observable from a locked Y175 user shell.
 
-Related: [boot_chain.md](boot_chain.md), [hardware_specs.md](../hardware/specs.md), [security.md](security.md), [fsa_protocol.md](fsa_protocol.md), [ethernet_networking.md](ethernet_networking.md), [can_network.md](can_network.md), [firmware_versions.md](firmware_versions.md), [ota_programming_roles.md](ota_programming_roles.md), [vehicle_config.md](vehicle_config.md), [emulator.md](emulator.md), [eeprom_i2c_security.md](eeprom_i2c_security.md), [../hardware/teardown.md](../hardware/teardown.md) (owns the IPC Channel Map), [../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md](../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md).
+Related: [boot_chain.md](boot_chain.md), [hardware_specs.md](../hardware/specs.md), [security.md](security.md), [fsa_protocol.md](fsa_protocol.md), [ethernet_networking.md](ethernet_networking.md), [can_network.md](can_network.md), [firmware_versions.md](firmware_versions.md), [ota_programming_roles.md](ota_programming_roles.md), [vehicle_config.md](vehicle_config.md), [emulator.md](emulator.md), [../hardware/teardown.md](../hardware/teardown.md) (owns the IPC Channel Map), [../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md](../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md).
 
 ---
 
@@ -34,7 +34,7 @@ Related: [boot_chain.md](boot_chain.md), [hardware_specs.md](../hardware/specs.m
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-The Intel Atom x7-A3960 SoC handles all application-level processing under a GHS INTEGRITY Type-1 hypervisor. The Renesas RH850/F1K VIP MCU manages power sequencing, the CAN bus gateway, early boot, EEPROM access and PLC timers. The two communicate over HDLC on UART `/dev/ttyS1`; `/vendor/etc/ipc4.cfg` defines 19 IPC lchannel entries (indices 0, 2–17, 19, 20; indices 1 and 18 absent), protocol version 16. Observed channel roles: `hardware/teardown.md` IPC Channel Map. The GHS hypervisor runs bare-metal on the SoC; Android 12 runs as a guest VM alongside 14+ native GHS tasks (AVB verification, Ethernet networking, camera, TEE keymaster, calibration services, logging). The GHS task list and init order are in [boot_chain.md](boot_chain.md).
+The Intel Atom x7-A3960 SoC handles all application-level processing under a GHS INTEGRITY Type-1 hypervisor. The Renesas RH850/F1K VIP MCU manages power sequencing, the CAN bus gateway, early boot, EEPROM access and PLC timers. The two communicate over HDLC on UART `/dev/ttyS1`. `/vendor/etc/ipc4.cfg` defines 19 IPC lchannel entries (indices 0, 2–17, 19, 20; indices 1 and 18 absent), protocol version 16. See the IPC Channel Map in `hardware/teardown.md` for observed channel roles. The GHS hypervisor runs bare-metal on the SoC. Android 12 runs as a guest VM alongside 14+ native GHS tasks (AVB verification, Ethernet networking, camera, TEE keymaster, calibration services, logging). The GHS task list and init order are in [boot_chain.md](boot_chain.md).
 
 ### 1.1 Functions that survive an Android reboot
 
@@ -58,7 +58,7 @@ Android-dependent (require the guest VM):
 
 ### 1.2 GHS camera bypass
 
-The backup camera works **during Android reboot**. GHS receives CAN gear position and directly controls the display overlay, independent of the Android guest. The `earlyEvs_harman` module exists but is **commented out** in the configuration; GHS handles the camera directly without it. GHS also renders the "return to dealer" / recovery error screens (see [boot_chain.md](boot_chain.md), Error Screen Architecture).
+The backup camera works **during Android reboot**. GHS receives CAN gear position and directly controls the display overlay, independent of the Android guest. The `earlyEvs_harman` module exists, but the configuration **comments it out**; GHS handles the camera directly without it. GHS also renders the "return to dealer" / recovery error screens (see [boot_chain.md](boot_chain.md), Error Screen Architecture).
 
 ---
 
@@ -73,19 +73,19 @@ Role: power, CAN gateway, early boot, EEPROM. The VIP manages the power-state ma
 Low-power sleep [X, external — different platform, not measured on this A11 unit]: a Cadillac
 RH850-VIP deep-sleep/sub-mA report is cited in [qualcomm_cadillac_platform.md](qualcomm_cadillac_platform.md); not applied as evidence here.
 
-Power/lifecycle independence of AAOS: VIP firmware and bench CAN tests establish that power/lifecycle processing runs independently of AAOS. The driver-door/off sequence can initiate SoC shutdown; a mute-hold CAN sequence can request reset. Not replaced by a physical measurement of individual supply rails. See [can_network.md](can_network.md) and the VIP lifecycle evidence in `hardware/teardown.md`.
+Power/lifecycle independence of AAOS: VIP firmware and bench CAN tests establish that power/lifecycle processing runs independently of AAOS. The driver-door/off sequence can initiate SoC shutdown; a mute-hold CAN sequence can request reset. A physical measurement of individual supply rails has not replaced this evidence. See [can_network.md](can_network.md) and the VIP lifecycle evidence in `hardware/teardown.md`.
 
 ### 2.1 VIP firmware identity and security function
 
-Summary only; the full security analysis is chartered to [security.md](security.md) and EEPROM/MEC to [eeprom_i2c_security.md](eeprom_i2c_security.md). Version/part tables: [firmware_versions.md](firmware_versions.md).
+Summary only; the full security analysis is chartered to [security.md](security.md) and EEPROM/MEC to the [EEPROM layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md). Version/part tables: [firmware_versions.md](firmware_versions.md).
 
 - VIP_APP part numbers/builds: Y177 86283151 (build 25Feb28-0330); Y181 86331656 (build 25Jun19-2209, live Y181 bench radio VIP_APP module 1 version `2B.B5.01.01`). VIP_BOOT 85056831, SOC_HOSTOS 85098662 and SOC_ABL 85738845 are identical across Y177/Y181 (`firmware_versions.md:116,153`).
 - Y175 radio's own VIP_APP is `2B.175.1.5` (build 24Apr23-2202, `evidence/enumeration/Y175/Y175_VIP.log:6-7`). The July 2024 UART capture `evidence/enumeration/VIP_log_2B.174.4.1_10JUL24.txt` is `2B.174.4.1` (Build 24Mar22-0256), an older VIP_APP.
-- VIP seed/key validation body (Y181 VIP_APP, Ghidra on sha256 `dbdbb9da`): one copy resolves as `FUN_000b6bcc` (entry `0x000b6bcc`, 744 bytes); a near-identical second copy begins near `0x000b67d0` and is left undefined by Ghidra. Each copy calls helper subroutines `0x000b6652` and `0x000aee28`, and invokes a 4-byte `return 0;` stub `0x000b67cc` at call sites `0x000b6b02` and `0x000b6e7e`. `0x000ecd84` is a generic RTOS mutex primitive (411 call sites; Ghidra get_function_xrefs on VIP_APP sha256 `dbdbb9da`), not part of a validation chain. On successful validation RAM flag `0xfebd3e05` is OR'd with `0x80`.
+- VIP seed/key validation body (Y181 VIP_APP, Ghidra on sha256 `dbdbb9da`): one copy resolves as `FUN_000b6bcc` (entry `0x000b6bcc`, 744 bytes); a near-identical second copy begins near `0x000b67d0`, and Ghidra leaves it undefined. Each copy calls helper subroutines `0x000b6652` and `0x000aee28`, and invokes a 4-byte `return 0;` stub `0x000b67cc` at call sites `0x000b6b02` and `0x000b6e7e`. `0x000ecd84` is a generic RTOS mutex primitive (411 call sites; Ghidra get_function_xrefs on VIP_APP sha256 `dbdbb9da`), not part of a validation chain. On successful validation, the code ORs RAM flag `0xfebd3e05` with `0x80`.
 - Y177 vs Y181 VIP firmware differs by 549,518 bytes (28.4% of the image) — unrelated VIP changes, not a security re-enablement. The hypervisor layer is unchanged between them.
-- The validator belongs to the ADB/MEC certificate path: SoC-side `gm_adb_auth_init` / `is_secure_mode` is driven by the EEPROM-stored MEC → VIP MEC response on DID `F1A0`; it does not set SELinux mode ([`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) §2.3.7; [security.md](security.md)).
+- The validator belongs to the ADB/MEC certificate path: the EEPROM-stored MEC → VIP MEC response on DID `F1A0` drives SoC-side `gm_adb_auth_init` / `is_secure_mode`; it does not set SELinux mode ([`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) §2.3.7; [security.md](security.md)).
 - Live evidence [C live-Y175 2026-10-05]: VIP internals are UNVERIFIABLE-FROM-LIVE, but the VIP boot log (evidence/enumeration/Y175/Y175_VIP.log) shows the RH850 side of the handshake: `J6_prv_ProtoKey:Protokey transmitted to SoC` (repeating), `SbaTicketValidation validation failed: 0x0`, `Receives invalid seed [1/2] from BCM`. `gm_protokey` is live on the SoC (root, domain `gm_protokey`; `evidence/enumeration/Y175/enumeration_report.txt:7716`, PID capture-specific).
-  - PROTOKEY module (repo RE, `research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md` §4.3): VIP security key management module, initialized before SBAT in the VIP module init order (`... -> PROTOKEY -> SBAT -> ...`, §3). Normal mode (MEC=0x00): the VIP requests a seed from the BCM over GMLAN, validates the seed/key exchange, and transmits the result to the SoC via IPC channel `SERIAL_IPC_PROTO_KEY_CHANNEL`. Bypass mode (MEC=0xFF): a fixed 0xFF seed is returned and BCM communication is skipped. SoC-side `/vendor/bin/gm_protokey` receives the seed over GHS IPC (`/dev/ghs/ipc`); the result affects ADB shell access. The bench log line `Receives invalid seed [n] from BCM` with no BCM present is consistent with normal-mode seed requests going unanswered. `gm_protokey` runs as root on the SoC (`evidence/enumeration/Y175/enumeration_report.txt:7716`; PID is capture-specific).
+  - PROTOKEY module (repo RE, `research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md` §4.3): VIP security key management module, initialized before SBAT in the VIP module init order (`... -> PROTOKEY -> SBAT -> ...`, §3). Normal mode (MEC=0x00): the VIP requests a seed from the BCM over GMLAN, validates the seed/key exchange, and transmits the result to the SoC via IPC channel `SERIAL_IPC_PROTO_KEY_CHANNEL`. Bypass mode (MEC=0xFF): the VIP returns a fixed 0xFF seed and skips BCM communication. SoC-side `/vendor/bin/gm_protokey` receives the seed over GHS IPC (`/dev/ghs/ipc`); the result affects ADB shell access. The bench log line `Receives invalid seed [n] from BCM` with no BCM present is consistent with normal-mode seed requests that go unanswered. `gm_protokey` runs as root on the SoC (`evidence/enumeration/Y175/enumeration_report.txt:7716`; PID is capture-specific).
   - No GM publication, TSB, or NHTSA filing uses the name "PROTOKEY"; no public source names CAN IDs `0x457`/`0x458` or identifies the MY22-24 Silverado 2500HD BCM supplier. Global B DBC files are not publicly available.
 - MEC = Manufacturer Enable Counter (see [security.md](security.md#mec-manufacturer-enable-counter)).
 - PLC = power-level control / VIP-SoC power handshake.
@@ -139,9 +139,9 @@ Indexed groups sent VIP→SoC at every boot (4 listed below; full set — see Un
 
 ### 2.5 Calibration-write pipeline is VIP-orchestrated but SoC-collaborative [C 2026-12-02, bench]
 
-A full 14-slot custom calibration write (`cal.write`, `0x613/0x614` XCP header-verifier RAM-write
-for modified containers) was captured on an RX-only VIP debug UART at 115200 8N1 over the whole
-operation. Evidence: [`../evidence/bench/uart/vip_uart_cal_write_20261202.log`](../evidence/bench/uart/vip_uart_cal_write_20261202.log)
+The bench captured a full 14-slot custom calibration write (`cal.write`, `0x613/0x614` XCP
+header-verifier RAM-write for modified containers) on an RX-only VIP debug UART at 115200 8N1
+over the whole operation. Evidence: [`../evidence/bench/uart/vip_uart_cal_write_20261202.log`](../evidence/bench/uart/vip_uart_cal_write_20261202.log)
 (filtered from the 2723-line raw capture). The capture file's own header labels the port
 `/dev/ttyS1 pin 10, 115200`: the Pi bench host's mini-UART on GPIO-header pin 10
 (`../pibench/core/coordinators/uart.py:3-6`), wired to the VIP pin-52 RLIN34 console in
@@ -158,7 +158,7 @@ interprocessor communication (IPC) to the SoC, so `evSpiIpcTx` is a VIP→SoC tr
   (`$34` RequestDownload -> `$36` TransferData -> `$37`). Per slot: `WAIT_FOR_SERVICE_$34` ->
   `WAIT_FOR_FIRST_SERVICE_$36`, then per block `evt=evMode36` -> `CAL_UPDATE_INIT_QUEUED` (slot's
   first block) / `CAL_UPDATE_DATA_QUEUED` -> **`evSpiIpcTx`** -> `WAIT_FOR_NEXT_SERVICE_$36`.
-- **VIP -> SoC forwarding:** every queued cal block is transmitted to the SoC (J6) over SPI-IPC
+- **VIP -> SoC forwarding:** the VIP transmits every queued cal block to the SoC (J6) over SPI-IPC
   (`evSpiIpcTx`). For the 14-slot write the capture shows 28 programming sub-sessions (~2/slot),
   51 `evMode36` events, 340 `CAL_UPDATE_DATA_QUEUED` blocks and **198 `evSpiIpcTx`** forwards.
 - **Finalize handshake:** the write does not complete VIP-locally. `CAL_UPDATE_WAIT_FOR_FINALIZE_RESPONSE`
@@ -172,8 +172,8 @@ interprocessor communication (IPC) to the SoC, so `evSpiIpcTx` is a VIP→SoC tr
 
 A calibration write requires the SoC booted and responsive on the IPC: it participates in every
 block, the finalize response, and the unmount ack. The `0x284` precondition holds system power-mode
-*off* during programming, but the SoC is awake (held by the keepalive) and in the loop. The ProtoKey
-seed exchange is also transmitted VIP->SoC during this window (`PROTOKEY` / `J6_prv_ProtoKey:Protokey
+*off* during programming, but the keepalive keeps the SoC awake and in the loop. The VIP also
+transmits the ProtoKey seed exchange to the SoC during this window (`PROTOKEY` / `J6_prv_ProtoKey:Protokey
 transmitted to SoC`), consistent with §2.1.
 
 **Transport note:** the VIP log names the VIP→SoC transport for this path `SPI-IPC` (`evSpiIpcTx`
@@ -263,7 +263,7 @@ Android-side channel 3 = vehicle signals (`/dev/ipc/ipc3`), see 3.3.
 
 ### 3.3 Android-side userspace stack
 
-- **No N_HDLC in the guest kernel.** Confirmed 2026-09 from the real Y181B kernel `.config`: no `N_HDLC` line discipline is compiled into the Android guest kernel. The VIP/RH850 HDLC framing terminates below the Android guest (GHS-side `VIP_InitialTask`); on the Android side the link is a **userspace** protocol. Not a kernel driver dependency.
+- **No N_HDLC in the guest kernel.** The real Y181B kernel `.config` confirms (2026-09) that the build does not compile an `N_HDLC` line discipline into the Android guest kernel. The VIP/RH850 HDLC framing terminates below the Android guest (GHS-side `VIP_InitialTask`); on the Android side the link is a **userspace** protocol. It is not a kernel driver dependency.
 - `IPCServer` ("GhsComms", `GhsCommsRx/TxThread`) multiplexes numbered logical channels over the UART-backed link and exposes them as `/dev/ipc/ipcN` sockets; `libipc.so` (ipcLib 3.0) clients connect to those per-channel Unix sockets (not a `/dev/ipc` char-dev client; [emulator.md](emulator.md)).
 - `/vendor/etc/ipc4.cfg`: `com_device=/dev/ttyS1`, `com_speed=1000000`, `protocol_version=0x10`, `socket_prefix=/dev/ipc/ipc`, control interface `/dev/ipc/ctrlif_s` (gid `vehicle_network`), **19 lchannel entries, indices 0, 2–17, 19, 20** (indices 1 and 18 absent; `/Volumes/Y181B_cleanroom/os/vendor/etc/ipc4.cfg:14-32`). `IPCServer` strings also reference `/dev/ghs/ipc` and `/dev/ttyS4`; the authoritative backing device per config is `/dev/ttyS1`. [FW]
 - The GM VHAL (`android.hardware.automotive.vehicle@2.0-service-gm`, runs as user `vehicle_network`) opens **`/dev/ipc/ipc3`** = lchannel index 3, gid `vehicle_network`: the vehicle-signal channel. The Android guest sees only cooked signals over channel 3; the far end of `/dev/ttyS1` owns the physical CAN. Far-end "VIP MCU" identity is prior project analysis, [INF]/[GM] for this build. [FW for guest half]
@@ -278,7 +278,7 @@ Android-side channel 3 = vehicle signals (`/dev/ipc/ipc3`), see 3.3.
 
 With stock AAOS/GHS absent, `/dev/ttyS1` on PCI `00:18.1` exchanged CRC-valid HDLC traffic with the VIP at 1 Mbps. The bounded tool received a protocol-`0x10` channel-0 flow-control message (21 entries), then six channel-3 messages, with zero bad CRCs. The short channel-3 payloads were `E1 02 10 00 01`, `E1 03 10 00 01`, `E1 01 10 00 01`, followed by the same three variants ending in `02`. Application semantics remain unresolved; they are not yet decoded vehicle-property values.
 
-During that test, changing the bench's CAN `284` candidate from value 2 to 4 and back to 2 produced VIP diagnostic state changes to `Propulsion` then `Run`; the original value was restored. No corresponding new vehicle signal payload was decoded by the native receiver. This confirms that the VIP continues CAN power-state processing without AAOS, while the SoC application handshake/subscription requirements remain unresolved. The confirmed CAN `4DA` driver-door path is documented in [can_network.md](can_network.md); engine RPM and turn-signal UART forwarding were not newly tested. The link exposes binary IPC, not a VIP shell, and does not establish unrestricted CAN injection, raw bus capture or unrestricted memory access.
+During that test, changing the bench's CAN `284` candidate from value 2 to 4 and back to 2 produced VIP diagnostic state changes to `Propulsion` then `Run`; the original value was restored. The native receiver did not decode a corresponding new vehicle signal payload. This confirms that the VIP continues CAN power-state processing without AAOS, while the SoC application handshake/subscription requirements remain unresolved. The confirmed CAN `4DA` driver-door path is documented in [can_network.md](can_network.md); engine RPM and turn-signal UART forwarding were not newly tested. The link exposes binary IPC, not a VIP shell, and does not establish unrestricted CAN injection, raw bus capture or unrestricted memory access.
 
 Source: native Probe08 bounded-tool run; transport trace in [`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#native-probe-to-vip-transport-and-elk-prerequisites--2026-11-17). The specific channel-0 "21 entries" flow-control message and the channel-3 payloads are from that run (no separate capture file retained) — see Unverified.
 
@@ -294,12 +294,12 @@ Source for this subsection: [`../research/boot-update-recovery/GHS_FILE_MAP_8509
 - SOC_HOSTOS (part 85098662): 14.9 MB GHS INTEGRITY ELF, statically linked. The ELF header claims 32-bit LSB (Intel 80386) but the code is **x86-64** (`movabs`/REX, `crt_x64.86`; disassemble as `x86:LE:64`).
 - VMM uses Intel VT-x with 64-bit EPT for the Android guest.
 - Build path: `/home/mal/gm_release/MY22-026/final/iot/rtos/`.
-- Rollback is enforced by a GHS rollback counter in `misc` (Y181 -> Y177 blocked); see [boot_chain.md](boot_chain.md).
+- A GHS rollback counter in `misc` enforces rollback (Y181 -> Y177 blocked); see [boot_chain.md](boot_chain.md).
 - Memory grant (static guest grant 7830 MiB, E820 etc.) is a hardware/memory topic: [hardware_specs.md](../hardware/specs.md), [../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md](../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md#7a3-guest-memory).
 
 ### 4.2 USB mediation [FW 85098662 `.vmm1`/`.boottable`/`IGS_DSDT`; 2026-10-10]
 
-GHS performs a *mediated (para-virtual) PCI passthrough* of the real Intel xHCI (`8086:5AA8`) and XDCI (`8086:5AAA`) to the Android guest: an emulated PCI function (`usb_passthru_emul.c`) plus RPC register verbs `UsbRdReg`/`UsbWrReg`/`UsbPoll`/`UsbIrq` (`system_usb_passthru.c`), and supplies the guest ACPI `IGS_DSDT` whose XDCI `OTGD` OpRegion the Android `intel_xhci_usb_sw` role-switch driver uses. GHS contains **no** role-switch, gadget or dabridge logic (0 hits for `dabridge`/`dabr_udc`/`usb_otg_switch`/`cbc-signals`/`dwc3`/`gadget`); the role decision is made in the Android guest, in software. The XDCI is dual-role (`_ADR 0x00150001`); role and port power are commanded through the `OTGD` `_DSM` `SPPS` method (writes `PUPS` port-power / `UXPE` enable, reads `U2CP`/`U3CP` connect), a register/ACPI decision, not a sensed pin [FW decoded `dsdt_a.dsl:1290-1500`; CONFIRMED x2]. The android ACPIO (`86331630`) is only the `ANDR0001` fstab/vbmeta descriptor (no USB config); USB governance is the GHS `IGS_DSDT`. The only unreadable bytes are the 768 B tail (256 B RSA-2048 Android key + 512 B RSA-4096 signature); high-entropy regions are chime PCM, camera/overlay images, IPU/DSP/GuC/HuC firmware and AES/SHA constant tables. Full map: `GHS_FILE_MAP_85098662.md`.
+GHS performs a *mediated (para-virtual) PCI passthrough* of the real Intel xHCI (`8086:5AA8`) and XDCI (`8086:5AAA`) to the Android guest: an emulated PCI function (`usb_passthru_emul.c`) plus RPC register verbs `UsbRdReg`/`UsbWrReg`/`UsbPoll`/`UsbIrq` (`system_usb_passthru.c`), and supplies the guest ACPI `IGS_DSDT` whose XDCI `OTGD` OpRegion the Android `intel_xhci_usb_sw` role-switch driver uses. GHS contains **no** role-switch, gadget or dabridge logic (0 hits for `dabridge`/`dabr_udc`/`usb_otg_switch`/`cbc-signals`/`dwc3`/`gadget`); the role decision is made in the Android guest, in software. The XDCI is dual-role (`_ADR 0x00150001`); the `OTGD` `_DSM` `SPPS` method commands role and port power (writes `PUPS` port-power / `UXPE` enable, reads `U2CP`/`U3CP` connect), a register/ACPI decision, not a sensed pin [FW decoded `dsdt_a.dsl:1290-1500`; CONFIRMED x2]. The android ACPIO (`86331630`) is only the `ANDR0001` fstab/vbmeta descriptor (no USB config); USB governance is the GHS `IGS_DSDT`. The only unreadable bytes are the 768 B tail (256 B RSA-2048 Android key + 512 B RSA-4096 signature); high-entropy regions are chime PCM, camera/overlay images, IPU/DSP/GuC/HuC firmware and AES/SHA constant tables. Full map: `GHS_FILE_MAP_85098662.md`.
 
 ### 4.3 `/dev/ghs/` device interfaces
 
@@ -369,16 +369,16 @@ The GHS firmware emits log entries of the form `"ShutdownReason: 0x%02x"` (forma
 
 ## Unverified
 
-- IPC version scheme: wire protocol is `protocol_version=0x10` (=16; `ipc4.cfg:8`), IPC library/API is `4.1.0 / API 0404` — needs: confirmation whether 4.1.0/API 0404 is a library revision distinct from the wire protocol (both values kept).
-- Channel numbering: `ipc4.cfg` defines 19 lchannel entries (indices 0, 2–17, 19, 20; `ipc4.cfg:14-32`), channel 0 carries flow control (Probe08) — needs: a source stating the application-vs-control split and the role of each index.
-- Calibration index groups: 4 listed (indices 0–3); the cal-write reboot observed `GetCal Index 0..14` (§2.5) — needs: the roles/sizes of indices 4–14.
-- VIP validation body in the Y175 and Y177 images (build-specific entry addresses, byte count, and whether both copies are present) — needs: Ghidra/RH850 disassembly of the Y175 and Y177 VIP_APP images (only Y181 `dbdbb9da` disassembled; §2.1).
-- Exact entry and size of the second (Ghidra-undefined) validation copy near `0x000b67d0`, and the role split between the two copies and the `0x000b67cc` stub — needs: a clean RH850 disassembly defining the region.
-- IPC peer identity on `/dev/ttyS1`: Probe08 (§3.4) shows CRC-valid HDLC with the VIP — needs: exclusion of a GHS intermediary on the stock path (VIP identity otherwise [INF]).
-- `/dev/ghs` children (table §4.3): firmware/static only — needs: a live GHS-backed unit (UNVERIFIABLE on Y175 live and the Y181.3.2 emulator reference).
-- SPI-IPC vs HDLC transport (§2.5): the cal-write log names the VIP→SoC path `SPI-IPC`, §3.1 documents HDLC-over-UART on `/dev/ttyS1` — needs: a wire capture establishing whether a distinct SPI IPC link exists.
-- GHS `ShutdownReason` per-code occurrence counts (§4.6) — needs: `ghs.log` (absent from evidence roots); `runtime/boot_timing.md:53` gives different counts (0x00 ×22 / 0x23 ×10 / 0x37 ×24).
-- Probe08 (§3.4) channel-0 "21 entries" flow-control message and channel-3 payloads — needs: the retained bounded-tool capture (not preserved as a file).
-- `ConnToCamera` instance count (§4.4) — needs: a source for "6"; only the connection name is in `ghs_str.txt`.
-- `earlyEvs_harman` "commented out in the configuration" (§1.2) — needs: the configuration file/line.
-- Static-trace function offsets (§2.5 "VIP calibration checks", §"AAOS calibration file checks") — needs: the function offsets in the named binaries (only function names/behaviors are recorded here).
+- IPC version scheme: the wire protocol is `protocol_version=0x10` (=16; `ipc4.cfg:8`); the IPC library/API is `4.1.0 / API 0404`. This needs confirmation of whether 4.1.0/API 0404 is a library revision distinct from the wire protocol (this document keeps both values).
+- Channel numbering: `ipc4.cfg` defines 19 lchannel entries (indices 0, 2–17, 19, 20; `ipc4.cfg:14-32`); channel 0 carries flow control (Probe08). This needs a source that states the application-vs-control split and the role of each index.
+- Calibration index groups: this document lists 4 (indices 0–3); the cal-write reboot observed `GetCal Index 0..14` (§2.5). This needs the roles and sizes of indices 4–14.
+- The VIP validation body in the Y175 and Y177 images (build-specific entry addresses, byte count, and whether both copies are present) needs a Ghidra/RH850 disassembly of the Y175 and Y177 VIP_APP images (only Y181 `dbdbb9da` is disassembled; §2.1).
+- The exact entry and size of the second (Ghidra-undefined) validation copy near `0x000b67d0`, and the role split between the two copies and the `0x000b67cc` stub, need a clean RH850 disassembly that defines the region.
+- IPC peer identity on `/dev/ttyS1`: Probe08 (§3.4) shows CRC-valid HDLC with the VIP. This needs exclusion of a GHS intermediary on the stock path (otherwise the VIP identity is [INF]).
+- `/dev/ghs` children (table §4.3) come from firmware/static sources only. This needs a live GHS-backed unit (UNVERIFIABLE on Y175 live and on the Y181.3.2 emulator reference).
+- SPI-IPC vs. HDLC transport (§2.5): the cal-write log names the VIP→SoC path `SPI-IPC`, but §3.1 documents HDLC-over-UART on `/dev/ttyS1`. This needs a wire capture that establishes whether a distinct SPI IPC link exists.
+- The GHS `ShutdownReason` per-code occurrence counts (§4.6) need `ghs.log` (absent from evidence roots); `runtime/boot_timing.md:53` gives different counts (0x00 ×22 / 0x23 ×10 / 0x37 ×24).
+- Probe08 (§3.4) channel-0 "21 entries" flow-control message and the channel-3 payloads need the retained bounded-tool capture (not preserved as a file).
+- The `ConnToCamera` instance count (§4.4) needs a source for "6"; only the connection name is in `ghs_str.txt`.
+- The claim that `earlyEvs_harman` is "commented out in the configuration" (§1.2) needs the configuration file and line.
+- The static-trace function offsets (§2.5 "VIP calibration checks", §"AAOS calibration file checks") need the function offsets in the named binaries (only function names and behaviors are recorded here).

@@ -1,7 +1,7 @@
 # AAOS Audio Probe
 
 Java Android app (package `org.gminfo.audioprobe`) that plays generated PCM under a selected
-Android audio usage and reports focus result, AudioTrack route, session, frames written and
+Android audio usage. The app reports the focus result, the AudioTrack route, the session, the frames written, and the
 underruns. Source: `src/org/gminfo/audioprobe/MainActivity.java` (single file).
 
 ## Properties (from source)
@@ -25,12 +25,12 @@ underruns. Source: `src/org/gminfo/audioprobe/MainActivity.java` (single file).
 | System-usage failure | logged and stopped; no fallback to a public usage | `MainActivity.java:176-209` |
 | Logcat tag | `AudioUsageProbe` | `MainActivity.java:27` |
 
-The app does not call `setMode`, `setPreferredDevice`, vendor tags or privileged car-audio APIs
-(none present in `MainActivity.java`).
+The app does not call `setMode`, `setPreferredDevice`, vendor tags, or privileged car-audio APIs.
+`MainActivity.java` contains none of these calls.
 
 ## Build
 
-`build.sh` inputs (environment override, default):
+The `build.sh` script takes these inputs. An environment variable overrides each default:
 
 | Variable | Default |
 |---|---|
@@ -73,18 +73,18 @@ UI buttons: "Play 8 seconds", "Hold until Stop" (unbounded), "Stop" (`MainActivi
 | 2-second command run, usage media | 96000 frames, 0 underruns, "Playback completed", route `bus0_media_out` | `build/probe-completed.png` |
 | Hold, stopped via `command stop`, usage media | 3784128 frames, 0 underruns | `build/probe-final.png` |
 
-The app's amplitude setting is source amplitude; wire amplitude per bus is not controlled by it.
+The amplitude setting of the app is the source amplitude. It does not control the wire amplitude on each bus.
 
 Per-usage bus and AAF payload-position results: [avb_audio_transport.md §5](../../../platform/avb_audio_transport.md#5-public-aaos-usage-to-avtp-mapping);
 packet layout: [§4](../../../platform/avb_audio_transport.md#4-vlan-stream-inventory-and-packet-layout);
 media recovery: [§3](../../../platform/avb_audio_transport.md#3-live-avtp-player-audio-recovery);
 tone-correlation limits: [§6](../../../platform/avb_audio_transport.md#6-diagnostic-tone-correlation-follow-up).
-User10 media-session cleanup (separate `app_process` helper): [diagnosticsd_protocol.md](../../../diagnostics/diagnosticsd_protocol.md#live-bench-controls) ("Per-user playback cleanup").
+User10 media-session cleanup (a separate `app_process` helper): [diagnosticsd_protocol.md](../../../diagnostics/diagnosticsd_protocol.md#live-bench-controls) ("Per-user playback cleanup").
 
 ## Unverified
 
-- Five system usages are advertised by this radio's audio policy — needs: `dumpsys media.audio_policy` / car audio config capture listing usages 17, 1000-1003.
-- A second Hold run stopped when Home caused Activity pause, releasing focus and track — needs: logcat `AudioUsageProbe` line `stop=Stopped when screen left foreground` from that run.
-- `cmd media_session dispatch play` returned `java.lang.IllegalArgumentException: packageName may not be empty` and did not exercise the focus-loss callback — needs: shell transcript/log of that command.
+- The audio policy of this radio advertises five system usages — needs: `dumpsys media.audio_policy` / car audio config capture listing usages 17, 1000-1003.
+- A second Hold run stopped when Home paused the Activity and released the focus and the track — needs: logcat `AudioUsageProbe` line `stop=Stopped when screen left foreground` from that run.
+- `cmd media_session dispatch play` returned `java.lang.IllegalArgumentException: packageName may not be empty` and did not start the focus-loss callback — needs: shell transcript/log of that command.
 - Forced external focus loss and ducking behaviour on the radio — needs: logcat `focus_change=` lines from a run with an external focus requester.
-- Repeat measurements produced silent AAF payloads during media-probe windows despite focus/route admission — needs: T1 capture files and timestamps (see linked §6).
+- Repeat measurements produced silent AAF payloads during media-probe windows, although the focus and route were admitted — needs: T1 capture files and timestamps (see linked §6).

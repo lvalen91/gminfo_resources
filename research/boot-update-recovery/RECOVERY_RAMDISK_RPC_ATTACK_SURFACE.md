@@ -1,11 +1,11 @@
 # `ota_update` RPC Attack Surface
 
-**Scope:** RE map of the RPC protocol between the Android recovery-side updater and the GHS
-`ota_update` INTEGRITY partition — opcodes, parameter-validation gaps, error handling, state-machine
-assumptions, and the input-validation fuzz surface. Secondary to
-[GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md](GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) (GBUR) for binary
-provenance and the verified ELK IPC/HECI path. Primary for the opcode table, parameter-validation-gaps
-table, and fuzz surface, which GBUR does not restate.
+**Scope:** this is the RE map of the RPC protocol between the Android recovery-side updater and the GHS
+`ota_update` INTEGRITY partition. It covers opcodes, parameter-validation gaps, error handling, state-machine
+assumptions, and the input-validation fuzz surface.
+[GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md](GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) (GBUR) is primary for binary
+provenance and the verified ELK IPC/HECI path. This doc is primary for the opcode table, the parameter-validation-gaps
+table, and the fuzz surface, which GBUR does not restate.
 
 **Corpus:** `gminfo_resources/` static artifacts.
 **Evidence tags:** `[C]` confirmed · `[I]` inferred · `[U]` unknown.
@@ -14,9 +14,9 @@ table, and fuzz surface, which GBUR does not restate.
 
 ## 0. Scope and canonical evidence
 
-This document owns the RPC/schema hypotheses and their confirmed/inferred/unknown labels. Current
-binary provenance, the verified ELK IPC/HECI path, and recovery behavior are in GBUR. A complete
-guest-to-host RPC schema is unproven; the hypotheses below are not demonstrated vulnerabilities.
+This document owns the RPC/schema hypotheses and their confirmed/inferred/unknown labels. GBUR holds
+the current binary provenance, the verified ELK IPC/HECI path, and the recovery behavior. A complete
+guest-to-host RPC schema is unproven. The hypotheses below are not demonstrated vulnerabilities.
 
 ---
 
@@ -28,7 +28,7 @@ guest-to-host RPC schema is unproven; the hypotheses below are not demonstrated 
    │  gmext.update_ecu / switch_slot / update_dynamic_partition_config
    ▼
  /dev/ghs/ota-isys        ← ghs LIP kernel shim; marshals guest calls into INTEGRITY IPC
-   │   (ioctl dispatch table UNKNOWN — libghs_lip.so not RE'd)              [U]
+   │   (ioctl dispatch table UNKNOWN — libghs_lip.so not reverse-engineered) [U]
    ▼
  INTEGRITY IPC:  ConnToVMM_OTA (data plane)  +  ConnToVMM_OTA_Control (control plane)  [C]
    │                                            ConnToOTA / ConnToOTA_OTA / ConnToOTA_OTA_Control
@@ -41,35 +41,35 @@ guest-to-host RPC schema is unproven; the hypotheses below are not demonstrated 
    └── ConnToCalibrations, ConnToTEE_Router, ConnToVMM_TextLog, Audit_*                 [C]
 ```
 
-Two planes: data (`ConnToVMM_OTA`) and control (`ConnToVMM_OTA_Control`). The task owns the HECI
-path to the Intel CSE and the ABL update: `ota_update` brokers guest OTA calls into firmware-engine
-actions. `gmext.update_ecu` naming alone does not prove an external VIP UDS/CAN route; downstream
-peripheral-update transport must be established per module.
+There are two planes: data (`ConnToVMM_OTA`) and control (`ConnToVMM_OTA_Control`). The task owns the HECI
+path to the Intel CSE and the ABL update. `ota_update` brokers guest OTA calls into firmware-engine
+actions. The `gmext.update_ecu` naming alone does not prove an external VIP UDS/CAN route. Each module
+must establish its own downstream transport for peripheral updates.
 
 The tested VIP-application CAN path rejected the stock SXM file (`PEC000A`) and a module1C
-calibration-header-gate probe (`PEC000F`) — its header parser accepts calibration IDs `02`–`0F` only
-— and the mounted Y175 `swu_update_sxm` export returns `0B` without a write call. Owner:
+calibration-header-gate probe (`PEC000F`). Its header parser accepts only calibration IDs `02`–`0F`.
+The mounted Y175 `swu_update_sxm` export returns `0B` without a write call. Owner:
 [`platform/ota_programming_roles.md`](../../platform/ota_programming_roles.md).
 
 ---
 
 ## 2. Command opcodes
 
-No opcode enumeration table is directly recoverable from the available strings. `.ota_update.text`
-(71,451 B) was disassembled and decompiled: CFG-driven discovery from the entry point found 37
-functions (generic C-runtime boilerplate); a byte-level sweep found 576 more (614 total, decompiled to
-18,041 lines of C). The decompiled corpus has zero references to `.ota_update.rodata`'s address range
-or its string addresses (`0xdf60e8`, `0xdf610d`, `0xdf74d2`, `0xdf75e2`, `0xdf7793`) — a cross-validated
-negative result (same pattern in `.vmm1.text`, see
+No opcode enumeration table is directly recoverable from the available strings. The analysis disassembled and decompiled `.ota_update.text`
+(71,451 B). CFG-driven discovery from the entry point found 37
+functions (generic C-runtime boilerplate). A byte-level sweep found 576 more functions (614 total, decompiled to
+18,041 lines of C). The decompiled corpus has zero references to the address range of `.ota_update.rodata`
+or to its string addresses (`0xdf60e8`, `0xdf610d`, `0xdf74d2`, `0xdf75e2`, `0xdf7793`). This is a cross-validated
+negative result (the same pattern occurs in `.vmm1.text`, see
 [`VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md`](../security/VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md)). The
-dispatch table is not in `.text`/`.rodata`; `.ota_update.data` (700 B) is not yet dumped (see
+dispatch table is not in `.text`/`.rodata`. `.ota_update.data` (700 B) is not yet dumped (see
 [Unverified](#unverified)).
 
 **2.1 The `ota-isys` command frame is length-prefixed / opcode-dispatched [I].**
 Ingress-validation strings implying a length field:
 - `"Bad command length for OTA command."`  (`ghs_str.txt:38092`)
 - `"RPC channel error: %d"`                (`ghs_str.txt:38093`)
-A "command length" that can be bad implies `{ opcode/cmd-id, length, payload }` framing and a dispatch
+A "command length" that can be bad implies `{ opcode/cmd-id, length, payload }` framing, with a dispatch
 on the id. The id space is `[U]`.
 
 **2.2 Downstream HECI/CSE sub-commands `ota_update` issues (opcodes on the CSE/ABL side) [C].**
@@ -84,12 +84,12 @@ From `.ota_update.rodata` (`ghs_str.txt:38115-38146`):
 | **GET ATTKB** | `Failed to send GET ATTKB HECI command` (attestation key blob; `attkb_magic_file`, `ghs_str.txt:40679`) |
 | HECI transport primitives | connect / disconnect / get-client-properties / read-property / enumeration (`38120-38132`) |
 
-**2.3 ELK / ABL-prompt alternate command path [C].** Symbols `BootELKSendAblUserCommand` and
-`BootELKWaitForRespSent` (`ghs_analysis.txt:291-292`), plus `ConnToOTA_BootELK`. `ota_update` can drive
-the ABL "user command" prompt — the rodata carries the ABL prompt banner (`Booted from ABL prompt.`,
+**2.3 ELK / ABL-prompt alternate command path [C].** The symbols `BootELKSendAblUserCommand` and
+`BootELKWaitForRespSent` (`ghs_analysis.txt:291-292`), plus `ConnToOTA_BootELK`, show this. `ota_update` can drive
+the ABL "user command" prompt. The rodata carries the ABL prompt banner (`Booted from ABL prompt.`,
 `gm_part_number=`, `ABL.version=`, `ABL.secureboot=`, `ghs_str.txt:38155-38166`). This is a second
-command surface into the bootloader, outside normal OTA framing (§6). Cataloged as attack vector #4
-"ELK via VIP J6_CDD → HECI → ABL", noting ELK bypasses AVB + GHS misc rollback
+command surface into the bootloader, outside normal OTA framing (§6). The catalog lists it as attack vector #4,
+"ELK via VIP J6_CDD → HECI → ABL", and notes that ELK bypasses AVB and GHS misc rollback
 (`research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`, `research/security/UNTRIED_ATTACK_VECTORS.md`).
 
 **2.4 Guest-side high-level verbs = the Edify `gmext.*` verbs [C]** (what the recovery updater
@@ -105,9 +105,9 @@ invokes; they descend into the ota-isys path). From the Y181 `.mnf`:
 | `gmext.update_dynamic_partition_config()` | rewrite super partition table |
 | `gmext.show_progress()` | progress UI |
 
-**2.5 `/dev/ghs/ota-isys` ioctl numbers are UNKNOWN [U].** The repo probe notes the ioctls are guesses
-(`_IOR('g', 0x01-0x02, int)`) and require RE of the GHS LIP kernel module `/system/lib64/libghs_lip.so`
-to recover the dispatch table (`research/security/HARDWARE_HYPERVISOR_ATTACK_VECTORS.md#unverified`).
+**2.5 `/dev/ghs/ota-isys` ioctl numbers are UNKNOWN [U].** The repo probe notes that the ioctls are guesses
+(`_IOR('g', 0x01-0x02, int)`). Recovering the dispatch table requires RE of the GHS LIP kernel module `/system/lib64/libghs_lip.so`
+(`research/security/HARDWARE_HYPERVISOR_ATTACK_VECTORS.md#unverified`).
 
 ---
 
@@ -125,10 +125,10 @@ The RPC layer does almost no semantic validation; the enforcing gates are at boo
 | **ATTKB buffer** | size guard → `ATTKB is larger (%d bytes) than data buffer (%ld bytes)`, `Attempting to read too much data from HECI`, `Not enough free space in HECI write buffer` [C] | Declared-size-vs-fixed-buffer pattern with `%d`/`%ld` width difference (§6). |
 | **Package signature** | TSS / GPD Production CA on VIP_APP, HOSTOS, SYSTEM, VENDOR [C] | Enforced at package acceptance, not in the ota-isys frame. Unsigned modules (BOOT, ABL, VBMETA, PRODUCT, ACPIo, ECUs) rely on AVB / UDS. |
 
-The guest→hypervisor OTA RPC path has no authentication within the guest; the only runtime gate on
-`/dev/ghs/ota-isys` is the SELinux domain (SELinux denies the shell domain on all GHS nodes;
-DAC on `/dev/ghs/*` is `root:root`/`system:system`,
-`research/security/HARDWARE_HYPERVISOR_ATTACK_VECTORS.md#devghs-interface-observed`). AVB signature, GHS rollback index, TSS package signature,
+The guest→hypervisor OTA RPC path has no authentication within the guest. The only runtime gate on
+`/dev/ghs/ota-isys` is the SELinux domain. SELinux denies the shell domain on all GHS nodes, and the
+DAC on `/dev/ghs/*` is `root:root`/`system:system`
+(`research/security/HARDWARE_HYPERVISOR_ATTACK_VECTORS.md#devghs-interface-observed`). The AVB signature, the GHS rollback index, the TSS package signature,
 and UDS SecurityAccess all fire after the RPC, at boot verify or on the VIP.
 
 ---
@@ -138,9 +138,9 @@ and UDS SecurityAccess all fire after the RPC, at boot verify or on the VIP.
 **4.1 Per-message errors (logged, non-fatal to the host).**
 - Malformed frame → `Bad command length for OTA command.` (frame discarded [I]).
 - Transport fault → `RPC channel error: %d`.
-- HECI layer: a discrete error string + `%d` result per failure — send failures, invalid
+- HECI layer: a discrete error string plus a `%d` result per failure. These cover send failures, invalid
   connect/disconnect/property status, enumeration failure, and timeouts on `H_IG` clear, HECI reset,
-  and `IS`-to-host signaling (`ghs_str.txt:38115-38146`). HECI ops are timeout-bounded; no evidence of
+  and `IS`-to-host signaling (`ghs_str.txt:38115-38146`). HECI ops are timeout-bounded. There is no evidence of
   a bounded retry counter inside `ota_update`.
 - CSE state precondition failure → `CSE did not enter prepare update mode` (aborts the update leg).
 
@@ -152,9 +152,9 @@ and UDS SecurityAccess all fire after the RPC, at boot verify or on the VIP.
 5. Operator uses the USB exit marker to return to the unchanged prior build (current marker/handler:
    [GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md §4.5](GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#45-known-usb-trigger-files)).
 
-An RPC/verification failure is recoverable and non-bricking (A/B fallback), caught at boot after blind
-writes; there is no write-time abort. Rollback-index rejection: `VMM: ERROR: rollback index is too
-old: %lu in image, but stored is %lu`, stored in `misc`/vda9 independent of vbmeta.
+An RPC/verification failure is recoverable and non-bricking (A/B fallback). The check catches it at boot after blind
+writes. There is no write-time abort. The rollback-index rejection message is `VMM: ERROR: rollback index is too
+old: %lu in image, but stored is %lu`. The rollback index is stored in `misc`/vda9, independent of vbmeta.
 
 ---
 
@@ -196,18 +196,18 @@ Fields with a known guard or known gap (status tags only; no bug is demonstrated
 
 ## 7. Summary
 
-Guest-reachable, weak/absent validation: the `ota-isys` command framing (length check only), the raw
+These guest-reachable paths have weak or absent validation: the `ota-isys` command framing (length check only), the raw
 write pipe (no write-time verify, `version check disabled` honored), the CRC32-only A/B metadata
 (recomputable), and the decoupled write-then-`switch_slot` sequence. The ELK/ABL user-command channel
 is a second, less-guarded entry into the bootloader.
 
-Enforcing gates, all after the RPC: GHS boot-time AVB signature; GHS rollback index in `misc`/vda9
-(blocks Y181→Y177 live); TSS/GPD Production CA package signature; UDS SecurityAccess on the VIP for ECU
-modules; SELinux is the only runtime gate on `/dev/ghs/ota-isys` (DAC is `root:root`, so the shell domain is denied at both DAC and SELinux).
+The enforcing gates, all after the RPC, are: the GHS boot-time AVB signature; the GHS rollback index in `misc`/vda9
+(blocks Y181→Y177 live); the TSS/GPD Production CA package signature; and UDS SecurityAccess on the VIP for ECU
+modules. SELinux is the only runtime gate on `/dev/ghs/ota-isys` (DAC is `root:root`, so the shell domain is denied at both DAC and SELinux).
 
-`.ota_update.text` is fully disassembled/decompiled (§2); the opcode-table gap is a missing dispatch
-table, not missing RE. Outstanding: `libghs_lip.so` ioctl-dispatch RE and any `.ota_update.data` table.
-GBUR is canonical for which binaries/paths are verified.
+`.ota_update.text` is fully disassembled and decompiled (§2). The opcode-table gap is a missing dispatch
+table, not missing RE. Outstanding work: `libghs_lip.so` ioctl-dispatch RE and any `.ota_update.data` table.
+GBUR is canonical for which binaries and paths are verified.
 
 ---
 
@@ -241,8 +241,8 @@ byte identities, seed length, DoIP topology, Y181→Y177 rejection point) do not
 
 ## Unverified
 
-- `/dev/ghs/ota-isys` ioctl dispatch numbers and command-frame layout (§2.1, §2.5) — needs: RE of
+- `/dev/ghs/ota-isys` ioctl dispatch numbers and command-frame layout (§2.1, §2.5) — this needs RE of
   `/system/lib64/libghs_lip.so`.
-- The `ota_update` opcode/dispatch table (§2) — needs: dump and analysis of `.ota_update.data` (700 B).
-- Anti-replay (nonce/session token) in the ota-isys frame (§5) — needs: `.ota_update.text`
-  control-flow RE establishing presence/absence.
+- The `ota_update` opcode/dispatch table (§2) — this needs a dump and an analysis of `.ota_update.data` (700 B).
+- Anti-replay (nonce/session token) in the ota-isys frame (§5) — this needs `.ota_update.text`
+  control-flow RE to establish its presence or absence.

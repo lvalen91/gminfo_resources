@@ -1,6 +1,6 @@
 # Third-Party Access to Platform APIs
 
-Platform: ICE, Intel Apollo Lake (gminfo3.7), Android 12 (API 32); Y181B build `W231E-Y181.3.2-SIHM22B-499.3` unless stated (Y175 build `W213E-Y175.5.2-SIHM22B-383.1` for the Bluetooth/Wi-Fi tests). EV (470, Qualcomm) not covered.
+Platform: ICE, Intel Apollo Lake (gminfo3.7), Android 12 (API 32). The build is Y181B `W231E-Y181.3.2-SIHM22B-499.3` unless stated. The Bluetooth and Wi-Fi tests use the Y175 build `W213E-Y175.5.2-SIHM22B-383.1`. This document does not cover the EV (470, Qualcomm).
 
 ## Summary
 
@@ -34,7 +34,7 @@ gm_ccpa package `android.car.usb.handler`: userId 10123, UID 1010123 as user 10 
 
 ## Audio
 
-Bus configuration: 8 output bus devices, 48000 Hz, 2 channels (`evidence/enumeration/Y181/apr2026/raw/car_service.txt:419-513`). Usage-to-bus mapping (same table as [audio/audio_subsystem.md](../audio/audio_subsystem.md#usage-to-bus)):
+The bus configuration has 8 output bus devices, 48000 Hz, 2 channels (`evidence/enumeration/Y181/apr2026/raw/car_service.txt:419-513`). The usage-to-bus mapping (same table as [audio/audio_subsystem.md](../audio/audio_subsystem.md#usage-to-bus)):
 
 | Usage (AudioAttributes int) | CarAudioContext | Output bus | Policy mix |
 |---|---|---|---|
@@ -49,7 +49,7 @@ Bus configuration: 8 output bus devices, 48000 Hz, 2 channels (`evidence/enumera
 | ASSISTANCE_SONIFICATION (13) | SYSTEM_SOUND | bus7_system_sound_out | Mix 2 |
 | VIRTUAL_SOURCE (15), CALL_ASSISTANT (17) | INVALID (0) | none | none |
 
-Sources: usage→context `/Volumes/Y181B_cleanroom/os/system/priv-app/CarService/CarService.apk` class `com.android.car.audio.CarAudioContext`, static `CONTEXT_TO_USAGES` (jadx; CALL_ASSISTANT absent from the table, `getContextForUsage` default 0); context→bus `/Volumes/Y181B_cleanroom/os/vendor/etc/car_audio_configuration.xml:25-79`; live usage rules per bus `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/dumpsys_media_audio_policy.txt:2711-2778` (Audio Policy Mix 1-8). `bus8_ecall_ring_out`, `bus11_mix_unduck_out`, `bus12_audio_cue_out`, `bus13_high_priority_mutex_out`: no CarAudio context and no policy mix.
+Sources. Usage to context: `/Volumes/Y181B_cleanroom/os/system/priv-app/CarService/CarService.apk` class `com.android.car.audio.CarAudioContext`, static `CONTEXT_TO_USAGES` (jadx; CALL_ASSISTANT absent from the table, `getContextForUsage` default 0); context→bus `/Volumes/Y181B_cleanroom/os/vendor/etc/car_audio_configuration.xml:25-79`; live usage rules per bus `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/dumpsys_media_audio_policy.txt:2711-2778` (Audio Policy Mix 1-8). These buses have no CarAudio context and no policy mix: `bus8_ecall_ring_out`, `bus11_mix_unduck_out`, `bus12_audio_cue_out`, `bus13_high_priority_mutex_out`.
 
 ## SELinux
 

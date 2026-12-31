@@ -1,7 +1,7 @@
 # M24C64 EEPROM Reference
 
-Scope covers the ST M24C64 on the VIP MCU bus, its physical package, record framing,
-and structured memory map. The EEPROM layout audit owns the MEC and diagnostic-state
+This document covers the ST M24C64 on the VIP MCU bus, its physical package, record framing,
+and structured memory map. The EEPROM layout audit contains the MEC and diagnostic-state
 record analysis (§5).
 
 Related: [`identity_bom.md`](identity_bom.md) (BOM entry, board architecture),
@@ -24,7 +24,7 @@ Confidence tags: **[C]** confirmed · **[FW]** firmware evidence · **[?]** open
 | Bus master | RH850 VIP MCU (R7F7015873AFP) — see [`vip_mcu.md`](vip_mcu.md) |
 | Address and page size | Two-byte word address, high byte first; 32-byte pages [ST M24C64 datasheet] |
 
-**[C]** Legible in close-up photography; cross-referenced against the board I2C enumeration in
+**[C]** The markings are legible in close-up photography. They match the board I2C enumeration in
 `../../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` §8 (I2C table) and the BOM entry in
 [`identity_bom.md`](identity_bom.md) §4.1 ("VIP EEPROM").
 
@@ -35,18 +35,18 @@ records the firmware trace.
 
 ## 2. Framing Protocol
 
-The Y181 Ea map describes 184 physical slots. Some carry separate NvM check bytes.
-The management bytes bracket the data and optional check bytes.
+The Y181 Ea map describes 184 physical slots. Some slots carry separate NvM check bytes.
+The management bytes bracket the data and the optional check bytes.
 
 ```
 [leading management byte] [payload] [optional NvM check bytes] [trailing management byte] [slot padding]
 ```
 
-The APP reader classifies the management-byte pair during record selection. Consult the
+The APP reader classifies the management-byte pair during record selection. Refer to the
 [physical layout table](../../evidence/decompiled/vip_y181_eeprom_layout.tsv) for each slot's
 boundaries. All 160 bytes outside the recovered slots are erased in the LTZ snapshot.
 
-Four framing byte values are observed across the map (ELA §7 marker-framing quartet
+The map contains four observed framing byte values (ELA §7 marker-framing quartet
 `0x69`/`0xF0`/`0x5A`/`0xC3`; per-slot boundaries in the [layout table](../../evidence/decompiled/vip_y181_eeprom_layout.tsv)):
 
 | Framing byte | Observed role |
@@ -63,8 +63,7 @@ The same framing byte recurs across unrelated regions: `0x69` tags both the boot
 
 Offsets, framing bytes, and observed data below are from direct hex reads of `gm_csm_stock.bin`
 and `ADB_enabled.bin`, cross-referenced to ELA §5 and the
-[layout table](../../evidence/decompiled/vip_y181_eeprom_layout.tsv). Values shown as `X`-redacted
-were redacted for this repository; see source dump for provenance. Framing bytes vary per dump
+[layout table](../../evidence/decompiled/vip_y181_eeprom_layout.tsv). This repository redacts the values shown with `X`. See the source dump for provenance. Framing bytes vary per dump
 (ELA §7); the slot boundaries are fixed by the layout table.
 
 | Offset | Framing | Data | Region | Evidence |
@@ -117,8 +116,8 @@ not individual flags (`../../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHEN
 
 The Y181 APP reads the stored MEC at `0x0441` through NvM block `0x18` and the separate
 state byte at `0x0A81` through block `0x15`. The Ea/NvM map establishes the offset of the
-counter. The PLC boot counter at `0x0B60` is resolved through the Ea table (Y181 APP).
-[EEPROM layout audit](../../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting),
+counter. The Ea table (Y181 APP) resolves the PLC boot counter at `0x0B60`.
+See the [EEPROM layout audit](../../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting),
 [`../../platform/eeprom_i2c_security.md`](../../platform/eeprom_i2c_security.md),
 [`../../platform/security.md`](../../platform/security.md) (ProtoKey / ADB authentication, MEC).
 

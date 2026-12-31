@@ -1,10 +1,11 @@
 # Boot Trust Anchor & Keys
 
-Single owner for the **secure-boot / AVB trust anchor, its verification keys, and the
-integrity-vs-authentication status of the GHS image that carries them**: the CSE/IFWI manifest keys,
-the SOC_ABL (`.oemkeys`) key, the active vbmeta signing key, the GHS-embedded `current_android_key`,
-AVB coverage, GHS-image authentication, and GHS self-integrity (Gate 1). Every other doc that touches
-these keys/questions should point here rather than restate them.
+This document is the single owner for the **secure-boot / AVB trust anchor, its verification
+keys, and the integrity-vs-authentication status of the GHS image that carries them**. This
+includes the CSE/IFWI manifest keys, the SOC_ABL (`.oemkeys`) key, the active vbmeta signing key, the
+GHS-embedded `current_android_key`, AVB coverage, GHS-image authentication, and GHS
+self-integrity (Gate 1). Every other document that touches these keys and questions should point
+here, not restate them.
 
 **Evidence tags:** `[C]` confirmed by disassembly/live measurement · `[S]` static/structural
 (binary/partition byte analysis) · `[FW]` firmware-stated string · `[I]` inferred · `[U]` unverified
@@ -120,13 +121,13 @@ key modulus/exponent match; plus an Android signature format with **DER certific
 
 ## 6. `current_android_key` — the trust anchor, embedded in the GHS image
 
-`current_android_key` is a **static key object bundled inside
-each GHS IPK image** (A and B byte-identical), **not** an external/eMMC/CSE-supplied key. At runtime
-GHS receives it as a Multiboot module whose origin is the GHS image itself.
+`current_android_key` is a **static key object that each GHS IPK image bundles inside
+itself** (A and B byte-identical). It is **not** an external/eMMC/CSE-supplied key.
+At runtime, GHS receives it as a Multiboot module whose origin is the GHS image itself.
 
 File-form of the offsets below `[S]`: offsets in this section are relative to the raw `ghs_isys_a/b.img`
 partition (ELF at IPK offset `0x5c`) — key modulus @ `0xe3ca90`, exponent @ `0xe3cb90`. In the wrapped
-`85098662` SOC_HOSTOS form (ELF at `0x27C`, +0x220 delta) the same objects are key modulus @ `0xE3CCB0`,
+`85098662` SOC_HOSTOS form (ELF at `0x27C`, +0x220 delta), the same objects are key modulus @ `0xE3CCB0`,
 signature+modulus @ `0xE3CE20` (see [`GHS_FILE_MAP_85098662.md`](GHS_FILE_MAP_85098662.md)). The two
 256-B moduli are byte-identical.
 
@@ -163,7 +164,9 @@ signature+modulus @ `0xE3CE20` (see [`GHS_FILE_MAP_85098662.md`](GHS_FILE_MAP_85
 
 ## 8. GHS-image authentication (is the verifier itself verified?)
 
-The GHS image carries a cryptographic signature rooted in the Boot-Guard chain. The signature block is an appended RSA block in the image tail, `0x98` bytes past the `0xe3cb68` image end. Findings, each re-derived from raw bytes:
+The GHS image carries a cryptographic signature rooted in the Boot-Guard chain. The signature
+block is an appended RSA block in the image tail, `0x98` bytes past the `0xe3cb68` image end.
+The findings below are each re-derived from raw bytes:
 
 > 1. **A valid RSA-2048 / SHA-256 / PKCS#1-v1.5 signature over GHS exists** `[C]`. Layout in the IPK
 >    image: signature @ `0xe3cc00` (256 B), modulus @ `0xe3cd00` (256 B), exponent `65537` (LE) @
@@ -237,9 +240,9 @@ sibling-partition or stored-cleartext-hash construct.
 
 ## 9. GHS self-integrity (Gate 1) and tamper analysis
 
-`[C]` Disassembly of the GHS self-check (x86-64; the ELF is **mislabeled `EM_386`** and must be
-decoded as 64-bit). GHS protects its own image with two layered, per-region checks run over **both**
-the on-flash image and the loaded RAM copy:
+`[C]` A disassembly of the GHS self-check shows it is x86-64; the ELF is **mislabeled `EM_386`**,
+so a reader must decode it as 64-bit. GHS protects its own image with two layered, per-region
+checks run over **both** the on-flash image and the loaded RAM copy:
 
 | Check | Routine (vaddr) | Compare | Failure string |
 |-------|-----------------|---------|----------------|

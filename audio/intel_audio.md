@@ -2,13 +2,13 @@
 
 Scope: Intel audio HAL, IAS SmartX libraries, SST kernel modules, parameter-framework and ALSA config on gminfo37 (broxton), Y181B system image `W231E-Y181.3.2-SIHM22B-499.3`.
 
-`Y181B:` = `/Volumes/Y181B_cleanroom/os/`.
+`Y181B:` is the prefix for `/Volumes/Y181B_cleanroom/os/`.
 
 ---
 
 ## Library Inventory
 
-Sizes: `ls -l` in the Y181B image.
+The sizes come from `ls -l` in the Y181B image.
 
 ### Audio HAL (`/vendor/lib64/hw/`)
 
@@ -79,7 +79,7 @@ insmod snd-soc-sst_bxt_tdf8532.ko
 setprop vendor.modules.audio.ready true
 ```
 
-The kernel loads `snd_soc_sst_bxt_tdf8532` and `snd_soc_tdf8532` at runtime (`evidence/enumeration/Y181/apr2026/raw/kernel_modules.txt:14-15`). The kernel config sets `CONFIG_SND_SOC_TDF8532=m` and `CONFIG_SND_SOC_INTEL_BXT_TDF8532_MACH=m` (`evidence/enumeration/Y181/raw/kernel_config.txt:4041,4138`). `/dev/i2c-3` is the Dirana bus (`Y181B:vendor/etc/init/vendor.harman.tuner-service.rc:36`), not a TDF8532 control node: [audio_subsystem.md](audio_subsystem.md#i2c).
+The kernel loads `snd_soc_sst_bxt_tdf8532` and `snd_soc_tdf8532` at runtime (`evidence/enumeration/Y181/apr2026/raw/kernel_modules.txt:14-15`). The kernel config sets `CONFIG_SND_SOC_TDF8532=m` and `CONFIG_SND_SOC_INTEL_BXT_TDF8532_MACH=m` (`evidence/enumeration/Y181/raw/kernel_config.txt:4041,4138`). `/dev/i2c-3` is the Dirana bus (`Y181B:vendor/etc/init/vendor.harman.tuner-service.rc:36`). It is not a TDF8532 control node. See [audio_subsystem.md](audio_subsystem.md#i2c).
 
 ---
 
@@ -98,7 +98,7 @@ The kernel loads `snd_soc_sst_bxt_tdf8532` and `snd_soc_tdf8532` at runtime (`ev
 
 ## IAS SmartX Symbols (libias-audio-smartx.so)
 
-Names from exported mangled symbols. Return and parameter types beyond those encoded in the mangling are not established.
+The names come from exported mangled symbols. The return types and the parameter types that the mangling does not encode are not established.
 
 | Class | Members |
 |-------|---------|
@@ -111,7 +111,7 @@ Names from exported mangled symbols. Return and parameter types beyond those enc
 
 ## Intel Audio HAL Symbols (audio.primary.broxton.so)
 
-Demangled from exported symbols.
+The names are demangled from exported symbols.
 
 | Class | Members |
 |-------|---------|
@@ -225,7 +225,7 @@ pcm.!default {
 |------|----------------|-------|----------|
 | mic_for_vc | BUS, `Voice_Uplink` | 8000-24000 Hz | `Y181B:vendor/etc/audio_policy_configuration.xml` |
 
-Other input ports: `audio_subsystem.md` § Input Audio Devices.
+For other input ports, see `audio_subsystem.md` § Input Audio Devices.
 
 ---
 
@@ -234,11 +234,11 @@ Other input ports: `audio_subsystem.md` § Input Audio Devices.
 - IAS SmartX is not reachable by third-party apps (below the HAL) — needs: SELinux/service-access analysis of the SmartX client interfaces.
 - "IAS" = "Intelligent Audio Subsystem"; "SSE" expansion — needs: string or document citation.
 - TDF8532 is a 4-channel class-D amplifier-codec. The I2C bus number of the TDF8532 codec is unverified — needs: NXP TDF8532 datasheet citation (document, section); kernel ACPI table or `dmesg` probe line.
-- The local TDF8532 path is the U95/UQF output path. The test vehicle has RPO UQA ([audio_subsystem.md](audio_subsystem.md)), so this path does not drive its speakers — needs: trim-specific firmware or calibration evidence.
+- The local TDF8532 path is the U95/UQF output path. The test vehicle has RPO UQA ([audio_subsystem.md](audio_subsystem.md)). This path does not drive its speakers — needs: trim-specific firmware or calibration evidence.
 - Per-bus use by CarPlay and Android Auto (bus0-bus4, bus6 yes; bus5, bus7 no) — needs: CarPlay/AA session logs with usage per stream.
 - Stock CarPlay audio path AirPlay -> `libNmeCarPlay.so` -> `libNmeAudioAAC.so` -> AudioFlinger -> Intel HAL -> SmartX -> PulseAudio -> AVB -> amp — needs: runtime trace of a stock CarPlay session.
 - Microphone path Intel SST -> Harman AEC/NS/AGC -> Intel HAL -> AudioFlinger -> `libNmeCarPlay.so` -> AirPlay — needs: runtime trace.
 - Android Auto audio path below `AudioTrack` (AudioFlinger -> HAL -> SmartX -> PulseAudio -> AVB) — needs: AA session log. (App side: MediaCodec AAC + `AudioTrack`, no CINEMO: [README.md](README.md#carplay--android-auto).)
 - gm_ccpa plays through `c2.android.aac.decoder` -> AudioTrack -> AudioFlinger (2026-11-12 `main` log) — needs: the retained `main` log of that session.
-- Intel IAS SmartX has no public API documentation; Intel Media SDK comparison (public API, 1.4 MB PDF, GitHub) — needs: citation of the public sources; not firmware-derived.
+- Intel IAS SmartX has no public API documentation. The Intel Media SDK comparison (public API, 1.4 MB PDF, GitHub) is not firmware-derived — needs: citation of the public sources.
 - Ordering of the SmartX layer relative to PulseAudio in the playback path — needs: runtime trace of PCM opens.

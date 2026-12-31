@@ -3,9 +3,15 @@
 **File:** `ADB_enabled.bin` — 8,192 bytes, ST M24C64 (64-Kbit I²C EEPROM). This dump has the ADB
 bypass applied (both MEC data bytes `0xFF`).
 
-Mechanism, marker-byte, MEC/ADB-bypass, AUTOSAR NvM descriptor, CRC-algorithm and address-map
-analysis are in `research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` ("ELA"). This
-file retains the raw numeric calibration appendix and facts not carried in ELA.
+`research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` ("ELA") holds this analysis:
+- mechanism
+- marker-byte
+- MEC/ADB-bypass
+- AUTOSAR NvM descriptor
+- CRC-algorithm
+- address-map
+
+This file retains the raw numeric calibration appendix and facts not carried in ELA.
 
 Platform: GM Infotainment 3 with Google Built-In (RPO IOK), Harman INFO3.7-3.8 CSM module. For the
 MEC/ADB-bypass mechanism and marker/CalGroup analysis see ELA (header, §2–§3).
@@ -66,7 +72,7 @@ dump (ELA §5.1).
 ## Framing protocol
 
 The Y181 Ea reader classifies the leading and trailing management bytes as a pair (ELA §7).
-Different records share the same marker value; use the physical offset and Ea layout to identify a
+Different records share the same marker value. Use the physical offset and Ea layout to identify a
 field. Observed values in this dump:
 
 | Frame byte | Observed at | Note |
@@ -260,11 +266,11 @@ factory-reset behavior (ELA §6).
 
 ## Notes
 
-- OTA updates: owner-reported reset of security flags to `0x00`, re-enabling ADB authentication
-  requirements; not universal (a 2026-11-10 stock calibration write retained ADB). The reset
+- OTA updates: owners reported that security flags reset to `0x00`, which re-enables ADB authentication
+  requirements. This is not universal (a 2026-11-10 stock calibration write retained ADB). The reset
   trigger is unidentified (see `eeprom/README.md`).
-- ELA §8 empirically confirms CRC is not boot-time enforced for at least the VIN region. Setting
-  the VIN field to all `0xFF` booted into AAOS with no observable change (ELA §8).
+- ELA §8 empirically confirms CRC is not boot-time enforced for at least the VIN region. A test that set
+  the VIN field to all `0xFF` still booted into AAOS, with no observable change (ELA §8).
 - AUTOSAR NvM `copies`-field analysis, the 12-byte block-descriptor table, the `0x0400/0x0420`
   REDUNDANT-pair finding, and the distinction from the `0x0440`/`0x0441` MEC record are in ELA §7.
   Both `0x0400` and `0x0420` contain payload `1900e4a4` (dump `ADB_enabled.bin` `0x0400`/`0x0420`:

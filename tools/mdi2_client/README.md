@@ -1,11 +1,11 @@
 # macOS MDI2 client
 
-Native, Windows-free Python client for the GM/Bosch MDI2 adapter, used on an owner's bench radio.
-The MDI2 sits on a direct USB RNDIS link to the host and reaches the radio ECU (`0x80`) through its
-D-PDU CAN tunnel (TCP/10123); it is not on a vehicle OBD2 port. macOS generic RNDIS is sufficient;
-no Bosch/Windows activation.
+This is a native, Windows-free Python client for the GM/Bosch MDI2 adapter. The owner uses it on a bench radio.
+The MDI2 connects to the host through a direct USB RNDIS link. It reaches the radio ECU (`0x80`) through its
+D-PDU CAN tunnel (TCP/10123). It is not on a vehicle OBD2 port. The macOS generic RNDIS is sufficient.
+No Bosch/Windows activation is necessary.
 
-Local MDI2/Python testing was in place by late September 2026 and continued through
+Local MDI2/Python testing began by late September 2026. It continued through
 November 14. See the [bench test history](../../hardware/bench/current_bench.md#test-history)
 for the CANable changeover and the historical GM DPS application records.
 
@@ -14,8 +14,7 @@ for the CANable changeover and the historical GM DPS application records.
 - Adapter discovery (multicast beacon), key derivation, encrypted 900x management session.
 - Adapter log pull (TCP/9052, the MDI2's own logs, not Android/radio logs).
 - D-PDU tunnel re-arm, radio identify (VIN, MEC, calibration metadata), recovery diagnosis.
-- Gated stock-LTZ calibration write, stock GM-signed packages only; requires explicit authorization
-  each time. See [docs/CALIBRATION_WRITE.md](docs/CALIBRATION_WRITE.md), including
+- A gated stock-LTZ calibration write. It accepts stock GM-signed packages only. Each write requires explicit authorization. See [docs/CALIBRATION_WRITE.md](docs/CALIBRATION_WRITE.md), including
   [cleared-A11 recovery](docs/CALIBRATION_WRITE.md#cleared-a11-recovery-2026-11-14).
 - `read-all` (SocketCAN/ISO-TP), `security`, `key` are offline/bench helpers, not MDI2 access.
 
@@ -25,7 +24,7 @@ Protocol detail: `../../research/mdi2-bench-sessions/MDI2_MANAGER_IDENT_LOG_PULL
 
 ## Quickstart
 
-Run from this directory with the project venv, one client at a time. Angle-bracket placeholders stay
+Run the client from this directory with the project venv. Run one client at a time. Angle-bracket placeholders stay
 as placeholders in committed text.
 
 ```
@@ -34,7 +33,7 @@ python3 -m venv .venv        # only if missing
 ./.venv/bin/python -B -m mdi2.cli --help                 # no hardware contact
 ```
 
-1. Discover (adapter IP changes across reconnects; serial derived from the beacon):
+1. Discover (adapter IP changes across reconnects; the client derives the serial from the beacon):
    `./.venv/bin/python -B -m mdi2.cli scan`
    On failure: `/24` netmask fix in [docs/ACCESS.md](docs/ACCESS.md#4-usb-netmask-and-routing).
 2. 9052 health check (isolated; accepted TCP is not health):
@@ -68,7 +67,7 @@ python3 -m venv .venv        # only if missing
 | `key`, `security` | print key material / offline CMAC; not needed for access |
 | `read-all` | SocketCAN helper, offline-verified only |
 
-Serial is a positional integer (`identify <MDI2_SERIAL> --host <MDI2_IP>`), used when both values
+The serial is a positional integer (`identify <MDI2_SERIAL> --host <MDI2_IP>`). Use it when both values
 are known.
 
 ## Layout
@@ -87,9 +86,9 @@ Offline tools (`scripts/`): `scripts/mdi2_key.py <serial>` (key),
 
 ## Keys
 
-SecurityAccess key maps (`{ecuid_hex: aes128_key_hex}`) are not committed. Only `keys.example.json`
-(placeholders) is tracked; real maps go in a git-ignored path such as `~/.config/mdi2/keys.json`,
-passed with `--key-map`. Nothing is auto-loaded.
+The repo does not contain SecurityAccess key maps (`{ecuid_hex: aes128_key_hex}`). The repo tracks only `keys.example.json`
+(placeholders). Put real maps in a git-ignored path such as `~/.config/mdi2/keys.json`.
+Pass them with `--key-map`. The client does not load any map automatically.
 
 ## Docs
 
@@ -100,6 +99,6 @@ passed with `--key-map`. Nothing is auto-loaded.
 ## Unverified
 
 - `read-all` has not run against a live bus. needs: live-bus capture.
-- Real-seed AES-CMAC SecurityAccess (offline math only; writes used the MEC-flipped module's all-FF
+- Real-seed AES-CMAC SecurityAccess has no live test (offline math only; writes used the MEC-flipped module's all-FF
   seed path); custom-package signing (no key recovered). needs: hardware run / recovered signing key.
-- Modified/arbitrary packages rejected with `7F 36 72`, cause not isolated. needs: per-phase capture.
+- The radio rejects modified/arbitrary packages with `7F 36 72`. The cause is not isolated. needs: per-phase capture.

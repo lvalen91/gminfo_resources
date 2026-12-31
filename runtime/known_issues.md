@@ -2,7 +2,7 @@
 
 Platform: ICE, Intel Apollo Lake (gminfo3.7), AAOS 12 (API 32). EV (470, Qualcomm) not covered.
 
-Some log corpora cited here (February 2026 3.7 GB logcat corpus, 27 files; 2026-11-10..12 Y181B gmlogger/`ghs.log` set) are not in the evidence roots. Statements depending on them are under [Unverified](#unverified).
+Some log corpora cited here (February 2026 3.7 GB logcat corpus, 27 files; 2026-11-10..12 Y181B gmlogger/`ghs.log` set) are not in the evidence roots. The statements that depend on them are under [Unverified](#unverified).
 
 ## SELinux mode (Y181B)
 
@@ -17,15 +17,15 @@ Runtime mode is Enforcing while the boot property reads `permissive`.
 
 ## Audio: ECNR HAL
 
-`vendor.gm.audio@1.0::IECNRControl/default` is declared in `/Volumes/Y181B_cleanroom/os/vendor/etc/vintf/manifest.xml:275-276` and labelled in `vendor/etc/selinux/vendor_hwservice_contexts:3` (`gmhidl_hwservice`). `vendor/lib64/libhmecnrlayer.so` is present. Runtime registration state: see [Unverified](#unverified).
+`vendor.gm.audio@1.0::IECNRControl/default` appears in `/Volumes/Y181B_cleanroom/os/vendor/etc/vintf/manifest.xml:275-276`. The label `gmhidl_hwservice` is in `vendor/etc/selinux/vendor_hwservice_contexts:3`. `vendor/lib64/libhmecnrlayer.so` is present. For the runtime registration state, see [Unverified](#unverified).
 
 ## Third-Party Media MediaSession Token Mismatch
 
-`MediaBrowserServiceCompat.setSessionToken()` may be called once per service instance; a second call throws `IllegalStateException: The session token has already been set` (AndroidX implementation). Google documentation ("Building a media browser client", https://developer.android.com/media/legacy/audio/mediabrowser) states that after session destruction "the session cannot become functional again within the lifetime of the MediaBrowserService".
+The service can call `MediaBrowserServiceCompat.setSessionToken()` one time for each service instance. A second call throws `IllegalStateException: The session token has already been set` (AndroidX implementation). Google documentation ("Building a media browser client", https://developer.android.com/media/legacy/audio/mediabrowser) states that after session destruction "the session cannot become functional again within the lifetime of the MediaBrowserService".
 
 ## Kernel
 
-`Linux version 4.19.305-240125T145315Z-gf1edde901aa7` (`gm_enum_20260909_225158/raw/kernel_version.txt:1`). CVE-2024-53104 and CVE-2024-36971 are Linux kernel CVEs; applicability to this build: not assessed here.
+`Linux version 4.19.305-240125T145315Z-gf1edde901aa7` (`gm_enum_20260909_225158/raw/kernel_version.txt:1`). CVE-2024-53104 and CVE-2024-36971 are Linux kernel CVEs. This document does not assess their applicability to this build.
 
 ## Unverified
 

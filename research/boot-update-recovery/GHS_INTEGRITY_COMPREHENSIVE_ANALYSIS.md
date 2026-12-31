@@ -5,46 +5,51 @@ GM Version MY22-026, target Intel Apollo Lake (gm-i35). Build path
 `/home/mal/gm_release/MY22-026/final/iot/rtos/`.
 **Format:** ELF header claims 32-bit LSB/Intel 80386, but the code is x86-64 (`movabs`/REX-prefixed
 instructions, `crt_x64.86`/`libkernel.86_x64`; disassemble as `x86:LE:64`, not 32-bit
-2026-08-26). Statically linked; kernel symbols retained, task/application symbol coverage incomplete.
+2026-08-26). Statically linked; kernel symbols retained, task/application symbol coverage is incomplete.
 **Image identity:** all available Y175/Y177/Y181/Y181B copies of `85098662` are byte-identical —
 14,929,956 B wrapper, SHA-256 `317ae85ccf759476755411e66593dde9f879a43732cd342b4e101e4026535ed3`.
-Stripping the 0x27c wrapper yields the analyzed `hostos.elf` byte-for-byte (SHA-256
-`d900af484f466b35f4d9153ddf8adf19482f91d728b707f10fe89d326d4870df`, 14,929,320 B — the two sizes
-reconcile exactly: `14,929,956 − 636 (0x27c) = 14,929,320`, not a conflict). Saved Ghidra project:
-9,424 functions, language `x86:LE:64:default`, image base `0x00200000`, higher-half base
-`0xffff800000000000` (kernel absolute references use this base; addresses below omit it unless noted).
+Removal of the 0x27c wrapper yields the analyzed `hostos.elf` byte-for-byte (SHA-256
+`d900af484f466b35f4d9153ddf8adf19482f91d728b707f10fe89d326d4870df`, 14,929,320 B). The two sizes
+reconcile exactly: `14,929,956 − 636 (0x27c) = 14,929,320`, not a conflict. The saved Ghidra project
+has 9,424 functions, language `x86:LE:64:default`, image base `0x00200000`, and higher-half base
+`0xffff800000000000` (kernel absolute references use this base). Addresses below omit it unless noted.
 
 ## Scope
 
-This is the GHS INTEGRITY hypervisor's own architecture and RE inventory: PCI driver table, task
-list, IPC `ConnTo*` map, VMM/VT-d/guest-memory function lists, the `.boottable`-derived guest/VM
-configuration (§7A), `/dev/ghs/*` + SELinux labels, the attack-surface catalog (§11), and the
-consolidated privacy-capability assessment (§12, formerly split across old §13-15).
+This is the GHS INTEGRITY hypervisor's own architecture and RE inventory. It contains:
 
-**Not here** — boot phases, special boot modes, recovery/fastbootd/ELK privilege boundaries, the
-EEPROM MEC→ADB-cert bypass chain, A/B+BCB+trigger-file mechanics, and live binary-provenance/security
-evidence: see `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` (GBUR). Byte-level section/offset map of this
-same image: see `GHS_FILE_MAP_85098662.md` (GFM). EEPROM memory map and MEC-bypass mechanism:
-`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` (ELA). SecurityAccess/seed-key/calibration-signature detail:
-`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` (GSK). Y181→Y177 downgrade/rollback mechanism:
-`GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt` (GDP). AVB/vbmeta parser fuzzing and the confirmed
-`avb_*` guard-function RE (in `elk_inner.elf`, not `.vmm1`): `VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md`
-(VPF) — this doc's §6/§11 keep only the static AVB *function-name* inventory, not that guard RE.
+- the PCI driver table, task list and IPC `ConnTo*` map
+- the VMM/VT-d/guest-memory function lists
+- the `.boottable`-derived guest/VM configuration (§7A)
+- `/dev/ghs/*` + SELinux labels
+- the attack-surface catalog (§11)
+- the consolidated privacy-capability assessment (§12, formerly split across old §13-15)
+
+**Not here** — these topics are in other documents:
+
+- Boot phases, special boot modes, recovery/fastbootd/ELK privilege boundaries, the EEPROM MEC→ADB-cert bypass chain, A/B+BCB+trigger-file mechanics, and live binary-provenance/security evidence: see `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` (GBUR).
+- Byte-level section/offset map of this same image: see `GHS_FILE_MAP_85098662.md` (GFM).
+- EEPROM memory map and MEC-bypass mechanism: `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` (ELA).
+- SecurityAccess/seed-key/calibration-signature detail: `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` (GSK).
+- Y181→Y177 downgrade/rollback mechanism: `GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt` (GDP).
+- AVB/vbmeta parser fuzzing and the confirmed `avb_*` guard-function RE (in `elk_inner.elf`, not `.vmm1`): `VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md` (VPF).
+
+This doc's §6/§11 keep only the static AVB *function-name* inventory, not that guard RE.
 
 **Retired into this doc:** `GHS_PRIVACY_CAPABILITY_ANALYSIS.md` was a 9-line pure redirect stub
-pointing at this doc's former §15 ("privacy-capability-assessment-consolidated"). Confirmed: that
-target existed and is now folded, with former §13/§14 (which duplicated §15, see History), into
-§12 below. The stub is retired; nothing else needed migrating from it.
+that pointed at this doc's former §15 ("privacy-capability-assessment-consolidated"). Confirmed: that
+target existed. It is now folded into §12 below, with former §13/§14 (which duplicated §15, see History).
+The stub is retired. Nothing else needed migration from it.
 
 ## Evidence tags
 
-Reuses the platform legend: `[C]` confirmed live, `[V]` verified, `[FW]`/`[S]` static firmware,
+This doc reuses the platform legend: `[C]` confirmed live, `[V]` verified, `[FW]`/`[S]` static firmware,
 `[inferred]`, `[U]` unverified, `[X]` external. This doc's own `[FW 85098662; 3-Opus verified
 2026-10-10]` tag (independently re-derived from firmware bytes by three Opus agents) is the
 `[FW]`/`[V]` tier; `[UNVERIFIED]` is this doc's `[U]`. Only §7A carries per-claim tags in the
-source material; §1, §3-§6, §8-§11 are untagged static string/symbol inventory (radare2/Ghidra) —
-treat as `[FW]`-tier but behaviour-*unverified* unless a tag says otherwise. §12 (privacy
-capability) is explicitly capability inference, not measured behaviour — see its own caveats.
+source material; §1, §3-§6, §8-§11 are untagged static string/symbol inventory (radare2/Ghidra).
+Treat these as `[FW]`-tier but behaviour-*unverified* unless a tag says otherwise. §12 (privacy
+capability) is explicitly capability inference, not measured behaviour. See its own caveats.
 
 ## Related
 
@@ -121,13 +126,13 @@ Boot sequence and boot-command construction are owned by
 *(Folded from retired `UPDATE_PROCESS_ANALYSIS.txt` §3.1-3.2, original analysis 2025-12-28, source
 `analysis/adb_Y181/gm_enum_20251220_081558/raw/`.)*
 
-Android-guest-side confirmation that it runs under GHS, independent of the hypervisor-side RE above:
+These items confirm from the Android-guest side that it runs under GHS, independent of the hypervisor-side RE above:
 
 - `cpuinfo`: `hypervisor` flag present on all 4 CPU cores.
 - Kernel config: `CONFIG_GHS_GUEST_COMMS=y`, `CONFIG_GHS_PARAVIRTUAL_SUPPORT=y`,
   `CONFIG_GHS_VMM_BOOTLOADER_CONTROL=y`, `CONFIG_ANDROID_GM_GHS_MMC=y`, `CONFIG_SND_GHS_PCM=y`,
   `CONFIG_HYPERVISOR_GUEST=y`.
-- Property `[ro.boot.trustyimpl]: [-ghs]` — Trusty implemented via GHS (see §6 Trusty TEE below).
+- Property `[ro.boot.trustyimpl]: [-ghs]` — Trusty is implemented via GHS (see §6 Trusty TEE below).
 - VIP log (`VIP_log_2B.174.4.1_10JUL24.txt`): `[PLC] plc_timer_value for Hypervisor Startup Timeout
   = 300`.
 
@@ -327,7 +332,7 @@ name. IDs are in firmware row order for rows 69–224, followed by rows 227–23
 
 The extracted-device file `recovery/ghsaudit.log` (not checked into this repository) contains 65,536 × 16-byte fixed-size records. Each record has the layout: `u32 (client<<16)|type`, `u32 data`, `u64 tick`. A total of 1,224 session-start slots are present, which is not reconcilable with the 29 observed boots (G3 in forensic cache; event code names UNKNOWN).
 
-> **Audit-log event type codes (external, unresolved):** no public mapping of GHS INTEGRITY audit-log event-type codes was located. The INTEGRITY-178B Common Criteria Security Target describes the audit log conceptually (circular buffer in kernel memory, fixed-format records, authorized-reader access control, success/failure flags) but does not publish the event-type encoding or client/type bitfield layout (the Audit Logging extension's API is customer-only). The 65,536-record capacity with circular overwrite (consistent with the CC description) is the only structural element inferable from public material.
+> **Audit-log event type codes (external, unresolved):** no public mapping of GHS INTEGRITY audit-log event-type codes was located. The INTEGRITY-178B Common Criteria Security Target describes the audit log conceptually (circular buffer in kernel memory, fixed-format records, authorized-reader access control, success/failure flags). It does not publish the event-type encoding or client/type bitfield layout (the Audit Logging extension's API is customer-only). The 65,536-record capacity with circular overwrite (consistent with the CC description) is the only structural element inferable from public material.
 
 ---
 
@@ -386,18 +391,18 @@ The extracted-device file `recovery/ghsaudit.log` (not checked into this reposit
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-The VIP IPC channel (`ConnToVIP`) coordinates EEPROM-bypass and ProtoKey transmission; mechanism
-owned by ELA and GSK respectively, not restated here (see §11 item 7).
+The VIP IPC channel (`ConnToVIP`) coordinates EEPROM-bypass and ProtoKey transmission. ELA and GSK own the mechanisms
+respectively, and this doc does not restate them (see §11 item 7).
 
 ---
 
 ## 6. Security Mechanisms
 
-Binary fingerprints, extraction boundaries, debugger evidence, historical CVE applicability, and
-this image's live/verified security-evidence state are maintained in
-[GBUR's 2026-11-12 provenance note](GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#01-y181b-binary-provenance-and-security-evidence-2026-11-12);
-what follows is this doc's own static function/string inventory only — an inventory of compiled
-checks, not proof any of them are live-enforced on a given boot.
+[GBUR's 2026-11-12 provenance note](GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#01-y181b-binary-provenance-and-security-evidence-2026-11-12)
+maintains the binary fingerprints, extraction boundaries, debugger evidence, historical CVE applicability, and
+this image's live/verified security-evidence state.
+What follows is this doc's own static function/string inventory only. It is an inventory of compiled
+checks, not proof that any of them are live-enforced on a given boot.
 
 <a name="known-cves-and-public-security-research-online-research-2026-11-21"></a>
 ### Known CVEs and public security research (external)
@@ -414,9 +419,9 @@ Five CVEs are publicly assigned against GHS INTEGRITY RTOS, all from 2019, all a
 
 Credit: Tobias Scharnowski and Ali Abbasi (Ruhr University Bochum). Source: [github.com/AlixAbbasi/GHS-Bugs](https://github.com/AlixAbbasi/GHS-Bugs); [opencve.io](https://app.opencve.io/cve/?product=integrity_rtos&vendor=ghs).
 
-**Relevance to this platform:** these bugs target the Interpeak IPCOM/IPWEBS network stack components of INTEGRITY RTOS 5.0.4. This build (INTEGRITY IoT 2020.18.19) is a substantially later version; it is unknown whether these Interpeak components are present, enabled, or reachable on this automotive build. The bugs chain to bypass the Interpeak IPShell jail and reach the INTEGRITY kernel; they are not direct kernel exploits.
+**Relevance to this platform:** these bugs target the Interpeak IPCOM/IPWEBS network stack components of INTEGRITY RTOS 5.0.4. This build (INTEGRITY IoT 2020.18.19) is a substantially later version. It is unknown whether these Interpeak components are present, enabled, or reachable on this automotive build. The bugs chain to bypass the Interpeak IPShell jail and reach the INTEGRITY kernel. They are not direct kernel exploits.
 
-**No public CVEs exist for GHS INTEGRITY IoT or any automotive INTEGRITY variant.** No published conference paper, security advisory, or CVE assignment for a GHS INTEGRITY IoT hypervisor escape, privilege escalation, or automotive-platform-specific vulnerability was located. The GHS INTEGRITY hypervisor itself (kernel, VMM, address space isolation) has no public independent security evaluation in an adversarial context (Common Criteria EAL 6+ for INTEGRITY-178B is a formal correctness evaluation, not an adversarial pentest).
+**No public CVEs exist for GHS INTEGRITY IoT or any automotive INTEGRITY variant.** The search found no published conference paper, security advisory, or CVE assignment for a GHS INTEGRITY IoT hypervisor escape, privilege escalation, or automotive-platform-specific vulnerability. The GHS INTEGRITY hypervisor itself (kernel, VMM, address space isolation) has no public independent security evaluation in an adversarial context. Common Criteria EAL 6+ for INTEGRITY-178B is a formal correctness evaluation, not an adversarial pentest.
 
 ### Android Verified Boot (AVB)
 
@@ -441,9 +446,9 @@ Error Messages:
 • "VMM: Failed to verify slot %s"
 ```
 
-This is a name/string inventory only. The confirmed guard-function RE (`avb_descriptor_validate_and_byteswap`,
+This is a name/string inventory only. VPF owns the confirmed guard-function RE (`avb_descriptor_validate_and_byteswap`,
 `avb_safe_add_to`, `avb_vbmeta_image_verify`, matched to upstream libavb and located in `elk_inner.elf`,
-**not** `.vmm1`) is owned by VPF — not restated here.
+**not** `.vmm1`). This doc does not restate it.
 
 ### Trusty TEE
 
@@ -464,7 +469,7 @@ IPC Channels:
 └── ConnToTEE_* connections
 ```
 
-`TEE_Attestation` above is the IPC label used in the string inventory; §7A.4 narrows this —
+`TEE_Attestation` above is the IPC label used in the string inventory. §7A.4 narrows this:
 `TEEAtt` is a VMM1-side connection to `TEE_Router`, not its own address space (see §7A.4).
 
 ### Secure Boot
@@ -479,10 +484,10 @@ Boot Security:
 ```
 
 **History (2026-11-12):** `ABL.secureboot=1` is a cmdline token retained in kernel-log archives
-(hit count ~188) — it is a cmdline indicator, not a
+(hit count ~188). It is a cmdline indicator, not a
 verified secure-boot *state*: the live property `getprop ro.boot.ABL.secureboot` reads empty. Treat
 every occurrence of "secure boot" below (including §12's) as this unverified cmdline token, not a
-confirmed enforcement state; see `../../platform/boot_chain.md`.
+confirmed enforcement state. See `../../platform/boot_chain.md`.
 
 ---
 
@@ -512,7 +517,7 @@ VT-d (IOMMU):
 ```
 
 **VT-d tables are built at runtime** `[FW 85098662; 3-Opus verified 2026-10-10]`: `Vtd_EnableVtdForDevice`
-(va `0x23110b`) indexes the root table by bus and the context table by `dev*8+fn`, allocating a 4 KiB
+(va `0x23110b`) indexes the root table by bus and the context table by `dev*8+fn`. It allocates a 4 KiB
 context table on demand from `vtdFreePages`. There is **no `.vtdpagetable` section** in the image;
 that string is an error message only. The guest itself runs `intel_iommu=off` and sees no DMAR. See
 §7A.4.
@@ -560,7 +565,7 @@ resolvable link; the tables below are the durable record of that derivation.)
   servers 0x1001, VMM1 0x1011, DMA domains 0x2401; flag-bit meanings `[UNVERIFIED]`, grouping by observation).
 - **No QNX / cluster guest.** The VIP is an external RH850 MCU reached over `SerialDev1`; the GHS `VIP`
   server is only its peer. Every other AS is a native INTEGRITY server or an IOMMU domain.
-- VMM1 (`pc_emul`, prio 35) is the pass-through broker and console/log sink; it holds the `Guest_VCpu0..3` links to the vCPU tasks (the GPU server holds its own `Guest1_Core0..3Task` links).
+- VMM1 (`pc_emul`, prio 35) is the pass-through broker and console/log sink. It holds the `Guest_VCpu0..3` links to the vCPU tasks (the GPU server holds its own `Guest1_Core0..3Task` links).
 
 ### 7A.2 vCPUs and scheduling
 
@@ -571,10 +576,10 @@ resolvable link; the tables below are the durable record of that derivation.)
 | Guest `/proc/cpuinfo` | 4 processors, "IoT CPU 1.0", family 6 model 92, 1881.6 MHz (agrees) |
 | Scheduler | **pure priority; no time partitioning / ARINC-653** |
 
-The scheduler claim rests on `__PartitionSchedulerInitPtr` (va `0x84a2a8`) = 0 and every
-`BSP_Partition*` / `__PartitionScheduler*` symbol being an undefined external. Android therefore
+The scheduler claim rests on `__PartitionSchedulerInitPtr` (va `0x84a2a8`) = 0 and on the fact that every
+`BSP_Partition*` / `__PartitionScheduler*` symbol is an undefined external. Android therefore
 runs in whatever CPU time the servers leave and has no time budget. The vCPU count is data-driven
-(`ASP_VMX_SetVcpuQueueAddr`, `ASP_ResetVCpu` with a 0x3000-byte per-vCPU block); the static source of "4"
+(`ASP_VMX_SetVcpuQueueAddr`, `ASP_ResetVCpu` with a 0x3000-byte per-vCPU block). The static source of "4"
 is the boottable task list plus the DSDT `_PR` CPU0-3.
 
 ### 7A.3 Guest memory
@@ -586,7 +591,7 @@ is the boottable task list plus the DSDT `_PR` CPU0-3.
 | Reserved by GHS | **~362 MiB** (8192 - 7830), the kernel, servers, GVT-g/Lines/VMM buffers and DMA PMRs below 4 GiB |
 | Guest-visible `MemTotal` | **5530 MiB** (5663432 kB, identical on Y175 and Y181) — this is the AAOS-reported *runtime* figure, not the static grant; see the measured E820 map below for why it differs. |
 
-The 7830 MiB figure is byte-confirmed from the MR table and is **not an MMIO over-count**: the GPA hole
+The MR table byte-confirms the 7830 MiB figure. It is **not an MMIO over-count**. The GPA hole
 0x8000_0000-0xFFFF_FFFF (PCI window) is not part of any granted region. The ELF program headers under-report
 (RAM0/RAM1 only; RAM2-4 are plain physical ranges), so the boottable MR table is authoritative.
 
@@ -602,10 +607,10 @@ supplies the previously unavailable kernel E820 evidence. In the first archive,
 | `0x100000000–0x1e6ffffff` | 3696 MiB |
 | Total | **5743.55859375 MiB** |
 
-Line 94 reports `Memory: 5638316K/5877304K available`, including 238988K
-reserved. The denominator is about 5739.55 MiB; neither this early boot value
+Line 94 reports `Memory: 5638316K/5877304K available`, which includes 238988K
+reserved. The denominator is about 5739.55 MiB. Neither this early boot value
 nor its available numerator is a later `/proc/meminfo` `MemTotal`. The second
-export retains the same E820 ranges and denominator; its available numerator
+export retains the same E820 ranges and denominator. Its available numerator
 is 5638324K, an 8 KiB difference in this boot's reservations.
 
 The observed map narrows the visibility gap without identifying why it differs
@@ -616,9 +621,9 @@ reproduction. Normal-AAOS parity with this recovery map and the VMM1 builder's
 range-selection logic still need verification.
 
 The same first-archive kernel log confirms `Hypervisor detected: GHS VMM`
-(line 23), four brought-up CPUs (line 157), Intel GVT-g virtual GPU detection
-(line 392), and a 124,993,536-sector virtio block disk (line 405). This is guest
-enumeration evidence; it does not expose the physical eMMC identity or prove
+(line 23) and four brought-up CPUs (line 157). It also confirms Intel GVT-g virtual GPU detection
+(line 392) and a 124,993,536-sector virtio block disk (line 405). This is guest
+enumeration evidence. It does not expose the physical eMMC identity or prove
 that every peripheral is directly assigned.
 
 ### 7A.4 Device grants (who owns what)
@@ -633,17 +638,17 @@ and the VMM1-mediated GPIO passthrough set (GPIO_0..30, 106, 203). DMA-visible m
 passthrough set is confined to the guest GPA map.
 
 **History (2026-11-17):** the GPIO list above is the *VMM1-mediated passthrough set*, not literally
-every GPIO pin GHS exposes — `video/display_subsystem.md`'s `display_i2c` server disassembly holds
+every GPIO pin GHS exposes. In the `display_i2c` server disassembly (`video/display_subsystem.md`), the server holds
 its own `IOD_GPIO_33` (panel serializer reset/PDB) and `IOD_GPIO_15` (panel serializer interrupt)
 objects directly, not through VMM1. Treat the display path as the known exception to "VMM1 owns all
 GPIO," not as evidence the rest of the list is wrong.
 
 **VT-d / IOMMU:** root/context tables are built at runtime (no `.vtdpagetable` section, see §7). Six unnamed
 ASes are pure DMA domains: HDA, IPU, Lines, EMMC/SDHC, GPU_Dom_Gen9, GVTG_Dom. The guest runs
-**`intel_iommu=off`** (verified), so any DMA isolation must be host-side. Whether the host VT-d
-DMA remapping is actually *enforced at runtime* was never captured and must not be assumed (see
-`research/provenance/PROVENANCE_AUDIT_AUG2026.md` #16 and `CSE_HECI_ORCHESTRATION_ANALYSIS.md` §6):
-the table-building code exists, but runtime enforcement is unverified.
+**`intel_iommu=off`** (verified), so any DMA isolation must be host-side. No capture shows whether the host VT-d
+DMA remapping is actually *enforced at runtime*. Do not assume it (see
+`research/provenance/PROVENANCE_AUDIT_AUG2026.md` #16 and `CSE_HECI_ORCHESTRATION_ANALYSIS.md` §6).
+The table-building code exists, but runtime enforcement is unverified.
 
 > **Apollo Lake A3960 VT-d errata (external; Intel SA / Red Hat), two CVEs:**
 >
@@ -655,13 +660,13 @@ the table-building code exists, but runtime enforcement is unverified.
 >
 > - **APLI-10 erratum** (Intel E3900 Spec Update Addendum, Doc# 612204): "VT-d domain-specific context cache invalidation requests may not complete." No silicon fix; a BIOS/firmware update may contain a workaround. This is the same underlying issue as CVE-2020-24489. Source: [Intel Doc 612204](https://cdrdv2-public.intel.com/612204/612204-002-APL-I%20Spec%20Update%20Addendum.pdf).
 >
-> **Relevance:** GHS relies on host-side VT-d isolation (the six DMA domains above) to confine passthrough devices. If the microcode on this unit is below rev 0x46, the VT-d context cache invalidation path may have a window where a local attacker with control of a passthrough device or DMA operation could escalate. The microcode revision on the actual unit has **not been read** (requires `/proc/cpuinfo` microcode field or a low-level tool; not available from the locked user shell captures). This is a **microcode-patchable hardware errata**, not a GHS software bug — but it qualifies the host-side IOMMU isolation claim until the microcode revision is confirmed at ≥ 0x46.
+> **Relevance:** GHS relies on host-side VT-d isolation (the six DMA domains above) to confine passthrough devices. If the microcode on this unit is below rev 0x46, the VT-d context cache invalidation path may have a window. A local attacker with control of a passthrough device or DMA operation could escalate through that window. The work has **not read** the microcode revision of the actual unit. The read needs the `/proc/cpuinfo` microcode field or a low-level tool. The locked user shell captures do not provide it. This is a **microcode-patchable hardware errata**, not a GHS software bug. It qualifies the host-side IOMMU isolation claim until the microcode revision is confirmed at ≥ 0x46.
 
 **GVT-g:** the GPU server (`gvtg_server`, AS15) mediates the Gen9 GPU (GuC/HuC firmware in the server) and maps the
-whole of guest RAM; the guest sees a GVT-g vGPU (`ro.hardware.gralloc/hwcomposer=broxton`).
+whole of guest RAM. The guest sees a GVT-g vGPU (`ro.hardware.gralloc/hwcomposer=broxton`).
 
 **TEE:** keymaster, gatekeeper, HW crypto and storage are GHS-side servers (TEE_Router fans tipc connections out to
-them); the guest is told `androidboot.trustyimpl=-ghs`. (`TEEAtt` is a VMM1 connection to TEE_Router, not a separate
+them). The guest is told `androidboot.trustyimpl=-ghs`. (`TEEAtt` is a VMM1 connection to TEE_Router, not a separate
 server; the "TEE_Attestation" box in §6 is a connection, not an address space.)
 
 #### Ethernet initialization and guest ownership code trace (2026-11-14)
@@ -682,35 +687,33 @@ server; the "TEE_Attestation" box in §6 is a connection, not an address space.)
 
 **What this establishes:** GHS contains concrete PCI Ethernet provisioning, generic Intel NIC
 link/reset/ring logic and a named GM Ethernet passthrough driver. The existing boottable analysis
-grants `GmEth` to Android **Guest1**, with VMM1 brokering the resource and interrupts. Presence of
-the native i8254x driver does not prove that this driver, rather than the GM passthrough path, owns
-the physical I210 on the observed boot. No live driver-binding or function-execution trace was
+grants `GmEth` to Android **Guest1**, with VMM1 brokering the resource and interrupts. The presence of
+the native i8254x driver does not prove that this driver owns the physical I210 on the observed boot.
+The GM passthrough path could own it instead. No live driver-binding or function-execution trace was
 obtained here.
 
-**What remains unlocated:** an explicit GHS Audio Video Bridging / AVTP transmitter initialization
-path tied to the first observed VLAN-2 frames, and the onboard automotive switch's precise
-power/reset/configuration sequence. The native chime/audio code and audio-DSP/SSP/TDM resources are
-real, but do not alone establish a GHS-to-Bose Ethernet packet call chain. `GmEth` being available
-to the Android guest means an early AAOS kernel network path also remains possible, before DHCP,
+**What remains unlocated:** two items. The first is an explicit GHS Audio Video Bridging / AVTP transmitter initialization
+path tied to the first observed VLAN-2 frames. The second is the precise
+power/reset/configuration sequence of the onboard automotive switch. The native chime/audio code and audio-DSP/SSP/TDM resources are
+real, but do not alone establish a GHS-to-Bose Ethernet packet call chain. Because `GmEth` is available
+to the Android guest, an early AAOS kernel network path also remains possible, before DHCP,
 CarPlay or HMI readiness. The kernel-side `igb_avb` observation is maintained in
-[`../../platform/ethernet_networking.md`](../../platform/ethernet_networking.md) (fixed from a stale
-`../platform/hardware.md` link — that file was retired; see ledger).
+[`../../platform/ethernet_networking.md`](../../platform/ethernet_networking.md).
 
 Do not treat a generic GHS `AVB`/verification reference as audio-network evidence: **Android
 Verified Boot** is a separate use of that acronym, traced through VMM1. The
 [synchronized power-on measurement](../../runtime/boot_timing.md#synchronized-rh850-uart-and-ethernet-power-on-measurement-2026-11-14)
 establishes early traffic timing but not the initializing software owner.
 
-For the other investigation target, the explicit BCM-replacement wipe decision was located in
-Android `gm_protokey`, reached through security PAL IPC, rather than in a directly recovered GHS
-handler. See the
+For the other investigation target, the work located the explicit BCM-replacement wipe decision in
+Android `gm_protokey`, reached through security PAL IPC. The work did not recover a direct GHS
+handler for it. See the
 [validated code path](../../platform/security.md#bcm-replacement-factory-wipe-code-trace-2026-11-14).
-This was static analysis only: no device commands, firmware changes or runtime breakpoints were
-used. Temporary Ghidra inspection changes were rolled back; no speculative function name was
-saved.
+This was static analysis only. The work used no device commands, firmware changes or runtime breakpoints.
+The work rolled back temporary Ghidra inspection changes and saved no speculative function name.
 
 **This section's relevance to §12:** it is the only targeted live-binding trace attempted against
-the "GHS can independently capture/transmit" capability claim below, and it found no AVTP producer
+the "GHS can independently capture/transmit" capability claim below. It found no AVTP producer
 and no live driver-binding evidence. See Open Conflicts §2.
 
 ### 7A.5 Guest platform (what Linux sees)
@@ -802,9 +805,8 @@ Functions:
   't' - Print/log TFM governor information
 ```
 
-The deeper USB/ADB exposure logic (XDCI/xHCI role switch, gadget/configfs, DABridge paths, the
-6-condition ADB chain) that these device files sit behind is owned by
-`USB_ADB_SESSION_FINDINGS_2026-10-10.md` — not restated here.
+`USB_ADB_SESSION_FINDINGS_2026-10-10.md` owns the deeper USB/ADB exposure logic (XDCI/xHCI role switch, gadget/configfs, DABridge paths, the
+6-condition ADB chain) that these device files sit behind. This doc does not restate it.
 
 ---
 
@@ -884,7 +886,7 @@ Details:
   - Recovery mode triggering
 ```
 
-A/B + BCB mechanics in depth: GBUR, not restated here.
+GBUR covers A/B + BCB mechanics in depth. This doc does not restate them.
 
 ### 3. VMM Guest Memory Access
 
@@ -941,11 +943,11 @@ Details:
   - ProtoKey transmission
 ```
 
-EEPROM-bypass mechanism: ELA. ProtoKey transmission/IPC-chain finding (`gm_protokey`→`libpal_security.so`,
-zero crypto validation of the 16-byte key): GSK. The live-tested ELK-trigger (RID 0xFF01/`FUN_000641c2`)
-that this item is sometimes conflated with is owned by GBUR — see also `HARDWARE_HYPERVISOR_ATTACK_VECTORS.md`'s
-catalog entry (dual-owned by design: GBUR holds the live-tested version, that doc keeps the catalog
-entry).
+ELA owns the EEPROM-bypass mechanism. GSK owns the ProtoKey transmission/IPC-chain finding (`gm_protokey`→`libpal_security.so`,
+zero crypto validation of the 16-byte key). GBUR owns the live-tested ELK-trigger (RID 0xFF01/`FUN_000641c2`)
+that people sometimes conflate with this item. See also the catalog entry in `HARDWARE_HYPERVISOR_ATTACK_VECTORS.md`.
+Both documents own it by design: GBUR holds the live-tested version, and that doc keeps the catalog
+entry.
 
 ### 8. INDRT Debug Interface
 
@@ -962,10 +964,10 @@ Details:
 
 ## 12. Privacy Capability Assessment (consolidated)
 
-Capability inference layered on the static RE above, not a behavioural finding. Each capability
+This section is capability inference layered on the static RE above. It is not a behavioural finding. Each capability
 below is backed by a named function/driver present in the binary (`[FW]`); whether GHS exercises
 any of them independently of Android is not established (`[inferred]`). §7A.4's Ethernet-ownership
-trace is the one targeted live-binding check attempted (camera→network); it found no corroborating
+trace is the one targeted live-binding check attempted (camera→network). It found no corroborating
 evidence (Open Conflicts §2).
 
 ### 12.1 Capability summary
@@ -1034,7 +1036,7 @@ any guest memory `[FW]`; no evidence of such use `[inferred]`.
 
 ### 12.3 Cross-boundary data-flow
 
-Normal path: cameras → Intel IPU4 → display via Android app. The function names in §12.2 (camera capture, audio/display buffers, `ReadGuestMemory`, `KETH_WritePacket`, WiFi/Ethernet/HECI interfaces) establish that a GHS-side capture-to-network path is constructible `[FW]`; no such path is traced live `[inferred]` (§7A.4, Open Conflicts §2-3).
+Normal path: cameras → Intel IPU4 → display via Android app. The function names in §12.2 (camera capture, audio/display buffers, `ReadGuestMemory`, `KETH_WritePacket`, WiFi/Ethernet/HECI interfaces) establish that a GHS-side capture-to-network path is constructible `[FW]`. No such path is traced live `[inferred]` (§7A.4, Open Conflicts §2-3).
 
 ### 12.4 Capability vs. corroboration
 
@@ -1050,7 +1052,7 @@ Normal path: cameras → Intel IPU4 → display via Android app. The function na
 | **Snapshot Capability** | `snapshot-dbg`, `SnapshotDev` | `[FW]` device exists, accepts commands (§9, §11.1) |
 
 The original severity labels (CRITICAL/HIGH/MEDIUM) are dropped here in favor of the corroboration
-column above: they were assigned without an evidence-scoring rubric and several (independent
+column above. They were assigned without an evidence-scoring rubric, and several (independent
 networking, HECI covert channel) are contradicted or unsupported by the only targeted trace this
 corpus ran (§7A.4). Risk *ranking* for research/testing priority stays in §11, which is explicitly
 a static-surface catalog, not a privacy-risk rating.
@@ -1097,26 +1099,26 @@ interpretation in [BOOT_TRUST_ANCHOR_AND_KEYS.md §9](BOOT_TRUST_ANCHOR_AND_KEYS
 
 ## Open conflicts
 
-1. **Function count:** radare2 reports 8,209 total functions (Appendix A); the Ghidra project used
-   for the §7A.4 address-level trace reports 9,424 (header, "Image identity"). Different tools,
-   different analysis passes; the two are not reconciled. Keep both.
+1. **Function count:** radare2 reports 8,209 total functions (Appendix A). The Ghidra project used
+   for the §7A.4 address-level trace reports 9,424 (header, "Image identity"). The tools and the
+   analysis passes differ. The two are not reconciled. Keep both.
 2. **Independent camera-capture / independent-network-transmission capability (§12.1/§12.3-12.4)
    vs. the 2026-11-14 Ethernet-ownership trace (§7A.4):** the capability claim ("GHS can capture
-   frames/transmit independently of Android") is an undated inference from function-name presence;
+   frames/transmit independently of Android") is an undated inference from function-name presence.
    §7A.4's dated, targeted RE pass found concrete PCI Ethernet provisioning and a named `GmEth`
-   passthrough driver, but explicitly "no live driver-binding or function-execution trace," no
+   passthrough driver. It also reports explicitly "no live driver-binding or function-execution trace," no
    located AVTP transmitter, and states `GmEth` is granted to the Android guest (not exclusively
-   held by GHS). This narrows but does not refute the capability claim — absence of a trace is not
+   held by GHS). This narrows but does not refute the capability claim. Absence of a trace is not
    proof of absence of the behaviour, but the capability claim should not be read as corroborated
-   either. Keep both framings distinct; do not let §7A.4 be cited as either confirming or refuting
+   either. Keep both framings distinct, and do not let §7A.4 be cited as either confirming or refuting
    §12's inference.
 3. **Intel HECI as a "covert channel" (§12.1/§12.4):** asserted in the original privacy assessment
    and carried forward here as an explicitly uncorroborated inference. No document in this corpus
    independently traces GHS using HECI as a data channel (distinct from HECI/CSE boot-time
    handshake functions, which are separately and concretely traced — see `cseseed_iodevice.c`,
    `CseSeed_Init` in §12.2, and `CSE_HECI_ORCHESTRATION_ANALYSIS.md` for the actual HECI/MKHI
-   protocol RE, which does not address a covert-channel use). Flagged here so it isn't silently
-   restated as a finding elsewhere.
+   protocol RE, which does not address a covert-channel use). This doc flags it so that no other doc silently
+   restates it as a finding.
 
 ---
 

@@ -14,7 +14,7 @@ Evidence tags:
 
 ## Native Linux GPU acceleration (probe runs)
 
-Native (non-AAOS) Linux probe images on the same hardware. Test tool source: `research/boot-update-recovery/elk-probe-builder/probe-tools/gpu-render-test.c` (256×256 FBO, 256 draws, `glReadPixels(64,192)`, expected `64,192,64,255` tolerance 1, :29-43). No output log or capture of these runs exists in the evidence roots (searched GM_research, in-vehicle, Intel-Apollo-Lake, repo `evidence/` for `gpu-render-test` and the probe07 SHA-256). [Unverified](#unverified) lists all run results.
+These are native (non-AAOS) Linux probe images on the same hardware. The test tool source is `research/boot-update-recovery/elk-probe-builder/probe-tools/gpu-render-test.c` (256×256 FBO, 256 draws, `glReadPixels(64,192)`, expected `64,192,64,255` tolerance 1, :29-43). The evidence roots contain no output log or capture of these runs. The search covered GM_research, in-vehicle, Intel-Apollo-Lake, and repo `evidence/` for `gpu-render-test` and the probe07 SHA-256. [Unverified](#unverified) lists all run results.
 
 ## CPU
 
@@ -30,7 +30,7 @@ Native (non-AAOS) Linux probe images on the same hardware. Test tool source: `re
 | Selected flags | sse sse2 ssse3 sse4_1 sse4_2 aes pclmulqdq sha_ni rdrand rdseed movbe hypervisor; no `avx` | `ENUM:6767` |
 | ABI | x86_64; dalvik ISA variant silvermont | `IMG/vendor/build.prop:35,37` |
 
-SKU name (Atom x7-A3960) and frequency limits: see [hardware/specs.md](../hardware/specs.md).
+For the SKU name (Atom x7-A3960) and frequency limits, see [hardware/specs.md](../hardware/specs.md).
 
 ## GPU and driver stack
 
@@ -59,7 +59,7 @@ SKU name (Atom x7-A3960) and frequency limits: see [hardware/specs.md](../hardwa
 | HWC module | `hwcomposer.broxton.so` | 600,080 |
 | HWC service | `android.hardware.graphics.composer.intel@2.3-service` | — |
 
-HWC interfaces `android.hardware.graphics.composer@2.1/@2.2/@2.3::IComposer` declared: `evidence/enumeration/Y181/apr2026/raw/hal_list.txt` (lines ~128-130).
+The file `evidence/enumeration/Y181/apr2026/raw/hal_list.txt` (lines ~128-130) declares the HWC interfaces `android.hardware.graphics.composer@2.1/@2.2/@2.3::IComposer`.
 
 Properties (`IMG/vendor/build.prop:44,101,114-117`):
 
@@ -88,7 +88,7 @@ app duration: 17166268 ns   SF duration: 13666268 ns
 present offset: 0 ns   VSYNC period: 16666268 ns
 ```
 
-EGL extensions printed by `dumpsys SurfaceFlinger` (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/sf_composition.txt:50`):
+`dumpsys SurfaceFlinger` prints these EGL extensions (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/sf_composition.txt:50`):
 
 ```
 EGL_ANDROID_front_buffer_auto_refresh
@@ -122,7 +122,7 @@ EGL_KHR_surfaceless_context
 EGL_KHR_wait_sync
 ```
 
-Panel, mode and HDR data: [display_subsystem.md](display_subsystem.md).
+For panel, mode, and HDR data, see [display_subsystem.md](display_subsystem.md).
 
 ## HWC display configuration (`IMG/vendor/etc/hwc_display.ini`)
 
@@ -136,7 +136,7 @@ DRM_PLANE_RESERVED="0:0+1+2+3;1:0+1+2+3"
 LOGICAL="false" MOSAIC="false" CLONE="true" FLOAT="false" PLANE_RESERVED="false" ROTATION="false"
 ```
 
-Live: one display device (`Display Devices: size=1`, `ENUM`, dumpsys display).
+Live, the system has one display device (`Display Devices: size=1`, `ENUM`, dumpsys display).
 
 ## OMX service (`IMG/vendor/etc/init/android.hardware.media.omx@1.0-service.rc:1-6`)
 
@@ -158,7 +158,7 @@ service vendor.media.omx /vendor/bin/hw/android.hardware.media.omx@1.0-service
 | `OMX.Intel.hw_vd.h265` (:93-98) | 352x288: 600-1000; 640x360: 450-800; 720x480: 400-700; 1280x720: 250-500; 1920x1080: 190-400; 3840x2160: 120-130 |
 | `OMX.Intel.hw_vd.vp9` (:107-111) | 320x180: 600-1300; 640x360: 500-800; 1280x720: 400-600; 1920x1080: 350-420; 3840x2160: 100-130 |
 
-`OMX.Intel.hw_vd.vp8`: Rendering: maximum 2400x960 at 60 FPS (user-observed; panel mode `width=2400, height=960, fps=60.001434`, `evidence/enumeration/Y181/jun2026/raw/display_info.txt:26`); lower resolutions assumed supported (owner statement, not tested).
+`OMX.Intel.hw_vd.vp8`: Rendering: maximum 2400x960 at 60 FPS (user-observed; panel mode `width=2400, height=960, fps=60.001434`, `evidence/enumeration/Y181/jun2026/raw/display_info.txt:26`). The owner states that lower resolutions are supported. This is not tested.
 
 ## Display services (live, `JUN/init_services.txt`)
 
@@ -167,7 +167,7 @@ service vendor.media.omx /vendor/bin/hw/android.hardware.media.omx@1.0-service
 | `automotive_display` | running | :10 |
 | `remote_display` | stopped | :82 |
 
-`remote_display`: `/vendor/bin/remote_display`, `class main`, `user system`, `group system`, `seclabel u:r:remote_display:s0`, `oneshot`, `disabled` (`IMG/vendor/etc/init/init.remote_display.rc:8-14`).
+The `remote_display` service uses `/vendor/bin/remote_display`, `class main`, `user system`, `group system`, `seclabel u:r:remote_display:s0`, `oneshot`, `disabled` (`IMG/vendor/etc/init/init.remote_display.rc:8-14`).
 
 Display flags (live): `FLAG_DEFAULT_DISPLAY, FLAG_ROTATES_WITH_CONTENT, FLAG_SECURE, FLAG_SUPPORTS_PROTECTED_BUFFERS` (`ENUM`, dumpsys display `DisplayDeviceInfo`).
 
@@ -193,7 +193,7 @@ GPIO exports (same file):
 
 ## Ethernet switch hardware ID
 
-`IMG/vendor/etc/init/hw/init.bxtp_gm.rc:17-69`: `on property:persist.vendor.harman.hardwareid=<id>` triggers set `vendor.harman.ethernetswitch` to `bcm` for ED, DV1, DV2, DV4, DV6, PV1, MY22PV01-MY22PV05, PV1BCMX28, MY22PV07, MY22PV08 and to `mrvl` for MY23DV0, MY23DV1, PV1MVLX28, MY24DV1. Canonical: [platform/ethernet_networking.md](../platform/ethernet_networking.md).
+`IMG/vendor/etc/init/hw/init.bxtp_gm.rc:17-69`: `on property:persist.vendor.harman.hardwareid=<id>` triggers set `vendor.harman.ethernetswitch` to `bcm` for ED, DV1, DV2, DV4, DV6, PV1, MY22PV01-MY22PV05, PV1BCMX28, MY22PV07, MY22PV08. They set it to `mrvl` for MY23DV0, MY23DV1, PV1MVLX28, MY24DV1. Canonical: [platform/ethernet_networking.md](../platform/ethernet_networking.md).
 
 ## Unverified
 

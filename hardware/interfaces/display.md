@@ -67,13 +67,13 @@ Source: BBM; ALLDATA `A11 Radio X7 (IOK)`, `A22 Radio Control X1 (IOK)`, `A22 Ra
 
 ## 5. Backlight
 
-Backlight control path: see `video/display_subsystem.md`. The IOK harness has no LCD enable, backlight enable or backlight dimming circuit. Those circuits are on the IOR harness only ([`connectors.md`](connectors.md) §4.3).
+For the backlight control path, see `video/display_subsystem.md`. The IOK harness has no LCD enable, backlight enable or backlight dimming circuit. Those circuits are on the IOR harness only ([`connectors.md`](connectors.md) §4.3).
 
 ## 6. Camera Input (X9)
 
 X9: 1-way F coax (OG), OEM 33340320, Video Processing Module coax video (ALLDATA `A11 Radio X9`; [`connectors.md`](connectors.md) §1).
 
-With RPO UV2, each camera connects to the K157 Video Processing Module by a coax cable. K157 sends one processed image to the radio by a different coax cable, from K157 X3 to A11 X9 (BBM pp. 121, 123). The radio has one coax video input. Without UV2, the rear camera connects directly to the radio, and the radio supplies camera power through the coax (BBM pp. 120, 122). The BBM names the camera circuits at K157 "LVDS coaxial" signals (pp. 548-551). It does not name the signal type on X9.
+With RPO UV2, each camera connects to the K157 Video Processing Module by a coax cable. K157 sends one processed image to the radio. It uses a different coax cable, from K157 X3 to A11 X9 (BBM pp. 121, 123). The radio has one coax video input. Without UV2, the rear camera connects directly to the radio. The radio supplies camera power through the coax (BBM pp. 120, 122). The BBM names the camera circuits at K157 "LVDS coaxial" signals (pp. 548-551). It does not name the signal type on X9.
 
 The BBM RPO list defines UV2 as 360-degree vision (mono, HD digital), UVN as the cargo bed camera and TRG as the trailer inside rear view (BBM p. 14). The cargo bed camera connects to K157 X4. The trailer cameras connect to K157 X5 through the tow receptacle X88B (BBM pp. 121, 548-549).
 

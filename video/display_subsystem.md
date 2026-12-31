@@ -31,11 +31,11 @@ Evidence tags:
 | `Y175B/calibration.img` | `5b4eea2f31b5974390e1cb327b539f6d234f69e049b3be7707c541a09955e7ad` |
 | `VIP` 85759599 | `d729fa4b59095b03b05ee26e09e3eb31dda36678055f77be11f24416dd1ad239` |
 
-GHS display-server addresses below are server-local (bases `0x200000/0x400000/0x600000` of the reconstructed `.display_i2c` sections), not raw OTA offsets.
+The GHS display-server addresses below are server-local (bases `0x200000/0x400000/0x600000` of the reconstructed `.display_i2c` sections). They are not raw OTA offsets.
 
 ### Video, resolution and early configuration
 
-Physical chain: Intel video → HDMI → DS90UH949-Q1 serializer → FPD-Link III → DS90UB948 deserializer → OpenLDI/LVDS panel. Part identification: `hardware/teardown.md`. `TI`: the 949 is an HDMI-input serializer.
+Physical chain: Intel video → HDMI → DS90UH949-Q1 serializer → FPD-Link III → DS90UB948 deserializer → OpenLDI/LVDS panel. For part identification, see `hardware/teardown.md`. Per `TI`, the 949 is an HDMI-input serializer.
 
 | Component | Finding | Evidence |
 |---|---|---|
@@ -52,7 +52,7 @@ Live Y181B mode: single 2400×960 mode at 60.001434 Hz (`DINFO:26`).
 
 ### Link initialization and panel commands
 
-GHS display context at 0x600000: serializer 0x0c, deserializer 0x2c, faceplate/panel controller 0x12 (7-bit). Serializer reinit at 0x2009e2; main at 0x201189; link-mode readback at 0x20081f checks `0x5A` bits 0x80 and 0x04; delay helper 0x203f07 divides by 1,000,000 (µs units). Source: `OTA` disassembly (server-local).
+GHS display context at 0x600000: serializer 0x0c, deserializer 0x2c, faceplate/panel controller 0x12 (7-bit). The serializer reinit is at 0x2009e2. Main is at 0x201189. The link-mode readback at 0x20081f checks `0x5A` bits 0x80 and 0x04. The delay helper at 0x203f07 divides by 1,000,000 (µs units). Source: `OTA` disassembly (server-local).
 
 Register tables (read from binaries):
 
@@ -62,7 +62,7 @@ Register tables (read from binaries):
 | Serializer, 2 further pairs | `c2:aa 16:02` | `OTA` offset 0xDECBC0 (follows the 9 pairs); not in the `.ko` table |
 | Deserializer, 5 pairs | `1d:23 1e:33 21:11 26:20 27:20` | `OTA` offset 14601412 (0xDECBC4) |
 
-Reset/interrupt GPIO: 467 (PDB/reset) and 449 (interrupt), from the guest kernel `ti949_serdes_pdata` at `vmlinux` file offset 0x2231a60; GHS objects `IOD_GPIO_33` / `IOD_GPIO_15` are the corresponding server-local objects.
+Reset/interrupt GPIO: 467 (PDB/reset) and 449 (interrupt), from the guest kernel `ti949_serdes_pdata` at `vmlinux` file offset 0x2231a60. GHS objects `IOD_GPIO_33` / `IOD_GPIO_15` are the corresponding server-local objects.
 
 Register names (`TI`, short cited facts):
 
@@ -80,9 +80,9 @@ Register names (`TI`, short cited facts):
 | 0x5B | DUAL_CTL1 | — |
 | 0xC6/0xC7 | ICR / ISR | — |
 
-0xC2 and 0xC4: no entry located in `TI` table text; function unknown.
+0xC2 and 0xC4: `TI` table text has no entry for these registers. Their function is unknown.
 
-Recovery faceplate init (stock recovery `panelB_init()`): opens `/dev/i2c-7`, slave 0x12, sends `01 01`, waits 300 ms, sends `20 ff ff` (960p path). `lvds_input.default.so` references `/dev/i2c-7` and `vendor.ghs.is_virt`.
+Recovery faceplate init (stock recovery `panelB_init()`): it opens `/dev/i2c-7`, slave 0x12, sends `01 01`, waits 300 ms, and sends `20 ff ff` (960p path). `lvds_input.default.so` references `/dev/i2c-7` and `vendor.ghs.is_virt`.
 
 ### Brightness ownership
 
@@ -108,11 +108,11 @@ Recovery faceplate init (stock recovery `panelB_init()`): opens `/dev/i2c-7`, sl
 | 0xf83de, 0xf8402, 0xf841a | input axes |
 | 0x7e6e | `[BCTL] Failed to load calibration for calID %d` (read) |
 
-No Global-B tables located in the `OTA` image.
+The `OTA` image has no Global-B tables.
 
 ### Actual LTZ/HC calibration overrides
 
-CSM files decoded (gzip, inner XML at 0x368), `CalID` joined to base database names.
+The team decoded the CSM files (gzip, inner XML at 0x368) and joined `CalID` to the base database names.
 
 | Calibration | LTZ part/slot | HC part/slot | Override |
 |---|---|---|---|
@@ -122,21 +122,21 @@ CSM files decoded (gzip, inner XML at 0x368), `CalID` joined to base database na
 
 Inputs: `0,5,9,13,17,21,25,29,33,37,40,55,60,65,70,75,80,85,90,95,100`.
 Outputs: `66,328,655,983,1311,1966,2621,3932,6554,9830,13107,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535`.
-Base-definition Global-B failsoft brightness: 17039; no override of that field in these two packages.
+The base-definition Global-B failsoft brightness is 17039. These two packages do not override that field.
 
-CAN trial setting slot08 `SCREEN_RESOLUTION` from 4 to 2: accepted; owner observed visible tearing; restoring stock value restored normal output (user-observed). Record: [CALSETSDB trial](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#screen_resolution-1280x768-can-trial).
+CAN trial: the unit accepted a change of slot08 `SCREEN_RESOLUTION` from 4 to 2. The owner observed visible tearing. When the owner restored the stock value, the output returned to normal (user-observed). Record: [CALSETSDB trial](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#screen_resolution-1280x768-can-trial).
 
 ### Native Linux result and live link bring-up
 
-Native Linux probe images (not AAOS). User-observed: probe04 showed a blank screen; after the stock serdes sequence was replayed, display output became visible; on stable02 the display was active after boot with no manual initialization. Tool outputs from these sessions have no retained log; they are listed under [Unverified](#unverified).
+These are native Linux probe images, not AAOS. User-observed results: probe04 showed a blank screen. After the team replayed the stock serdes sequence, display output became visible. On stable02, the display was active after boot with no manual initialization. The tool outputs from these sessions have no retained log; the [Unverified](#unverified) section lists them.
 
 ### Probe05 console and diagnostic tooling — 2026-11-17
 
-BusyBox 1.37.0 source archive SHA-256 `3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4` (upstream tarball). User-observed: visible output after the corrected panel helper ran. Remaining probe05 statements: [Unverified](#unverified).
+BusyBox 1.37.0 source archive SHA-256 `3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4` (upstream tarball). User-observed: output became visible after the corrected panel helper ran. The [Unverified](#unverified) section lists the remaining probe05 statements.
 
 ### Probe06 corrected build and firmware staging — 2026-11-17
 
-Embedded firmware inputs (from the AAOS cleanroom): `ipu4_cpd_b0.bin` 4,861,952 B, `regulatory.db` 1,412 B, `regulatory.db.p7s` 1,198 B. Probe06 boot results: [Unverified](#unverified). Probe07 graphics runtime: [hardware_rendering.md](hardware_rendering.md#native-linux-gpu-acceleration-probe-runs).
+Embedded firmware inputs (from the AAOS cleanroom): `ipu4_cpd_b0.bin` 4,861,952 B, `regulatory.db` 1,412 B, `regulatory.db.p7s` 1,198 B. The [Unverified](#unverified) section lists the Probe06 boot results. For the Probe07 graphics runtime, see [hardware_rendering.md](hardware_rendering.md#native-linux-gpu-acceleration-probe-runs).
 
 ## Display panel (live Y181B)
 
@@ -173,9 +173,9 @@ HWC min duration 0 ns, present offset 0 ns
 mScreenAcquired=1 mPrimaryHWVsyncEnabled=0 mHWVsyncAvailable=1
 ```
 
-Source: `ENUM:6983-7030`; `evidence/enumeration/Y181/jun2026/enumeration_report.txt:7111`. `SFC:7`: `HWC missed frame count: 63` (2026-09-09 capture).
+Source: `ENUM:6983-7030`; `evidence/enumeration/Y181/jun2026/enumeration_report.txt:7111`. `SFC:7` gives `HWC missed frame count: 63` (2026-09-09 capture).
 
-Composition state in the 2026-09-09 capture (`SFC`, a `grep`-filtered `dumpsys SurfaceFlinger`; gm_ccpa `CarPlayActivity` in the foreground):
+This is the composition state in the 2026-09-09 capture (`SFC`, a `grep`-filtered `dumpsys SurfaceFlinger`, with gm_ccpa `CarPlayActivity` in the foreground):
 
 | Item | Value | Line |
 |---|---|---|
@@ -214,7 +214,7 @@ Source: code-derived sizes in [`../analysis/platform_faq.md`](../analysis/platfo
 | CardView (right) | (1605, 118) | 795 × 842 |
 | Immersive app (status and navigation bars hidden) | (0, 0) | 2400 × 960 |
 
-Non-whitelisted and third-party apps render in 1416 × 842; whitelisted apps can overlay the CardView; apps requesting standard Android immersive overlay SystemUI at 2400 × 960 — user-verified (logs, code analysis, screenshots). Enforcement: `services.jar` `DisplayPolicy.layoutCardView` / `getNonDecorDisplaySize` / `needHideCardView` ([platform_faq.md §19](../analysis/platform_faq.md#19-window-modes-and-cardview-bounds-enforcement)).
+Non-whitelisted and third-party apps render in 1416 × 842. Whitelisted apps can overlay the CardView. Apps that request the standard Android immersive overlay SystemUI render at 2400 × 960 — user-verified (logs, code analysis, screenshots). Enforcement: `services.jar` `DisplayPolicy.layoutCardView` / `getNonDecorDisplaySize` / `needHideCardView` ([platform_faq.md §19](../analysis/platform_faq.md#19-window-modes-and-cardview-bounds-enforcement)).
 
 ## Unverified
 

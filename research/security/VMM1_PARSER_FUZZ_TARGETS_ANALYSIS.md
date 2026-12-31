@@ -1,8 +1,8 @@
 # `.vmm1` / `elk_inner.elf` AVB Parser Analysis
 
-**Scope.** AVB/vbmeta parser (libavb) for the gminfo37 GHS INTEGRITY image (`85098662`,
-`SOC_HOSTOS`): vbmeta header ground-truth, and reverse-engineering of libavb integrity-guard
-functions located in `elk_inner.elf` (kernelflinger).
+**Scope.** This document covers the AVB/vbmeta parser (libavb) for the gminfo37 GHS INTEGRITY
+image (`85098662`, `SOC_HOSTOS`): vbmeta header ground-truth, and the reverse-engineering of
+libavb integrity-guard functions located in `elk_inner.elf` (kernelflinger).
 
 Owner docs (not duplicated): rollback/downgrade policy —
 `../boot-update-recovery/GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt`; A/B misc struct, vbmeta flow,
@@ -59,19 +59,19 @@ header_version@0x28.
 ## 1. Runtime parser location (verified)
 
 `.vmm1.rodata`/`.vmm1.data` contain only 2 of the 24 standard `libavb` guard-marker strings
-(the two vbmeta/rollback strings in §0); the rest are absent, and both present strings have zero
+(the two vbmeta/rollback strings in §0). The rest are absent, and both present strings have zero
 code-side cross-references across the 14.9 MB image `[V]`. `evidence/decompiled/elk_strings.txt`
-(from `elk_inner.elf`, kernelflinger) contains the full guard-string set including
+(from `elk_inner.elf`, kernelflinger) contains the full guard-string set. This set includes
 `"Overflow when adding values."` and the embedded source path
 `hardware/intel/kernelflinger/avb/libavb/avb_vbmeta_image.c` (16 AVB matches vs 2 in
-`.vmm1.rodata`) `[FW]`. The actively-referenced libavb implementation is in `elk_inner.elf`,
-not `.vmm1`.
+`.vmm1.rodata`) `[FW]`. `elk_inner.elf`, not `.vmm1`, holds the actively-referenced libavb
+implementation.
 
 Reconstruction basis: `elk.asm` (287,490-line `objdump -d -M intel` of `elk_inner.elf`, elf32-i386
-base 0x12800000), imported as `x86:LE:32:default`; reconstructed buffer verified byte-for-byte
-against that listing. `elk.bin` source symlink is broken. `elk_inner.elf` (elk.bin offset 0x22C)
-is kernelflinger + libavb + BoringSSL + `.oemkeys` RSA-4096 (`research/provenance/INVENTORY.md:21`);
-its full function set (reported 2,293 functions) is decompiled in `elk.asm`.
+base 0x12800000), imported as `x86:LE:32:default`. The reconstructed buffer matches that listing
+byte-for-byte. The `elk.bin` source symlink is broken. `elk_inner.elf` (elk.bin offset 0x22C)
+is kernelflinger + libavb + BoringSSL + `.oemkeys` RSA-4096 (`research/provenance/INVENTORY.md:21`).
+`elk.asm` decompiles its full function set (reported 2,293 functions).
 
 ## 2. Confirmed guard functions in `elk_inner.elf` (verified from elk.asm)
 
@@ -81,20 +81,20 @@ its full function set (reported 2,293 functions) is decompiled in `elk.asm`.
 | `FUN_128d5bc0` | 0x128d5bc0 | `avb_safe_add_to` | add-with-carry on two 32-bit halves; return = 64-bit `new_value >= original_value` compare |
 | `FUN_128d6b60` | 0x128d6b60 | `avb_vbmeta_image_verify` | `length < 0x100` header-size check; `AVB_MAGIC` memcmp; block-size `& 0x3f` multiple-of-64 check; two consecutive calls to `FUN_128d5bc0` @0x128d6d47 and @0x128d6d69 (total-size `avb_safe_add`/`avb_safe_add_to`); algorithm-type branch (1-3 SHA256, 4-6 SHA512); hash memcmp; RSA-verify call |
 
-All three guards are present and structurally match upstream `libavb` (`% 8` divisibility, safe-add
-overflow check, full vbmeta verify path). No weakening observed in these functions.
+All three guards are present. They structurally match upstream `libavb` (`% 8` divisibility, safe-add
+overflow check, full vbmeta verify path). These functions show no weakening.
 
 Isolation method (`avb_safe_add_to`): a structural search over `elk.asm` for `add`+`adc`+overflow-jcc
-shapes found 15 candidates, all ruled out (SHA-update counters, bignum clamps, UEFI page-table
-arithmetic, GPT bound checks, a disk-I/O LBA check) before isolating `FUN_128d5bc0` by its defining
-trait — comparing the post-add sum against its own pre-add value.
+shapes found 15 candidates. The search ruled out all of them (SHA-update counters, bignum clamps,
+UEFI page-table arithmetic, GPT bound checks, a disk-I/O LBA check). It then isolated
+`FUN_128d5bc0` by its defining trait: the function compares the post-add sum against its own pre-add value.
 
 ## 3. Version enforcement (verified static; inference marked)
 
-`FUN_128d6b60` enforces libavb major==1 and minor compiled-in = 1 (checks image
+`FUN_128d6b60` enforces libavb major==1 and a compiled-in minor of 1 (it checks the image
 `required_libavb_version_minor` against 1). `elk_inner.elf` (kernelflinger, early-boot verifier)
-enforces libavb 1.1. Live `/cache` dump (Y181.3.2): `ro.boot.avb_version=1.2`,
-`ro.boot.vbmeta.avb_version=1.1` — vbmeta prop matches the kernelflinger-enforced value.
+enforces libavb 1.1. A live `/cache` dump (Y181.3.2) shows `ro.boot.avb_version=1.2` and
+`ro.boot.vbmeta.avb_version=1.1` — the vbmeta prop matches the kernelflinger-enforced value.
 
 ## Unverified
 - `avb_safe_add_to` arithmetic empirically correct (Python re-implementation, 0 mismatches / 200,100 cases) — dynamic test; harness/results not on disk — needs: retained harness + output.

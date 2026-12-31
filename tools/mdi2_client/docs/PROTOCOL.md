@@ -11,11 +11,12 @@ Constants: `mdi2/const.py`. No serials, keys, or VINs in docs; use placeholders.
 
 ## Bench topology (user-observed 2026-11-14)
 
-MDI2 on a direct USB RNDIS link to the host; reaches radio ECU 0x80 through the D-PDU CAN
-tunnel. Not connected to a vehicle OBD2 port. Link enumerates with a `/32` mask; set to `/24`
-after replug (`ifconfig <USB_IF> inet <MAC_USB_IP> netmask 255.255.255.0`). Discovery keys off
-the subnet, not the interface name. Device default IP `192.168.171.2` (`const.py DEVICE_IP_DEFAULT`);
-host `192.168.171.30` (`mdi2/dpdu_replay.py:78,114`, `mdi2/logs.py:7` `dialer_ip` default).
+MDI2 sits on a direct USB RNDIS link to the host. It reaches radio ECU 0x80 through the D-PDU CAN
+tunnel. It does not connect to a vehicle OBD2 port. The link enumerates with a `/32` mask. After
+replug, set it to `/24` (`ifconfig <USB_IF> inet <MAC_USB_IP> netmask 255.255.255.0`). Discovery
+keys off the subnet, not the interface name. The device default IP is `192.168.171.2`
+(`const.py DEVICE_IP_DEFAULT`); the host default IP is `192.168.171.30` (`mdi2/dpdu_replay.py:78,114`,
+`mdi2/logs.py:7` `dialer_ip` default).
 
 ## Verified path (user-observed 2026-11-14)
 
@@ -57,8 +58,8 @@ Each channel first exchanges an 8-byte plaintext control frame `00 53 50 00 00 <
 | 9011 | device, on connect | `0x20` | `0x21` |
 | 9052 | client first; device replies after client frame (`0053500000300000`) | `0x31` | `0x30` |
 
-The client sends its frame regardless (`Channel.handshake`). No device reply on 9052 = no session
-slot available (see Recovery).
+The client sends its frame regardless (`Channel.handshake`). No device reply on 9052 means no
+session slot is available (see Recovery).
 
 ## 4. session_open / session_close (9052, encrypted JSON)
 
@@ -75,28 +76,28 @@ is `{"has_data":false,"id":N,"target":"session"}`.
 
 ## 5. Log container
 
-After `session_open` + poll, send the binary get-logs trigger (`messages.GET_LOGS_CMD`); device
-streams a decrypted container of little-endian SID-tagged records (`container.py`):
+After `session_open` + poll, send the binary get-logs trigger (`messages.GET_LOGS_CMD`). The device
+then streams a decrypted container of little-endian SID-tagged records (`container.py`):
 
 | SID | Record | Layout (u32le fields) |
 |---|---|---|
 | `0x8a9` | metadata | sid, _r, id, kind, namelen, name |
 | `0x8a8` | data | sid, _r, id, namelen, name, datalen, data |
 
-`pull_logs` returns `[(name, bytes)]`; `messages` is the Varlog text. Parsing stops at an unknown SID.
+`pull_logs` returns `[(name, bytes)]`; `messages` is the Varlog text. The parser stops at an unknown SID.
 
 ## 6. D-PDU tunnel (TCP/10123)
 
-Separate stack from 900x: little-endian `[u32 total_len][u32 mid][payload]` (`dpdu.py`,
+This is a separate stack from 900x: little-endian `[u32 total_len][u32 mid][payload]` (`dpdu.py`,
 `DPDU_PORT=10123`), two sockets per session (command + event), hello `0x884` /
 `<u32 1><u32 channel><u32 0x1388>` (`dpdu.py MID_HELLO=0x884`, `pack('<III',1,ch,0x1388)`). Port 10123
-is closed until re-armed (PDU START on 9050 using a fresh session id; `live_calibration.rearm_dpdu_tunnel`).
-Survives closing the management session. One malformed frame closes it; it does not self-rearm.
+stays closed until re-armed (PDU START on 9050 with a fresh session id; `live_calibration.rearm_dpdu_tunnel`).
+The tunnel survives when the management session closes. One malformed frame closes it, and it does not self-rearm.
 ECU 0x80 (radio): resource `0x2A`, request `0x14DA80F1`, response `0x145AF180`
 (`dpdu.py RESOURCE_ISOTP=0x2A`, `ECU80_REQ=0x14DA80F1`, `ECU80_RESP=0x145AF180`).
-These are D-PDU-layer IDs. Wire IDs: request `0x14DA80F1`, response `0x14DAF180`; no `0x145A…` ID on the wire
+These are D-PDU-layer IDs. Wire IDs: request `0x14DA80F1`, response `0x14DAF180`; no `0x145A…` ID appears on the wire
 (`sps-tool/Driving/can_2026-12-04T23-04-09Z.log`). The same seed PDUs appear tagged `0x145AF180` in the D-PDU USB
-capture (`sps-tool/sps_logs/SPS_Capture_2nf-Half.pcapng`); the mapping mechanism inside MDI2 is unverified.
+capture (`sps-tool/sps_logs/SPS_Capture_2nf-Half.pcapng`). The mapping mechanism inside MDI2 is unverified.
 
 ## Recovery: unresponsive 9052 / no session id
 

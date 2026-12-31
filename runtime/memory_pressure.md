@@ -1,6 +1,6 @@
 # Memory Pressure
 
-Platform: ICE, Intel Apollo Lake (gminfo3.7), AAOS 12 (API 32). EV (470, Qualcomm) not covered.
+Platform: ICE, Intel Apollo Lake (gminfo3.7), AAOS 12 (API 32). This document does not cover the EV (470, Qualcomm).
 
 ## System memory
 
@@ -12,9 +12,9 @@ Platform: ICE, Intel Apollo Lake (gminfo3.7), AAOS 12 (API 32). EV (470, Qualcom
 
 Physical DRAM, GHS guest grant and E820 data: [hardware/specs.md](../hardware/specs.md), [research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md](../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md#7a3-guest-memory).
 
-Debloat comparison: [analysis/debloat_vs_factory_analysis.md](../analysis/debloat_vs_factory_analysis.md). That analysis of the POTATO February corpus gives LMK kills per session of 35, 36, 30 (debloated) and 5, 6, 14 (factory). All other corpus files have 0 kill lines, and no kill line names `zeno.carlink`. All 25 factory kill lines give the reason `low watermark is breached`. The debloated condition removes 36 process names. These names come from 23 packages and 1 other process, because many packages have more than one process. The corpus is 755.9 MB (debloated) and 1,013.0 MB (factory).
+Debloat comparison: [analysis/debloat_vs_factory_analysis.md](../analysis/debloat_vs_factory_analysis.md). That analysis of the POTATO February corpus gives LMK kills per session of 35, 36, 30 (debloated) and 5, 6, 14 (factory). All other corpus files have 0 kill lines. No kill line names `zeno.carlink`. All 25 factory kill lines give the reason `low watermark is breached`. The debloated condition removes 36 process names. These names come from 23 packages and 1 other process, because many packages have more than one process each. The corpus size is 755.9 MB (debloated) and 1,013.0 MB (factory).
 
-Physical DRAM, the GHS guest grant and the E820 usable figure are established in the owning docs cited above: 8 GiB LPDDR4 (4× 2 GiB Micron MT53E512M32D2DS-053), GHS guest grant 7830 MiB + 34 MiB IPU window, ~362 MiB reserved below 4 GiB ([hardware/specs.md](../hardware/specs.md)); Y181B recovery-export E820 usable 5743.55859375 MiB, early `Memory: 5638316K/5877304K available` (second export 5638324K) ([GHS analysis](../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md#7a3-guest-memory)).
+The docs cited above set the physical DRAM, the GHS guest grant, and the E820 usable figure. The values are: 8 GiB LPDDR4 (4× 2 GiB Micron MT53E512M32D2DS-053), GHS guest grant 7830 MiB + 34 MiB IPU window, ~362 MiB reserved below 4 GiB ([hardware/specs.md](../hardware/specs.md)). For the Y181B recovery export: E820 usable is 5743.55859375 MiB. The early boot log shows `Memory: 5638316K/5877304K available` (the second export shows 5638324K) ([GHS analysis](../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md#7a3-guest-memory)).
 
 ## Unverified
 

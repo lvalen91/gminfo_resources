@@ -25,7 +25,7 @@ Units in [pibench/deploy/](../../pibench/deploy/):
 | `pibench-web.service` | `/opt/pibench/venv/bin/python -m pibench.web` | `127.0.0.1:8088` | `pibench/deploy/pibench-web.service:14,15,17` |
 | `pibench-dashboard.service` | `/opt/pibench/venv/bin/python -m pibench.dashboard` | `0.0.0.0:8090` (code default `127.0.0.1`, `pibench/dashboard/__main__.py:16`) | `pibench/deploy/pibench-dashboard.service:19,20,24` |
 
-Enabled/active state of each unit on the Pi: not recorded in this repo.
+This repo does not record the enabled or active state of each unit on the Pi.
 
 ## Adapters and wiring
 
@@ -37,8 +37,8 @@ Enabled/active state of each unit on the Pi: not recorded in this repo.
 | ADB | USB cable | Pi USB to radio | user-observed |
 | Home-lab network | separate Ethernet adapter | Pi to owner's network (SSH/dashboard) | user-observed |
 
-T1 traffic at this tap point (in-vehicle T1 pcaps `t1_2026-12-04T{21-21-33,22-29-42,22-44-52,22-55-52}Z.pcap`,
-`sps-tool/Driving/t1_2026-12-04T{23-09-04,23-15-36}Z.pcap` under `in-vehicle/`):
+The table below shows the T1 traffic at this tap point. The source files are the in-vehicle T1 pcaps `t1_2026-12-04T{21-21-33,22-29-42,22-44-52,22-55-52}Z.pcap`,
+`sps-tool/Driving/t1_2026-12-04T{23-09-04,23-15-36}Z.pcap` under `in-vehicle/`.
 
 | Traffic | Tagging | Subnet |
 |---|---|---|
@@ -57,7 +57,7 @@ T1 traffic at this tap point (in-vehicle T1 pcaps `t1_2026-12-04T{21-21-33,22-29
 
 ## Unverified
 
-- CANable / T1 converter / home-lab adapter model numbers and part identities — needs: adapter `lsusb`/`ethtool -i` output or photographs.
-- Physical wiring as listed above (beyond T1 capture evidence and the UART probe in `uart.py:3`) — needs: continuity test or photographs.
-- Home-lab network adapter interface name and addressing — needs: `ip addr` output from the Pi.
-- Deployment status of `tools/bench/pi_dashboard/` on the Fedora host — needs: owner decision O1 Q5 and `systemctl list-units` output from the Pi.
+- The model numbers and part identities of the CANable, the T1 converter, and the home-lab adapter. This item needs: adapter `lsusb`/`ethtool -i` output or photographs.
+- The physical wiring as listed above (beyond the T1 capture evidence and the UART probe in `uart.py:3`). This item needs: a continuity test or photographs.
+- The interface name and addressing of the home-lab network adapter. This item needs: `ip addr` output from the Pi.
+- The deployment status of `tools/bench/pi_dashboard/` on the Fedora host. This item needs: owner decision O1 Q5 and `systemctl list-units` output from the Pi.

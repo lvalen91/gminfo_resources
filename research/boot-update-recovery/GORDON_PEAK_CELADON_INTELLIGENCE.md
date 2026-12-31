@@ -9,14 +9,14 @@
 
 ## Overview
 
-Gordon Peak MRB is Intel's Apollo Lake reference design, APL-I silicon family (E3900/A3900 series). The Atom x7-A3960 in the GM unit is the same silicon generation. GM's device tree is not published. Project Celadon branch `celadon/s/mr0/apollo` is the Gordon Peak lineage built for Android 12 (S/Snow Cone, MR0).
+Gordon Peak MRB is Intel's Apollo Lake reference design, from the APL-I silicon family (E3900/A3900 series). The Atom x7-A3960 in the GM unit is the same silicon generation. GM does not publish its device tree. Project Celadon branch `celadon/s/mr0/apollo` is the Gordon Peak lineage built for Android 12 (S/Snow Cone, MR0).
 
-Project Celadon is Intel's open-source Android-on-x86 reference stack, under the `projectceladon` GitHub org, with build manifests pinning component SHAs. CiV (Celadon-in-VM) runs the Android guest inside ACRN hypervisor (structurally analogous to the GHS INTEGRITY + Linux + AAOS guest architecture; hypervisor differs).
+Project Celadon is Intel's open-source Android-on-x86 reference stack. It is in the `projectceladon` GitHub org, and its build manifests pin component SHAs. CiV (Celadon-in-VM) runs the Android guest inside the ACRN hypervisor. This is structurally analogous to the GHS INTEGRITY + Linux + AAOS guest architecture, but the hypervisor differs.
 
 Constraints:
-- Prebuilt images: `celadon-binary` repository and its releases API return HTTP 404 (observed 2026-11-17). No downloadable image validated for this GM board found; current upstream instructions target newer NUC systems. All usable artifacts require building from source.
-- Gordon Peak BSP (Android BSP Getting Started guide doc #567191; ABL Configuration guide doc #572371; FSP MR5 doc #566285) is gated behind Intel CNDA + RDC access; no public route.
-- GM's 4.19 kernel tree: an Intel-derived 4.19.283 reference tree ([intel/linux-intel-lts](https://github.com/intel/linux-intel-lts)) exists locally and is a platform-enablement reference; it is not the exact GM BSP — the GM TI949 serializer module and GHS integration are distinct vendor dependencies. Celadon's own lineage skips 4.9→5.15 with no 4.19 branch.
+- Prebuilt images: `celadon-binary` repository and its releases API return HTTP 404 (observed 2026-11-17). No downloadable image validated for this GM board exists. Current upstream instructions target newer NUC systems. You must build all usable artifacts from source.
+- Gordon Peak BSP (Android BSP Getting Started guide doc #567191; ABL Configuration guide doc #572371; FSP MR5 doc #566285) is gated behind Intel CNDA + RDC access. No public route exists.
+- GM's 4.19 kernel tree: an Intel-derived 4.19.283 reference tree ([intel/linux-intel-lts](https://github.com/intel/linux-intel-lts)) exists locally. It is a platform-enablement reference. It is not the exact GM BSP, because the GM TI949 serializer module and GHS integration are distinct vendor dependencies. Celadon's own lineage skips 4.9→5.15 and has no 4.19 branch.
 
 ---
 
@@ -45,13 +45,13 @@ repo sync -c
 lunch caas-userdebug && make -j$(nproc)
 ```
 
-`CIV_01.22.03.32_A12` is an Android 12-era reference candidate. Platform/version overlap does not establish compatibility with the GM radio or equivalence to its vendor BSP.
+`CIV_01.22.03.32_A12` is an Android 12-era reference candidate. Platform/version overlap does not establish compatibility with the GM radio. It also does not establish equivalence to the vendor BSP of the GM radio.
 
 ---
 
 ## kernelflinger (celadon/s/mr0/apollo)
 
-Intel's EFI bootloader for Android-on-x86. The `celadon/s/mr0/apollo` branch is the Gordon Peak / Apollo Lake variant for Android 12, exposing the boot chain in source.
+kernelflinger is Intel's EFI bootloader for Android-on-x86. The `celadon/s/mr0/apollo` branch is the Gordon Peak / Apollo Lake variant for Android 12. It shows the boot chain in source.
 
 ### kf4abl.c — ABL Integration Layer
 
@@ -61,7 +61,7 @@ Intel's EFI bootloader for Android-on-x86. The `celadon/s/mr0/apollo` branch is 
 
 ### libheci — HECI Protocol
 
-`libheci` implements the Host Embedded Controller Interface between the Linux guest and TXE/CSE: secure boot status reporting from CSE, anti-rollback version enforcement, OTA authorization messaging. The `libheci` source maps onto GM's recovered symbol chain above. Live-tested answer on replay/spoof: GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md.
+`libheci` implements the Host Embedded Controller Interface between the Linux guest and TXE/CSE. It covers secure boot status reporting from CSE, anti-rollback version enforcement, and OTA authorization messaging. The `libheci` source maps onto GM's recovered symbol chain above. GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md has the live-tested answer on replay/spoof.
 
 ### avb/ Subtree
 
@@ -72,7 +72,7 @@ AVB2 verification logic integrated with Intel's boot chain, comparable to GM's v
 
 ### doc/crashmode.md — Crash ADB Mode
 
-Crash mode entry path: a deliberate or fault-triggered boot state enabling ADB over USB before Android userspace runs: EFI-variable retrieval, partition-table inspection, bounded partition retrieval via `adb pull part:PART_NAME[:START[:LENGTH]]`, ACPI/RAM retrieval. This is bootloader ADB, not an EFI shell; Intel documents it for userdebug/eng crashmode, separate from normal Fastboot. Candidate recovery path, not a confirmed GM capability. [Upstream doc](https://github.com/projectceladon/kernelflinger/blob/celadon/s/mr0/apollo/doc/crashmode.md).
+Crash mode entry path: a deliberate or fault-triggered boot state that enables ADB over USB before Android userspace runs. It supports EFI-variable retrieval, partition-table inspection, bounded partition retrieval via `adb pull part:PART_NAME[:START[:LENGTH]]`, and ACPI/RAM retrieval. This is bootloader ADB, not an EFI shell. Intel documents it for userdebug/eng crashmode, separate from normal Fastboot. It is a candidate recovery path, not a confirmed GM capability. [Upstream doc](https://github.com/projectceladon/kernelflinger/blob/celadon/s/mr0/apollo/doc/crashmode.md).
 
 ### misc/BCB Boot Flow
 
@@ -87,15 +87,15 @@ Crash mode entry path: a deliberate or fault-triggered boot state enabling ADB o
 - `aosp_diff/aaos_iasw/`: AAOS IVI software-stack patches (automotive system services, HALs, vehicle property bindings).
 - `aosp_diff/base_aaos/`: base AAOS patches on top of AOSP before automotive customization.
 
-Diffing these against GM's extracted filesystem identifies which Intel customizations GM adopted/discarded/overrode.
+A diff of these patches against the GM extracted filesystem identifies which Intel customizations GM adopted, discarded, or overrode.
 
 ### aosp_diff/*/system/sepolicy/
 
-The Y177-permissive-vs-enforcing finding is owned by `../../platform/security.md`. Diff method: Intel's `system/sepolicy` patches on the apollo branch show which rules Intel added for AAOS; diffing the Celadon SELinux baseline against the Y177 policy identifies rules added/tightened between the two GM builds.
+The Y177-permissive-vs-enforcing finding is owned by `../../platform/security.md`. Diff method: Intel's `system/sepolicy` patches on the apollo branch show which rules Intel added for AAOS. A diff of the Celadon SELinux baseline against the Y177 policy identifies the rules that GM added or tightened between the two GM builds.
 
 ### device-intel-sepolicy
 
-Celadon's SELinux policy baseline for Intel AAOS platforms, predating the `vendor-intel-utils` patches. Three-way diff baseline: `device-intel-sepolicy` → `aosp_diff/base_aaos/system/sepolicy` → `aosp_diff/aaos_iasw/system/sepolicy`.
+This is the Celadon SELinux policy baseline for Intel AAOS platforms. It is older than the `vendor-intel-utils` patches. Three-way diff baseline: `device-intel-sepolicy` → `aosp_diff/base_aaos/system/sepolicy` → `aosp_diff/aaos_iasw/system/sepolicy`.
 
 ---
 
@@ -109,7 +109,7 @@ Gordon Peak is folded into the `caas` target via the mixin system:
 - `caas/mixins.spec`: references `hardware=gordon_peak` as a mixin source
 - `device-androidia-mixins/`: Gordon Peak hardware-specific config fragments (swap, thermal policy, Bluetooth bindings)
 
-Building `caas-userdebug` incorporates Gordon Peak hardware config; there is no separate `gordon_peak-userdebug` target in public sources.
+The `caas-userdebug` build incorporates Gordon Peak hardware config. There is no separate `gordon_peak-userdebug` target in public sources.
 
 ### Board Revision Gate
 
@@ -121,7 +121,7 @@ Building `caas-userdebug` incorporates Gordon Peak hardware config; there is no 
 
 ## Slim Bootloader — GPMRB Reference
 
-Slim Bootloader (SBL) is Intel's open-source modular firmware framework; the Apollo Lake board package contains Gordon Peak MRB support.
+Slim Bootloader (SBL) is Intel's open-source modular firmware framework. The Apollo Lake board package contains Gordon Peak MRB support.
 
 ### Stage2BoardInitLib.c
 
@@ -135,7 +135,7 @@ Path: `Platform/ApollolakeBoardPkg/Library/Stage2BoardInitLib/Stage2BoardInitLib
 ```bash
 python BuildLoader.py build apl
 ```
-Produces an Apollo Lake SBL image; the resulting IFWI structure is a public reference to GM's IFWI layout.
+The command produces an Apollo Lake SBL image. The IFWI structure of this image is a public reference for the GM IFWI layout.
 
 ---
 
@@ -188,11 +188,11 @@ The GM unit's running kernel has `CONFIG_IKCONFIG_PROC=y` (user-observed):
 ```bash
 adb shell "gzip -dc /proc/config.gz" > gm_kernel_config
 ```
-Authoritative only for the specific running kernel pulled; the Y175 bench returned 4.19.283. Uses: identify boot-chain kernel modules, confirm LSM stack order / SELinux enforcement mode at kernel level, identify enabled debug/trace facilities.
+The config is authoritative only for the specific running kernel that you pull. The Y175 bench returned 4.19.283. Use the config to identify boot-chain kernel modules, confirm the LSM stack order and SELinux enforcement mode at kernel level, and identify the enabled debug and trace facilities.
 
 ### Bench Applicability
 
-The historical [cel_apl configuration](https://github.com/projectceladon/device-androidia/blob/celadon/p/mr0/master/cel_apl/mixins.spec) selects Gen9 graphics, a USB gadget, and an Apollo Lake boot architecture; it does not supply the GM display-serializer initialization. [Intel support](https://community.intel.com/t/gordon-peak-mbr-bsp-packages/122422) directs Gordon Peak BSP users to RDC documents 567191 and 567017 with Premier-account access. Live boot tests and hardware observations: [GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md](GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md).
+The historical [cel_apl configuration](https://github.com/projectceladon/device-androidia/blob/celadon/p/mr0/master/cel_apl/mixins.spec) selects Gen9 graphics, a USB gadget, and an Apollo Lake boot architecture. It does not supply the GM display-serializer initialization. [Intel support](https://community.intel.com/t/gordon-peak-mbr-bsp-packages/122422) directs Gordon Peak BSP users to RDC documents 567191 and 567017. Access needs a Premier account. Live boot tests and hardware observations: [GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md](GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md).
 
 ---
 
@@ -239,7 +239,7 @@ The historical [cel_apl configuration](https://github.com/projectceladon/device-
 
 | Dead End | Status | Notes |
 |---|---|---|
-| `celadon-binary` prebuilts | HTTP 404 (2026-11-17) | Must build from source |
+| `celadon-binary` prebuilts | HTTP 404 (2026-11-17) | Build from source |
 | Gordon Peak Android BSP | CNDA-gated | Docs #567191, #572371, #566285 require Intel NDA; no public route |
 | `mcg-depot.intel.com` ACRN flashfile | Internal host only | No external DNS |
 | `android.googlesource.com/device/intel/gordon_peak` | HTTP 404 | Not published publicly |
@@ -253,9 +253,9 @@ The historical [cel_apl configuration](https://github.com/projectceladon/device-
 
 ## Notes on Build Environment
 
-Building the A12 reference from `CIV_01.22.03.32_A12.xml`:
+The A12 reference build from `CIV_01.22.03.32_A12.xml` has these properties:
 - AOSP build environment: Ubuntu 20.04 LTS, 16+ GB RAM, 300+ GB disk.
-- `lunch caas-userdebug` pulls gordon_peak mixins.
+- The command `lunch caas-userdebug` pulls the gordon_peak mixins.
 - Reference artifact for comparing EFI binary structure: `kernelflinger.efi`.
 - Artifacts of interest: `kernelflinger.efi`, `vbmeta.img`, `boot.img`, `super.img` layout, `tos.img` (Trusty OS, if present).
 - SELinux policy output: `out/target/product/caas/root/file_contexts`, `out/target/product/caas/vendor/etc/selinux/`.

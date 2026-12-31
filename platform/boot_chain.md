@@ -2,7 +2,22 @@
 
 **Device:** GM Info 3.7 (gminfo37) | **Platform:** Intel Apollo Lake (Broxton) | **Android:** 12 (API 32)
 
-Scope: boot phases from VIP power-on to AAOS, GHS init tasks and lifecycle, boot modes, guest cmdline, AVB flow, A/B + BCB structures, rollback, signing/trust hierarchy, boot timing, GHS-guest connection map, update engine and manifest command sequence, recovery USB trigger files, GSI/DSU boot gate. ELK/Probe/recovery evidence and partitions are owned by other docs (pointers below).
+Scope of this document:
+- boot phases from VIP power-on to AAOS
+- GHS init tasks and lifecycle
+- boot modes
+- guest cmdline
+- AVB flow
+- A/B + BCB structures
+- rollback
+- signing/trust hierarchy
+- boot timing
+- GHS-guest connection map
+- update engine and manifest command sequence
+- recovery USB trigger files
+- GSI/DSU boot gate
+
+Other docs own the ELK/Probe/recovery evidence and partitions (pointers below).
 
 Evidence tags: **[V]** verified on hardware/live read, **[C]** confirmed (dated live/binary observation), **[U]** unverified/inferred, **[X]** external-sourced. Dates are the observation date.
 
@@ -22,7 +37,7 @@ Related: [elk_recovery.md](elk_recovery.md), [partitions_storage.md](partitions_
 5. Android AVB — verified boot into AAOS
 ```
 
-Phase 2 detail ([X] Intel 336256-004US as quoted in [hardware_specs.md](../hardware/specs.md) §4 "Boot Guard / IFWI"): Boot Guard + TXE/CSE (HECI) is the pre-GHS trust stage on the Intel compute-module side. It lives in the module's ISSI SPI-NOR IFWI, separate from the carrier eMMC that holds GHS + Android. The eMMC boot device is PCI `00:1c.0` (matches `androidboot.diskbus=1c.0`, see [Boot Configuration](#boot-configuration)). The HSUART assignment (UART1 GNSS repurposed by GM for VIP IPC, UART2 = Host OS Debug) is owned by [hardware_specs.md](../hardware/specs.md).
+Phase 2 detail ([X] Intel 336256-004US as quoted in [hardware_specs.md](../hardware/specs.md) §4 "Boot Guard / IFWI"): Boot Guard + TXE/CSE (HECI) is the pre-GHS trust stage on the Intel compute-module side. It lives in the module's ISSI SPI-NOR IFWI, separate from the carrier eMMC that holds GHS + Android. The eMMC boot device is PCI `00:1c.0` (matches `androidboot.diskbus=1c.0`, see [Boot Configuration](#boot-configuration)). [hardware_specs.md](../hardware/specs.md) owns the HSUART assignment (UART1 GNSS repurposed by GM for VIP IPC, UART2 = Host OS Debug).
 
 ### GHS Kernel Init Sequence (Phase 4 detail)
 
@@ -44,7 +59,7 @@ BSP_InitializeOnBootCpu
 **Core**
 - `VMM1_InitialTask` — Android virtual machine manager (guest VM); performs AVB (see [AVB Verification](#avb-verification))
 - `Lifecycle_InitialTask` — Android health monitoring, shutdown coordination (see [Lifecycle Management](#lifecycle-management))
-- `VIP_InitialTask` — VIP MCU communication (HDLC over `/dev/ttyS1`). **[C] 2026-09, Y181B kernel `.config` extraction: no `N_HDLC` line discipline is compiled into the Android guest kernel.** HDLC framing terminates below the Android guest (GHS-side task); on the Android side the link is a userspace protocol — `IPCServer` fans the channel into per-channel Unix sockets (`/vendor/etc/ipc4.cfg`) that `libipc.so` clients connect to (see [emulator.md](emulator.md)). Not a kernel-driver dependency. Channel/protocol detail: [vip_ipc_ghs.md](vip_ipc_ghs.md). (Which side owns `ttyS1`: see [Open conflicts](#open-conflicts) #3.)
+- `VIP_InitialTask` — VIP MCU communication (HDLC over `/dev/ttyS1`). **[C] 2026-09, Y181B kernel `.config` extraction: no `N_HDLC` line discipline is compiled into the Android guest kernel.** HDLC framing terminates below the Android guest (GHS-side task). On the Android side, the link is a userspace protocol: `IPCServer` fans the channel into per-channel Unix sockets (`/vendor/etc/ipc4.cfg`) that `libipc.so` clients connect to (see [emulator.md](emulator.md)). This is not a kernel-driver dependency. Channel/protocol detail: [vip_ipc_ghs.md](vip_ipc_ghs.md). (Which side owns `ttyS1`: see [Open conflicts](#open-conflicts) #3.)
 - `OTA_InitialTask` — over-the-air update coordination
 
 **Hardware**
@@ -77,7 +92,7 @@ Source: Y181B (gminfo37 CSM) boot image extracted from the firmware package, cro
   - `ghs_comms` — PCI driver bound to a GHS-presented virtual PCI function, vendor `0x1B95` device `0xA000`, BAR-mapped rings, MSI-X, host/guest version handshake.
   - `ghs_vmm_bc` — A/B slot / boot-control; delivers guest TSC frequency from the VMM.
   - `gm_ghs_mmc`, `snd_ghs_pcm`, `ghs_camera_memory_map` — paravirtual MMC/audio/camera drivers.
-  - All are ordinary probe()-based PCI/platform drivers; they stay unbound (no panic) when the backing GHS device is absent (e.g. `Unable to open file: /dev/ghs/emmc-health`).
+  - All are ordinary probe()-based PCI/platform drivers. They stay unbound (no panic) when the backing GHS device is absent (e.g. `Unable to open file: /dev/ghs/emmc-health`).
 - virtio is present but narrow: `VIRTIO_PCI=y` (legacy), `VIRTIO_BLK`, `VIRTIO_CONSOLE` back Trusty TEE only. No `VIRTIO_MMIO`, `VIRTIO_NET`, `VIRTIO_INPUT`, `VIRTIO_BALLOON`; kernel is incompatible with goldfish/ranchu by construction. `CONFIG_E1000`/`E1000E=y` and `DRM_BOCHS=y` (alongside `DRM_I915=y`) are compiled in.
 - Timebase: no TSC override needed (`tsc: Refined TSC clocksource calibration: 2693.33 MHz` → `Switched to clocksource tsc`, observed on the emulated boot).
 - First-stage fstab: the ramdisk `first_stage_ramdisk/fstab.full_gminfo37_gb` marks partitions `logical,first_stage_mount`. On the emulator boot the working fstab patch drops `logical`/`avb` and points each `first_stage_mount` entry (system/vendor/product) at `/dev/block/pci/pci0000:00/0000:00:1c.0/by-name/<partition>` with `slotselect` (flat `/dev/block/by-name/...` is never created by first-stage init on this kernel). Dynamic-partition vs static-A/B conclusion: [partitions_storage.md](partitions_storage.md).
@@ -98,9 +113,20 @@ GHS selects the mode from BCB (Boot Control Block) or external triggers:
 | 4. ELK | GHS lifecycle recovery target | Fallback boot target for diagnostics/recovery |
 | 5. Diagnostic | Service tool | Factory/dealer diagnostic mode |
 
-Execution boundary ([V] 2026-11-12): VMM maps both `boot-recovery` and `boot-see-dealer` into the Linux/Android guest recovery flag, so ordinary recovery, the dealer UI and recovery-fastbootd are not three bare-metal environments. Recovery fastbootd is separate from ELK (Y181B recovery recognizes `boot-fastboot`/`--fastboot` and sets `sys.usb.config=fastboot`). Observed: recovery log of a see-dealer entry shows `boot-recovery` + `--show_return_to_dealer`, not literal BCB `boot-see-dealer` (see [elk_recovery.md](elk_recovery.md)).
+Execution boundary ([V] 2026-11-12): VMM maps both `boot-recovery` and `boot-see-dealer` into the Linux/Android guest recovery flag. As a result, ordinary recovery, the dealer UI and recovery-fastbootd are not three bare-metal environments. Recovery fastbootd is separate from ELK (Y181B recovery recognizes `boot-fastboot`/`--fastboot` and sets `sys.usb.config=fastboot`). Observed: recovery log of a see-dealer entry shows `boot-recovery` + `--show_return_to_dealer`, not literal BCB `boot-see-dealer` (see [elk_recovery.md](elk_recovery.md)).
 
-**Owned by [elk_recovery.md](elk_recovery.md) (pointer only):** recovery fastbootd path, ELK reciprocal lifecycle/OTA IPC + HECI request, lifecycle ACPI power-state handler, Probe06/Probe08 RAM boot, custom Linux (4.19.283, `7.3.5-probe-stable02`) via ELK RAM download/boot, eMMC `mmcblk1`, native framebuffer, ELK unlocked-vs-AAOS-locked observation, and the automatic boot-candidate order (eMMC `ghs_isys_a` → `ghs_isys_b` → SPI ELK → partition 5 @ `0x7D0000` → CLI). Evidence: [`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) §2.3.1-§2.3.3. Display bring-up: `video/display_subsystem.md`.
+**[elk_recovery.md](elk_recovery.md) owns these topics (pointer only):**
+- recovery fastbootd path
+- ELK reciprocal lifecycle/OTA IPC + HECI request
+- lifecycle ACPI power-state handler
+- Probe06/Probe08 RAM boot
+- custom Linux (4.19.283, `7.3.5-probe-stable02`) via ELK RAM download/boot
+- eMMC `mmcblk1`
+- native framebuffer
+- ELK unlocked-vs-AAOS-locked observation
+- the automatic boot-candidate order (eMMC `ghs_isys_a` → `ghs_isys_b` → SPI ELK → partition 5 @ `0x7D0000` → CLI)
+
+Evidence: [`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) §2.3.1-§2.3.3. Display bring-up: `video/display_subsystem.md`.
 
 ---
 
@@ -115,7 +141,7 @@ Kernel start to screen (~24.5 s total), approximate:
 | Screen enabled | ~24.5 s |
 
 - 13 `Davey!` events during boot (all SystemUI), none during streaming.
-- Dominated by system-server initialization and GM service startup.
+- System-server initialization and GM service startup dominate this time.
 
 ---
 
@@ -144,7 +170,7 @@ Further tokens in Y181B boot-log / recovery `last_kmsg*` cmdlines ([C] 2026-11-1
 
 ## AVB Verification
 
-AVB is performed by GHS `VMM1_InitialTask`, not by Android:
+GHS `VMM1_InitialTask` performs AVB, not Android:
 
 ```
 1. CheckRecoveryMode()          — reads BCB from misc partition
@@ -217,7 +243,7 @@ GHS contains a typo in its error string, `"metatdata"` (sic), when referring to 
 
 - GHS keeps an independent rollback counter in `misc`, enforced at the hypervisor level, independent of Android AVB's rollback index.
 - Both Y177 and Y181 `vbmeta` images have `rollback_index=0`; the GHS counter is separate.
-- `"version check disabled"` in the OTA manifest only affects the write phase; GHS enforcement at boot is independent.
+- `"version check disabled"` in the OTA manifest only affects the write phase. GHS enforcement at boot stays independent of this setting.
 - OTA-side view of the same counter: [ota_update_stack.md](ota_update_stack.md).
 
 ---
@@ -242,7 +268,7 @@ Package-level TSS signing tier (DPS package signing, from the DPS package invent
 | TSS-signed (package tier) | VIP_APP, SOC_HOSTOS, SOC_SYSTEM/VENDOR |
 | Not TSS-signed (package tier) | SOC_BOOT, SOC_UTILS, SXM, GPS, TUNER, ETH_SWITCH, SOC_ACPIO, SOC_VBMETA, SOC_PRODUCT, VIP_BOOT, SOC_ABL |
 
-Package-tier-unsigned modules (including SOC_BOOT, SOC_VBMETA, SOC_ABL) are covered by the earlier boot stages (Intel CSE measured boot, GHS AVB) rather than a package-level TSS signature; this does not assert the presence or absence of image-level signatures. DPS package inventory: [ota_programming_roles.md](ota_programming_roles.md). See [Open conflicts](#open-conflicts) #1 on SOC_ABL.
+The earlier boot stages (Intel CSE measured boot, GHS AVB) cover package-tier-unsigned modules (including SOC_BOOT, SOC_VBMETA, SOC_ABL), not a package-level TSS signature. This does not assert the presence or absence of image-level signatures. DPS package inventory: [ota_programming_roles.md](ota_programming_roles.md). See [Open conflicts](#open-conflicts) #1 on SOC_ABL.
 
 ### 5-layer trust hierarchy
 
@@ -325,7 +351,7 @@ The `--show_return_to_dealer` read/inferred interpretation and the homescreen-re
 
 ### Error-screen rendering
 
-The "return to dealer" / recovery screens are rendered by **GHS**, not Android; GHS has direct display access and also draws the backup-camera overlay independently of the guest (the camera works during an Android reboot). `gm_update_engine` stages OTA packages and writes the BCB (`boot-recovery` / `--show_return_to_dealer`) to `misc`; the on-screen rendering is GHS. See `hardware/teardown.md` §GHS as Recovery Architecture.
+**GHS**, not Android, renders the "return to dealer" / recovery screens. GHS has direct display access. GHS also draws the backup-camera overlay independently of the guest (the camera works during an Android reboot). `gm_update_engine` stages OTA packages and writes the BCB (`boot-recovery` / `--show_return_to_dealer`) to `misc`; the on-screen rendering is GHS. See `hardware/teardown.md` §GHS as Recovery Architecture.
 
 ---
 
@@ -398,7 +424,7 @@ Red Bend UA (`/vendor/bin/rb_ua`) handles OTA delivery from GM Cloud. Broader up
 
 ## GSI/DSU Boot Gate
 
-GSI (Generic System Image) and DSU (Dynamic System Updates) are disabled by app removal, not by a SELinux rule (`dontaudit gm_update_engine gsi_metadata_file` does not block GSI installs).
+App removal disables GSI (Generic System Image) and DSU (Dynamic System Updates), not a SELinux rule (`dontaudit gm_update_engine gsi_metadata_file` does not block GSI installs).
 
 **Consistent across Y175, Y177, Y181.** All three USB full packages ship the stock `gsid`/`gsi_tool` daemon and keep the `com.android.dynsystem` entry in `privapp-permissions-platform.xml`, but none include the `com.android.dynsystem` APK in any app dir. The removal predates the oldest sampled build (Y175). Y177 also lacks the app (it runs enforcing), so a Y177 downgrade does not restore DSU.
 
@@ -406,7 +432,7 @@ GSI (Generic System Image) and DSU (Dynamic System Updates) are disabled by app 
 - **Front-end app removed.** `com.android.dynsystem` is absent from the live package set (89 packages on a Y181 Apr-2026 dump). `am start-activity -n com.android.dynsystem/…VerificationActivity -a android.os.image.action.START_INSTALL` fails with *activity-does-not-exist*, not a policy denial.
 - **`dontaudit` scope.** `dontaudit` only suppresses the audit log of a denial that already exists from the absence of an allow rule. It targets `gm_update_engine` (GM's OTA A/B engine), not the DSU path, and has no effect on `gsid`. The rule exists in `vendor_sepolicy.cil`; it is not a GSI blocker.
 - **Direct `gsi_tool` path is closed by other walls:** `ro.build.type=user`, `ro.debuggable=0` (shell is uid 2000), and `gsid` requires `MANAGE_DYNAMIC_SYSTEM` (signature-or-privileged), which shell lacks.
-- **GSI boot is gated by locked verified boot:** `ro.boot.flash.locked=1`, `ro.boot.vbmeta.device_state=locked`, `ro.boot.verifiedbootstate=green`, `sys.oem_unlock_allowed=0`. fstab trusts only Google GSI keys (`avb_keys=/avb/q-gsi.avbpubkey:/avb/r-gsi.avbpubkey:/avb/s-gsi.avbpubkey`); only a Google-signed GSI could pass AVB and verification cannot be disabled on a locked unit.
+- **Locked verified boot gates GSI boot:** `ro.boot.flash.locked=1`, `ro.boot.vbmeta.device_state=locked`, `ro.boot.verifiedbootstate=green`, `sys.oem_unlock_allowed=0`. fstab trusts only Google GSI keys (`avb_keys=/avb/q-gsi.avbpubkey:/avb/r-gsi.avbpubkey:/avb/s-gsi.avbpubkey`). Only a Google-signed GSI could pass AVB, and no one can disable verification on a locked unit.
 - No dedicated recovery partition (recovery embedded in the boot image); all updates are A/B only.
 - CSM-ownership / AOSP-replacement chain: the unit is locked (green, `ro.boot.flash.locked=1`, `sys.oem_unlock_allowed=0`, dm-verity RO) — a gate description, not a solved path. ELK eligibility/provisioning checks and transition limits: [`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#232-elk-unlock-eligibility-is-a-separate-gate-verified-2026-11-12). No demonstrated unlock procedure. Boot Guard/signature trust/varstore questions: see [Boot-lock state and Boot Guard](#boot-lock-state-and-boot-guard-soc_abl--kernelflinger-analysis) and [security.md](security.md).
 

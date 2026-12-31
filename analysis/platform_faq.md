@@ -1,6 +1,6 @@
 # gminfo37 Platform FAQ
 
-Platform: ICE, Intel Apollo Lake (gminfo3.7), 2024 Chevrolet Silverado ICE, build `W231E-Y181.3.2-SIHM22B-499.3`, Android 12 (API 32). EV (470, Qualcomm) not covered.
+Platform: ICE, Intel Apollo Lake (gminfo3.7), 2024 Chevrolet Silverado ICE, build `W231E-Y181.3.2-SIHM22B-499.3`, Android 12 (API 32). This document does not cover the EV (470, Qualcomm).
 
 Evidence tags:
 
@@ -13,7 +13,13 @@ Evidence tags:
 | `POTATO` | `GM_research/carplay/potato_SBC/ext_USB_backups/20260620.dmg` (NTFS image): `logcat/` 22 day-directories, 47 `logcat_*.log` files, 2026-02-11 to 2026-05-30; `metrics/` 22 day-directories, 53 files, 968 capture blocks (964 with `/proc/meminfo`), 2026-02-12 to 2026-05-30 |
 | `JADX` | `GM_research/aaos/gm_aaos/2024_Silverado_ICE/emu/hy/re/` — jadx output of the Y181 (`W231E-Y181.3.2-SIHM22B-499.3`, `emu/README.md:3,51-52`) `GMSystemUI.apk`, `GMHomeScreen.apk`, `services.jar`, `info3.jar` |
 
-These sources are not in the evidence roots and not in `GM_research`: the Carlink source code (revisions 1-144), the jadx output of `USBMountRecv.apk`, `framework-res.apk` and `CarService.apk`, and the live-Y175 2026-10-05 session record (`LIVE_Y175_FACTS`). The [Unverified](#unverified) section contains the statements that use these sources.
+These sources are not in the evidence roots and not in `GM_research`:
+
+- the Carlink source code (revisions 1-144)
+- the jadx output of `USBMountRecv.apk`, `framework-res.apk` and `CarService.apk`
+- the live-Y175 2026-10-05 session record (`LIVE_Y175_FACTS`)
+
+The [Unverified](#unverified) section holds the statements that use these sources.
 
 ## 1. What is the gminfo37?
 
@@ -40,19 +46,19 @@ Hardware reference: [hardware/specs.md](../hardware/specs.md).
 | `android.car.usb.handler` on the bench Y181B | installed third-party gm_ccpa, userId 10123 (UID 1010123 in user 10) | `CCPA/pkg_detail.txt:34` |
 | Boot log, stock package set (`system_server` PID 1160) | `W UserManagerService: android.car.usb.handler is allowlisted but not present.` (:2467); `E UsbProfileGroupSettingsManager: Default USB handling package (android.car.usb.handler) not found  for user UserHandle{0}` (:3790) and `UserHandle{10}` (:18820). The `UserManagerService` line occurs once in 43 of the 47 `POTATO` logcat files | `POTATO/logcat/20260412/logcat_20260412_133523.log` |
 
-Mechanism statements (framework resource `config_UsbDeviceConnectionHandling_component`, `deviceAttachedForFixedHandler`, user-10 package-name grant, `usb_permissions.xml` neverallow): [Unverified](#unverified).
+Mechanism statements (framework resource `config_UsbDeviceConnectionHandling_component`, `deviceAttachedForFixedHandler`, user-10 package-name grant, `usb_permissions.xml` neverallow) are in [Unverified](#unverified).
 
 ## 3. Why is the app in full-screen immersive by default on gminfo37?
 
-Statements derive from Carlink source: [Unverified](#unverified). Geometry: §16.
+The statements in [Unverified](#unverified) derive from the Carlink source. Section 16 has the geometry.
 
 ## 4. Why does video use OMX.Intel.hw_vd.h264 specifically?
 
-Runtime codec list (`CCPA/codecs.txt`): `OMX.Intel.hw_vd.h264` rank 256 hw-accelerated (:463); `c2.android.avc.decoder` rank 512 software (:526); `OMX.google.h264.decoder` rank 528 (:561). The app writes the log marker `CARLINK_PLATFORM: [PLATFORM] Intel-specific fixes: true` (`POTATO/logcat/20260412/logcat_20260412_133523.log:28208`). The marker occurs 97 times in the 47 `POTATO` logcat files. App-side selection logic: [Unverified](#unverified).
+Runtime codec list (`CCPA/codecs.txt`): `OMX.Intel.hw_vd.h264` rank 256 hw-accelerated (:463); `c2.android.avc.decoder` rank 512 software (:526); `OMX.google.h264.decoder` rank 528 (:561). The app writes the log marker `CARLINK_PLATFORM: [PLATFORM] Intel-specific fixes: true` (`POTATO/logcat/20260412/logcat_20260412_133523.log:28208`). The marker occurs 97 times in the 47 `POTATO` logcat files. [Unverified](#unverified) has the app-side selection logic.
 
 ## 5. Why is low-latency audio mode (`PERFORMANCE_MODE_LOW_LATENCY`) not used?
 
-The file `IMG/vendor/etc/vintf/manifest.xml:275-276` declares `vendor.gm.audio@1.0::IECNRControl/default`. The service is not registered at runtime (`ENUM/apr2026/raw/hal_list.txt:57`, `cannot be fetched from service manager (null)`). `hwservicemanager` writes the line `Since vendor.gm.audio@1.0::IECNRControl/default is not registered, trying to start it as a lazy HAL` at intervals of approximately 106 ms (`POTATO/logcat/20260211/logcat_20260211_161504.log:1860,1930,1955`). The line `Unable to set property "ctl.interface_start"` follows (`:1977`). The `is not registered` line occurs 5 to 25 times in each of 33 `POTATO` logcat files. The other 14 files do not contain the line.
+The file `IMG/vendor/etc/vintf/manifest.xml:275-276` declares `vendor.gm.audio@1.0::IECNRControl/default`. The service is not registered at runtime (`ENUM/apr2026/raw/hal_list.txt:57`, `cannot be fetched from service manager (null)`). `hwservicemanager` writes the line `Since vendor.gm.audio@1.0::IECNRControl/default is not registered, trying to start it as a lazy HAL` at intervals of about 106 ms (`POTATO/logcat/20260211/logcat_20260211_161504.log:1860,1930,1955`). The line `Unable to set property "ctl.interface_start"` follows (`:1977`). The `is not registered` line occurs 5 to 25 times in each of 33 `POTATO` logcat files. The other 14 files do not contain the line.
 
 | Item | Value | Evidence |
 |---|---|---|
@@ -60,11 +66,11 @@ The file `IMG/vendor/etc/vintf/manifest.xml:275-276` declares `vendor.gm.audio@1
 | `bus0_media_out` HAL period | `owner period ms 8, linked period ms 8` (488 lines, no other value) | `POTATO/logcat/20260412/logcat_20260412_133523.log:70070` |
 | `AudioTrack: createTrack_l(N): AUDIO_OUTPUT_FLAG_FAST denied by server` | 54 lines in the 47 files; owning processes (PID matched to the preceding `Start proc`): `com.android.systemui` 35, `com.gm.domain.server.delayed:CarplayService` 18, `com.android.bluetooth` 1; none from a `zeno.carlink` PID. `N` is 8 on 34 of the `com.android.systemui` lines and 0 on 10 of the `CarplayService` lines | `POTATO/logcat/20260211/logcat_20260211_161504.log:21607`; `POTATO/logcat/20260213/logcat_20260213_181803.log:86126,201734`; `POTATO/logcat/20260412/logcat_20260412_133523.log:12196` |
 
-The [Unverified](#unverified) section contains the app audio profile and the FAST flag behaviour for a third-party app.
+[Unverified](#unverified) has the app audio profile and the FAST flag behavior for a third-party app.
 
 ## 6. Audio bus routing table
 
-Canonical per-bus table: `audio/audio_subsystem.md`. Source: `ENUM/apr2026/raw/car_service.txt:419-513` (VolumeGroups in dump order).
+`audio/audio_subsystem.md` has the canonical per-bus table. Source: `ENUM/apr2026/raw/car_service.txt:419-513` (VolumeGroups in dump order).
 
 | Bus address | AudioContext(s) | VolumeGroup gain min/max/default/current (mdB) | Device gain default/current (mdB) |
 |---|---|---|---|
@@ -75,7 +81,7 @@ Canonical per-bus table: `audio/audio_subsystem.md`. Source: `ENUM/apr2026/raw/c
 | `bus4_call_out` | CALL | 0 / 6300 / 900 / 2600 | 3000 / 2600 |
 | `bus0_media_out` | MUSIC, EMERGENCY, SAFETY, VEHICLE_STATUS, ANNOUNCEMENT | 0 / 6300 / 1200 / 1200 | 3000 / 1200 |
 
-Every bus device: `sample rate / encoding format / channel count: 48000 2 2`. Gain index range 0-63 (100 mdB per step).
+Every bus device has `sample rate / encoding format / channel count: 48000 2 2`. The gain index range is 0-63 (100 mdB per step).
 
 Usage to bus (same table as [audio/audio_subsystem.md](../audio/audio_subsystem.md#usage-to-bus)):
 
@@ -92,7 +98,7 @@ Usage to bus (same table as [audio/audio_subsystem.md](../audio/audio_subsystem.
 | ASSISTANCE_SONIFICATION (13) | SYSTEM_SOUND | bus7_system_sound_out | Mix 2 |
 | VIRTUAL_SOURCE (15), CALL_ASSISTANT (17) | INVALID (0) | none | none |
 
-Sources: usage→context `IMG/system/priv-app/CarService/CarService.apk` class `com.android.car.audio.CarAudioContext`, static `CONTEXT_TO_USAGES` (jadx; CALL_ASSISTANT absent from the table, `getContextForUsage` default 0); context→bus `IMG/vendor/etc/car_audio_configuration.xml:25-79`; live usage rules per bus `E0909/dumpsys_media_audio_policy.txt:2711-2778` (Audio Policy Mix 1-8). `bus8_ecall_ring_out`, `bus11_mix_unduck_out`, `bus12_audio_cue_out`, `bus13_high_priority_mutex_out`: no CarAudio context and no policy mix.
+Sources: usage→context `IMG/system/priv-app/CarService/CarService.apk` class `com.android.car.audio.CarAudioContext`, static `CONTEXT_TO_USAGES` (jadx; CALL_ASSISTANT absent from the table, `getContextForUsage` default 0); context→bus `IMG/vendor/etc/car_audio_configuration.xml:25-79`; live usage rules per bus `E0909/dumpsys_media_audio_policy.txt:2711-2778` (Audio Policy Mix 1-8). The buses `bus8_ecall_ring_out`, `bus11_mix_unduck_out`, `bus12_audio_cue_out` and `bus13_high_priority_mutex_out` have no CarAudio context and no policy mix.
 
 ## 7. What is the built-in GM CarPlay vs. the CCPA adapter?
 
@@ -106,15 +112,15 @@ Sources: usage→context `IMG/system/priv-app/CarService/CarService.apk` class `
 
 ## 8. Why does the instrument cluster music card go blank?
 
-See [../runtime/known_issues.md](../runtime/known_issues.md#third-party-media-mediasession-token-mismatch). App-side statements: [Unverified](#unverified).
+See [../runtime/known_issues.md](../runtime/known_issues.md#third-party-media-mediasession-token-mismatch). [Unverified](#unverified) has the app-side statements.
 
 ## 9. How does gminfo37 drive cluster navigation icons?
 
-Y181B `VMSPlugin.apk` active-route builder calls `setManeuverIcon(uri)` only; no `setManeuverType` call ([../projection/cluster_navigation.md](../projection/cluster_navigation.md)).
+The Y181B `VMSPlugin.apk` active-route builder calls only `setManeuverIcon(uri)`. It makes no `setManeuverType` call ([../projection/cluster_navigation.md](../projection/cluster_navigation.md)).
 
 ## 10. What causes the severe disconnect loop?
 
-The file `POTATO/logcat/20260412/logcat_20260412_133523.log` shows two `start()` sequences in one process (PID 3286). The worker thread is TID 3779 and the main thread is TID 3286.
+The file `POTATO/logcat/20260412/logcat_20260412_133523.log` shows two `start()` sequences in one process (PID 3286). The worker thread is TID 3779, and the main thread is TID 3286.
 
 | Line | TID | Message |
 |---|---|---|
@@ -124,9 +130,9 @@ The file `POTATO/logcat/20260412/logcat_20260412_133523.log` shows two `start()`
 | 33223 | 3286 | `[USB] Claimed interface 0: IN=81 OUT=1` |
 | 33235, 33240, 33243, 33254, 33258 | 3779 | `Send incomplete: -1/44`, `-1/44`, `-1/299`, `-1/84`, `-1/80 bytes` |
 
-`lowmemorykiller` did not stop `zeno.carlink` in the 47 `POTATO` logcat files. Sixteen of the files contain 793 `lowmemorykiller: Kill` lines, and no line names `zeno.carlink`. `ActivityManager` stopped `zeno.carlink` 16 times. The reasons were `stop zeno.carlink due to from pid N` (9), `due to installPackageLI` (6) and `due to pkg removed` (1). Examples: `POTATO/logcat/20260212/logcat_20260212_182314.log:44824`, `POTATO/logcat/20260218/logcat_20260218_152151.log:452465`, `POTATO/logcat/20260412/logcat_20260412_133523.log:89648`.
+`lowmemorykiller` did not stop `zeno.carlink` in the 47 `POTATO` logcat files. Sixteen of the files contain 793 `lowmemorykiller: Kill` lines, and no line names `zeno.carlink`. `ActivityManager` stopped `zeno.carlink` 16 times, for the reasons `stop zeno.carlink due to from pid N` (9), `due to installPackageLI` (6), and `due to pkg removed` (1). Examples: `POTATO/logcat/20260212/logcat_20260212_182314.log:44824`, `POTATO/logcat/20260218/logcat_20260218_152151.log:452465`, `POTATO/logcat/20260412/logcat_20260412_133523.log:89648`.
 
-The [Unverified](#unverified) section contains the causes that come from the app source.
+[Unverified](#unverified) has the causes that come from the app source.
 
 ## 11. What SELinux restrictions apply on gminfo37?
 
@@ -138,7 +144,7 @@ The [Unverified](#unverified) section contains the causes that come from the app
 
 ## 12. Firmware versions
 
-Owning table: `platform/firmware_versions.md`. Y181 values verified here: build `W231E-Y181.3.2-SIHM22B-499.3`, kernel 4.19.305, security patch 2025-06-05, SELinux Enforcing (§1, §11).
+`platform/firmware_versions.md` owns the table. This doc verifies these Y181 values: build `W231E-Y181.3.2-SIHM22B-499.3`, kernel 4.19.305, security patch 2025-06-05, SELinux Enforcing (§1, §11).
 
 ## 13. System resource constraints
 
@@ -159,7 +165,7 @@ Owning table: `platform/firmware_versions.md`. Y181 values verified here: build 
 
 ## 14. Key code locations for gminfo37-specific behavior
 
-Carlink source file/line table: [Unverified](#unverified).
+[Unverified](#unverified) has the Carlink source file/line table.
 
 ## 15. Confirmed non-issues on gminfo37
 
@@ -187,7 +193,7 @@ Layout from code (density 200 = scale 1.25, `E0909/dumpsys_display.txt:26`):
 | App area, CardView shown | 2400 − 795 − 189; 960 − 118 | — | 1416 × 842 (x 189-1605) | `IMG/system/framework/services.jar` `com.android.server.wm.DisplayPolicy.getNonDecorDisplaySize`, `layoutCardView`; runtime `app 1416 x 960` `E0909/dumpsys_display.txt:75` |
 | Immersive (status + navigation bars hidden) | full panel | — | 2400 × 960 | `DisplayPolicy.needHideCardView` / `layoutCardView` (§19) |
 
-CardView is created by `GMCarStatusBar` only when calibration `SCREEN_RESOLUTION` == 4 (default 3) (GMSystemUI `com.gm.common.GMCarStatusBar.i3()` and CardView creation call).
+`GMCarStatusBar` creates CardView only when calibration `SCREEN_RESOLUTION` == 4 (default 3) (GMSystemUI `com.gm.common.GMCarStatusBar.i3()` and CardView creation call).
 
 Owner statement (user-verified: logs, code analysis, screenshots from earlier research):
 
@@ -221,7 +227,7 @@ Absent: `AP_POWER_STATE_REQ`; `INFO_VIN` 0x11100100; AOSP `CLUSTER_*` properties
 
 ## 19. Window modes and CardView bounds enforcement
 
-App bounds are enforced in `IMG/system/framework/services.jar` class `com.android.server.wm.DisplayPolicy` (GM-modified), not in GMSystemUI. GMSystemUI creates the `CardView`, `CardViewExpandView`, `SliderDotsTouchView` and `LeftBar` windows that `DisplayPolicy` keys on by window title. Decompile: `jadx --no-res --single-class com.android.server.wm.DisplayPolicy IMG/system/framework/services.jar`.
+`IMG/system/framework/services.jar` class `com.android.server.wm.DisplayPolicy` (GM-modified) enforces app bounds, not GMSystemUI. GMSystemUI creates the `CardView`, `CardViewExpandView`, `SliderDotsTouchView` and `LeftBar` windows that `DisplayPolicy` keys on by window title. Decompile: `jadx --no-res --single-class com.android.server.wm.DisplayPolicy IMG/system/framework/services.jar`.
 
 | Method | Behavior |
 |---|---|
@@ -233,9 +239,9 @@ App bounds are enforced in `IMG/system/framework/services.jar` class `com.androi
 | `layoutCardView`, Maps | `com.google.android.apps.maps` with `SliderDotsTouchView` fullscreen → `right = displayWidth − mCardViewExpandViewWidth`; `gm_force_stable_activity_names` (`0x010700af`) = `com.google.android.maps.MapsActivity` |
 | `needHideCardView(win)` | true when the window requests STATUS_BAR (type 0) or NAVIGATION_BAR (type 1) hidden, or `insetsFlags.behavior & 16384` (`FLAG_CARD_VIEW_FULLSCREEN`); `dealCardHideOrShow` then hides the CardView windows and `layoutCardView` skips the right clip |
 
-GMSystemUI `com.gm.cardview.utils.WhiteList` (jadx `com/gm/cardview/utils/d.java`): 8 static lists (dialog classes, fullscreen classes, OffRoad `MainActivity` / `AndroidAutoProjectionActivity`, media packages, CardView activity classes, CardView packages, updater, call activity), consumed by `CardViewComponentUtils` (`b.java`) for CardView content and visibility; it does not set app window bounds.
+GMSystemUI `com.gm.cardview.utils.WhiteList` (jadx `com/gm/cardview/utils/d.java`) holds 8 static lists. The lists hold dialog classes, fullscreen classes, OffRoad `MainActivity` / `AndroidAutoProjectionActivity`, media packages, CardView activity classes, CardView packages, updater, and call activity. `CardViewComponentUtils` (`b.java`) consumes them for CardView content and visibility. It does not set app window bounds.
 
-Runtime window frames: 1416 × 842 for a third-party app; 2400 × 960 for an immersive app — user-verified (logs, code analysis, screenshots); enforcement: `services.jar` `DisplayPolicy` (table above).
+Runtime window frames are 1416 × 842 for a third-party app and 2400 × 960 for an immersive app. This is user-verified (logs, code analysis, screenshots). `services.jar` `DisplayPolicy` enforces this (table above).
 
 ### CardView visibility logic (GMSystemUI)
 
@@ -254,7 +260,7 @@ The table shows the `WhiteList` static lists (`utils/d.java:34-79`) and the `uti
 | g (class names) | `B()` :29 | `com.gm.updater.ui.activities.UpdaterMainActivity` (:76) |
 | h (class names) | `A()` :25 — also true for package `com.gm.camera` via `j()` :215 | `com.android.server.telecom.components.UserCallActivity`, `com.google.android.apps.speech.tts.googletts.settings.asr.ForceEnableTntComponentsActivity` (:77-78) |
 
-No file in `com/gm/cardview/` contains the text `carplay` (upper case or lower case).
+No file in `com/gm/cardview/` contains the text `carplay`, in upper case or lower case.
 
 | Element | Code | Evidence |
 |---|---|---|
@@ -277,7 +283,7 @@ The code above gives these results for each foreground app:
 
 Only a Maps top stack passes the guard at `view/j.java:18`.
 
-The table that follows shows the homescreen code (`JADX/GMHomeScreen.jadx/sources/`).
+The table below shows the homescreen code (`JADX/GMHomeScreen.jadx/sources/`).
 
 | Item | Code | Evidence |
 |---|---|---|
@@ -304,7 +310,7 @@ on boot
     setprop vendor.sys.usb.role host
 ```
 
-GSI rule (`:124-127`): `on property:sys.boot_completed=1 && property:ro.product.system.brand=Android` → `setprop sys.usb.config adb`, `setprop vendor.sys.usb.role device`.
+GSI rule (`:124-127`): `on property:sys.boot_completed=1 && property:ro.product.system.brand=Android` sets `setprop sys.usb.config adb` and `setprop vendor.sys.usb.role device`.
 
 ### Software-controllable role switch
 
@@ -348,7 +354,7 @@ fi
 
 ## 21. CCPA adapter behavioral profile
 
-Adapter-side logs (external): [Unverified](#unverified).
+[Unverified](#unverified) has the adapter-side logs (external).
 
 ## Unverified
 

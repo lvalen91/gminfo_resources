@@ -11,7 +11,7 @@ A11 radio and the test vehicle. Message tables: [can_network.md](can_network.md)
 [`../hardware/connectors.md`](../hardware/connectors.md)
 
 **Evidence:** DPS = [`../evidence/dps-logs/A11_CSM_x80.Txt`](../evidence/dps-logs/A11_CSM_x80.Txt) (line numbers
-given; the log contains the VIN, not reproduced). ARP = `../evidence/enumeration/Y181/apr2026/raw/arp_table.txt`.
+given; the log contains the VIN, which this document does not reproduce). ARP = `../evidence/enumeration/Y181/apr2026/raw/arp_table.txt`.
 ENUM = [`../evidence/enumeration/Y181/enumeration_report.txt`](../evidence/enumeration/Y181/enumeration_report.txt).
 PROBE = `../evidence/enumeration/Y181/jun2026/claims_probe.txt`. F1–F3 = in-vehicle CAN logs
 ([can_network.md](can_network.md#evidence-and-capture-notation)).
@@ -41,10 +41,10 @@ Response-ID groups (DPS:146–169):
 | `145AF2` | `0x60 0x68 0x80 0x81 0x97 0xBE` |
 | `14DAF2` | `0x45` |
 
-These are DPS-enumerated 29-bit response IDs; no `141A…/142A…/144A…/145A…` ID occurs on the F1–F3 wire capture (`id=145a` count 0 in all three in-vehicle logs — the radio segment uses `14DAF{tester}{ecu}`).
+These are DPS-enumerated 29-bit response IDs. No `141A…/142A…/144A…/145A…` ID occurs on the F1–F3 wire capture (`id=145a` count 0 in all three in-vehicle logs). The radio segment uses `14DAF{tester}{ecu}`.
 
-On the radio's local CAN segment (F1–F3) the radio receives `14DA80F1`/`F3`/`F5`,
-`10DBFEF1`/`F3`/`F5`, `14DAF645` and transmits `14DAF180`/`F380`/`F580`, `14DA45F6`
+On the radio's local CAN segment (F1–F3), the radio receives `14DA80F1`/`F3`/`F5`,
+`10DBFEF1`/`F3`/`F5` and `14DAF645`. The radio transmits `14DAF180`/`F380`/`F580` and `14DA45F6`
 ([can_network.md](can_network.md#in-vehicle-capture-test-vehicle-2026-12-04)). The VIP_APP
 RX/TX diagnostic routes are listed in [can_network.md](can_network.md#firmware-receivetransmit-configuration).
 
@@ -79,14 +79,14 @@ External source [S2] (Lyriq captures) describes
 bits on the wire.
 
 Frame layout on the test vehicle's radio segment (F1–F3; [can_network.md](can_network.md#frame-classes-on-the-vehicle-segment)):
-37 of 328 standard IDs carry a 4-byte prefix — b0, b1, b2 and b3 bits 5–7 = 27 high-entropy
-bits, b3 bits 0–4 = 5-bit freshness LSBs (+1 or +2 per frame). 33 IDs are companion
-freshness-counter frames (32-bit little-endian counter in b0–b3, b4–b7 = 0); 16 of them track
-an identified authenticated ID. The FW181 COM descriptor for `229` defines a 27-bit field. CMAC
-algorithm, data IDs and keys: not tested. No companion ID is in the VIP_APP RX table.
+37 of 328 standard IDs carry a 4-byte prefix. In the prefix, b0, b1, b2 and b3 bits 5–7 hold 27 high-entropy
+bits. The b3 bits 0–4 hold the 5-bit freshness LSBs (+1 or +2 per frame). 33 IDs are companion
+freshness-counter frames (32-bit little-endian counter in b0–b3, b4–b7 = 0). 16 of them track
+an identified authenticated ID. The FW181 COM descriptor for `229` defines a 27-bit field. The tests did not cover the CMAC
+algorithm, data IDs and keys. No companion ID is in the VIP_APP RX table.
 
 Power mode: [S2] describes a `0x370` field (`bit37:3`, Off=1, Accessory=2, Run=3, Crank=4,
-Propulsion=5). `0x370` does not occur in F1–F3; power mode on the radio segment is `0x284`
+Propulsion=5). `0x370` does not occur in F1–F3. On the radio segment, power mode is in `0x284`
 b4 bits 3–5 (VHAL `SPMP_SysPwrModeAuth`).
 
 [S2]: https://surrealdev.com/rooting-the-cadillac-part-2-secoc/
@@ -122,7 +122,7 @@ Radio interfaces (PROBE:101–109; ENUM:7167–7173):
 | .107 | `02:05:00:00:02:00` (same MAC as vlan5 `.112`) | see [§Unverified](#unverified) |
 | .112 | `10:66:50:0c:ed:d3` (only universally administered MAC in the table) | see [§Unverified](#unverified) |
 
-All other ARP entries use locally administered `02:xx` MACs (bit 1 of the first octet set).
+All other ARP entries use locally administered `02:xx` MACs. These MACs have bit 1 of the first octet set.
 
 ### Physical Ethernet buses (manual)
 

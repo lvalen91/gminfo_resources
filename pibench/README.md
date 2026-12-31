@@ -2,7 +2,7 @@
 
 `pibench` is the Pi-host bench-control stack. Its `can0` uses the CANable clone
 with `gs_usb`. The [bench test history](../hardware/bench/current_bench.md#test-history)
-dates the adapter change and links the earlier MDI2/Python and historical GM DPS records.
+gives the date of the adapter change. It also links to the earlier MDI2/Python and historical GM DPS records.
 
 Three processes, three systemd units (`pibench/deploy/pibench-{core,web,dashboard}.service`;
 entry points `pibench/{core,web,dashboard}/__main__.py`):
@@ -14,12 +14,12 @@ entry points `pibench/{core,web,dashboard}/__main__.py`):
 | `pibench.dashboard` | FastAPI + static frontend, client of the core socket | code default `127.0.0.1:8090`; shipped unit `0.0.0.0:8090` | `dashboard/__main__.py:16`; `deploy/pibench-dashboard.service:19-20` |
 
 - `can0` bring-up timing: 500 kbit/s, 48 MHz clock, prop=1 phase1=12 phase2=2 SJW=1 BRP=6 (`core/profile.py:35-36`).
-- `pibench.core` imports only the standard library; DBC parser is vendored `core/vendor/opendbc_can` (MIT). Third-party deps (`fastapi`, `uvicorn`, `websockets`, `pydantic`; dashboard adds `python-multipart`) are for web/dashboard only (`requirements.txt`).
+- `pibench.core` imports only the standard library. The DBC parser is vendored `core/vendor/opendbc_can` (MIT). Third-party deps (`fastapi`, `uvicorn`, `websockets`, `pydantic`; dashboard adds `python-multipart`) are for web/dashboard only (`requirements.txt`).
 - Package name `pibench` (not `platform`): a `platform/__init__.py` would shadow the stdlib `platform` module.
 
 ## HTTP routes
 
-Every `/api` route is one core IPC op (section "IPC protocol" below); the HTTP reply is the core's envelope returned unchanged, 503 when the core is unreachable, 504 on op timeout (`dashboard/app.py:1-8`). `(D)` = destructive, forwarded with `confirm=true` only when the request body carries it.
+Every `/api` route is one core IPC op (section "IPC protocol" below). The HTTP reply is the core's envelope, returned unchanged; it is 503 when the core is unreachable, and 504 on op timeout (`dashboard/app.py:1-8`). `(D)` means destructive; the dashboard forwards it with `confirm=true` only when the request body carries it.
 
 `pibench.web` (21 routes, `web/app.py`):
 
@@ -37,9 +37,9 @@ Every `/api` route is one core IPC op (section "IPC protocol" below); the HTTP r
 | POST | `/api/can/cosend` | `web/app.py:233` |
 | WS | `/ws/can` | `web/app.py:241` |
 
-`pibench.dashboard` is a standalone FastAPI app (`dashboard/app.py`); it does not mount
-`pibench.web`, and its vehicle controls live under `/api/power`, `/api/doors`, `/api/door`,
-`/api/lifecycle` (not the `/api/vehicle/*` paths of `pibench.web`):
+`pibench.dashboard` is a standalone FastAPI app (`dashboard/app.py`). It does not mount
+`pibench.web`. Its vehicle controls live under `/api/power`, `/api/doors`, `/api/door`,
+and `/api/lifecycle` (not the `/api/vehicle/*` paths of `pibench.web`):
 
 | Method | Path | Code |
 |---|---|---|
@@ -63,7 +63,7 @@ Every `/api` route is one core IPC op (section "IPC protocol" below); the HTTP r
 | GET | `/api/uart/status`, `/uart/tail` | `dashboard/app.py:715,720` |
 | GET/POST | `/api/plug`, `/plug/on`, `/plug/{action}` (D) | `dashboard/app.py:727,732,741` |
 
-Static frontend mounted via `StaticFiles` (`dashboard/app.py:49`).
+The app mounts the static frontend via `StaticFiles` (`dashboard/app.py:49`).
 
 ## Features
 
@@ -98,17 +98,17 @@ Op index. Dispatch: `core/daemon.py:196-390`. Destructive ops require `confirm=t
 
 | State / op | Behavior |
 |---|---|
-| idle (default after every start) | `can0` link up; observer + decoder run; no frame transmitted. `can.wire` = `idle`; `can.rx.radio_responding` reports radio frames without transmitting. |
-| `energize` | If the radio is not responding (≥ 3 radio frames in the last 1.0 s, probe up to 1.5 s: `core/lifecycle.py:49,134`; `core/canbus.py:169`), run the `radio.wake` window. Then start the keepalive and, as first action, the automatic CAN time-sync. No radio answer → back to idle with reason, no time-sync. `wake=false` (or `keepalive.start`) skips the wake step. |
+| idle (default after every start) | `can0` link up; observer + decoder run; the daemon transmits no frame. `can.wire` = `idle`; `can.rx.radio_responding` reports radio frames without transmitting. |
+| `energize` | If the radio is not responding (≥ 3 radio frames in the last 1.0 s, probe up to 1.5 s: `core/lifecycle.py:49,134`; `core/canbus.py:169`), the daemon runs the `radio.wake` window. It then starts the keepalive and, as its first action, the automatic CAN time-sync. If the radio does not answer, the daemon returns to idle with a reason and skips the time-sync. `wake=false` (or `keepalive.start`) skips the wake step. |
 | energized | Set-state ops accepted: `power.send`, `power.repeat.start` (`0x284`), `door.send` (`0x4DA`). At idle they return `{ok:false, requires:"energized"}`. |
 | `deenergize` / `keepalive.stop` | Stop power-mode repeat, forget mode, cancel a wake in flight, stop keepalive → idle. |
 
 ### Automatic time-sync on keepalive start (default ON)
 
-- On every keepalive start (`energize`, `keepalive.start`, auto-restore) the lifecycle starts a CAN time-sync window: host time, advancing `0x535` UTC + `0x534` local, 120 s window at 0.3 s (`core/timesync.py:39-45`). Runs on the co-send lane.
+- On every keepalive start (`energize`, `keepalive.start`, auto-restore), the lifecycle starts a CAN time-sync window: host time, advancing `0x535` UTC + `0x534` local, 120 s window at 0.3 s (`core/timesync.py:39-45`). This runs on the co-send lane.
 - Result: `energize` result and `lifecycle.status` → `last_energize.timesync`, `auto_timesync: {enabled, last}`; progress `time.status`; `time.stop` ends it.
-- A time-sync start failure is recorded (`timesync.ok:false`); energize continues. Already-energized `energize` is a no-op. A running automatic window is replaced; a user `time.set` window is kept.
-- Disable: `--no-auto-timesync` (`daemon.py:1726`) or `PIBENCH_AUTO_TIMESYNC=off` (`daemon.py:1732`); per call `timesync=false` / `timesync=true`.
+- The daemon records a time-sync start failure (`timesync.ok:false`), and energize continues. Already-energized `energize` is a no-op. A new automatic window replaces a running one; a user `time.set` window is kept.
+- To disable it, use `--no-auto-timesync` (`daemon.py:1726`) or `PIBENCH_AUTO_TIMESYNC=off` (`daemon.py:1732`); per call `timesync=false` / `timesync=true`.
 - Radio preconditions: as `time.set` (`auto_time=1`, VALID calibration); see `platform/can_datetime_and_clock.md`.
 
 ### Restart / power-loss visibility
@@ -121,15 +121,15 @@ energized (woke); holding run every 5s; auto-restore ON
 ```
 
 - `status.daemon` = `{started_wt, uptime_s, pid, systemd_unit, n_restarts, this_start, restart_unacknowledged, unacked[], last_ack_wt}` (`core/runstate.py:96-129`).
-- Previous run classified `clean` (SIGTERM/SIGINT marker), `fault` (self-inflicted exit marker) or `unclean` (no marker); `host_rebooted` from kernel boot id change (`runstate.py:40-43,116-127`).
+- The daemon classifies the previous run as `clean` (SIGTERM/SIGINT marker), `fault` (self-inflicted exit marker), or `unclean` (no marker); it derives `host_rebooted` from the kernel boot id change (`runstate.py:40-43,116-127`).
 - Every start sets `restart_unacknowledged` and appends to `unacked[]` until `lifecycle.ack`.
 - `n_restarts`: systemd counter for the unit (null outside systemd).
 - State dir `/var/lib/pibench` (`StateDirectory=pibench`; `--state-dir` / `$PIBENCH_STATE_DIR`; `daemon.py:48,78-91`). Not writable → in-memory only, `daemon.persistent=false`.
 
 ### Auto-restore (opt-in, default OFF)
 
-- `autorestore.enable` saves the current setup to `desired.json` and updates it on every explicit change (energize/de-energize, power mode + repeat + period, door state).
-- After a restart with it ON: `energize` → restore power mode/repeat → re-send door state. A failed restore leaves the bench idle and keeps the saved setup (retried at next start only).
+- `autorestore.enable` saves the current setup to `desired.json`. It updates the saved setup on every explicit change (energize/de-energize, power mode + repeat + period, door state).
+- After a restart with it ON, `energize` restores the power mode/repeat and re-sends the door state. A failed restore leaves the bench idle and keeps the saved setup; it retries only at the next start.
 - `autorestore.disable` turns it off and drops the saved setup. `autorestore.clear` drops the setup and keeps the setting.
 - `PIBENCH_AUTO_RESTORE=off` forces it off (`daemon.py:999`).
 - `systemctl restart` with auto-restore ON returns energized; an explicit `deenergize` saves "idle".
@@ -144,31 +144,31 @@ energized (woke); holding run every 5s; auto-restore ON
 | ELK / radio-USB fastboot | coordinated; daemon yields the `can0` lease | libusb subprocess (`can0_elk.py` / `elk_raw_boot.py`) under the exclusive lease (`coordinators/elk.py:114-190`) |
 | UART (VIP console) | coordinated, RX-only | daemon thread, stdlib `termios`, port opened `O_RDONLY`; device from `PIBENCH_UART_DEV` (no default; unset = stub) (`coordinators/uart.py:1-17,30`) |
 
-ELK and calibration writes take the lease (keepalive pauses) (`daemon.py:184-187`). `cal.write` runs lease-wrapped via the calibration coordinator (`daemon.py:381-382`; `coordinators/calibration.py`) and keeps the out-of-cgroup isolation of `calibration_write_can0.py`.
+ELK and calibration writes take the lease, so the keepalive pauses (`daemon.py:184-187`). `cal.write` runs lease-wrapped via the calibration coordinator (`daemon.py:381-382`; `coordinators/calibration.py`) and keeps the out-of-cgroup isolation of `calibration_write_can0.py`.
 
 ## CAN TX arbitration
 
-- **Keepalive (energized only):** `0x53B` (InfotainmentActivationRequest), data `00 00 00 00 00 00 00 08`, every 2.0 s (`core/profile.py:29-31`). Not in the harness profile. Started only by `energize` / `keepalive.start`. A missed transmit echo is not fatal.
-- **Backlog rule:** at most one outstanding un-echoed keepalive frame. Echo not received within 2.0 s (`canbus.py:36`) → frame stays outstanding; next slots are held (`tx.held`); cadence resumes from the late echo (`tx.late`). Missed slots are not replayed. Only bus-off / dead socket aborts.
-- **Exclusive lease:** one holder; acquiring pauses the keepalive; second acquire refused (`LeaseBusy`). No priority queue, no frame-level preemption.
+- **Keepalive (energized only):** `0x53B` (InfotainmentActivationRequest), data `00 00 00 00 00 00 00 08`, every 2.0 s (`core/profile.py:29-31`). This is not in the harness profile. Only `energize` / `keepalive.start` starts it. A missed transmit echo is not fatal.
+- **Backlog rule:** at most one outstanding un-echoed keepalive frame. If the echo does not arrive within 2.0 s (`canbus.py:36`), the frame stays outstanding; the daemon holds the next slots (`tx.held`) and resumes cadence from the late echo (`tx.late`). Missed slots are not replayed. Only a bus-off or dead socket aborts.
+- **Exclusive lease:** one holder; acquiring the lease pauses the keepalive, and a second acquire is refused (`LeaseBusy`). There is no priority queue and no frame-level preemption.
 - **Co-send lane:** one extra frame alongside the keepalive, counted, no lease (power-mode repeat, door send, time-sync, `can.cosend`). Closed while the lease is held.
 
 ## Waking the radio: `radio.wake` (explicit, lease-holding)
 
-Wake traffic is the harness-profile cycle: 32 frames, first `0x145`, period 0.320270 s (`core/profile.py:40`; `tools/bench/pi_dashboard/deploy/harness-profile.json`). Never automatic.
+Wake traffic is the harness-profile cycle: 32 frames, first `0x145`, period 0.320270 s (`core/profile.py:40`; `tools/bench/pi_dashboard/deploy/harness-profile.json`). This never runs automatically.
 
 1. Take the exclusive TX lease (keepalive pauses).
 2. Adapter flush: lower and re-raise the link at pinned timing, re-read controller state, bounce again up to 5 times until ERROR-ACTIVE (`canbus.py:43,479-491`).
-3. Play the cycle; end on wake detection: after radio-originated frames arrive, continue `hold_after` s (default 3.0, `core/wake.py:47`). `duration` cap default 40 s (`profile.py:39`); `ended: "detected"` or `"cap"`. One outstanding un-echoed frame at a time; schedule slips instead of bursting. Args: `duration=`, `hold_after=`, `flush=`, `wait=`.
+3. Play the cycle. End it on wake detection: after radio-originated frames arrive, continue for `hold_after` s (default 3.0, `core/wake.py:47`). The `duration` cap defaults to 40 s (`profile.py:39`). The result shows `ended: "detected"` or `"cap"`. The daemon keeps one outstanding un-echoed frame at a time. The schedule slips instead of bursting. Args: `duration=`, `hold_after=`, `flush=`, `wait=`.
 4. Release the lease (keepalive resumes). No answer → adapter flushed again first.
 
-Result in `state.wake` / `radio.wake.status` (`phase`, `result: woke|no-response`, `ended`, `sent`, `confirmed`, `cycles`, `wire_frames`, `wire_new_ids`, `flushed.clean`, …). `woke` requires foreign frames received or more echoes than adapter mailboxes.
+The result appears in `state.wake` / `radio.wake.status` (`phase`, `result: woke|no-response`, `ended`, `sent`, `confirmed`, `cycles`, `wire_frames`, `wire_new_ids`, `flushed.clean`, …). `woke` requires either received foreign frames or more echoes than adapter mailboxes.
 
 ## Holding a power mode: the `0x284` repeat (explicit, co-send lane)
 
 Requires energized. VHAL signal `58A SPMP_SysPwrModeAuth` (`core/vehicle_state.py:11`).
 
-**Driver door** (`door.states`, `door.send state=open|closed`): `0x4DA` open = `0000000000000001`, closed = `0000000000000000`, one-shot co-send (`core/vehicle_state.py:187-209`; `gm_bench.dbc` BO_ 1242 DriverDoorOpen bit 56). Unknown state refused. One-shots (door, `power.send`) are not queued while nothing ACKs. Each send returns the risk note: door-open edge with power mode Off → display off → Sleep → SoC off.
+**Driver door** (`door.states`, `door.send state=open|closed`): `0x4DA` open = `0000000000000001`, closed = `0000000000000000`, one-shot co-send (`core/vehicle_state.py:187-209`; `gm_bench.dbc` BO_ 1242 DriverDoorOpen bit 56). The daemon refuses an unknown state. One-shots (door, `power.send`) are not queued while nothing ACKs. Each send returns the risk note: a door-open edge with power mode Off leads to display off, then Sleep, then SoC off.
 
 - `core/vehicle_state.py` = `tools/bench/pi_dashboard/backend/vehicle_state.py` plus appended `SWC_BUTTON_STATES` (lines 212-363). CAN `0x284`, DLC 6, tester→radio (`vehicle_state.py:90-144`; `gm_bench.dbc` BO_ 644):
 
@@ -182,7 +182,7 @@ Requires energized. VHAL signal `58A SPMP_SysPwrModeAuth` (`core/vehicle_state.p
 
   Door states are transmitted by `door.send` (`daemon.py:242-249`). Gear positions in the same module are data only; no op transmits them.
 - `powermode.verified_frame()` builds frames only from `verified: True` catalog entries; ops take a mode name, never id/bytes.
-- Repeat uses the co-send lane; counted as `power_mode.sends_ok / sends_failed / held` and `tx.cosends`. One mode at a time; daemon restart clears it.
+- Repeat uses the co-send lane, counted as `power_mode.sends_ok / sends_failed / held` and `tx.cosends`. Only one mode runs at a time; a daemon restart clears it.
 - A tick is held while the lease is held or a keepalive frame is outstanding.
 - Period: default 5.0 s, min 1 s, max 3600 s (`core/powermode.py:49-51`); first frame sent immediately on start.
 
@@ -190,7 +190,7 @@ State: `state.power_mode = {mode, label, id, data, period_s, running, sends_ok, 
 
 ### Is anything actually ACKing? (`can.wire`)
 
-`tx.confirmed` counts adapter echoes (TX-mailbox acceptance), not peer ACKs. The daemon reads controller state (`ip -details link`) at bring-up, on echo-outcome flips and on every watchdog tick:
+`tx.confirmed` counts adapter echoes (TX-mailbox acceptance), not peer ACKs. The daemon reads the controller state (`ip -details link`) at bring-up, on echo-outcome flips, and on every watchdog tick:
 
 | `can.wire` | meaning |
 |---|---|
@@ -199,15 +199,15 @@ State: `state.power_mode = {mode, label, id, data, period_s, running, sends_ok, 
 | `paused` | exclusive lease held |
 | `bus-off` | controller bus-off (fatal) |
 
-`status.can.link` carries raw controller state, error counters and live bit timing. Bring-up refuses to transmit if live timing differs from the pinned values (also with `--no-bring-up`).
+`status.can.link` carries raw controller state, error counters, and live bit timing. Bring-up refuses to transmit if live timing differs from the pinned values (also with `--no-bring-up`).
 
 ### Losing can0 is fatal (crash-only recovery)
 
-Socket death (`ENETDOWN`) or bus-off → log `can0 lost: …`, release bus, exit 1; unit `Restart=always`, `RestartSec=4` (`deploy/pibench-core.service:59-60`). Self-test check `dead_bus_is_fatal`.
+On socket death (`ENETDOWN`) or bus-off, the daemon logs `can0 lost: …`, releases the bus, and exits 1. The unit sets `Restart=always`, `RestartSec=4` (`deploy/pibench-core.service:59-60`). The self-test checks this as `dead_bus_is_fatal`.
 
 ### Release semantics
 
-On SIGTERM or fatal exit: close the socket and lower the link if the daemon raised it. With `--no-bring-up` the link is left as found. IPC clients are dropped, not awaited.
+On SIGTERM or fatal exit, the daemon closes the socket and lowers the link if it raised the link itself. With `--no-bring-up`, the link is left as found. The daemon drops IPC clients; it does not await them.
 
 ## Steering-wheel buttons: `0x526` press and mute-hold reset
 
@@ -223,19 +223,19 @@ On SIGTERM or fatal exit: close the socket and lower the link if the daemon rais
 | `volume_up` | `0000000000040000` | b5 bit2 (C77) | `gm_bench.dbc` BO_ 1318 bit 42 |
 | `released` | `0000000000000000` | all zero | `platform/can_network.md` verified-signal table |
 
-- `favorites_down`, `favorites_up`, `push_to_talk` are not in `gm_bench.dbc` / `decoder.py`. Press replies carry `evidence_tier` and `provenance`; `button.states` carries `evidence_tier` per entry.
-- VIP_APP `0x78286` (ROM; Ghidra project `0x5080c`) reads handles `0xC74`–`0xC79` and on any ==1 dispatches `evResetLocalInfotainmentTimer`; no press-duration branch. Volume-up signal reader at `0xBBE00` (owner analysis; Ghidra VIP_APP). No hold op exists for these five.
+- `favorites_down`, `favorites_up`, `push_to_talk` are not in `gm_bench.dbc` / `decoder.py`. Press replies carry `evidence_tier` and `provenance`, and `button.states` carries `evidence_tier` per entry.
+- VIP_APP `0x78286` (ROM; Ghidra project `0x5080c`) reads handles `0xC74`–`0xC79`. On any ==1 it dispatches `evResetLocalInfotainmentTimer`; there is no press-duration branch. The volume-up signal reader is at `0xBBE00` (owner analysis; Ghidra VIP_APP). No hold op exists for these five.
 - `[SS_SWC] Mute buttons pressed` belongs to mute's `0x78236` timer-arming branch (`runtime/boot_timing.md:307`).
-- Frames built only by `powermode.frame_from_catalog` from verified entries; unknown/unverified/non-pressable names refused. Both ops use the co-send lane.
+- `powermode.frame_from_catalog` builds frames only from verified entries; it refuses unknown, unverified, or non-pressable names. Both ops use the co-send lane.
 
-- **`button.<name>.press`** — non-destructive, energized only, no confirm. Press frame, `dwell` (default 0.05 s, bounds 0.02–1.0 s; `swc.py:98-100`), all-zero release; release retried; not queued while nothing ACKs.
+- **`button.<name>.press`** — non-destructive, energized only, no confirm. Press frame, `dwell` (default 0.05 s, bounds 0.02–1.0 s; `swc.py:98-100`), all-zero release; the daemon retries the release; it is not queued while nothing ACKs.
 - **`button.mute.hold.reset`** — destructive; gated confirm → energized → radio-responding. Co-sends mute every 0.1 s for `hold_s` (default 12, bounds 11–15 s), then release; observe 15 s; silence window 1 s (`swc.py:101-108`). VIP expiry path: `evResetRequestCSM` → `SetShutdownAndResetCSM` → `IPC_ID_RequestShutdown` → SoC shutdown/unmount → `CSM Reset`, `BRR_RESET_REASON_VIP_SOFTWARE`.
-  - Outcome is evidence only: (a) radio, responding before, sends no frame on can0 for ≥ 1 s, or (b) a UART line during the op containing `SWC Reset Button Press detected` / `evResetRequestCSM` / `CSM Reset` / `BRR_RESET_REASON_VIP_SOFTWARE` (`swc.py:112-114`; needs `PIBENCH_UART_DEV`). Hold releases early on (a) or (b). Reply: `steps:[hold, release, observe]`, `evidence`, `reset_evidence`, `verdict` (`reset-evidence` / `no-reset-evidence`), `observed`.
+  - The outcome is evidence only: (a) a radio that was responding before sends no frame on can0 for ≥ 1 s, or (b) a UART line during the op contains `SWC Reset Button Press detected` / `evResetRequestCSM` / `CSM Reset` / `BRR_RESET_REASON_VIP_SOFTWARE` (`swc.py:112-114`; needs `PIBENCH_UART_DEV`). The hold releases early on (a) or (b). Reply: `steps:[hold, release, observe]`, `evidence`, `reset_evidence`, `verdict` (`reset-evidence` / `no-reset-evidence`), `observed`.
   - VIP-reset recovery runs only when `reset_evidence` is true; otherwise `recovery:null`.
 
 ## VIP-reset recovery (shared by `cal.write`, `factory.reset`, `button.mute.hold.reset`)
 
-`core/recovery.py` (`Daemon._vip_reset_recovery`). Reply is the op's `recovery` field; does not change the op's `ok`.
+`core/recovery.py` (`Daemon._vip_reset_recovery`). The reply is the op's `recovery` field; it does not change the op's `ok`.
 
 | Trigger | Condition |
 |---|---|
@@ -255,15 +255,15 @@ Stages of one attempt (first failed stage ends the attempt) (`recovery.py:68-89`
 | `run_verify` | `sends_ok` ≥ 2, last tick sent, no keepalive frame outstanding | `RUN_VERIFY_TIMEOUT_S` = 3 × 5.0 s |
 | `radio` | `radio_responding`, energized, last Run tick sent, no keepalive frame outstanding | `OBSERVE_S` = 30 s after energize returned |
 
-Escalation: attempt 1 fails → de-energize, one `plug.cycle` (default 5 s off), one more attempt. `plug.cycle` unavailable → second attempt with `cold_boot:false`; 12 V left off → second attempt skipped. `MAX_ATTEMPTS` = 2, at most one `plug.cycle`.
+Escalation: if attempt 1 fails, the daemon de-energizes, runs one `plug.cycle` (default 5 s off), and makes one more attempt. If `plug.cycle` is unavailable, the second attempt runs with `cold_boot:false`; if 12 V is left off, the daemon skips the second attempt. `MAX_ATTEMPTS` = 2, at most one `plug.cycle`.
 
 Reply: `{ok, trigger, attempts:[{attempt, cold_boot, ok, failed_stage, stages:{deenergize, settle, energize, power_mode, run_verify, radio}}], escalation:{reason, deenergize, plug_cycle} | null, final, left?, took_s, bounds}`.
 
-Not covered: `radio` stage is CAN-side only (no UART `evHMIReady` check); a VIP reset after the 30 s observation point is not seen.
+Not covered: the `radio` stage is CAN-side only (no UART `evHMIReady` check); the daemon does not see a VIP reset after the 30 s observation point.
 
 ## Signal decoder (optional RX subscriber)
 
-`core/decoder.py` (derived from `tools/bench/pi_dashboard/backend/candecode.py`): RX fan-out consumer, no socket, no transmit. Runs frames through vendored `opendbc_can` `CANParser` against `core/gm_bench.dbc`:
+`core/decoder.py` (derived from `tools/bench/pi_dashboard/backend/candecode.py`) is an RX fan-out consumer, with no socket and no transmit. It runs frames through the vendored `opendbc_can` `CANParser` against `core/gm_bench.dbc`:
 
 ```
 decode  = {enabled, dbc, reason, message_count, frames_decoded, short_frames, errors}
@@ -271,14 +271,14 @@ signals = {"GM_DoorAndTop": {"id": "4DA", "dir": "R", "count": 1, "raw": "000000
                              "signals": {"DriverDoorOpen": {"raw": 1, "value": "OPEN"}, ...}}}
 ```
 
-- `dir`: `T` = own confirmed transmit, `R` = received. `0x53B` keepalive decodes as `GM_InfotainmentActivation.InfotainmentActivationReq = 1` (`gm_bench.dbc:23-24`).
-- Value changes published immediately; count-only updates coalesced to ≤ 1 event/s.
-- `decode.snapshot` returns per-signal citation. A frame shorter than its DBC message is not decoded (counted `short`).
-- Missing/unreadable DBC or `vendor/` → `enabled: false` with `reason`; daemon runs raw-only. `--dbc PATH` / `$PIBENCH_DBC` (`daemon.py:1721`; `decoder.py:131`); `--no-decode` (`daemon.py:1724`).
+- `dir`: `T` means the daemon's own confirmed transmit; `R` means received. The `0x53B` keepalive decodes as `GM_InfotainmentActivation.InfotainmentActivationReq = 1` (`gm_bench.dbc:23-24`).
+- The daemon publishes value changes immediately; it coalesces count-only updates to ≤ 1 event/s.
+- `decode.snapshot` returns a per-signal citation. The daemon does not decode a frame shorter than its DBC message; it counts that frame as `short`.
+- If the DBC or `vendor/` is missing or unreadable, `enabled: false` with `reason`, and the daemon runs raw-only. `--dbc PATH` / `$PIBENCH_DBC` (`daemon.py:1721`; `decoder.py:131`); `--no-decode` (`daemon.py:1724`).
 
 ## IPC protocol (unix socket, newline-delimited JSON)
 
-Default socket `/run/pibench/core.sock` (`daemon.py:47`). One JSON object per line.
+The default socket is `/run/pibench/core.sock` (`daemon.py:47`). One JSON object sits on each line.
 
 Request `{"id":N,"op":"...",...}` → `{"id":N,"ok":true,"result":...}` or `{"id":N,"ok":false,"error":"..."}`:
 
@@ -345,43 +345,43 @@ Stdlib client: `python -m pibench.core.ctl status`, `… ctl decode.snapshot`, `
 
 ## T1: VLANs and capture
 
-`end0` (`PIBENCH_T1_IFACE`, default `end0`, `coordinators/t1.py:60`): link to the radio, up, no IP. VLAN map (`t1.py:7-12`; `platform/ethernet_networking.md` §3): VLAN 5 = `192.168.1.0/24`, VLAN 4 = `172.16.4.0/24`, VLAN 2 = AVB audio + gPTP.
+`end0` (`PIBENCH_T1_IFACE`, default `end0`, `coordinators/t1.py:60`) is the link to the radio, up, with no IP. VLAN map (`t1.py:7-12`; `platform/ethernet_networking.md` §3): VLAN 5 = `192.168.1.0/24`, VLAN 4 = `172.16.4.0/24`, VLAN 2 = AVB audio + gPTP.
 
-- **`id` vs envelope:** a JSON-number `id` is the request envelope; a string `id` (from `ctl.py`) is an argument. JSON clients use `vlan` / `capture`.
-- **Interface guard:** only `end0` or `end0.<1…4094>` accepted. `end0` is only read/captured, never created, brought up/down, addressed or deleted. `vlan.up`/`vlan.down` verify an existing `end0.<id>` is an 802.1Q subinterface of `end0` with that id.
-- **`t1.vlan.up id=N [addr=…]`:** `ip link add link end0 name end0.N type vlan id N` (skipped if present), `ip link set dev end0.N addrgenmode none`, `ip link set dev end0.N up`, `ip addr add <addr> dev end0.N` (`t1.py:389-401`). Failure to set `addrgenmode none` → link not brought up (`ipv6=true` skips the step).
-- **Addresses:** from `addr=` or `PIBENCH_T1_VLAN<id>_ADDR` (`t1.py:354`). VLAN 5 map: `.100` radio/IHU, `.101` ADB, `.102` TCP_ETH, `.103` AMP_ETH, `.106` IPC, `.107` CGM host, `.112` CGM_ETH (`t1.py:7-8`). Code does not check for collisions.
-- **`t1.capture.start`:** `dumpcap -i <iface> -F pcap -B 16 -q -w <out> [-a duration:N] [-c N] [-f <filter>]` (`t1.py:475`), own session, argv list. Filter: one argv element, whitelist `^[A-Za-z0-9 .:/()\[\]!=<>&|+*,_-]+$` (`t1.py:74`). No `seconds` (1…86400) or `maxpkts` → 600 s limit; `unbounded=true` lifts it; max 4 concurrent (`t1.py:77-80`). `stop` sends SIGINT. `packets` is `null` while running.
-- **Output dir:** `out=` (absolute existing dir, `.pcap`, no overwrite), else `$PIBENCH_T1_CAPTURE_DIR`, else `$PIBENCH_STATE_DIR/captures`, else `pibench-captures` in the system temp dir (`t1.py:174-180`).
-- **dumpcap permission:** inherits ambient `CAP_NET_RAW`; if installed `root:wireshark 0750` with file caps, the service user must be in group `wireshark` (or `setcap cap_net_raw,cap_net_admin+eip`). Failure → `{ok:false, permission:true}`. `PIBENCH_DUMPCAP` overrides the binary (`t1.py:184`).
+- **`id` vs envelope:** a JSON-number `id` is the request envelope. A string `id` (from `ctl.py`) is an argument. JSON clients use `vlan` / `capture`.
+- **Interface guard:** the daemon accepts only `end0` or `end0.<1…4094>`. It only reads or captures `end0`; it never creates, brings up or down, addresses, or deletes it. `vlan.up`/`vlan.down` verify that an existing `end0.<id>` is an 802.1Q subinterface of `end0` with that id.
+- **`t1.vlan.up id=N [addr=…]`:** `ip link add link end0 name end0.N type vlan id N` (skipped if present), `ip link set dev end0.N addrgenmode none`, `ip link set dev end0.N up`, `ip addr add <addr> dev end0.N` (`t1.py:389-401`). If setting `addrgenmode none` fails, the daemon does not bring up the link (`ipv6=true` skips the step).
+- **Addresses:** from `addr=` or `PIBENCH_T1_VLAN<id>_ADDR` (`t1.py:354`). VLAN 5 map: `.100` radio/IHU, `.101` ADB, `.102` TCP_ETH, `.103` AMP_ETH, `.106` IPC, `.107` CGM host, `.112` CGM_ETH (`t1.py:7-8`). The code does not check for collisions.
+- **`t1.capture.start`:** `dumpcap -i <iface> -F pcap -B 16 -q -w <out> [-a duration:N] [-c N] [-f <filter>]` (`t1.py:475`), own session, argv list. Filter: one argv element, whitelist `^[A-Za-z0-9 .:/()\[\]!=<>&|+*,_-]+$` (`t1.py:74`). With no `seconds` (1…86400) or `maxpkts`, a 600 s limit applies; `unbounded=true` lifts it; at most 4 run concurrently (`t1.py:77-80`). `stop` sends SIGINT. `packets` stays `null` while running.
+- **Output dir:** `out=` (absolute existing dir, `.pcap`, no overwrite); otherwise `$PIBENCH_T1_CAPTURE_DIR`; otherwise `$PIBENCH_STATE_DIR/captures`; otherwise `pibench-captures` in the system temp dir (`t1.py:174-180`).
+- **dumpcap permission:** it inherits ambient `CAP_NET_RAW`. If installed `root:wireshark 0750` with file caps, the service user must be in group `wireshark` (or use `setcap cap_net_raw,cap_net_admin+eip`). On failure: `{ok:false, permission:true}`. `PIBENCH_DUMPCAP` overrides the binary (`t1.py:184`).
 
 ## AVB: decoding the audio streams
 
-`core/coordinators/avb.py`: IEEE 1722 AVTP decode of VLAN 2 traffic; wire format and stream table cited in `platform/avb_audio_transport.md` §11. Receive/analyze only: no socket opened, no frame built; live capture via `t1.capture.start`.
+`core/coordinators/avb.py`: IEEE 1722 AVTP decode of VLAN 2 traffic; the wire format and stream table are cited in `platform/avb_audio_transport.md` §11. This is receive/analyze only: it opens no socket and builds no frame; live capture runs via `t1.capture.start`.
 
-- **Wire format:** IEEE 1722a Draft 6 (`compatibility.audio=d6_1722a`, `avb.py:8`): AAF sample-rate code 5 = 48 kHz; channel count in the last header word; subtype `0x05` = Draft 6 clock-reference stream (one 64-bit gPTP timestamp per 64 samples). Decoder reports `layout` and raw header bytes.
-- **Capture point:** `end0` captures keep the 802.1Q tag, `end0.2` captures do not; detected per frame. Only parent captures contain gPTP (untagged), required for `presentation_lead`.
+- **Wire format:** IEEE 1722a Draft 6 (`compatibility.audio=d6_1722a`, `avb.py:8`): AAF sample-rate code 5 = 48 kHz; the channel count sits in the last header word; subtype `0x05` = Draft 6 clock-reference stream (one 64-bit gPTP timestamp per 64 samples). The decoder reports `layout` and raw header bytes.
+- **Capture point:** `end0` captures keep the 802.1Q tag; `end0.2` captures do not. The decoder detects this per frame. Only parent captures contain gPTP (untagged), which `presentation_lead` requires.
 - **Positions are 0-based** in `avb.*` output (`platform/avb_audio_transport.md` §5 is 1-based).
-- **`avb.analyze`:** `capture=<id>` or `file=` inside the T1 capture dir (symlinks resolved). `buckets=N` adds a per-position timeline. `max_frames` default 500000; `truncated` flag. pcapng refused (`avb.py:184,267,924-926`).
+- **`avb.analyze`:** `capture=<id>` or `file=` inside the T1 capture dir (symlinks resolved). `buckets=N` adds a per-position timeline. `max_frames` defaults to 500000; a `truncated` flag applies. The daemon refuses pcapng (`avb.py:184,267,924-926`).
 - **`avb.snapshot`:** capture + decode in one call; ≤ 60 s.
-- **`avb.listen.*`:** supervises `tools/bench/avb_listen.py` (AF_PACKET reader on `end0.2`, downmix position 0 → L, 1 → R, others into both at half gain, clamped, piped to `aplay`; `tools/bench/avb_listen.py:189,343`). Script path: `PIBENCH_AVB_LISTEN` (`avb.py:749`), else next to `PIBENCH_BENCH_CAN_DIR`, else package-relative. Permissions: ambient `CAP_NET_RAW` from `pibench-core.service:18`; `/dev/snd` access requires `SupplementaryGroups=audio` in a local unit drop-in — the shipped unit and `install-units.sh` do not set it (`avb.py:231`). One listener at a time. Interface must exist (`t1.vlan.up id=2`). Daemon stop stops the listener.
+- **`avb.listen.*`:** supervises `tools/bench/avb_listen.py` (AF_PACKET reader on `end0.2`, downmix position 0 → L, 1 → R, others into both at half gain, clamped, piped to `aplay`; `tools/bench/avb_listen.py:189,343`). Script path: `PIBENCH_AVB_LISTEN` (`avb.py:749`), else next to `PIBENCH_BENCH_CAN_DIR`, else package-relative. Permissions: ambient `CAP_NET_RAW` from `pibench-core.service:18`. `/dev/snd` access requires `SupplementaryGroups=audio` in a local unit drop-in; the shipped unit and `install-units.sh` do not set it (`avb.py:231`). Only one listener runs at a time. The interface must exist (`t1.vlan.up id=2`). A daemon stop also stops the listener.
 
 ## Bench 12V plug (`plug.*`)
 
-Radio 12 V supply on a Matter plug driven by `chip-tool`. `plug.*` ops do not depend on energized / radio-responding state; `plug.off`, `plug.toggle`, `plug.cycle` need `confirm=true` (or token).
+`chip-tool` drives a Matter plug that supplies the radio 12 V. `plug.*` ops do not depend on energized / radio-responding state; `plug.off`, `plug.toggle`, `plug.cycle` need `confirm=true` (or token).
 
-- Each call off-loop, one at a time, timeout 40 s (`PIBENCH_PLUG_TIMEOUT`, min 5 s; `plug.py:43,97`). Started only by a `plug.*` op.
-- `plug.read` parses `OnOff: TRUE|FALSE` or `Data = true|false` (`plug.py:48-49`). `on`/`off` succeed on exit status; `toggle` followed by a read.
-- `plug.cycle`: `off` failure → nothing else; `on` failure → reply states 12 V OFF.
-- Last known state `state.bench.powered_12v`; never blocks `energize`.
+- Each call runs off-loop, one at a time, with a timeout of 40 s (`PIBENCH_PLUG_TIMEOUT`, min 5 s; `plug.py:43,97`). Only a `plug.*` op starts it.
+- `plug.read` parses `OnOff: TRUE|FALSE` or `Data = true|false` (`plug.py:48-49`). `on`/`off` succeed on exit status; a read follows `toggle`.
+- `plug.cycle`: if `off` fails, nothing else happens; if `on` fails, the reply states 12 V OFF.
+- The last known state is `state.bench.powered_12v`; it never blocks `energize`.
 - Env: `PIBENCH_CHIP_TOOL` (default `chip-tool`), `PIBENCH_PLUG_NODE` (default 315), `PIBENCH_PLUG_ENDPOINT` (default 1), `PIBENCH_CHIP_STORAGE` (`--storage-directory`) (`plug.py:41-45,92,105`). Cycle delay default 5 s, 1–60 s.
 
 ## Remote screen mirror (`tools/bench/bench_scrcpy.sh`)
 
-Workstation-side script: `scrcpy` over the radio's USB adb session through the Pi's adb server. Usage: `tools/bench/bench_scrcpy.sh [scrcpy args...]`.
+This is a workstation-side script. It runs `scrcpy` over the radio's USB adb session through the Pi's adb server. Usage: `tools/bench/bench_scrcpy.sh [scrcpy args...]`.
 
-- Uses `--force-adb-forward --tunnel-port=N` with SSH tunnels for the adb-server port and scrcpy's data port (`bench_scrcpy.sh:102`); tunnels opened idempotently.
-- Calls `adb.tcp.enable` first (non-fatal).
+- It uses `--force-adb-forward --tunnel-port=N` with SSH tunnels for the adb-server port and scrcpy's data port (`bench_scrcpy.sh:102`); the tunnels open idempotently.
+- It calls `adb.tcp.enable` first (non-fatal).
 - Env: `PIBENCH_HOST` (default `pibench`), `PIBENCH_ADB_SERVER_PORT` (default 15037), `PIBENCH_SCRCPY_PORT` (default 27183), `PIBENCH_USB_SERIAL` (no default; auto-detected when exactly one USB device) (`bench_scrcpy.sh:36-39`).
 
 ## Run it
@@ -394,16 +394,16 @@ python -m pibench.core --self-test --no-ack   # no-ack-resilience mode, exit 0 =
 python -m pibench.core --null                 # virtual bus until Ctrl-C
 ```
 
-Modes: `daemon.py:1714-1717`. In dev modes the socket defaults to a per-user path under `$XDG_RUNTIME_DIR` (or system temp dir); `--socket` / `$PIBENCH_SOCKET` override.
+Modes: `daemon.py:1714-1717`. In dev modes, the socket defaults to a per-user path under `$XDG_RUNTIME_DIR` (or system temp dir); `--socket` / `$PIBENCH_SOCKET` override this.
 
 | mode | simulates | checks | must hold |
 |---|---|---|---|
 | `ack` (default) | bus with a radio that wakes on `0x145` | 26 | `energize` wakes (ends on detection), then keepalive confirms; observer sees it as `T` |
 | `no-ack-resilience` | radio absent / asleep | 20 | `energize` fails back to idle; after `keepalive.start` first frame skipped, then held at one outstanding (`held>0`, `skipped==1`, `dropped==0`); late echo resumes cadence |
 
-Self-test (`python3 -I -B`, repo root on `sys.path`): both scenarios exit 0, 26/26 and 20/20 checks ok.
+Self-test (`python3 -I -B`, repo root on `sys.path`): both scenarios exit 0, with 26/26 and 20/20 checks ok.
 
-Both modes check: idle baseline (`idle_baseline_transmits_nothing`: 1.2 s, zero frames, TX counters 0, `can.wire = idle`, `power.*` / `door.send` refused `requires: energized`), restart flag + `lifecycle.ack`, `deenergize` (2.3 s silence), injected `0x4DA` decoded as named signal, missing-DBC degrade, `can.wire` `ok` / `no-ack`, co-send, lease pause/refuse/resume, unix-socket `status` round-trip, `radio.wake` on a synthetic cycle, power-mode repeat refusals and replacement, `dead_bus_is_fatal`. Ack mode adds: door send, wake skipped when already responding, unclean/clean restart with auto-restore off, auto-restore on/off, `wake_ends_on_detection`.
+Both modes check: idle baseline (`idle_baseline_transmits_nothing`: 1.2 s, zero frames, TX counters 0, `can.wire = idle`, `power.*` / `door.send` refused `requires: energized`), restart flag + `lifecycle.ack`, `deenergize` (2.3 s silence), injected `0x4DA` decoded as named signal, missing-DBC degrade, `can.wire` `ok` / `no-ack`, co-send, lease pause/refuse/resume, unix-socket `status` round-trip, `radio.wake` on a synthetic cycle, power-mode repeat refusals and replacement, and `dead_bus_is_fatal`. Ack mode adds door send, wake skipped when already responding, unclean/clean restart with auto-restore off, auto-restore on/off, and `wake_ends_on_detection`.
 
 Import: the unit sets `PYTHONPATH=/opt/pibench/src` (`deploy/pibench-core.service:57`).
 
@@ -426,9 +426,9 @@ PYTHONPATH=~/pibench-test python3 -m pibench.core.ctl status
 sudo systemctl stop pibench-core-smoke
 ```
 
-`ip link` runs directly (root or ambient `CAP_NET_ADMIN`); `sudo -n` is a fallback; the bring-up log line records which (`privilege`).
+The daemon runs `ip link` directly (root or ambient `CAP_NET_ADMIN`), with `sudo -n` as a fallback. The bring-up log line records which one ran (`privilege`).
 
-Only one process may transmit the `can0` keepalive; do not run `pibench-can-keepalive.service` (in `tools/bench/pi_dashboard/deploy/`) together with `pibench.core`.
+Only one process may transmit the `can0` keepalive. Do not run `pibench-can-keepalive.service` (in `tools/bench/pi_dashboard/deploy/`) together with `pibench.core`.
 
 ## systemd units (`pibench/deploy/`)
 
@@ -438,7 +438,7 @@ Only one process may transmit the `can0` keepalive; do not run `pibench-can-keep
 | `pibench-web.service` | `Wants=`/`After=pibench-core.service`; `127.0.0.1:8088` | `deploy/pibench-web.service:3-4,14-15` |
 | `pibench-dashboard.service` | `Wants=`/`After=pibench-core.service`; `PIBENCH_DASHBOARD_HOST=0.0.0.0`, port 8090; no authentication; exposes destructive ops | `deploy/pibench-dashboard.service:3-4,19-20` |
 
-`User=__PIBENCH_USER__` and paths are placeholders filled at install (`deploy/install-units.sh`).
+`User=__PIBENCH_USER__` and the paths are placeholders; the install fills them in (`deploy/install-units.sh`).
 
 ## Host and legacy reference stack
 

@@ -28,10 +28,10 @@ on property:debug.cts.port.off=1 && property:ro.product.system.brand=Android
 on property:debug.cts.port.off=2 && property:ro.product.system.brand=Android
     start diagnosticsd
 ```
-`ro.product.system.brand` is `"gm"` (not `"Android"`) on production, so the CTS
-port kill-switch can never fire — diagnosticsd runs as root continuously. (RC
-comment: *"stop diagnosticsd for cts-on-gsi tcp port testcases"* — flagged by
-Android CTS as a root TCP listener.)
+On production, `ro.product.system.brand` is `"gm"`, not `"Android"`. So the CTS
+port kill-switch can never fire, and diagnosticsd runs as root continuously. (RC
+comment: *"stop diagnosticsd for cts-on-gsi tcp port testcases"* — Android CTS
+flags this as a root TCP listener.)
 
 ---
 
@@ -48,9 +48,10 @@ number of UDS bytes (including the service ID):
 - ECU diagnostic address: `0x0084`. The binary validates tester and target address fields.
 - `SockAdaptor::readHeader` byte-swaps the address words and separates the
   SID from the remaining payload. Do not add ISO-TP PCI or DoIP headers.
-- Read an entire reply frame, then wait through `7F <SID> 78` until the final
-  response matching the request SID. A pending reply is not the final result;
-  advancing early can misattribute the next response to the wrong request.
+- Read an entire reply frame. Then wait through `7F <SID> 78` for the final
+  response that matches the request SID. A pending reply is not the final
+  result. Advancing early can misattribute the next response to the wrong
+  request.
 
 ## Service IDs, variants and routine inventory
 
@@ -72,22 +73,23 @@ are different fields and must not be interchanged.
 For example, `31 01 <RID high> <RID low> [parameters]` means start that
 routine. `22 F1 81` means read DID F181, not subfunction F1 of service 22.
 A positive response normally uses SID + 0x40. `7F 22 31` is a negative reply
-to service 22 with NRC 31 (requestOutOfRange); its trailing `31` does not
+to service 22 with NRC 31 (requestOutOfRange). Its trailing `31` does not
 mean RoutineControl. The transport remains the custom GM eight-byte header.
 
 The broader UDS standard also defines clear/read DTCs (`14`, `19`), communication
 control (`28`), DID writes (`2E`), I/O control (`2F`), download/upload and transfer
 (`34`, `35`, `36`, `37`), and DTC-setting control (`85`). Memory read (`23`) and
-file/directory transfer (`38`) exist in the standard, but no working T1 memory
-or file-export implementation was established here. These are protocol
-families to map, not a claim that every service/subfunction works on this radio.
-In particular, a string naming a service or a parser accepting its SID does
-not prove a registered backend, permission grant, or successful completion.
+file/directory transfer (`38`) exist in the standard, but this review did not establish
+a working T1 memory or file-export implementation here. These are protocol
+families to map. This is not a claim that every service/subfunction works on
+this radio. In particular, a string naming a service, or a parser that accepts
+its SID, does not prove a registered backend, a permission grant, or a
+successful completion.
 
 Protocol references: [udsoncan services](https://udsoncan.readthedocs.io/en/latest/udsoncan/services.html),
 [UDS introduction](https://udsoncan.readthedocs.io/en/latest/udsoncan/intro.html),
 and [AUTOSAR DCM specification, RoutineControl](https://www.autosar.org/fileadmin/standards/R23-11/CP/AUTOSAR_CP_SWS_DiagnosticCommunicationManager.pdf).
-These document the public protocol, not GM's complete A11 RID/DID definitions.
+These documents cover the public protocol, not GM's complete A11 RID/DID definitions.
 
 ### Direct static evidence in Y175 and Y181B
 
@@ -97,22 +99,23 @@ SHA-256 values differ:
 - Y181B: `03aace3b71db09f98d88c9dcbf4319d24a4a82dac775f46a0181c7a08ad7b6e6`.
 - Y175: `35dc4b32432a4d80e466dbaf2430530591884bcb3e59b97aad0e37dc2b8af1c0`.
 
-Nevertheless `.text` (245,731 bytes), `.rodata` (24,777 bytes) and
+Even so, `.text` (245,731 bytes), `.rodata` (24,777 bytes) and
 `.data.rel.ro` (11,552 bytes) are byte-identical between these extracted
-binaries. This supports the following cross-build code comparison. It is
-still not a byte-match of the running radio executable or proof that all
-runtime plugins/configuration match.
+binaries. This fact supports the cross-build code comparison that follows.
+It is still not a byte-match of the running radio executable, and it is not
+proof that all runtime plugins and configuration match.
 
 `generateRIDHandler(int)` at `0x2fb80` explicitly selects two local handlers:
-`0x0249` and `0x0475`; other IDs return an empty handler from **this local
+`0x0249` and `0x0475`. Other IDs return an empty handler from **this local
 factory**. `RIDRequestToResponsePipeline::canHandleMessage` at `0x2faf0`
-checks that result. This is not a complete radio/VIP/GHS routine list: other
-pipelines or backend components may process requests not handled locally.
+checks that result. This is not a complete radio/VIP/GHS routine list. Other
+pipelines or backend components may process requests that are not handled
+locally.
 
 | RID | Direct code evidence | What is / is not established |
 |---|---|---|
-| `0249` | `RID0249Handler::handleResultsRoutine` at `0x2ad00` calls `CalibrationAccessor::clearAllOverrides()`; start at `0x2acc0` forwards via virtual slot `0x38` to that same results handler. Stop at `0x2ace0` constructs a positive response. | Local start/results path attempts to clear calibration overrides; failure maps to conditionsNotCorrect. **Request-results is not inherently read-only for this implementation.** A later direct-T1 start completed the clear; see the final-clear section. This does not prove that every captured CAN/VIP invocation takes this Android handler. |
-| `0475` | `RID0475Handler::handleRoutine` at `0x2ade0`; start/stop/results wrappers delegate through `CorePluginManager::getRegisteredInternalServiceManager()`; the registered manager is `DiagnosticsInternalService`: its secondary vtable at `0x635d8` starts with thunk `0x34fc0`, which adjusts the object pointer and jumps to `handleAuthorizedBackgroundFileTransferRequest` at `0x34eb0`. | The native path is an authorized background-file-transfer callback. The constructor initializes the HIDL callback pointer to null; `setBackgroundTransferHandler` (`0x34c40`) installs it. The transfer method calls the installed handler at virtual slot `0x68`, or returns internal code 7 when none is installed. The callback client was later identified in gm_update_engine. Its reference implementation handles start/stop, not results. A level-05 results query returned NRC 22; no transfer start or stop was sent. |
+| `0249` | `RID0249Handler::handleResultsRoutine` at `0x2ad00` calls `CalibrationAccessor::clearAllOverrides()`. Start at `0x2acc0` forwards via virtual slot `0x38` to that same results handler. Stop at `0x2ace0` constructs a positive response. | The local start/results path attempts to clear calibration overrides; failure maps to conditionsNotCorrect. **Request-results is not inherently read-only for this implementation.** A later direct-T1 start completed the clear; see the final-clear section. This does not prove that every captured CAN/VIP invocation uses this Android handler. |
+| `0475` | `RID0475Handler::handleRoutine` at `0x2ade0`. Start/stop/results wrappers delegate through `CorePluginManager::getRegisteredInternalServiceManager()`. The registered manager is `DiagnosticsInternalService`: its secondary vtable at `0x635d8` starts with thunk `0x34fc0`, which adjusts the object pointer and jumps to `handleAuthorizedBackgroundFileTransferRequest` at `0x34eb0`. | The native path is an authorized background-file-transfer callback. The constructor sets the HIDL callback pointer to null; `setBackgroundTransferHandler` (`0x34c40`) installs it. The transfer method calls the installed handler at virtual slot `0x68`, or returns internal code 7 when none is installed. A later step identified the callback client in gm_update_engine. Its reference implementation handles start/stop, not results. A level-05 results query returned NRC 22; the test sent no transfer start or stop. |
 
 The RID0249 constructor at `0x2ac70` points to a vtable at `0x62910`; slot
 `0x38` resolves to `0x2ad00`, corroborating the start-to-results forwarding.
@@ -121,18 +124,19 @@ No call to either routine was sent during this static analysis.
 `generateDIDHandler(int)` at `0x2f5a0` contains dedicated cases for `5735`,
 `573D`, `F081`, `F084`, `F180`, `F181`, `F182` and `F1B0`. This is a local
 handler inventory, not a complete accessible-DID list. Unknown IDs can take
-other dispatch paths, and finding a handler does not establish live access.
+other dispatch paths. Finding a handler does not establish live access.
 
 ### Java handler inventory verified against the live APK
 
 `DelayedWKSApp.apk` supplies the Java diagnostic server and MY22/MY23 DID,
 RID and I/O pipelines. Its live `classes.dex` and `classes2.dex` differ from
-the Y181B reference; `classes3.dex` matches. Consequently Java findings were
-checked directly against the live APK, read into memory without saving a new
-APK or raw capture. Both live and reference `classes2.dex` define handlers for
-154 distinct named DID IDs and the 11 RID IDs below. These are class-definition
-inventories, not proof of active registration, accepted payloads or live execution.
-Additional handlers can be supplied through other routing/loading paths.
+the Y181B reference, but `classes3.dex` matches. So this review checked Java
+findings directly against the live APK. It read the APK into memory and
+saved no new APK or raw capture. Both live and reference `classes2.dex` define
+handlers for 154 distinct named DID IDs and the 11 RID IDs below. These are
+class-definition inventories, not proof of active registration, accepted
+payloads or live execution. Other routing/loading paths can supply additional
+handlers.
 
 | Java RID | Direct live-code evidence; later live outcomes are recorded below |
 |---|---|
@@ -148,30 +152,31 @@ Additional handlers can be supplied through other routing/loading paths.
 | FF00 | Start can call `diagEraseOverrideFile` and `handleEraseMemoryRequest`. |
 | FF01 | Start reads programmed state/security level and checks authenticated power-mode / protected remote-programming monitors. |
 
-The live `AbstractRIDHandler.handleRequestResultRoutine` throws an exception;
+The live `AbstractRIDHandler.handleRequestResultRoutine` throws an exception.
 03D8 is the explicit Java results override found among these named handlers.
 The separate native 0249 results path can clear overrides, and native 0475
-results delegates to the background-transfer callback. A blanket RID-results
-sweep is therefore neither a reliable support inventory nor uniformly read-only.
+results delegates to the background-transfer callback. So a blanket
+RID-results sweep is neither a reliable support inventory nor uniformly
+read-only.
 
 The native Java-pipeline constructor at `0x2c090` selects its forwarding set
 using `getElectricalArchitecture`. `getElectricalArchitecture` at `0x3f9d0`
-returns int 1 (`mov eax,1; ret`); the constant string `globalb` (string at
-`0x10b0f`) is returned by a distinct function `getElectricalArchitectureString`
-at `0x3f9e0` (`lea rax,str.globalb; ret`). Both are FUNC symbols. The value is
-not a live CAN-selected architecture. The forwarding set contains native IDs 1,
-2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 21 and 1000, distinct from the
-narrower Ethernet wire-SID conversion map.
+returns int 1 (`mov eax,1; ret`). A distinct function,
+`getElectricalArchitectureString` at `0x3f9e0`, returns the constant string
+`globalb` (string at `0x10b0f`) (`lea rax,str.globalb; ret`). Both are FUNC
+symbols. The value is not a live CAN-selected architecture. The forwarding
+set contains native IDs 1, 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 21 and
+1000, distinct from the narrower Ethernet wire-SID conversion map.
 
-Direct live-code inspection also resolves the Android API permission helper:
+Direct live-code inspection also resolves the Android API permission helper.
 `DiagnosticServiceImpl.requestDiagnosticData` calls `permissionCheck`, which
 uses `Permission.checkVINPermission` or `checkVehInternalPermission`. Those
 helpers check `android.car.permission.CAR_VENDOR_EXTENSION` and
 `com.gm.diagnostic.permission.READ_VEHICLE_INTERNAL_INFORMATION_PROTECTED`
-respectively, through `Context.checkCallingOrSelfPermission`. Exact selector
-branching and a callable UID-2000 request path remain unverified. The attempted
-package-shell permission query returned `Unknown command: check-permission`;
-it did not establish a grant or denial.
+respectively, through `Context.checkCallingOrSelfPermission`. The exact
+selector branching and a callable UID-2000 request path remain unverified.
+The attempted package-shell permission query returned
+`Unknown command: check-permission`. It did not establish a grant or denial.
 
 ### Implemented IOCID inventory and candidate controls
 
@@ -203,86 +208,89 @@ payload byte and maps it to a KeyUpdownEvent. Selected mappings are:
 | 11 | 4 | Back |
 | 12 / 13 | 24 / 25 | Volume up / down |
 
-The support check is `key != 0`; all 19 mapped selectors satisfy it. Their
+The support check is `key != 0`, and all 19 mapped selectors satisfy it. Their
 sources are FACEPLATE or ANY; none uses SOURCE_SWC or mute key164. The
 implementation sends down/up events 300 ms apart through the diagnostic
 input resource and the mapped hardware source. It does not provide arbitrary
 text, coordinates or a direct settings setter. It returns an empty response
-for an unmatched selector, and its final "Unable to find key event simulation"
-log is emitted unconditionally, including after a matching event. Actual UI
-observation or paired event logs are needed to establish an effect.
+for an unmatched selector. Its final "Unable to find key event simulation"
+log appears every time, even after a matching event. This review needs actual UI
+observation or paired event logs to establish an effect.
 
 **41DB simulates steering-wheel keys.** Its selector map is 01 favorite-up
 (key137), 02 favorite-down (138), 03 volume-up (24), 04 volume-down (25),
 05 speech (231), and 06 mute (164). It uses SOURCE_SWC and the same fixed
-300 ms down/up simulation; it does not implement a held key. Candidate
-`2F 41 DB 03 06` requests a mute tap, **not live tested**, and cannot reproduce
+300 ms down/up simulation, and it does not implement a held key. Candidate
+`2F 41 DB 03 06` requests a mute tap, **not live tested**. It cannot reproduce
 a ten-second mute hold by itself.
 
 **Input injection uses vendor APIs, but the traced SWC path returns to Android.**
 The FACEPLATE path runs through InputDiagnostics/InputManager to PanelDiagnostics
-and `vendor.gm.panel@1.0::IPanelDiagnostics`; its native downstream behavior is
+and `vendor.gm.panel@1.0::IPanelDiagnostics`. Its native downstream behavior is
 still untraced. SOURCE_SWC runs through PropertyInputDiags to VHAL
-`HW_KEY_INJECT`, with integer values `[key, 1/0]` for down/up; supported keys
-are 24, 25, 164, 231, 137 and 138. `HW_KEY_ENABLE` is `0x21410163`;
+`HW_KEY_INJECT`, with integer values `[key, 1/0]` for down/up. Supported keys
+are 24, 25, 164, 231, 137 and 138. `HW_KEY_ENABLE` is `0x21410163`, and
 `HW_KEY_INJECT` is `0x21410165`.
 
 In Y175 VHAL, `KeyInputPropertyManager.setPropertyFromClient` (`0x5D0E0`)
 reaches `sendKeyEvent` (`0x5CBF0`), local handler posting (`0x5CE67`),
 `onHandlerMessage` (`0x5C180`) and `setPropertyFromVehicle` (`0x5C2B6`).
 `GMVehicleHal` (`0x332C0`) writes its store (`0x332FC`) and calls `doHalEvent`
-(`0x3332B`). Mute 164 maps to internal 1003 and speech 231 to 1002; outbound
-Android-facing properties are `0x11410A30` for special keys and `0x11410A10`
-for others. **No VIP/CAN transmit appears in this traced path.** HW_KEY_ENABLE
-controls local reporting. Local held/repeat state is not evidence of a
-physical VIP input, and the fixed Java 300 ms tap remains unchanged.
+(`0x3332B`). Mute 164 maps to internal 1003 and speech 231 to 1002. The
+outbound Android-facing properties are `0x11410A30` for special keys and
+`0x11410A10` for others. **No VIP/CAN transmit appears in this traced path.**
+HW_KEY_ENABLE controls local reporting. Local held/repeat state is not
+evidence of a physical VIP input, and the fixed Java 300 ms tap remains
+unchanged.
 VHAL SHA-256:
 `3dcd9acccfa30aef7f5adfff0066dd69c71a163aa82b027b5e1359137fac7a88`.
 Framework provenance: `info3.jar` SHA-256
 `186de0cb65191c0d0711de58c0ddc7a16ac1c131336385042f837d7a75274497`;
 `vendor.gm.vehicle-V1.0-java.jar` SHA-256
 `17b23ca107a2b2d7607dd4b4d83e8ff380059ccbe56fb3b1318c2bf44ba2b741`.
-No live injection was tested in this analysis.
+This analysis tested no live injection.
 
 **43FC injects the GM tune-encoder key.** Its subclass supplies keycode 245,
 resolved by `gm.view.GMKeyEvent` as `KEYCODE_GM_TUNE_ENCODER`. The base reads
 a one-byte step count, applies its signed conversion for values above 128,
 sets input status and sends down/up 20 ms apart with SOURCE_FACEPLATE.
-The named key identifies the encoder input; live tuner behavior
+The named key identifies the encoder input. Live tuner behavior
 and native delivery are still unmeasured. Return-control actively injects the
 inverse stored step count and clears input status; it is not a no-op.
 
 **Other traced controls have different consequences.** 41DA selects display
 test patterns (normal, SMPTE, Philips or Tux). 41E7 saves the original volume
 and restores it when releasing control. 41DE issues OnStar broadcasts and
-contains an emergency-call branch; exclude it from benign UI experiments.
+contains an emergency-call branch. Exclude it from benign UI experiments.
 None of these static paths establishes current wire reachability.
 
 **41E2 controls a diagnostic tone.** Its superclass acquires speaker-channel
-access and enables a tone; the subclass selects LF and calculates frequency
+access and enables a tone. The subclass selects LF and calculates frequency
 as `50 * payloadInteger + 25`. Return-control releases speaker access and
-disables the tone. Accepted payload width/range and audio-service prerequisites
-remain unverified; this is not ready for an unattended tone sweep.
+disables the tone. The accepted payload width/range and audio-service
+prerequisites remain unverified; this is not ready for an unattended tone
+sweep.
 
 Handler-level candidate shapes are `2F 41 D8 03 <selector>` and
-`2F 43 FC 03 <steps>`, with `2F <ID> 00` for return-control. **These were not
-sent in this audit.** Active registration, converter behavior, per-ID security,
-length and session/state checks must be confirmed before calling them working
+`2F 43 FC 03 <steps>`, with `2F <ID> 00` for return-control. **This audit sent
+neither one.** Confirm active registration, converter behavior, per-ID
+security, and length and session/state checks before you call them working
 wire recipes. Control parameters are 00 return-control, 01 reset-default,
 02 freeze and 03 short-term adjustment. Generic reset-default throws a stub
-exception; generic freeze sets user lockout true. Generic return-control is
-empty, while subclasses can implement real cleanup. Neither an empty reply
-nor a generically named results/reset operation establishes harmlessness.
+exception, and generic freeze sets user lockout true. Generic return-control
+is empty, while subclasses can implement real cleanup. Neither an empty
+reply nor a generically named results/reset operation establishes
+harmlessness.
 
 ### Live bench controls
 
-The subsequent authorized bench pass used USB ADB transport to forward the
+The later authorized bench pass used USB ADB transport to forward the
 radio's TCP 49156 endpoint, tester `0x00F4`, target `0x0084`, extended session
 and the documented level1 exchange. Each connection returned to default
-session; temporary forwards were removed. No calibration clear, programming
-request or reboot was issued. "Not live tested" statements above
-describe the static audit; the following live results apply to these
-specific payloads, not every selector/state/security profile.
+session, and the test removed the temporary forwards. The test issued no
+calibration clear, programming request or reboot. The "Not live tested"
+statements above describe the static audit. The following live results apply
+to these specific payloads, not every selector/state/security profile.
 
 | IOCID | Live operation and evidence | Limit |
 |---|---|---|
@@ -306,36 +314,38 @@ specific payloads, not every selector/state/security profile.
 Thus 24 of 25 named IDs received a bounded operation. The first pass tested
 frequency releases only; the later pass verified actual FM/AM tuning above.
 This is **not** an exhaustive functional sweep.
-All changed volume/EQ/balance/fader/tone states read back at baseline; normal
-display and default diagnostic session were restored.
+All changed volume/EQ/balance/fader/tone states read back at baseline. The
+test also restored normal display and the default diagnostic session.
 
 **Tone path:** DiagAudioResourceAccessUtil calls
 `GMAudioManager.enableSineGenerator((short)0,475)` and channelMute for the
-selected speaker. Current info3.jar GMAudioManager forwards to GMAudioService
-when available but also writes frequency/channel state to Settings.Global;
-its corresponding getters read those settings. GMAudioService was present
-and forwards generator calls toward IGMAudioControl, but no successful
-hardware generation follows merely from DID41E2=09. Volume0 is named
-`volume_dB` at the service boundary; do not assume it means zero-percent
-amplitude. Current vehicleaudiocontrol contains generator and AmpProxy /
-IAmpControl / IDiagnostics paths; the final transport/generator location is
-not recovered here. The [VLAN2 reference](../platform/avb_audio_transport.md#6-diagnostic-tone-correlation-follow-up)
+selected speaker. The current info3.jar GMAudioManager forwards to
+GMAudioService when available, but it also writes frequency/channel state to
+Settings.Global, and its corresponding getters read those settings.
+GMAudioService was present and forwards generator calls toward
+IGMAudioControl, but no successful hardware generation follows merely from
+DID41E2=09. The service boundary names Volume0 as `volume_dB`; do not assume
+it means zero-percent amplitude. The current vehicleaudiocontrol contains
+generator and AmpProxy / IAmpControl / IDiagnostics paths, but this review
+did not recover the final transport/generator location. The
+[VLAN2 reference](../platform/avb_audio_transport.md#6-diagnostic-tone-correlation-follow-up)
 owns the inconclusive wire experiments.
 
 **Per-user playback cleanup:** the stock `cmd media_session list-sessions`
-returned no sessions from the shell's user0 view while dumpsys showed user10
-sessions. A bounded app_process client successfully used
+returned no sessions from the shell's user0 view, while dumpsys showed
+user10 sessions. A bounded app_process client successfully used
 `ISessionManager.getSessions(null,10)` and MediaController tokens with a
 `com.android.shell` Context. Direct stop changed the tuner from PLAYING3 to
-STOPPED1; the local player remained STOPPED1. A conventional
-MediaSessionManager constructed in app_process failed because
-MediaFrameworkInitializer's MediaServiceManager was null; direct
+STOPPED1, and the local player remained STOPPED1. A conventional
+MediaSessionManager constructed in app_process failed, because
+MediaFrameworkInitializer's MediaServiceManager was null. Direct
 ISessionManager avoided that initialization dependency. The tuner accepts
-`playFromUri(broadcastradio://program/AMFM_FREQUENCY/87700)`; this restored
+`playFromUri(broadcastradio://program/AMFM_FREQUENCY/87700)`. This restored
 87.7MHz with native tuner-log confirmation, then direct stop restored
 STOPPED1. A user10 local-player play request left it STOPPED1. Global key
-injection was not sufficient cleanup. Final default diagnostic session and
-Home were restored; no calibration clear, installation or reboot occurred.
+injection was not sufficient cleanup. The test restored the final default
+diagnostic session and Home; it ran no calibration clear, installation or
+reboot.
 
 Reproducibility anchors in current `classes2.dex`: 41D8 class_def `0x14CF68`,
 43FC `0x14D228`, 41E2 `0x14D188`; the 41D8 nested class is `0x12B228`.
@@ -348,18 +358,18 @@ separates the live results from this inventory.
 - [MDI2 static catalog](../tools/mdi2_client/mdi2/data/did_map.json) contains generic
   DID metadata and four RIDs: `020E` wakeUpNetworks, `FF00` eraseMemory_alt,
   `FF01` checkProgrammingDependencies, and `FF02` eraseMemory. It spans ECU
-  contexts; membership is not proof that A11 supports the item or that a name
-  is the correct meaning on every ECU. For example, the captured `020E`
+  contexts. Membership is not proof that A11 supports the item, or that a
+  name is the correct meaning on every ECU. For example, the captured `020E`
   network-wakeup request is addressed to the gateway, not to the radio.
-- [CAN/DPS reference](../evidence/dps-logs/A11_CSM_x80.Txt) records actual diagnostic exchanges;
-  [seed/key and signing analysis](../research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md)
+- [CAN/DPS reference](../evidence/dps-logs/A11_CSM_x80.Txt) records actual diagnostic exchanges.
+  [Seed/key and signing analysis](../research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md)
   identifies radio `0249` before programming and `039B` during finalization.
   Their presence in a CAN/SPS sequence does not establish equivalent direct-T1
   routing or completion. Exact CAN/VIP-side semantics remain distinct from
   the local Android RID0249 code traced above.
 - [MDI2 routine research](../research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md#7-gm-adb-escape-hatch-via-31-routinecontrol-2026-09-10)
-  describes candidate `0332` for ADB control, but its correct parameters,
-  applicability and working T1 behavior are not established. The
+  describes candidate `0332` for ADB control, but this review did not establish
+  its correct parameters, applicability and working T1 behavior. The
   invalid-tester (`0x0FA0`) rejection is not proof that this RID is absent.
   The direct-T1 enable-only retry after reboot returned NRC31 with ADB
   unavailable. The byte-matched APK lacks
@@ -369,21 +379,22 @@ separates the live results from this inventory.
 A complete build-specific inventory requires tracing SID conversion,
 address/session/security tables, the local DID/RID factories, registered
 HIDL/Binder/Java callbacks, and any external VIP/GHS forwarding endpoint.
-For each item record request format, subfunction/identifier, payload, caller
-and security prerequisites, backend, effects, and evidence level (static,
-captured CAN, or live T1). Firmware code can expose much of this mapping;
-missing component firmware or runtime registration can leave gaps. There is
-no verified universal UDS request that enumerates every OEM DID/RID.
+For each item, record the request format, subfunction/identifier, payload,
+caller and security prerequisites, backend, effects, and evidence level
+(static, captured CAN, or live T1). Firmware code can expose much of this
+mapping, but missing component firmware or runtime registration can leave
+gaps. No verified universal UDS request enumerates every OEM DID/RID.
 
 ## Concurrent UART and USB-logcat correlation
 
-A subsequent instrumented test observed both sources concurrently: USB ADB
-streamed all-buffer AAOS logcat into memory, and the owner's existing UART
-capture was read by append offset. No serial adapter was opened or changed,
-no extra capture/log file was created, and raw payload/identifier/key material
-was excluded from retained findings. The USB clock check matched the Mac.
-Each phase included an approximately 11-second UART flush allowance; Android
-boot identity and uptime were observed through USB independently of T1.
+A later instrumented test observed both sources at the same time: USB ADB
+streamed all-buffer AAOS logcat into memory, and the test read the owner's
+existing UART capture by append offset. No serial adapter was opened or
+changed. The test created no extra capture/log file, and it excluded raw
+payload/identifier/key material from retained findings. The USB clock check
+matched the Mac. Each phase included an allowance of about 11 seconds for the
+UART flush. The test observed Android boot identity and uptime through USB,
+independently of T1.
 
 ### Positive control versus memory/reset failures
 
@@ -397,39 +408,41 @@ boot identity and uptime were observed through USB independently of T1.
 The relevant live messages are from diagnosticsd/native_diagnostics, including
 EthernetConverter, PALDiagnosticAdaptor, IPCWrapper, UDSMessagesCreator and
 ResourceManager. Messages from unrelated Android components can match broad
-words such as callback/reset; their presence in an all-buffer window is not
-proof of association with the request. No separate controlling-app failure
-was established by these traces.
+words such as callback/reset. Their presence in an all-buffer window is not
+proof of association with the request. These traces did not establish a
+separate controlling-app failure.
 
 NRC-25 interpretation: the wire value means noResponseFromSubnetComponent, but
-the observed failure begins inside the AAOS native conversion path. It is not by
-itself evidence that a VIP/GHS component received the reset/memory request and
-failed to reply. A permissive session/security row does not create a missing
-native service mapping. The successful F1A0 control confirms at least one PAL/IPC
-path and the UART observation worked during the same test.
+the observed failure begins inside the AAOS native conversion path. By
+itself, that is not evidence that a VIP/GHS component received the
+reset/memory request and failed to reply. A permissive session/security row
+does not create a missing native service mapping. The successful F1A0
+control confirms that at least one PAL/IPC path and the UART observation
+worked during the same test.
 
 For both failures, conversion to the unknown native service and local
 request-ID-0 unsupported-response construction occurred within about 25–30 ms
 of phase start, before the later pending/timer sequence. The logs establish
 that mismatch. **Inference, not a fully traced queue/drop branch:** loss of
 the original SID in the native/UDS round trip may prevent that local response
-from satisfying the outstanding wire request, leaving the timer to produce
-NRC 25. Do not promote this into a proven response-correlation defect without
-tracing the relevant ResourceManager path.
+from satisfying the outstanding wire request, which leaves the timer to
+produce NRC 25. Do not promote this into a proven response-correlation defect
+without tracing the relevant ResourceManager path.
 
 A follow-up memory probe recorded **every received T1 frame**, including
 nonmatching replies, instead of silently filtering them in the client. It
 received exactly six `7F 23 78` frames (about 0.110, 5.091, 10.071, 15.051,
 20.031 and 25.011 seconds), then `7F 23 25` at 29.991 seconds. No unmatched
 request-ID-0 negative response appeared on the wire. The unsupported ID-0
-response remained visible internally in logcat; its absence on the wire was not an artifact
-of the client match filter. UART had no matching SID/item event in
+response remained visible internally in logcat; its absence on the wire was
+not an artifact of the client match filter. UART had no matching SID/item
+event in
 this follow-up, and default-session restoration again succeeded. The exact
 internal response queue/correlation branch is still untraced.
 
-PAL send-error `-16` messages also occurred during authorization/state handling
+PAL send-error `-16` messages also occurred during authorization/state handling,
 before the memory/reset request conversion. The key responses still succeeded.
-Their exact return-code meaning and causal role are not established; do not
+Their exact return-code meaning and causal role are not established. Do not
 label `-16` as a memory-read, reset, or missing-controller root cause merely
 because it occurred in the same phase. Likewise, a null PAL-monitor poll
 warning occurred in the successful control window.
@@ -457,12 +470,12 @@ bimap from `0x14cf8` (104 bytes). Its recovered entries are:
 
 `toEnum(DiagUDSRequestID)` at `0x382b0` searches the descriptor set and falls
 back to the unknown descriptor when no wire-ID entry is found. Neither 11 nor
-23 is present; 24, 35, 38 and 83 are absent from this native map as well.
-TesterPresent 3E is a demonstrated separately handled service, so absence from
-the native map must not be generalized into proof that every absent SID lacks
-any local endpoint behavior. Conversely, a mapped SID does not prove a working
-backend, authorization or successful execution; the write/control rows above
-were not executed by this correlation test.
+23 is present, and 24, 35, 38 and 83 are also absent from this native map.
+TesterPresent 3E is a demonstrated separately handled service, so do not
+generalize absence from the native map into proof that every absent SID
+lacks any local endpoint behavior. Conversely, a mapped SID does not prove a
+working backend, authorization or successful execution. This correlation
+test did not execute the write/control rows above.
 
 ### Why the unknown service is selected: startup versus vehicle state
 
@@ -478,18 +491,18 @@ lookup, rather than establishing a missing or stopped backend process:
 | `UnsupportedRequestToResponsePipeline::processMessage`, `0x2ed80` | Sets `SERVICE_NOT_SUPPORT` and copies the incoming native service ID into the response through `setRequestServiceId`; it does not recover the original wire SID. |
 
 Direct cross-references to the descriptor-set global `0x66a80` were limited
-to initialization/helper code and the two `toEnum` lookups; references to the
-bimap global `0x67008` were in the global initializer. No runtime service
-registration or CAN-triggered insertion path was found in this focused trace.
-This is a finding about the inspected executable, not proof against every
+to initialization/helper code and the two `toEnum` lookups. References to the
+bimap global `0x67008` were in the global initializer. This focused trace
+found no runtime service registration or CAN-triggered insertion path. This
+is a finding about the inspected executable, not proof against every
 possible indirect memory mutation or a different firmware implementation.
 
-Consequently, starting another backend process or supplying an ignition/CAN
-state is not supported as a remedy for the observed **11/23-to-unknown
-conversion**. Vehicle state may still gate services after a valid conversion,
-and another CAN/MDI2 diagnostic route can have a different service catalog.
-The successful mapped DID control on the same bench also shows that the
-entire native bridge is not simply absent. The request reaches the local
+So starting another backend process, or supplying an ignition/CAN state, is
+not a supported remedy for the observed **11/23-to-unknown conversion**.
+Vehicle state may still gate services after a valid conversion, and another
+CAN/MDI2 diagnostic route can have a different service catalog. The
+successful mapped DID control on the same bench also shows that the entire
+native bridge is not simply absent. The request reaches the local
 unsupported-service fallback before any demonstrated reset/memory operation
 on VIP/RH850. The reason that internal unsupported response does not
 complete the outstanding Ethernet request is untraced.
@@ -497,17 +510,17 @@ complete the outstanding Ethernet request is untraced.
 This also resolves a legacy-label ambiguity: native request-data-transfer
 service 10 maps to wire **34**, not to wire RequestUpload 35. Do not use older
 service-description strings as the custom endpoint's wire-ID catalog. The
-matching extracted Y175/Y181B code supports the static comparison; the live
-11/23 conversion traces corroborate the relevant missing entries.
+matching extracted Y175/Y181B code supports the static comparison, and the
+live 11/23 conversion traces corroborate the relevant missing entries.
 
 Both instrumented failure phases restored default session successfully.
 Android boot identity remained unchanged, uptime increased, and diagnosticsd
-retained its PID. The temporary host diagnostic VLAN was removed; existing
-T1 ADB and the owner's external UART logger were left in place. The native
-mapping result makes this endpoint a selective diagnostic bridge, not a proven
-transparent replacement for the MDI2/CAN path. A further reset/memory attempt
-needs an implemented route/mapping, rather than another identical unlock and
-wire-SID retry.
+retained its PID. The test removed the temporary host diagnostic VLAN, and
+left the existing T1 ADB and the owner's external UART logger in place. The
+native mapping result makes this endpoint a selective diagnostic bridge, not
+a proven transparent replacement for the MDI2/CAN path. A further
+reset/memory attempt needs an implemented route/mapping, rather than another
+identical unlock and wire-SID retry.
 
 ## Legacy/internal service labels (binary strings)
 
@@ -558,9 +571,9 @@ unprivileged clients are rejected. Validated T1 sequence uses tester `0x00F4`; s
 
 The proven `0249` clear and package-programming surface do not establish a
 per-value UDS calibration setter. Stock packages are themselves override
-modules; their verified signatures remain relevant. A Y175 PAL
-`writeCalValueRequest` export was traced to a fixed-status response rather
-than a calibration update. The consolidated [override reachability analysis](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#3d-uds-override-reachability-and-per-value-write-stub)
+modules, and their verified signatures remain relevant. A trace of a Y175
+PAL `writeCalValueRequest` export led to a fixed-status response, not a
+calibration update. The consolidated [override reachability analysis](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#3d-uds-override-reachability-and-per-value-write-stub)
 owns the code addresses, local `.calovride` distinction and remaining gates.
 
 ## Source Structure, Symbols & HIDL
@@ -601,10 +614,10 @@ vendor.gm.diagnostics.internal@1.0::IDiagnosticsInternalService    (internal/pri
 vendor.gm.powermode@1.0::IPowerModeListener                        (power state)
 vendor.gm.powermode@1.0::ISystemStateListener                      (system state)
 ```
-`IDiagnosticsInternalService` is a higher-trust channel — if reachable via
+`IDiagnosticsInternalService` is a higher-trust channel. If reachable via
 `vndbinder` with the right SELinux domain, it offers a separate application
-interface. It is not required to avoid the invalid-tester
-NRC `0x10`; the external TCP sequence with tester `0x00F4` succeeds.
+interface. It is not required to avoid the invalid-tester NRC `0x10`: the
+external TCP sequence with tester `0x00F4` succeeds.
 
 **Related HIDL diagnostic services (separate binaries):**
 - `vendor.harman.hardware.ame@1.0::IDiagnostics` →
@@ -625,10 +638,10 @@ NRC `0x10`; the external TCP sequence with tester `0x00F4` succeeds.
 
 The Android Binder service `com.gm.server.obd.OBDService` (PID shared with
 `DiagnosticsService`) exposes `Do_On_Board_Diagnostics_Simple_Request(OBDRequest)`
-(Tx1). It executes from uid=2000 but the `OBDRequest` Parcelable carries an enum
-typed in `gm.obd.message.*` (28-char class, starts "OBDR…", e.g. likely
-`OBDRequestedDiagnosticParam`); passing an int → `EX_ILLEGAL_ARGUMENT`
-("No enum constant gm.obd.message.…"). With the correct enum it would return
+(Tx1). It executes from uid=2000, but the `OBDRequest` Parcelable carries an
+enum typed in `gm.obd.message.*` (28-char class, starts "OBDR…", e.g. likely
+`OBDRequestedDiagnosticParam`). Passing an int gives `EX_ILLEGAL_ARGUMENT`
+("No enum constant gm.obd.message.…"). With the correct enum, it would return
 live OBD2 data over GMLAN. See
 [`platform/ota_update_stack.md`](../platform/ota_update_stack.md) for the
 sibling UpdateService Binder surface and

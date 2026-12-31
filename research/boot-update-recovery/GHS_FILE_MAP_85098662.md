@@ -1,23 +1,26 @@
 # GHS File Map `85098662`
 
 ## Scope
-Byte-level address-space map of the GHS INTEGRITY `SOC_HOSTOS` monolith (file `85098662`,
-`…/Y181B/USB_Files/85098662`): container/ELF structure, the full offset→section→purpose table,
-the GHS USB-passthrough mechanism, and opaque-byte accounting. Pure reference — this doc does
-not restate boot-chain, EEPROM, VIP, seed/key, or calibration content owned elsewhere; other docs
-cite this one by file offset instead of repeating the table. Not covered here: boot
-phases/recovery/ELK (`GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`), hypervisor task/IPC/attack-surface
-architecture (`GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md`), ADB/gadget/role-switch logic on the
-Android side (`USB_ADB_SESSION_FINDINGS_2026-10-10.md`, which points its own §3/§8 GHS byte-map
-restatements back here).
+This doc is a byte-level address-space map of the GHS INTEGRITY `SOC_HOSTOS` monolith (file `85098662`,
+`…/Y181B/USB_Files/85098662`). It gives these items:
+- the container/ELF structure
+- the full offset→section→purpose table
+- the GHS USB-passthrough mechanism
+- the opaque-byte accounting
+
+This doc is pure reference. It does not restate boot-chain, EEPROM, VIP, seed/key, or calibration content
+that other docs own. Other docs cite this doc by file offset. They do not repeat the table. This doc does not cover these topics:
+- boot phases/recovery/ELK (`GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`)
+- hypervisor task/IPC/attack-surface architecture (`GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md`)
+- ADB/gadget/role-switch logic on the Android side (`USB_ADB_SESSION_FINDINGS_2026-10-10.md`, which points its own §3/§8 GHS byte-map restatements back here)
 
 ## Evidence legend
 `[C]` confirmed live, `[V]` verified (static re-derivation), `[FW]`/`[S]` static firmware,
 `[inferred]`, `[U]` unverified, `[X]` external. Unless noted otherwise, every entry below is
-`[V]` — re-derived byte-by-byte from the file itself in four passes, each parsing the ELF and walking
-its range (A `0x0–0x3C0000`, B `–0x780000`, C `–0xB40000`, D `–EOF`); coverage is contiguous (0 gaps, reaches EOF).
+`[V]`. Four passes re-derived each entry byte-by-byte from the file itself. Each pass parsed the ELF and walked
+its range (A `0x0–0x3C0000`, B `–0x780000`, C `–0xB40000`, D `–EOF`). The coverage is contiguous (0 gaps, reaches EOF).
 The offsets in this doc are relative to the wrapped `85098662` SOC_HOSTOS form (GM ipk wrapper, ELF
-at `0x27C`); the raw `ghs_isys_a/b.img` partition form (ELF at IPK offset `0x5c`) differs by the +0x220
+at `0x27C`). The raw `ghs_isys_a/b.img` partition form (ELF at IPK offset `0x5c`) differs by the +0x220
 wrapper delta (see [`BOOT_TRUST_ANCHOR_AND_KEYS.md`](BOOT_TRUST_ANCHOR_AND_KEYS.md) §6/§8).
 
 ## Related
@@ -35,18 +38,18 @@ passthrough mechanism documented here), `../../platform/vip_ipc_ghs.md`, `../../
 - `0x27C`→: a single **ELFCLASS32 / EM_386** image, `ET_EXEC`, entry 0x200000. **145 program headers**
   (`e_phoff`→file 0xE3ACE4) and **180 section headers** (`e_shoff`→file 0xE37FE4) — both tables sit at
   the **end** of the file.
-- The 32-bit headers are a container convention: the real code is **x86-64, higher-half**, runtime
+- The 32-bit headers are a container convention. The real code is **x86-64, higher-half**, with runtime
   `vaddr = 0xffff800000000000 + ELF vaddr` (verified `_start` 0x200000 ↔ 0xffff800000200000). Two
-  **GHS extended 64-bit address tables** trail the standard tables to carry the real addresses.
+  **GHS extended 64-bit address tables** follow the standard tables and carry the real addresses.
 - **symtab = section 66**, GHS **24-byte** entries (not 16), **18,035** symbols, `.strtab`@file 0x515278.
-  It covers the **kernel address space only** (`0x200000`→`.romend`); the ~20 server address spaces
-  below have **no symbols** — their purpose is from section name + `.boottable` paths + content.
+  It covers the **kernel address space only** (`0x200000`→`.romend`). The ~20 server address spaces
+  below have **no symbols**. Their purpose comes from the section name, the `.boottable` paths, and the content.
 - Build provenance (symtab paths): `/home/mal/gm_release/MY22-026/final/iot/rtos/…`, INTEGRITY IoT
   2020.18.19, Core 23739.
 
 ## Edge-to-edge map (file offset → section → purpose)
-Segment/section granularity; interior alignment padding is all-zero and omitted for brevity (every
-gap is zero-fill or interior WAV/BMP/const data; no unaccounted bytes).
+The map is at segment/section granularity. The interior alignment padding is all-zero, and the map omits it for brevity.
+Every gap is zero-fill or interior WAV/BMP/const data. There are no unaccounted bytes.
 
 | file range | section (vaddr) | kind | purpose (traced) |
 |---|---|---|---|
@@ -96,15 +99,15 @@ gap is zero-fill or interior WAV/BMP/const data; no unaccounted bytes).
 | `0xE3D020–0xE3D024` | — | signature exponent | `01 00 01 00` = 65537 (LE) — the RSA-2048 signature's public exponent (BOOT_TRUST §8); not an opaque trailer |
 
 ## USB — what GHS actually does (traced in `.vmm1`, links @0x200000/0x400000/0x600000)
-GHS does **not** run a device/role stack; it owns the two real USB PCI functions and exposes them to
+GHS does **not** run a device/role stack. It owns the two real USB PCI functions and exposes them to
 the Android guest as a **mediated (para-virtual) passthrough**:
 - **Claims the real hardware:** PCI-match predicates `cmp esi,0x5aa88086` (fn @file 0xcf205b → Intel
   **xHCI** 8086:5AA8) and `cmp esi,0x5aaa8086` (fn @0xcf2184 → Intel **xDCI** 8086:5AAA). `.boottable`
   grants `Guest1_XHCI0` + `Guest1_XDCI` to the VM.
-- **Host side** `system_usb_passthru.c`: the guest never touches xHCI/xDCI MMIO directly; it issues
-  RPC verbs `UsbRdReg`(43)/`UsbWrReg`(44)/`UsbPoll`(45)/`UsbIrq`(120)/`UsbBdf`(14) which the monitor
-  executes against the real controller.
-- **Guest side** `usb_passthru_emul.c`: presents an **emulated PCI function** (virtual config space +
+- **Host side** `system_usb_passthru.c`: the guest never touches xHCI/xDCI MMIO directly. It issues
+  RPC verbs `UsbRdReg`(43)/`UsbWrReg`(44)/`UsbPoll`(45)/`UsbIrq`(120)/`UsbBdf`(14). The monitor
+  executes these verbs against the real controller.
+- **Guest side** `usb_passthru_emul.c`: it presents an **emulated PCI function** (virtual config space +
   BAR0 0x200000-byte window + MSI) — `XHCIPThru`/`XHCIPassThruIRQ`, `"Too many xhci devices"` guard.
 - **Guest ACPI `IGS_DSDT`** (two SKU variants, picked at runtime by CPUID-leaf-0x15 core frequency;
   XDCI block identical in both): `Scope(\_SB.PCI0){Device(XDCI){_ADR 0x00150001` (PCI 0x15 fn 1) …
@@ -112,18 +115,18 @@ the Android guest as a **mediated (para-virtual) passthrough**:
   `_DDN "Broxton XDCI controller"`; `_DSM` UUID `732b85d5-b7a7-4a1b-9ba0-4bbd00ffd511` (Intel
   USB-device/OTG DSM) whose `SPPS` method maps `SystemMemory` at the MMIO base to drive `U2CP/U3CP`
   connect-port state and `PUPS/PURC/UXPE` port power. **This `OTGD` OpRegion is the exact ACPI contract
-  the Android `intel_xhci_usb_sw` role-switch driver calls to flip the OTG port host↔device** — i.e.
-  GHS supplies the surface; the Android guest owns the role decision.
+  that the Android `intel_xhci_usb_sw` role-switch driver calls to flip the OTG port host↔device.**
+  GHS supplies the surface. The Android guest owns the role decision.
 - **Absent everywhere in GHS:** `dabridge`, `dabr_udc`, `bridgeport`, `usb_otg_switch`,
-  `intel_xhci_usb_sw`, `role-switch`, `cbc-signals`, `dwc3`, `gadget` — all the role/gadget logic is
-  Android-side; see `USB_ADB_SESSION_FINDINGS_2026-10-10.md` for that side of the boundary.
+  `intel_xhci_usb_sw`, `role-switch`, `cbc-signals`, `dwc3`, `gadget`. All the role/gadget logic is
+  Android-side. See `USB_ADB_SESSION_FINDINGS_2026-10-10.md` for that side of the boundary.
 
 ## Opaque-byte accounting
 Of 14,929,956 B, the tail **768 B** — the 256 B Android key (0xE3CCB0) + the 512 B signature
-block (0xE3CE20) — are **byte-verified** by BOOT_TRUST §6/§8 (RSA-2048 `current_android_key`
+block (0xE3CE20) — is **byte-verified** by BOOT_TRUST §6/§8 (RSA-2048 `current_android_key`
 modulus `0xE3CCB0–0xE3CDB0`, exponent `01 00 01 00` @ `0xE3CDB0`; 256-B RSA-2048 signature + 256-B modulus
-`0xE3CE20–0xE3D020`, exponent `01 00 01 00` @ `0xE3D020`; file Y181B `85098662`, 14,929,956 B, xxd). Everything else is traced,
-including the TEE high-entropy blocks (standard AES T-tables + SHA constants) and all co-processor
+`0xE3CE20–0xE3D020`, exponent `01 00 01 00` @ `0xE3D020`; file Y181B `85098662`, 14,929,956 B, xxd). Everything else is traced.
+This includes the TEE high-entropy blocks (standard AES T-tables + SHA constants) and all co-processor
 firmware (identified by magic/header). Opaque payload: 0 B.
 
 ## One-line structure summary
@@ -132,11 +135,11 @@ INTEGRITY server address spaces** (VIP, lifecycle, audit, DiRaNA audio, chime, a
 guidelines, OTA, calibrations, GVT-g vGPU, display-I²C, 5× TEE, **vmm1** hypervisor monitor, eMMC mux)
 + **co-processor firmware** (IPU camera ISP, audio DSP, GuC/HuC GPU) + **media assets** (71 chime WAVs,
 30 overlay BMPs) + **guest ACPI/boottable** + header tables + a 768 B key/signature tail. Its USB role
-is mediated passthrough of the real Intel xHCI/xDCI to the Android guest, with the `OTGD` ACPI surface
-the guest uses for role-switch. No Android-side role/gadget logic lives here.
+is mediated passthrough of the real Intel xHCI/xDCI to the Android guest. The guest uses the `OTGD` ACPI surface
+for role-switch. No Android-side role/gadget logic is here.
 
 ## Open conflicts
-None. No corpus-wide or doc-local contradiction touching this file's byte map is flagged in the
-corpus-wide "Open conflicts" list (see [`../README.md`](../README.md) → Open conflicts) — none of
+There are no open conflicts. The corpus-wide "Open conflicts" list (see [`../README.md`](../README.md) → Open conflicts)
+flags no corpus-wide or doc-local contradiction that touches the byte map of this file. None of
 its cross-doc items name GFM as a routing target. (The tail key/signature interpretation above is
 consistent with BOOT_TRUST §6/§8.)

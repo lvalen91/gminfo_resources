@@ -33,9 +33,9 @@ GHS artifact ranges: `evidence/decompiled/ghs_str.txt` (lines 38092–38148),
 
 ## 1. Architecture — where this code lives
 
-The `ota_update` logic is a native task inside the GHS INTEGRITY hypervisor (`iot/rtos` tree; build
-paths `/home/mal/gm_release/MY22-026/final/iot/rtos/libs/gm-i35/rel/work/intel_heci.c` and
-`.../cseseed_iodevice.c`). GHS symbol table (`ghs_analysis.txt:696`):
+The `ota_update` logic is a native task inside the GHS INTEGRITY hypervisor (`iot/rtos` tree). Its
+build paths are `/home/mal/gm_release/MY22-026/final/iot/rtos/libs/gm-i35/rel/work/intel_heci.c` and
+`.../cseseed_iodevice.c`. GHS symbol table (`ghs_analysis.txt:696`):
 
 ```
 OtaUpdateToHeciIod        (010d98d8)  RPC->HECI translator (this protocol)
@@ -63,10 +63,10 @@ IntelHeci driver (intel_heci.c)  ── PCI HECI/MEI MMIO doorbell registers
 Intel CSE / TXE
 ```
 
-`OtaUpdateToHeciIod` is the only symbol that builds HECI/MKHI frames and touches the CSE MMIO; the
-guest issues GM RPC verbs to `ota-isys` and does not emit HECI directly. The `/dev/ghs/ota-isys`
-node (SELinux domain gate, DAC mode, full `/dev/ghs/*` catalog) is owned by
-HARDWARE_HYPERVISOR_ATTACK_VECTORS.md (§6 pointer).
+`OtaUpdateToHeciIod` is the only symbol that builds HECI/MKHI frames and touches the CSE MMIO. The
+guest issues GM RPC verbs to `ota-isys` and does not emit HECI directly. HARDWARE_HYPERVISOR_ATTACK_VECTORS.md
+owns the `/dev/ghs/ota-isys` node (SELinux domain gate, DAC mode, full `/dev/ghs/*` catalog); see its
+§6 pointer.
 
 ---
 
@@ -78,7 +78,7 @@ Two layers, both exposed by GM error strings.
 
 Before any CSE command, `OtaUpdateToHeciIod` runs the Intel MEI/HECI connection sequence against a
 fixed CSE client (address 7 = `PREBOOT_FIXED_SEC_ADDR`, host address 0 = `BIOS_FIXED_HOST_ADDR`;
-`MkhiMsgs.h:27–39` [X]). GM error strings (`ghs_str.txt`) and the MEI HBM operation each maps to:
+`MkhiMsgs.h:27–39` [X]). The table below maps each GM error string (`ghs_str.txt`) to its MEI HBM operation:
 
 | GM error string (`ghs_str.txt`) | MEI HBM operation |
 |---|---|
@@ -120,9 +120,9 @@ CSE rejection (§4).
 ### 2.3 The four `ota_update` CSE commands (command set)
 
 From the `.ota_update.rodata` string block (`ghs_analysis.txt:320–333`), `OtaUpdateToHeciIod` names
-four distinct CSE/ABL HECI commands plus the two ATTKB reads. Numeric Group/Command IDs are not
-present in public kernelflinger (which ships only the EOP command, group `0xFF`/cmd `0x0C`, and the
-MKHI GEN/FWCAPS groups) and are not recovered from the GHS artifact (see [Unverified](#unverified)).
+four distinct CSE/ABL HECI commands plus the two ATTKB reads. Public kernelflinger does not include
+numeric Group/Command IDs. It ships only the EOP command, group `0xFF`/cmd `0x0C`, and the
+MKHI GEN/FWCAPS groups. The GHS artifact also does not recover these IDs (see [Unverified](#unverified)).
 Confirmed from strings: the command names and their length-checked request/response error strings.
 
 | Command (from strings) | Purpose | Confirmed error/success strings |
@@ -144,8 +144,8 @@ String evidence (`ghs_analysis.txt:320–333`): the command strings above plus t
 `prepare update mode`, `CSE clear data HECI command accepted`, and the post-sequence string
 `VMM: A/B boot metadta write failed.` (sic). The ABL-recovery variant uses the EFI-variable path
 `IfwiCapsuleUpdate` / `/sys/kernel/capsule/capsule_name m1:@0` (`kf4abl.c` + init.rc) as an alternate
-programming route for the same firmware region, applied at next boot via ABL capsule rather than
-runtime HECI.
+programming route for the same firmware region. This route applies at next boot through an ABL
+capsule rather than runtime HECI.
 
 The runtime command ordering, the per-stage gating, and the fail-closed property are not established
 from a runtime trace or from disassembly (see [Unverified](#unverified)).
@@ -176,8 +176,8 @@ Gate strings observed at three tiers. The `ota_update` task sees CSE-side result
 codes]:**
 - Signature / manifest: `SEC_INVALID_M1_DATA` / `SEC_M1_DATA_INVALID_VER` are M1-manifest validation
   results. The signing private key is not in any extracted artifact.
-- Anti-rollback (SVN): `SEC_M1_DATA_OLDER_VER (0x03)` is a downgrade rejection; the update SVN is
-  compared against the CSE-fused minimum SVN, independent of the GHS boot-time AVB/rollback
+- Anti-rollback (SVN): `SEC_M1_DATA_OLDER_VER (0x03)` is a downgrade rejection. CSE compares the
+  update SVN against the CSE-fused minimum SVN, independent of the GHS boot-time AVB/rollback
   mechanism. Seed/ATTKB are SVN-bound (`BOOTLOADER_SEED_INFO.cse_svn`). GHS-side anti-rollback/SVN
   enforcement: GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md, GORDON_PEAK_CELADON_INTELLIGENCE.md.
 - Length/format: `SEC_INVALID_MESSAGE`.
@@ -204,18 +204,18 @@ String-evidenced input-handling surfaces on untrusted guest input and untrusted 
 6. Textlog sink — `%s: Dropped textlog message` is adjacent in the same string table; a `%d`/`%s`
    error-print path.
 
-Fuzzing the CSE M1 manifest / SVN / payload-length gates (Tier 3) requires emitting arbitrary HECI
-frames, i.e. surface #1 or hypervisor-level access.
+To fuzz the CSE M1 manifest / SVN / payload-length gates (Tier 3), the tester must emit arbitrary
+HECI frames: surface #1 or hypervisor-level access.
 
 ---
 
 ## 6. (e) Reachability — can a guest IPC message hit CSE directly?
 
-A guest RPC to `/dev/ghs/ota-isys` reaches CSE only through `OtaUpdateToHeciIod`; the guest does not
+A guest RPC to `/dev/ghs/ota-isys` reaches CSE only through `OtaUpdateToHeciIod`. The guest does not
 form HECI frames. Gates between a guest and CSE:
 
-1. SELinux on `/dev/ghs/ota-isys` — reaching the node needs a less-restricted domain or a policy
-   escalation. Full `/dev/ghs/*` node table, DAC/SELinux posture: HARDWARE_HYPERVISOR_ATTACK_VECTORS.md.
+1. SELinux on `/dev/ghs/ota-isys` — to reach the node, the caller needs a less-restricted domain or
+   a policy escalation. Full `/dev/ghs/*` node table, DAC/SELinux posture: HARDWARE_HYPERVISOR_ATTACK_VECTORS.md.
 2. `ota-isys` RPC/ioctl framing not recovered — `ghs_probe` (`tools/bench/ghs_probe/`) not built;
    ioctl values pending `/system/lib64/libghs_lip.so` RE.
 3. `Bad command length` RPC guard (§4 Tier 1).
@@ -224,15 +224,15 @@ form HECI frames. Gates between a guest and CSE:
 
 Rollback-counter note: per HARDWARE_HYPERVISOR_ATTACK_VECTORS.md, `/dev/ghs/ota-isys` owns the
 misc/vda9 rollback counter. A native rollback verb would sit behind the SELinux gate and the RPC
-dispatcher (both unrecovered, items 1–2); the CSE SVN fuse independently blocks a firmware rollback.
+dispatcher (both unrecovered, items 1–2). The CSE SVN fuse independently blocks a firmware rollback.
 
-IOMMU note: the kernel is built with `INTEL_IOMMU=y` (compiled in); its runtime state was not
-captured (the `cmdline` read returned permission-denied), so whether DMA remapping is enforced at
-runtime is unverified (see [Unverified](#unverified)).
+IOMMU note: the kernel is built with `INTEL_IOMMU=y` (compiled in). The probe did not capture its
+runtime state, because the `cmdline` read returned permission-denied. Whether DMA remapping runs at
+runtime is therefore unverified (see [Unverified](#unverified)).
 
-Memory-safety exposure of the broker (ATTKB size handling, RPC length dispatcher, §5 #1–#3) is not
-demonstrated; a broker compromise would affect GHS hypervisor memory and does not yield firmware
-flashing, which stays behind the CSE M1-manifest + SVN fuses.
+No test demonstrates a memory-safety exposure of the broker (ATTKB size handling, RPC length
+dispatcher, §5 #1–#3). A broker compromise would affect GHS hypervisor memory. It would not yield
+firmware flashing, which stays behind the CSE M1-manifest + SVN fuses.
 
 ---
 

@@ -4,9 +4,9 @@
 
 Scope: readings taken from the running radio on a single bench session — platform identity, secure-boot/fuse state, security MSRs, a `chipsec_main` Apollo Lake assessment, and a hardware/bus/device inventory.
 
-Not here: the CAN→ELK entry procedure (standalone, `/tmp/elk_boot.txt`); eMMC partition *contents* and IFWI *contents* (only device IDs, GPT layout, and lock *state* appear here — no flash bytes).
+Not here: the CAN→ELK entry procedure (standalone, `/tmp/elk_boot.txt`); eMMC partition *contents* and IFWI *contents*. Only device IDs, GPT layout, and lock *state* appear here — no flash bytes.
 
-**Verification status:** the session capture files this doc cites (`y175_chipsec_assessment.txt`, `y175_hwdump.txt`) and the MEI `fpf-read` output are not retained in the evidence roots (`evidence/`, `GM_research`, `Y181B_cleanroom`, `SilveradoEV_470_cleanroom`, `Downloads/{VIP,in-vehicle,CAN-UDS,Intel-Apollo-Lake}`; searched by name 2026-12-06). The secure-boot/fuse/MSR/chipsec readings in §§2–4 and the `hwdump` inventory in §6 are therefore not independently re-checkable from a retained capture; the enforcement conclusions are carried in [## Unverified](#unverified). The eMMC GPT layout (§6) is corroborated by the GPT in the eMMC dump.
+**Verification status:** the session capture files this doc cites (`y175_chipsec_assessment.txt`, `y175_hwdump.txt`) and the MEI `fpf-read` output are not retained in the evidence roots (`evidence/`, `GM_research`, `Y181B_cleanroom`, `SilveradoEV_470_cleanroom`, `Downloads/{VIP,in-vehicle,CAN-UDS,Intel-Apollo-Lake}`; searched by name 2026-12-06). For this reason, nobody can re-check the secure-boot/fuse/MSR/chipsec readings in §§2–4 from a retained capture. The same limit applies to the `hwdump` inventory in §6. The [## Unverified](#unverified) section carries the enforcement conclusions. The GPT in the eMMC dump corroborates the eMMC GPT layout (§6).
 
 Evidence tags: **[V]** read live on this hardware (this session; capture not retained — see Verification status); **[C]** confirmed from a dated prior live/binary read; **[U]** inferred; **[X]** external/datasheet.
 
@@ -16,9 +16,9 @@ Related: [boot_chain.md](boot_chain.md), [elk_recovery.md](elk_recovery.md), [se
 
 ## 0. Access method
 
-The probe environment is a custom Linux `boot.img` RAM-booted through the module's own **Intel ELK fastboot** (`kernelflinger-07.02-userdebug`, `max-download-size 0x08000000`); no persistent storage touched. The image auto-starts dropbear and brings up the automotive-T1 link on **VLAN 5** (`eth0.5 = 10.0.0.10/24`); the host reaches it with a matching VLAN-5 interface (`ssh root@10.0.0.10`). Tools baked into the image: `fpf-read` (CSE fuse reader over `/dev/mei0`), `msrtool`, `lspci`, `hwdump`, `chipsec` 1.10.4 + `chipsec.ko` built against the 4.19 kernel (see [§7](#7-probe-toolkit)).
+The probe environment is a custom Linux `boot.img`, RAM-booted through the module's own **Intel ELK fastboot** (`kernelflinger-07.02-userdebug`, `max-download-size 0x08000000`). The probe touches no persistent storage. The image auto-starts dropbear and brings up the automotive-T1 link on **VLAN 5** (`eth0.5 = 10.0.0.10/24`). The host reaches it with a matching VLAN-5 interface (`ssh root@10.0.0.10`). Tools baked into the image: `fpf-read` (CSE fuse reader over `/dev/mei0`), `msrtool`, `lspci`, `hwdump`, `chipsec` 1.10.4 + `chipsec.ko` built against the 4.19 kernel (see [§7](#7-probe-toolkit)).
 
-ELK RAM-boots an arbitrary unsigned kernel+ramdisk (demonstrated this session), so the same path can boot an open AOSP kernel/initramfs. Persistent flashing is gated by verified boot ([§8](#8-implications-for-os-replacement)).
+ELK RAM-boots an arbitrary unsigned kernel+ramdisk, as this session demonstrated. The same path can therefore boot an open AOSP kernel/initramfs. Verified boot gates persistent flashing ([§8](#8-implications-for-os-replacement)).
 
 ---
 
@@ -56,7 +56,7 @@ Readings recorded this session (supporting MEI `fpf-read` / chipsec capture not 
 
 CSE HFSTS1–6 raw: `80000245 8B100000 30370608 00080000 00000000 40000000` (HFSTS1 working-state = Normal; HFSTS6 bit30 = FPF SoC lock).
 
-Whether the FPF commit implies a Boot Guard *reject-vs-measure* profile (boot-block hash mismatch rejected or only measured) is open — see [`BOOT_TRUST_ANCHOR_AND_KEYS.md`](../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md) §12. The §3 `0x13A` SACM read faulted (#GP), so the measured/verified SACM bits were not obtained.
+Whether the FPF commit implies a Boot Guard *reject-vs-measure* profile (boot-block hash mismatch rejected or only measured) stays open — see [`BOOT_TRUST_ANCHOR_AND_KEYS.md`](../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md) §12. The §3 `0x13A` SACM read faulted (#GP). The probe therefore did not obtain the measured/verified SACM bits.
 
 ---
 
@@ -117,7 +117,7 @@ GHS domain (inside the hypervisor, rooted in a GHS-held key — independent of I
     INTEGRITY ─runs AVB→ vbmeta (SHA256_RSA2048, flags=0 ENFORCED) ─verifies→ boot/super ─launches→ AAOS guest
 ```
 
-The `vbmeta → AAOS` chain is owned by Green Hills INTEGRITY, not the Intel CSE. For total eMMC replacement the GHS/AVB domain is discarded; the surviving gate is the Intel ABL's willingness to boot a non-GHS payload (ELK RAM-boot: yes; persistent flash: gated). FPF/SocCfgLock state is subject to the §2 verification status. See [vip_ipc_ghs.md](vip_ipc_ghs.md), [boot_chain.md](boot_chain.md).
+Green Hills INTEGRITY owns the `vbmeta → AAOS` chain, not the Intel CSE. A total eMMC replacement discards the GHS/AVB domain. The surviving gate is whether the Intel ABL will boot a non-GHS payload (ELK RAM-boot: yes; persistent flash: gated). The §2 verification status governs the FPF/SocCfgLock state. See [vip_ipc_ghs.md](vip_ipc_ghs.md), [boot_chain.md](boot_chain.md).
 
 ---
 
@@ -159,7 +159,7 @@ From `hwdump` (`y175_hwdump.txt`, not retained in the evidence roots). SoC-inter
 A/B-slotted, ~64 GB: `ghs_isys_a/b` (GHS INTEGRITY, 64 MB ea), `bootloader_a/b` (30 MB), `boot_a/b` (64 MB), `vbmeta_a/b` (AVB, 2 MB), `super` (18 GB dynamic: system/vendor/product), `acpi/acpio_a/b`, `cert_a/b`, `teedata` (32 MB), `calibration` (16 MB), `config`, `persistent`, `metadata`, `misc`, `ghs_log` (640 MB), `update_cache` (2 GB), `data` (40 GB). Corroborated by the GPT in `GM_research/aaos/gm_aaos/2024_Silverado_ICE/emmc_dump/Y175_bench/EMMC`.
 
 ### IFWI structure [C] (BPDT layout — the "last 1 MB")
-8 MB SPI-NOR, BPDT-based IFWI: CSE code partitions (`RBEP`/`FTPR`/`NFTP`/`PMCP`/`SMIP`/`ISHC`/`IUNP`) with `$CPD` dirs + `.man` manifests, and the OBBP/IBB boot block. The host-side memory-mapped read reaches ~7 of 8 MB; the remaining ME region is descriptor-read-locked to the host (per chipsec `spi_access`/`spi_desc`, §4 — subject to §2 verification status), so it needs an external SPI programmer. Its contents are the encrypted CSE MFS/secure-storage plus the extracted public key manifests.
+8 MB SPI-NOR, BPDT-based IFWI: CSE code partitions (`RBEP`/`FTPR`/`NFTP`/`PMCP`/`SMIP`/`ISHC`/`IUNP`) with `$CPD` dirs + `.man` manifests, and the OBBP/IBB boot block. The host-side memory-mapped read reaches ~7 of 8 MB. The descriptor read-locks the remaining ME region to the host (per chipsec `spi_access`/`spi_desc`, §4 — subject to §2 verification status), so reading it needs an external SPI programmer. Its contents are the encrypted CSE MFS/secure-storage plus the extracted public key manifests.
 
 ---
 
@@ -178,9 +178,9 @@ Source for the two in-repo tools: [tools/bench/elk_probe/](../tools/bench/elk_pr
 
 ## 8. Implications for OS replacement
 
-- Persistent open-AOSP flash is gated: platform reads as fused + green/locked and SPI/flash as write-locked (§2/§4, subject to the Verification status above). A flashed unsigned image fails verification on normal boot.
-- ELK RAM-boot of a custom userspace works (observed repeatedly this session): the userdebug kernelflinger accepts `fastboot boot` of unsigned images; an open AOSP kernel/ramdisk can be RAM-booted the same way.
-- Remaining constraints for a working head unit: (a) fused verified-boot for persistence; (b) Green Hills INTEGRITY performs platform/hardware bring-up (CAN↔AAOS bridge, FPD-Link, audio, RH850 comms) — vendor BSP.
+- The platform gates persistent open-AOSP flash: it reads as fused + green/locked, and as write-locked for SPI/flash (§2/§4, subject to the Verification status above). A flashed unsigned image fails verification on normal boot.
+- ELK RAM-boot of a custom userspace works, as this session observed repeatedly: the userdebug kernelflinger accepts `fastboot boot` of unsigned images. The same method can RAM-boot an open AOSP kernel/ramdisk.
+- Remaining constraints for a working head unit: (a) fused verified-boot for persistence; (b) Green Hills INTEGRITY, a vendor BSP, performs platform/hardware bring-up (CAN↔AAOS bridge, FPD-Link, audio, RH850 comms).
 - The `smrr`/`bios_smi` FAIL readings (§4) are an SMM (ring −2) attack surface, subject to the §4 capture-retention status.
 
 ---

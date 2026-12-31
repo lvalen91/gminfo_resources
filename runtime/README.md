@@ -1,6 +1,6 @@
 # Runtime Observations
 
-Platform: ICE, Intel Apollo Lake (gminfo3.7), AAOS 12 (API 32). EV (470, Qualcomm) not covered.
+Platform: ICE, Intel Apollo Lake (gminfo3.7), AAOS 12 (API 32). This document does not cover the EV platform (470, Qualcomm).
 
 ## Contents
 
@@ -20,5 +20,5 @@ Platform: ICE, Intel Apollo Lake (gminfo3.7), AAOS 12 (API 32). EV (470, Qualcom
 
 ## Unverified
 
-- February corpus: 12 FATAL EXCEPTION (3 distinct bugs); 7,811 SELinux denials (CBC, RVC, SXM); 3,700% max thrashing (`com.gm.teenmode`); 513 LMK kills; CPC200 connection success 147/155 (94.8%) — needs: February corpus.
-- Y181B 2026-11-10..12: 30 boots, 0 FATAL, 25 LMK kills, 3596 `avc:` records all `permissive=0` (194 kernel + 1055 `main` auditd + 2347 `events`) — needs: retained log set. `getenforce` = Enforcing is evidenced separately in [known_issues.md](known_issues.md).
+- February corpus: 12 FATAL EXCEPTION events (3 distinct bugs); 7,811 SELinux denials (CBC, RVC, SXM); 3,700% max thrashing (`com.gm.teenmode`); 513 LMK kills; CPC200 connection success 147/155 (94.8%) — needs: February corpus.
+- Y181B 2026-11-10..12: 30 boots, 0 FATAL events, 25 LMK kills, 3596 `avc:` records, all `permissive=0` (194 kernel + 1055 `main` auditd + 2347 `events`) — needs: retained log set. [known_issues.md](known_issues.md) shows `getenforce` = Enforcing as separate evidence.

@@ -1,21 +1,21 @@
 # VIP_BOOT File Map `85056831`
 
 ## Scope
-Structural map of the Renesas RH850/F1K `VIP_BOOT` bootloader (part `85056831`, byte-identical
-across Y175/Y177/Y181B — see `VIP_FIRMWARE_Y177_Y181_COMPARISON.md`): memory-block layout,
-function-density distribution, and the integrity-check routines (the "Harman checksum" and
-"Message digest" mechanisms named in `GM_INFO37_BOOT_CHAIN_ANALYSIS.md` §10.1 and
-`BOOT_CHAIN_ANALYSIS.txt` §9). Does not restate boot-chain ordering
-(`GM_INFO37_BOOT_CHAIN_ANALYSIS.md`), the VIP_APP calibration/SBA-ticket logic
-(`VIP_APP_FILE_MAP_85759599.md`), or RH850 hardware facts (`hardware/module/vip_mcu.md`).
+This document is a structural map of the Renesas RH850/F1K `VIP_BOOT` bootloader (part
+`85056831`, byte-identical across Y175/Y177/Y181B — see `VIP_FIRMWARE_Y177_Y181_COMPARISON.md`).
+It covers the memory-block layout, the function-density distribution, and the integrity-check
+routines (the "Harman checksum" and "Message digest" mechanisms named in
+`GM_INFO37_BOOT_CHAIN_ANALYSIS.md` §10.1 and `BOOT_CHAIN_ANALYSIS.txt` §9). It does not restate
+boot-chain ordering (`GM_INFO37_BOOT_CHAIN_ANALYSIS.md`), the VIP_APP calibration and SBA-ticket
+logic (`VIP_APP_FILE_MAP_85759599.md`), or RH850 hardware facts (`hardware/module/vip_mcu.md`).
 
 ## Evidence legend
 `[C]` confirmed via live Ghidra REST query against the pre-analyzed program database · `[D]`
-confirmed via decompilation of the function body · `[U]` unverified / open question. Unless
-noted otherwise, every address/size below is `[C]`, re-derived from
-`evidence/ghidra-projects/vipboot_rh850` (program `VIP_BOOT_85056831`, 3,193 functions) in three
-passes over disjoint function-index ranges (0–1063, 1064–2127, 2128–3192), each re-verified for
-sort order and address-range continuity.
+confirmed via decompilation of the function body · `[U]` unverified / open question. Unless this
+document notes otherwise, every address and size below is `[C]`. This document re-derived them
+from `evidence/ghidra-projects/vipboot_rh850` (program `VIP_BOOT_85056831`, 3,193 functions). It
+used three passes over disjoint function-index ranges (0–1063, 1064–2127, 2128–3192), and it
+re-verified each pass for sort order and address-range continuity.
 
 ## Related
 `GM_INFO37_BOOT_CHAIN_ANALYSIS.md` (boot-chain ordering, §10.1 Security Layer Summary — source
@@ -51,8 +51,8 @@ independent ROM bases. Translate an address using the mapping for its own view.
 
 ## Embedded bootloader and updater
 
-The SHA-256-matched `85056831` container splits into two V850E3V5 views. Counts are recovered,
-decompiled candidates in each view.
+The SHA-256-matched `85056831` container splits into two V850E3V5 views. The table below gives
+recovered, decompiled candidate counts for each view.
 
 | View | First file offset | ROM base | Reset entry to startup | Build tag | Candidates |
 |---|---:|---:|---|---|---:|
@@ -62,12 +62,12 @@ decompiled candidates in each view.
 For either view, `file offset = first file offset + ROM address - ROM base`.
 The [function-body comparison](../../evidence/decompiled/vip_boot_85056831_matches.tsv)
 contains 388 uniquely matched, contiguous bodies of at least 24 bytes. The matches cover
-59,092 bytes in each view. Each pair was verified against the source container.
+59,092 bytes in each view. This document verified each pair against the source container.
 
 Startup registers the version-reporting and timeout tasks at priority 4. UPDATER
 registers entry `0x2EE00` at `0x2D7D2`. BOOTLOADER registers entry `0x6C38` at `0x5542`.
 Both views open the RH850 I²C driver and access the 8 KiB external EEPROM. The known
-fixed offsets cover 940 distinct bytes when reads performed by compare-and-update are
+fixed offsets cover 940 distinct bytes when compare-and-update reads are
 included. See the [EEPROM layout audit](../eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#1-device--reader-facts).
 
 ## Integrity-check routines — located and function-identified
@@ -91,9 +91,9 @@ halts boot.
 
 ### HDLC CRC function identification
 
-`FUN_0001ea56`/`FUN_0001974c`, examined for address proximity (`0x1ea5`) to the
-`"HDLC: CRC Failed 0x%X Last RSeq:%d"` string, are not the HDLC frame-CRC check behind it
-(decompile + `/xrefs_to`).
+This document examined `FUN_0001ea56` and `FUN_0001974c` for address proximity (`0x1ea5`) to the
+`"HDLC: CRC Failed 0x%X Last RSeq:%d"` string. Neither function is the HDLC frame-CRC check
+behind it (decompile + `/xrefs_to`).
 
 | Function | Address | Size | Actual role `[D]` |
 |---|---|---|---|
@@ -104,14 +104,15 @@ halts boot.
 (`0x000003da`–`0x00000451`, 120 B), near the reset-vector region, have no confirmed xref to the
 CRC string. Unresolved: the function that logs `"HDLC: CRC Failed"` is not identified. The HDLC
 CRC protects the VIP↔SoC serial transport (`vip_ipc_ghs.md`'s `/dev/ttyS1` link), separate from
-firmware/boot integrity, established by the string's content; no specific address is cited for it.
+firmware/boot integrity; the string's content establishes this separation. This document cites no
+specific address for it.
 
 ### "Harman checksum" itself — still not isolated to a function
 
-No function is identified as the "Harman checksum" (distinct from the SHA-256 digest). Candidate
-call sites referencing the `"CRC Failed"` string (`FUN_000003da`, `FUN_00000362`, reset-vector
-region `0x362`–`0x451`) are flagged by Ghidra as mis-analyzed overlapping-jumptable stubs;
-decompilation unreliable, not confirmed. Unresolved `[U]`: whether the "Harman checksum" is a
+No function matches the "Harman checksum" (distinct from the SHA-256 digest). Ghidra flags
+candidate call sites that reference the `"CRC Failed"` string (`FUN_000003da`, `FUN_00000362`,
+reset-vector region `0x362`–`0x451`) as mis-analyzed overlapping-jumptable stubs; their
+decompilation is unreliable and unconfirmed. Unresolved `[U]`: whether the "Harman checksum" is a
 function distinct from the SHA-256 pair, a separate lightweight pre-check, or a naming overlap in
 the strings for stages of the same SHA-256 routine.
 
@@ -121,8 +122,8 @@ The VIP boot log (`evidence/enumeration/Y175/Y175_VIP.log`) prints
 `"SbaTicketValidation validation failed: 0x0"` during normal boot. Per
 `BOOT_CHAIN_ANALYSIS.txt`'s exploitation table this check "fails gracefully (`0x0`)" and
 "may not block boot" — the same optional SBA-ticket exception mechanism documented in `VIP_APP`
-(`VIP_APP_FILE_MAP_85759599.md`, `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`). Unresolved: the
-ticket-check function within `VIP_BOOT` is not located.
+(`VIP_APP_FILE_MAP_85759599.md`, `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`). Unresolved: this
+document does not locate the ticket-check function within `VIP_BOOT`.
 
 ## Candidates examined and cleared (not integrity-related)
 
@@ -133,7 +134,8 @@ ticket-check function within `VIP_BOOT` is not located.
 
 ## Unverified
 
-- Row-level details for function indices 1064–3192: the Ghidra REST backend can return a mismatched entry under concurrent requests — needs: byte-for-byte re-verification of that range.
+- Row-level details for function indices 1064–3192 need byte-for-byte re-verification of that
+  range, because the Ghidra REST backend can return a mismatched entry under concurrent requests.
 
 ## Provenance
 Live Ghidra REST queries (`/functions`, `/function`, `/decompile_function`, `/strings`,

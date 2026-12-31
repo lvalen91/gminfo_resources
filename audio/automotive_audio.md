@@ -43,7 +43,7 @@ Usage lists: `DA:250-318` (AudioMix usage matches, one mix per CarAudio context)
 | bus12_audio_cue_out | 93 | not in any CarAudio context |
 | bus13_high_priority_mutex_out | 101 | not in any CarAudio context |
 
-Harman HAL source assignment and playback path of the four buses outside CarAudioService (`HAC`; `ARC:1141-1158`; PCMs are `type pulse`, `device combined` in `Y181B_cleanroom/os/vendor/etc/asound.conf:75-93` and crossbar inputs in `pulse/crossbar.conf:74-91`):
+This table gives the Harman HAL source assignment and playback path of the four buses outside CarAudioService (`HAC`; `ARC:1141-1158`). The PCMs are `type pulse`, `device combined` in `Y181B_cleanroom/os/vendor/etc/asound.conf:75-93`. The crossbar inputs are in `pulse/crossbar.conf:74-91`.
 
 | Bus | `audioSrcName` | `prioritySrcName` | `streamName` | `HAC` line | ALSA PCM |
 |-----|----------------|-------------------|--------------|-----------|----------|
@@ -52,7 +52,7 @@ Harman HAL source assignment and playback path of the four buses outside CarAudi
 | bus12_audio_cue_out | SOURCE_CONFIRMATION_TONE | SplashScreenAudio | NATIVE_BEEP | 1200 | `pcmCue_p` |
 | bus13_high_priority_mutex_out | SOURCE_EXT_SAFETY_ALERT | High_Priority_Mutex | EXT_SAFETY_ALERT | 765 | `pcmHPMutex_p` |
 
-Harman mix tables (`HAC:1271-3083` `CrossActionTableSettings`, `HAC:3456-7599` `MixTableSettings`): 21 background/current sources; 441 cross actions = 351 `MIX` + 90 `STOPPED`; `<attenuate>`/`<canAttenuate>` = `00000000` in 420 mix entries and `00085A00` in the 21 entries whose incoming source is `Onstar_Ring` (value encoding not decoded).
+The Harman mix tables (`HAC:1271-3083` `CrossActionTableSettings`, `HAC:3456-7599` `MixTableSettings`) have 21 background and current sources. They have 441 cross actions (351 `MIX` + 90 `STOPPED`). The `<attenuate>`/`<canAttenuate>` value is `00000000` in 420 mix entries. It is `00085A00` in the 21 entries whose incoming source is `Onstar_Ring` (the value encoding is not decoded).
 
 bus0 runtime output 13 profile: 8000/16000/24000/48000 Hz, mono and stereo (`AP:2335`); static `APC:106-110` mixPort declares 48000 Hz stereo.
 
@@ -116,7 +116,7 @@ Service-manual reference facts (ALLDATA, `GM_research/AllData`); per-circuit det
 
 ### T3 amplifier firmware (SPS calibration set)
 
-Source: `in-vehicle/sps-tool/sps_calibration_files/T3.tar` (sha256 `4d2ce827cc5e13b3d64022b724fc61a4c64a458cd0bd145468dd9117c888a126`); members gzip; members `855*`/`856*`/`865*` = 8-byte header (`04 02 00 00` + BE32 length) + LZMA-alone stream. Strings below are from `strings -a` of the decompressed member `86587286` (1,334,336 B).
+Source: `in-vehicle/sps-tool/sps_calibration_files/T3.tar` (sha256 `4d2ce827cc5e13b3d64022b724fc61a4c64a458cd0bd145468dd9117c888a126`). The members are gzip. Members `855*`/`856*`/`865*` have an 8-byte header (`04 02 00 00` + BE32 length) and an LZMA-alone stream. The strings below are from `strings -a` of the decompressed member `86587286` (1,334,336 B).
 
 | Item | Value |
 |------|-------|
@@ -128,7 +128,7 @@ Source: `in-vehicle/sps-tool/sps_calibration_files/T3.tar` (sha256 `4d2ce827cc5e
 | Tuning DBs | members `85661499` (`T1CX_UQA_NoANC_Leather`), `85661501`/`85661502` (`T1CX_UQA_NoANC_Cloth`) |
 | Chime set | members `85661490` (waveforms), `85661491` (`GIS631_ConfigChimeProd_*`) |
 
-`Dirana3Plugin` (`/vendor/lib64/libhmdirana3layer.so`, loaded by `Y181B_cleanroom/os/vendor/etc/ampcontrolplugin_config/ampcontrolplugin.json:7-10`) is a radio-side HAL plugin; it does not identify the T3 amplifier DSP.
+`Dirana3Plugin` (`/vendor/lib64/libhmdirana3layer.so`, loaded by `Y181B_cleanroom/os/vendor/etc/ampcontrolplugin_config/ampcontrolplugin.json:7-10`) is a radio-side HAL plugin. It does not identify the T3 amplifier DSP.
 
 ## Audio Policy Strategies
 
@@ -222,7 +222,7 @@ Source: `evidence/enumeration/Y181/apr2026/raw/all_properties.txt` (`init.svc.*`
 
 ## Unverified
 
-- Mixing, ducking, EQ, gain, routing and fading are performed by an external DSP/amplifier — needs: HAL/DSP firmware analysis or runtime log.
+- An external DSP/amplifier performs mixing, ducking, EQ, gain, routing and fading — needs: HAL/DSP firmware analysis or runtime log.
 - Focus priority order eCall > phone > navigation > voice assistant > alarms > notifications > media — needs: focus arbitration log or CarAudioFocus interaction matrix from firmware.
 - Duck levels: bus8 active mutes all; bus4 ducks bus0 -24 dB; bus1 -12 dB; bus2 -12 dB; bus6 -6 dB — needs: DSP config or measurement.
 - Audio on bus11_mix_unduck_out is never ducked — needs: DSP config or runtime measurement.

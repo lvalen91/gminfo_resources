@@ -1,10 +1,10 @@
 # CAN bench experiment log
 
-Chronological lab-notebook record of CAN-bus bench experiments on the Y175
-A11/OPU bench: calibration-write mechanism, factory-reset/ELK probing,
+This is a chronological lab-notebook record of CAN-bus bench experiments on the Y175
+A11/OPU bench. It covers the calibration-write mechanism, factory-reset/ELK probing,
 boot/animation/door/wake/shutdown CAN behaviour, and the adapter-status /
 startup-reduction / ADB-enable / keep-alive validation campaign. Verified
-signal mappings discovered here belong to the dictionary, not this log.
+signal mappings discovered here belong to the dictionary. They do not belong in this log.
 
 Evidence notation (`B:n`/`H:n`/`R`/`A`/`W`/conflict) is defined once in
 [CAN network](can_network.md#evidence-and-capture-notation) — not repeated here.
@@ -28,8 +28,8 @@ See the [bench test history](../hardware/bench/current_bench.md#test-history) fo
 
 ## Verified signals surfaced here (pointer)
 
-The experiments below surfaced these signal mappings; they are owned and
-published in [CAN network](can_network.md), not duplicated here:
+The experiments below surfaced these signal mappings. [CAN network](can_network.md) owns and
+publishes them. This document does not duplicate them:
 
 - `529` b0 bits 5–7 — IPC animation-status field (0–7), decode `status = (data[0]>>5)&7`
 - `529` b1 bit 7 (signal `828`) — direct power-mode selector (Off/On)
@@ -41,7 +41,7 @@ published in [CAN network](can_network.md), not duplicated here:
 
 ## Calibration-write mechanism (CAN613/614)
 
-**Goal:** write a custom (non-stock) CSM calibration container through CAN
+**Goal:** Write a custom (non-stock) CSM calibration container through CAN. Do this
 without MDI2, a calibration-clear, or an EEPROM/flash patch.
 
 **Mechanism:** development-memory protocol on standard CAN613 (request)/614
@@ -77,18 +77,17 @@ VIP signed-header-rejection root cause (PEC `0015`, NRC `72`) are owned by the
 | 2026-11-25 | Full 14-slot `LTZ_CustomCAL.zip`, **with** CAN613/614 RAM override (saved/overridden/verified once for the whole batch) | `34 → 74 20 0F FF` on all 14; `36 01 → 7F 36 72` on all 14; no exit sent on any slot | Rejected on every slot despite the override being applied and verified — first full-package custom test; all prior successful custom writes above were one slot with a small edit | Genuine stock LTZ confirmed unchanged on all 14 via post-attempt `F182` readback | [full-package custom rejection](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#full-14-slot-custom-package-rejected-first-full-package-custom-test) |
 | 2026-11-25 | Slot0C, `SXM_Enabled` true→false (exact reproduction of the 2026-11-16 candidate), **with** the marker pair now packed little-endian on the wire + override written after `10 02` + 1022-byte `TransferData` chunks | `34 → 74 20 0F FF`; `36 01 → 76 01`; `36 02 → 76 02`; `37 → 77`; PEC `62 F0 F1 00 00` | Accepted — resolves the 2026-11-25 rejection above: the driver had been sending the override values byte-swapped (big-endian instead of RH850's native little-endian), a self-consistent-but-wrong write+verify bug, not a firmware/toolkit/scope issue | Not yet cold-cycle or AAOS-visually tested | [resolution](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#marker-pair-values-must-be-sent-in-wire-byte-order) |
 
-All candidate/digest/hash values, the Type4/payload distinction, and the
-exact signature-verification trace addresses are owned by the linked
-workflow doc — not restated here.
+The linked workflow doc owns all candidate/digest/hash values, the Type4/payload distinction, and the
+exact signature-verification trace addresses. This document does not restate them.
 
 ### Not covered by the research doc — kept here
 
-The following CAN-mechanism/security content from the same working-recipes
-block (original L29–427) does **not** appear in
+The following CAN-mechanism/security content comes from the same working-recipes
+block (original L29–427). It does **not** appear in
 `CANABLE_CALIBRATION_BENCH_TRIALS.md` (checked: no `NoVIN`, `VHAL`,
 `20D`, `284`, `BSPMP`, `programming entry`, `F190`, `VehIdNmDig`, or
-"security-profile matrix" hits in that file). It is kept in full below
-rather than pointed.
+"security-profile matrix" hits in that file). This document keeps it in full below
+rather than pointing to it.
 
 ### Verified procedure (2026-11-25) — how to actually do this
 
@@ -140,8 +139,8 @@ every slot's identity record against its on-disk container, using mdi2's own val
 
 #### B. Custom/modified single-slot write via CAN613/614
 
-Mechanism name to use: **the VIP development-memory diagnostic interface**. Never call
-it a "bypass" — that phrasing is banned in this project.
+Use this mechanism name: **the VIP development-memory diagnostic interface**. Never call
+it a "bypass". This project bans that phrasing.
 
 ```
 calibration_write_can5.py package --package-dir <dir> --only <slot> --modified
@@ -168,7 +167,7 @@ FEBF0BF8  <-  F0 04 29 38 16 A5      (0xA5163829, little-endian)
 FEBF0BFC  <-  F0 04 D6 C7 E9 5A      (0x5AE9C7D6, little-endian)
 ```
 
-**Not** the naive big-endian encoding you'd get from `bytes.fromhex("A5163829")` directly
+**Not** the naive big-endian encoding you would get from `bytes.fromhex("A5163829")` directly
 (`F0 04 A5 16 38 29`). A prior version of this driver sent the big-endian bytes, putting
 the wrong 32-bit value in RAM (`0x29381 6A5`); the write-then-read-back verification check
 compared the readback against that same wrong big-endian constant, so it *always* printed
@@ -319,7 +318,7 @@ This does not establish the other raw candidates.
 The second T1 session's deliberately-invalid RequestDownload format probe
 `34 00 00 02 00 00` returned `7F 34 22` (no module data sent); later tracing
 identifies the TCP download interceptor/Java installer as the relevant T1
-route, so this rejection doesn't validate native calibration-parser
+route, so this rejection does not validate native calibration-parser
 reachability. The owner observed "Update unsuccessful / Vehicle Update
 Failed" around these session tests. A later direct-T1 check found all 14
 LTZ F182 identities still matching stock, all slot statuses `00`, F0F1/F0F2
@@ -343,7 +342,7 @@ MDI2, `0249`, `FF00`, or an override clear.
 | T1 F5 attempt (protected programming active, authenticated power mode Off, FF01/021E, SecurityAccess, DTC/comm prep) | `10 02 → 50 02`; first stock `34` still `7F 34 70`, zero bytes transferred (F4 attempt also NRC70) |
 | CAN5 with minimal power traffic, same programming/power flags | FF01 `71 01 FF 01 00 86 04 07 00`; 021E `71 01 02 1E 00`; `10 02 → 7F 10 22` |
 | CAN5 with captured harness companions present | `10 02 → 50 02`; first `34 → 74 20 0F FF` (which companion(s) resolved the gate not isolated) |
-| Genuine LTZ transfer, slots 02–0F | 46,162 bytes; all 14 negotiations accepted, all blocks ack'd, all 14 exits `77` |
+| Genuine LTZ transfer, slots 02–0F | 46,162 bytes; all 14 negotiations accepted, all blocks acknowledged, all 14 exits `77` |
 | Immediate readback | All 14 F182 match pinned LTZ; F0F0 all slots status `00`; F0F1/F0F2 `0000` |
 | Finalization | F198/current-date F199 → `6E`; `31 01 03 9B → 71 01 03 9B`; `11 01 → 7F 11 22` |
 | Identity restoration | F190 read 17 zero bytes post-finalization. T1 personalization → `6E F1 90` and matching readback, but next mute restart → NoVIN. CAN personalization also → `6E F1 90`; later post-mute T1 read had 17 printable bytes while VIP still entered NoVIN |
@@ -420,10 +419,10 @@ this document.
 
 #### Full genuine LTZ rewrite — two driver-process bugs found and fixed, 14/14 verified — 2026-11-25
 
-**Goal:** repeat the full genuine LTZ rewrite (all 14 slots) from the
+**Goal:** Repeat the full genuine LTZ rewrite (all 14 slots) from the
 [2026-11-16 campaign](#full-genuine-ltzhc-rewrite-through-canable--2026-11-16) over
-CAN5/CANable, to resolve a repeating success/fail pattern across slots on this bench,
-not present in the prior campaign, and confirm whether the per-slot process itself was
+CAN5/CANable. This resolves a repeating success/fail pattern across slots on this bench. This pattern was
+not present in the prior campaign. It also confirms whether the per-slot process itself was
 correct.
 
 **Driver:** [`tools/bench/bench_can/calibration_write_can5.py`](../tools/bench/bench_can/calibration_write_can5.py),
@@ -517,7 +516,7 @@ VIP console UART log cross-correlated the Issue-1 fault cascade in real time.
 
 #### Factory-reset and ELK CAN-control attempts — 2026-11-17
 
-**Goal (factory reset):** trigger a UDS user-data reset over CAN5.
+**Goal (factory reset):** Trigger a UDS user-data reset over CAN5.
 
 **Method/result:** With stock LTZ restored, extended session + profile01
 SecurityAccess succeeded. Initial `31 01 02 47` → `7F 31 22`, radio
@@ -531,7 +530,7 @@ calibration clears used. **Evidence:** B capture + UART; owner observation.
 Final post-reset setup/completion is distinct from confirmed reset
 initiation. See [reset evidence](../research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md).
 
-**Goal (ELK control):** find a CAN-reachable ELK/boot-mode control selector.
+**Goal (ELK control):** Find a CAN-reachable ELK/boot-mode control selector.
 
 **Method/result:** On stock LTZ, extended session/profile01 granted.
 `2F818003 → 7F 2F 31`; separate `AE818003 → 7F AE 11`. No positive
@@ -550,7 +549,7 @@ unestablished. **Evidence:** B capture; static firmware trace. See the
 
 ## IPC animation-status sweep and startup path — 2026-11-16
 
-**Goal:** determine what `529` b0 bits 5–7 (IPC "animation status") control
+**Goal:** Determine what `529` b0 bits 5–7 (IPC "animation status") control
 during startup.
 
 **Method:** post-boot sweep replaced only `529` b0 bits 5–7 with each raw
@@ -603,8 +602,8 @@ are the semantic evidence, not echoes alone.
 
 ## Door, wake and explicit shutdown paths — 2026-11-16
 
-**Goal:** identify CAN-level door/wake/shutdown triggers distinct from the
-animation-status sweep; find the actual welcome-video command.
+**Goal:** Identify CAN-level door/wake/shutdown triggers distinct from the
+animation-status sweep. Find the actual welcome-video command.
 
 **Background:** VIP outgoing PlayAnimation IPC request values **1, 2, 3,
 4** (distinct from `529`'s CAN animation-status 0–7) trace through selector
@@ -673,7 +672,7 @@ setter `6F6A4` emits PowerModeOff/On.
 A final clear → Off at 52.261 s; DriverDoorOpen at 54.264 s → request 4 +
 HmiInactive at 54.267 s, no 60 s sender-expiry wait. 320 queued/320 echoes,
 ACK-only end. Decode: `bool(data[1] & 0x80)`; clear only mask `0x80` for Off.
-This mapping doesn't establish Accessory/Service-mode encodings or the
+This mapping does not establish Accessory/Service-mode encodings or the
 companion bits' names.
 
 **Request 2 reached via vehicle-Off startup:** from Sleep, `145`, then
@@ -711,8 +710,8 @@ transfer the earlier request-3 physical observation to this candidate).
 
 ### Display-side player resolves the animation command numbers — 2026-11-16
 
-**Goal:** identify the actual display-side meaning of PlayAnimation request
-values 1–4 and find the welcome-video trigger.
+**Goal:** Identify the actual display-side meaning of PlayAnimation request
+values 1–4. Find the welcome-video trigger.
 
 **Method:** `system/bin/animengine` (owner's Y175 cleanroom, x86-64 ELF PIE,
 SHA-256 `d28323285d8fcb8b48e324114bedbc7dc0d835cc4014c3d0891dd2156dac050c`)
@@ -789,7 +788,7 @@ form-error bit) seen 10/24/34 times (startup/later/full), `20000004`
 
 ### Active harness communication test — 2026-11-15
 
-**Goal:** determine whether the radio decodes TesterPresent/generic
+**Goal:** Determine whether the radio decodes TesterPresent/generic
 diagnostic probes beyond the 32-ID harness profile.
 
 **Method:** before probing, 133,528 data frames over 22.65 min added no new
@@ -840,14 +839,14 @@ After recovery, one pass of all 32 frames at ~0.5 s spacing (15.765 s
 first-to-last TX) produced radio traffic, HmiInit, Propulsion, display
 physically on; AnimationInit at +1.309 s after only `145/521/20D` sent,
 HmiInit +8.544 s, Propulsion +23.393 s — supports staged-arrival timing
-without proving it's required (fast continuous replay also works). A later
+without proving that it is required (fast continuous replay also works). A later
 half-second three-frame prefix restored Propulsion from warm
 LocalInfotainment at +1.195 s; its power-mode timeout returned to
 LocalInfotainment at +62.208 s.
 
 ### Startup reduction from verified SoC-off — 2026-11-15
 
-**Goal:** find the minimum CAN frame subset needed to reach Propulsion from
+**Goal:** Find the minimum CAN frame subset needed to reach Propulsion from
 a verified software SoC-off state (ADB offline, ≥5 s no T1, stale queues
 drained via silent loopback).
 
@@ -888,7 +887,7 @@ milestones; one trial per subset is not reproducibility proof.
 
 ### Eight-frame startup after physical 12 V removal — 2026-11-15
 
-**Goal:** repeat the reduced-frame startup after a true physical power-cycle
+**Goal:** Repeat the reduced-frame startup after a true physical power-cycle
 baseline (distinct from software shutdown).
 
 **Method/result:** after confirmed 12 V removal, fresh UART, 0.5 s delay,
@@ -918,7 +917,7 @@ matching live enable event found in retained logs, not byte-matched.
 
 ### Full-sequence restriction clear and ADB disable — 2026-11-15
 
-**Goal:** test whether continuing CAN traffic past the 8-frame boot clears
+**Goal:** Test whether continuing CAN traffic past the 8-frame boot clears
 the vehicle-start restriction / changes ADB state without a reboot.
 
 **Method/result:** same physical 8-frame boot (Android already boot-complete,
@@ -934,7 +933,7 @@ IDs, a companion combination, or repetition/timing — not isolated.
 
 ### Split-frame isolation of the gate transition — 2026-11-15
 
-**Goal:** isolate which of the 24 additional IDs (beyond the base 8) drives
+**Goal:** Isolate which of the 24 additional IDs (beyond the base 8) drives
 the restriction-clear/ADB-disable transition.
 
 **Method/result — added-message groups** (base-8 + listed additions, 10 s
@@ -1002,8 +1001,8 @@ control flow has invalid branches, not byte-matched live, and
 
 ### ACK-controlled repetition and keep-alive timing — 2026-11-15/16
 
-**Goal:** find whether periodic application traffic (vs. passive ACK-only
-reception) is required to sustain Propulsion, and identify a minimal
+**Goal:** Find whether periodic application traffic (vs. passive ACK-only
+reception) is required to sustain Propulsion. Identify a minimal
 keep-alive set.
 
 **Method/result — ACK-only vs repeated full-32:** ACK-enabled reception
@@ -1045,16 +1044,21 @@ restored between trials):
 | Original `145+529` | Propulsion sustained 95.136 s (592/592) |
 | `529` with only b1 bit1 cleared (HMI Ready=0) | Propulsion sustained 95.066 s (297/297) |
 
-`529` alone sustains the post-boot hold; `145` alone and the seed pair alone
-do not; the HMI-ready bit need not stay asserted post-startup. Both the
-power-mode selector (b1 bit7, see door/wake section) and the message-freshness
-timeout matter — arbitrary `529` payloads are not validated.
+`529` alone sustains the post-boot hold. `145` alone and the seed pair alone
+do not sustain it. The HMI-ready bit need not stay asserted after startup.
+Both the power-mode selector (b1 bit7, see door/wake section) and the
+message-freshness timeout matter. The bench does not validate arbitrary
+`529` payloads.
 
 **Long-duration result:** a renewable `529`-only stream at the captured
 period ran **43,131 s (11 h 58 min 51 s)** without a PowerModeOff/SoC
-power-level-zero failure; 139,080 frames queued/echoed (echoes ≠ wire-ACK
-evidence; the 139,080 count and 43,131 s duration are not mutually consistent at the 320.270 ms period — that period gives ~134,700 frames over 43,131 s, or 139,080 frames imply ~44,543 s; one figure is ~3.3% off, no retained capture to resolve it). Android uptime at that point 43,747.84 s (12 h 9 min 8 s),
-boot-completed and ADB-enabled both 1, wall time within 1 s of the Mac.
+power-level-zero failure. The stream queued or echoed 139,080 frames (echoes
+are not wire-ACK evidence). The 139,080 count and the 43,131 s duration are
+not consistent with each other at the 320.270 ms period. That period gives
+about 134,700 frames over 43,131 s, or 139,080 frames imply about 44,543 s.
+One figure is about 3.3% off, and no retained capture can resolve it.
+Android uptime at that point was 43,747.84 s (12 h 9 min 8 s). Boot-completed
+and ADB-enabled were both 1, with wall time within 1 s of the Mac.
 UART bracketed timestamp wraps near 429,497 ms are counter artifacts, not
 reboot evidence. (Observer bug note: the watcher required a fresh Propulsion
 announcement and raised `RuntimeError: No verified Propulsion baseline
@@ -1064,7 +1068,7 @@ involved.)
 
 ### Explicit Off/Accessory candidate tests — 2026-11-15
 
-**Goal:** test candidate `0x1F1` Off/Accessory/Run values as an explicit
+**Goal:** Test candidate `0x1F1` Off/Accessory/Run values as an explicit
 power-mode command (distinct from the natural timeout path).
 
 **Method/result — Off (0):** after Propulsion restored via the first-12-frame
@@ -1096,9 +1100,9 @@ without companion traffic, did not control the observed state.
 
 ### Direct CAN5 ADB-enable diagnostics — 2026-11-15
 
-**Goal:** test a reported CAN5 UDS ADB-enable routine candidate directly on
-CAN5 (bypassing earlier MDI2 attempts, which lacked the required external
-12 V supply and cannot establish this physical result).
+**Goal:** Test a reported CAN5 UDS ADB-enable routine candidate directly on
+CAN5. This bypasses earlier MDI2 attempts, which lacked the required external
+12 V supply and cannot establish this physical result.
 
 **Method:** powered CANable on the radio's X6 CAN5 pair, 500 kbit/s,
 harness MCU absent, bounded diagnostic-frame support.
@@ -1140,7 +1144,7 @@ and [MDI2 raw UDS bypass guide](../research/mdi2-bench-sessions/MDI2_RAW_UDS_BYP
 ## Keepalive-content bisection (2026-11-26)
 
 The bench's long-standing "keepalive" (continuous replay of the harness profile's one
-`0x529` frame, `PowerModeSelector=On`) was never shown to be a true keepalive — only
+`0x529` frame, `PowerModeSelector=On`) was never shown to be a true keepalive. It only showed
 that it worked. It forces `evPowerModeOn` → `RunPropulsionAccessory`, which is an
 unwanted side effect for an idle bench (Run should be a deliberate choice, not a
 byproduct of staying awake). Live bench testing, cross-checked against VIP_APP firmware
@@ -1181,13 +1185,13 @@ Required repeat interval is bounded between 3s (working) and 5s (failing);
 `tools/bench/bench_can/replay_can_keepalive.py` uses 2s for margin. The bench's
 keepalive is this `0x53B` static hold, not the `0x529`-derived frame.
 
-The live-trial table above (NO_SLEEP/SLEPT results, the 613s sleep event, the 3s–5s interval bound) is owner-reported from a run with no retained CAN+UART capture on any evidence root; the SLEPT/NO_SLEEP/`0x53B`/`0x529` strings appear only in pibench source. These results are unverifiable (ledger D3-044; see `## Unverified`). The firmware model above (background-sleep timer, HSM state scoping) is static VIP_APP RE and is independent of the run log.
+The live-trial table above (NO_SLEEP/SLEPT results, the 613s sleep event, the 3s–5s interval bound) is owner-reported. The run has no retained CAN+UART capture on any evidence root. The SLEPT/NO_SLEEP/`0x53B`/`0x529` strings appear only in pibench source. These results are unverifiable (ledger D3-044; see `## Unverified`). The firmware model above (background-sleep timer, HSM state scoping) is static VIP_APP RE and is independent of the run log.
 
 ## Power-on/wake-trigger minimal-sequence bisection (2026-11-26) — negative result
 
 The bench's `startup` sequence (126 captured frames over a 40s window, IDs `145`/`457`/
 `458`/`529`) reliably wakes the SoC from genuine deep sleep (`CSM_Sleep`/`SoC power level
-0`), but had never been reduced — it is "a known-working captured recording," not an
+0`). It had never been reduced. It is "a known-working captured recording," not an
 understood minimal trigger. Firmware RE (static V850 analysis) established the wake
 architecture is layered: (1) NM/bus-wake, ID-agnostic within the `0x100-0x1FF` range,
 (2) SoC rail re-power + boot, gated on battery voltage with **no vehicle-CAN-state
@@ -1220,7 +1224,7 @@ either sustained/repeated presence beyond a single edge (the `startup` sequence 
 or something the 126-frame capture carries that none of the five reduced candidates
 isolated. **Not yet found; the blunt full-sequence replay remains the only known-working
 wake mechanism.** Next candidate worth trying: a *held/repeated* `529` (not one-shot) from
-genuine sleep, matching the same "hold, don't edge" lesson the keepalive bisection above
+genuine sleep, matching the same "hold, do not edge" lesson the keepalive bisection above
 already established for `53B`.
 
 ## Gear/PRNDL: CAN-side send confirmed correct, no observable AAOS reaction found (2026-11-26)
@@ -1258,8 +1262,8 @@ VIP→SoC HDLC IPC record (channel 4, record type `0x0C`, sub-id `0x05`)** — *
 frame at all**. An exhaustive reference search of the entire UDS/DCM config block
 (file `0x1CC40–0x1D400`, the same region holding the 221-entry DID table) found **zero
 pointers to this SRAM page** — no DID handler on either transport can reach it, by
-construction. So the `C0xx` UDS sweep above was guaranteed to find nothing; this isn't a
-transport-reachability gap, it's that gear never touches the diagnostic responder at all.
+construction. So the `C0xx` UDS sweep above was guaranteed to find nothing. This is not a
+transport-reachability gap. It is that gear never touches the diagnostic responder at all.
 
 This also reframes the open question: the VIP *does* correctly decode and package gear
 for the SoC (per the firmware trace) — whether AAOS actually consumes that IPC record is
@@ -1292,29 +1296,30 @@ The injection uses `0x284` byte4 bits3-5 (`00`/`08`/`10`/`20`), matching
 `SystemState=Run`, inconsistent with a "02=Service Mode" reading. `vehicle_state.py`'s
 `POWER_MODES` marks `off`/`run`/`accessory`/`propulsion`; `service` is unconfirmed.
 
-Verification status (PARTLY, ledger D3-045): the `0x284` byte4-bit encoding matches the pibench profile, but the UART `SystemState=Accessory/Run/Propulsion/LocalInfotainment` lines and the `F085` 0/1/2/4 readback in the table above are owner-reported with no retained capture on any evidence root (no 2026-11-26 run exists). Retained raw CAN shows `0x284` as DLC6 with byte0 counter-style (full-range), not a clean 0/1/2/4 map in byte0; retained `62 F0 85` responses on ECUs `0x60`/`0x68`/`0x80`/`0x81`/`0x97` are ISO-TP single frames `04 62 F0 85 00` — the length byte `04` bounds a 4-byte payload, so DID `F085` = `00` (raw 0 = Off) on all five; the trailing `0x99…`/`0x55…`/`0x00…` bytes are ISO-TP padding. See `## Unverified`.
+Verification status is PARTLY (ledger D3-045). The `0x284` byte4-bit encoding matches the pibench profile. But the UART `SystemState=Accessory/Run/Propulsion/LocalInfotainment` lines and the `F085` 0/1/2/4 readback in the table above are owner-reported. No retained capture exists on any evidence root (no 2026-11-26 run exists). Retained raw CAN shows `0x284` as DLC6 with byte0 counter-style (full-range), not a clean 0/1/2/4 map in byte0. Retained `62 F0 85` responses on ECUs `0x60`/`0x68`/`0x80`/`0x81`/`0x97` are ISO-TP single frames `04 62 F0 85 00`. The length byte `04` bounds a 4-byte payload, so DID `F085` = `00` (raw 0 = Off) on all five. The trailing `0x99…`/`0x55…`/`0x00…` bytes are ISO-TP padding. See `## Unverified`.
 
 ## Display backlight: not a CAN/UDS-reachable mechanism (2026-11-26)
 
-Observed live: physical display backlight off while the SoC was confirmed fully awake
-(Android `mWakefulness=Awake`, `boot_completed=1`, actively compositing a normal,
-live-updating UI per `screencap`) and the VIP's own last logged backlight command was
-`on` — ruling out the VIP simply having turned it off. Firmware RE (two independent
-passes, cross-checked against each other) found display-on/off is **not driven by any CAN
-message or UDS DID at all**: it is a one-way **SoC→VIP IPC flag**
-(`RequestDisplayOnOff`/"Display On/Off Request - True/False", written to VIP RAM
-`0xFEBD3675`), consumed by the firmware's own `SS_SWC`/`BCTL` backlight state machine
-(physical setter take 0/1/2 = off/on/local, logged as `[SS_SWC] backlight cfg = `). A
-specific predicted trigger (`evRemoteReflashStatusDisplayOff`, a programming-session
-display-off path) was checked directly against the real UART log and does **not** appear
-anywhere in this bench's session history — ruled out, not confirmed.
+The team observed live that the physical display backlight was off while the SoC
+was fully awake. Android reported `mWakefulness=Awake` and `boot_completed=1`, and
+`screencap` showed a normal UI that updated live. The VIP's own last logged backlight
+command was `on`. This rules out a simple case: the VIP did not turn the backlight off
+by itself. Firmware RE (two independent passes, cross-checked against each other) found
+that no CAN message or UDS DID drives display-on/off at all. Instead, display-on/off is
+a one-way **SoC→VIP IPC flag** (`RequestDisplayOnOff`/"Display On/Off Request -
+True/False", written to VIP RAM `0xFEBD3675`). The firmware's own `SS_SWC`/`BCTL`
+backlight state machine consumes that flag (physical setter take 0/1/2 = off/on/local,
+logged as `[SS_SWC] backlight cfg = `). The team checked one specific predicted trigger
+(`evRemoteReflashStatusDisplayOff`, a programming-session display-off path) directly
+against the real UART log. It does **not** appear anywhere in this bench's session
+history. This trigger is ruled out, not confirmed.
 
 "Display off while SoC stays on" is an
-Android/AAOS display-policy decision relayed to the VIP over IPC, not something any CAN keepalive
-message addresses. To keep the display lit through
-a long bench session, the lever is Android-side (a wake lock, or disabling AAOS's
-display/screen timeout), not CAN protocol work. No paired display-on CAN
-message was found.
+Android/AAOS display-policy decision relayed to the VIP over IPC. No CAN keepalive
+message addresses it. To keep the display lit through
+a long bench session, use the Android-side lever (a wake lock, or a disabled AAOS
+display/screen timeout), not CAN protocol work. The team found no paired display-on CAN
+message.
 
 ## ECUReset 11 01 over raw CAN5 (2026-11-27)
 
@@ -1371,4 +1376,4 @@ This section is maintained only in can_network.md.
 
 ## Unverified
 - Keepalive-content bisection live trials (`0x53B` static hold NO_SLEEP; `0x529` PMS-cleared SLEPT@613s; required interval between 3s and 5s) — needs: retained CAN+UART run log. No run log on any evidence root (ledger D3-044); strings appear only in pibench source.
-- Power-mode `0x284`→UART `SystemState` (Off/Accessory/Run/Propulsion) and `F085` 0/1/2/4 readback cross-check — needs: retained 2026-11-26 CAN+UART+UDS capture. No such run on any root (ledger D3-045); retained `0x284` is DLC6 byte0 counter-style; retained `62 F0 85` DID value is `00` (frame `04 62 F0 85 00`, trailing bytes are padding).
+- Power-mode `0x284`→UART `SystemState` (Off/Accessory/Run/Propulsion) and `F085` 0/1/2/4 readback cross-check — needs: retained 2026-11-26 CAN+UART+UDS capture. No such run exists on any root (ledger D3-045). Retained `0x284` is DLC6 byte0 counter-style. Retained `62 F0 85` DID value is `00` (frame `04 62 F0 85 00`, trailing bytes are padding).

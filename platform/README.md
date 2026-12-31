@@ -1,8 +1,8 @@
 # GM Info 3.7 Platform Reference
 
-Intel Apollo Lake (Broxton) radio, Android 12 / AAOS guest under GHS INTEGRITY, Y175 / Y177 / Y181(B) builds. One document per topic; each doc states its scope, what it does not cover, and links the owner of anything it only points at. Cross-topic facts live in exactly one doc.
+This reference covers an Intel Apollo Lake (Broxton) radio with an Android 12 / AAOS guest under GHS INTEGRITY. It covers the Y175 / Y177 / Y181(B) builds. There is one document per topic. Each doc states its scope and what it does not cover. Each doc links the owner of anything it only points at. Each cross-topic fact lives in exactly one doc.
 
-Evidence tags (`[C]` confirmed live, `[V]` verified, `[FW]`/`[S]` static firmware, `[inferred]`, `[U]` unverified, `[X]` external) are defined at the top of most docs. Contradictions between sources are kept, with citations, in each doc's "Open conflicts" section; unresolved single-source items live in each doc's "## Unverified" section.
+Evidence tags (`[C]` confirmed live, `[V]` verified, `[FW]`/`[S]` static firmware, `[inferred]`, `[U]` unverified, `[X]` external) are defined at the top of most docs. Each doc keeps contradictions between sources, with citations, in its "Open conflicts" section. Each doc keeps unresolved single-source items in its "## Unverified" section.
 
 ## Documents
 
@@ -11,7 +11,6 @@ Evidence tags (`[C]` confirmed live, `[V]` verified, `[FW]`/`[S]` static firmwar
 |---|---|
 | [hardware_specs.md](../hardware/specs.md) | SoC, GPU, RAM, storage, display panel, audio/codec, USB, thermal, power, UART console map, I2C topology, Intel A3960 datasheet facts |
 | [vip_ipc_ghs.md](vip_ipc_ghs.md) | RH850 VIP MCU, PLC/calibration data, VIP-SoC IPC channels, GHS INTEGRITY hypervisor, `/dev/ghs`, VP-crash decode |
-| [eeprom_i2c_security.md](eeprom_i2c_security.md) | Y181 MEC (EEPROM `0x0441`, NvM block `0x18`) and diagnostic-state byte (`0x0A81`, NvM block `0x15`); pointer to `research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` (EEPROM map, framing, I²C access) and `security.md` MEC/ADB |
 | [qualcomm_cadillac_platform.md](qualcomm_cadillac_platform.md) | Qualcomm SA8155P / QNX Cadillac radio vs this Intel unit (external, `[X]`) |
 
 ### Boot, storage, recovery
@@ -75,16 +74,16 @@ Evidence tags (`[C]` confirmed live, `[V]` verified, `[FW]`/`[S]` static firmwar
 | Who flashes which module | ota_programming_roles |
 | Update engine, Binder, SWU | ota_update_stack |
 | SELinux, CVEs, ADB auth | security |
-| EEPROM map, I2C permissions | eeprom_i2c_security |
+| EEPROM map, I2C permissions | ../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT |
 | RPO codes, props, CalSets.db | vehicle_config |
 
 ## Notes
-- `ota_update_stack.md` and `emulator.md` contain some material owned elsewhere (FSA pointers, CAN decodes, kernel/GHS facts, calibration keys).
-- `archive/can_network_original.md` holds the original CAN doc; two ranges (L476-514, L1046-1091) exist only there (see "Ranges not migrated" in [can_network.md](can_network.md)).
+- `ota_update_stack.md` and `emulator.md` contain some material that another doc owns (FSA pointers, CAN decodes, kernel/GHS facts, calibration keys).
+- `archive/can_network_original.md` holds the original CAN doc. Two ranges (L476-514, L1046-1091) exist only there (see "Ranges not migrated" in [can_network.md](can_network.md)).
 - Related trees outside platform/: `../eeprom/`, `../diagnostics/`, `../research/`, `../hardware/`.
 
 ## Retired paths
-These platform docs are no longer present; content relocations are noted where they apply.
+These platform docs are not present. Where the content moved, the entry gives the new location.
 - `platform/hardware.md` — not present.
 - `platform/networking.md` — not present.
 - `platform/gminfo3.7_tech_specs.md` — content now in [`../hardware/specs.md`](../hardware/specs.md), [`firmware_versions.md`](firmware_versions.md), [`vehicle_config.md`](vehicle_config.md), [`ethernet_networking.md`](ethernet_networking.md).

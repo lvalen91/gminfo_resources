@@ -1,6 +1,6 @@
 # Audio Path
 
-Scope: audio path from SoC to the external amplifier and the radio-amplifier wiring.
+Scope: the audio path from the SoC to the external amplifier, and the radio-amplifier wiring.
 Related: [`connectors.md`](connectors.md), [`../module/identity_bom.md`](../module/identity_bom.md),
 [`../../platform/avb_audio_transport.md`](../../platform/avb_audio_transport.md),
 [`../../audio/audio_subsystem.md`](../../audio/audio_subsystem.md) (canonical audio doc).
@@ -75,8 +75,10 @@ Radio X5/X6 speaker-level cavities: per-pin circuit numbers in [`connectors.md`]
 
 The Radio X5/X6 cavities belong to the U95-UQF speaker variant. In the ALLDATA Speakers (U95-UQF) schematic,
 the A11 Radio connectors X5 and X6 (`CONN_X5`, `CONN_X6`) drive the speakers. In the ALLDATA Speakers (UQA)
-schematic, the T3 amplifier connectors X1 and X2 drive the same speaker circuits, and the schematic does not
-contain X5/X6. Thus the UQA truck has no wires on the Radio X5/X6 speaker outputs. The test vehicle (2024 Silverado 2500 HD LTZ) has RPO UQA, the Bose premium audio system with the T3 amplifier (owner-confirmed 2026-12-30). Source: ALLDATA `Radio-Navigation System
+schematic, the T3 amplifier connectors X1 and X2 drive the same speaker circuits. That schematic does not
+contain X5/X6. Thus the UQA truck has no wires on the Radio X5/X6 speaker outputs. The test vehicle is a 2024
+Silverado 2500 HD LTZ. It has RPO UQA, the Bose premium audio system with the T3 amplifier (owner-confirmed
+2026-12-30). Source: ALLDATA `Radio-Navigation System
 Schematics (IOK)/Speakers (U95-UQF)/README.md:24,62-65` and `Speakers (UQA)/README.md:36,49`; connector
 end views `T3 Audio Amplifier X1/README.md:35-40` and `X2/README.md:35-43`.
 
@@ -88,4 +90,4 @@ end views `T3 Audio Amplifier X1/README.md:35-40` and `X2/README.md:35-43`.
 - Switch is BCM89551 on the MY22/DV unit and Marvell 88Q5050 on the live Y181 radio — needs: hardwareid property from each unit mapped through `init.bxtp_gm.rc:17-68`.
 - AVB streams 3 RX + 3 TX, FIFO priority 50 — needs: AVB config/firmware citation (see `platform/avb_audio_transport.md` §4).
 - Ethernet Bus 6 and CAN 5 are independent so loss of one does not disable the other — needs: fault-injection test.
-- T3 X4 is a second housing or the mate of X1. The Body Builder Manual shows three T3 connectors (X1, X2, X3) and no X4 (same PDF, pages 733 to 735, T3 Audio Amplifier X1, X2 and X3) — needs: ALLDATA component-location view or amplifier inspection.
+- T3 X4 is a second housing or the mate of X1. The Body Builder Manual shows only three T3 connectors (X1, X2, X3) and no X4 (same PDF, pages 733 to 735, T3 Audio Amplifier X1, X2 and X3) — needs: ALLDATA component-location view or amplifier inspection.

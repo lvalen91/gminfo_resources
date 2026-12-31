@@ -1,6 +1,6 @@
 # Software Rendering Specifications
 
-Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.3`, Android 12 (API 32). EV (470, Qualcomm) not covered.
+Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.3`, Android 12 (API 32). This document does not cover the EV (470, Qualcomm).
 
 Evidence tags:
 
@@ -11,7 +11,7 @@ Evidence tags:
 | `GVID` | `/Volumes/Y181B_cleanroom/os/vendor/etc/media_codecs_google_video.xml` |
 | `PERF` | `/Volumes/Y181B_cleanroom/os/vendor/etc/media_codecs_performance.xml` |
 
-Full per-codec detail: [video_codecs.md](video_codecs.md). XML declarations: [media_codecs.md](media_codecs.md).
+[video_codecs.md](video_codecs.md) has the full per-codec detail. [media_codecs.md](media_codecs.md) has the XML declarations.
 
 ## Codec2 SW video decoders (owner `codec2::software`, rank 512)
 
@@ -25,7 +25,7 @@ Full per-codec detail: [video_codecs.md](video_codecs.md). XML declarations: [me
 | `c2.android.mpeg4.decoder` | :715 | 2048x2048 | 384 kbit/s | Simple / 6 |
 | `c2.android.av1.decoder` | :433 | 2048x2048 | 120 Mbit/s | Main8, Main10HDR10, Main10HDRPlus @ 5.3 |
 
-XML profile comments differ from the runtime-reported levels for two entries: `APEX:93` / `GVID:20` `ProfileSimple : Level3` (mpeg4), `APEX:103-104` / `GVID:29-30` `Level30, Level45` (h263). The alias `OMX.google.mpeg4.decoder` reports Simple/3 (`LIVE:742`) and `OMX.google.h263.decoder` reports Baseline/ISWV2 30/45 (`LIVE:407`).
+The XML profile comments differ from the runtime-reported levels for two entries: `APEX:93` / `GVID:20` `ProfileSimple : Level3` (mpeg4), `APEX:103-104` / `GVID:29-30` `Level30, Level45` (h263). The alias `OMX.google.mpeg4.decoder` reports Simple/3 (`LIVE:742`). The alias `OMX.google.h263.decoder` reports Baseline/ISWV2 30/45 (`LIVE:407`).
 
 ## OMX.google SW video decoders (owner `default`, rank 528)
 
@@ -49,7 +49,7 @@ XML profile comments differ from the runtime-reported levels for two entries: `A
 | `c2.android.h263.encoder` | :1134 | 176x144 (min = max) | 128 kbit/s | — |
 | `c2.android.mpeg4.encoder` | :1347 | 176x144 (min 16x16) | 64 kbit/s | — |
 
-Encoder limits also in `APEX:242-323`.
+`APEX:242-323` also lists the encoder limits.
 
 ## OMX.google SW video encoders
 
@@ -88,7 +88,7 @@ Encoder limits also in `APEX:242-323`.
 | `c2.android.flac.encoder` | :1027 | 2 | 1-655350 | 1-21000000 | CQ |
 | `c2.android.opus.encoder` | :1113 | 2 | 8000, 12000, 16000, 24000, 48000 | 500-512000 | CBR, VBR |
 
-Audio canonical doc: [audio/audio_codecs.md](../audio/audio_codecs.md).
+The canonical audio doc is [audio/audio_codecs.md](../audio/audio_codecs.md).
 
 ## Color formats (Codec2 decoders, `LIVE`)
 
@@ -100,7 +100,7 @@ Audio canonical doc: [audio/audio_codecs.md](../audio/audio_codecs.md).
 | 0x14 | YUV420PackedPlanar |
 | 0x27 | YUV420PackedSemiPlanar |
 
-Codec2 encoders add 0x7f000789 (Surface).
+The Codec2 encoders add 0x7f000789 (Surface).
 
 ## SW decoder measured-frame-rate (vendor-declared, `PERF`)
 
@@ -114,7 +114,7 @@ Codec2 encoders add 0x7f000789 (Surface).
 | `c2.android.mpeg4.decoder` | 72 | 176x144: 285-435 |
 | `c2.android.av1.decoder` | — | no entry |
 
-At 1920x1080 the declared HEVC SW range (27-32 fps) exceeds the AVC SW range (11-13 fps). The XML does not state how the values were measured.
+At 1920x1080, the declared HEVC SW range (27-32 fps) exceeds the AVC SW range (11-13 fps). The XML does not state how the vendor measured the values.
 
 ## Codec rank and attributes
 
@@ -124,7 +124,7 @@ At 1920x1080 the declared HEVC SW range (27-32 fps) exceeds the AVC SW range (11
 | 512 | `codec2::software` | `c2.android.avc.decoder` |
 | 528 | `default` (OMX.google) | `OMX.google.h264.decoder` |
 
-`attributes` bit values as printed by `dumpsys media.player` (`LIVE:465-469`): encoder 0x1, vendor 0x2, software-only 0x4, hw-accelerated 0x8. HW decoder entries show `0xa`; HW encoders `0xb`.
+The command `dumpsys media.player` prints these `attributes` bit values (`LIVE:465-469`): encoder 0x1, vendor 0x2, software-only 0x4, hw-accelerated 0x8. The HW decoder entries show `0xa`. The HW encoders show `0xb`.
 
 ## Settings
 
@@ -132,7 +132,7 @@ At 1920x1080 the declared HEVC SW range (27-32 fps) exceeds the AVC SW range (11
 
 ## Unverified
 
-- RenderEngine fallback composition: SkiaGL, protected context unsupported, program cache 3, image cache 27, framebuffer cache 3 — needs: `dumpsys SurfaceFlinger` RenderEngine section.
-- SW codec buffer counts (video decoder in 8-16 / out 8-12; video encoder 9 / 8; audio 4 / 4) — needs: codec dump or log; only the `max-video-encoder-input-buffers=9` setting is evidenced.
-- Conditions that trigger SW decode (unsupported profile, resolution limits, secure path unavailable, HW busy) — needs: MediaCodec selection logs on the unit.
-- SW decode CPU utilisation, power and thermal impact; "all 4 cores engaged" — needs: measurement during SW decode.
+- RenderEngine fallback composition: SkiaGL, protected context unsupported, program cache 3, image cache 27, framebuffer cache 3. The check needs the RenderEngine section of `dumpsys SurfaceFlinger`.
+- SW codec buffer counts (video decoder in 8-16 / out 8-12; video encoder 9 / 8; audio 4 / 4). The check needs a codec dump or log. Only the `max-video-encoder-input-buffers=9` setting has evidence.
+- Conditions that trigger SW decode (unsupported profile, resolution limits, secure path unavailable, HW busy). The check needs MediaCodec selection logs from the unit.
+- SW decode CPU use, power and thermal impact; "all 4 cores engaged". The check needs a measurement during SW decode.

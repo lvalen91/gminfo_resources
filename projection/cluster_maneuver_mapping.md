@@ -2,7 +2,7 @@
 
 ## ICE (Intel Apollo Lake, gminfo3.7, Y181B)
 
-Source: `/Volumes/Y181B_cleanroom/os/system/priv-app/VMSPlugin/VMSPlugin.apk`, SHA-256 `d0b0ed6f4426ef3c5cce32a6b34a720eca4fc710c28187b74367c6f2ee00961f`, decompiled with `jadx`. Method `h.b.e(u)` (obfuscated; `sources/h/b.java:315-480`) switches on `yVar.D().z().ordinal()` (NavigationState proto maneuver type ordinal) and assigns `gm.navigation.enums.TurnType`:
+Source: `/Volumes/Y181B_cleanroom/os/system/priv-app/VMSPlugin/VMSPlugin.apk`, SHA-256 `d0b0ed6f4426ef3c5cce32a6b34a720eca4fc710c28187b74367c6f2ee00961f`, decompiled with `jadx`. Method `h.b.e(u)` (obfuscated; `sources/h/b.java:315-480`) switches on `yVar.D().z().ordinal()` (NavigationState proto maneuver type ordinal). The method assigns `gm.navigation.enums.TurnType`:
 
 | Ordinal | TurnType |
 |---|---|
@@ -52,15 +52,15 @@ Source: `/Volumes/Y181B_cleanroom/os/system/priv-app/VMSPlugin/VMSPlugin.apk`, S
 | 55 | DESTINATION_LEFT |
 | 56 | DESTINATION_RIGHT |
 
-The proto enum names for each ordinal are not resolved from this decompile (jadx labels several `case` constants with unrelated `TrafficNoticeClass` names that share the integer value).
+This decompile does not resolve the proto enum names for each ordinal. The jadx tool labels several `case` constants with unrelated `TrafficNoticeClass` names that share the integer value.
 
 ## Unverified
 
 - Apple iAP2 `cpManeuverType` 0-53 meanings, iAP2 0x5201/0x5202 messages, field 0x0003, `JunctionElementExitAngle` 0x000b (driver-relative signed degrees) — needs: iAP2 catalog and captures (external `CPC200-CCPA_resources`, `carlink_navi_044653.log`).
 - Android Auto supplies `NAVI_IMAGE(201)` PNG plus NaviJSON (`NaviManeuverType`, `NaviTurnSide`, `NaviTurnAngle`, `NaviRoundaboutExit`) — needs: adapter capture.
-- Templates Host `NavigationStateConverterImpl.getNavStateType` flattens roundabout enter/exit to ENTER_AND_EXIT_CW/CCW, forwards `roundabout_exit_number`, does not populate TypeV2, and buckets WITH_ANGLE exit angles at thresholds 1/6/46/136/171/190/225/315/355/361 into directional types — needs: Templates Host APK smali from the Y181B image.
+- Templates Host `NavigationStateConverterImpl.getNavStateType` flattens roundabout enter/exit to ENTER_AND_EXIT_CW/CCW. It forwards `roundabout_exit_number` and does not populate TypeV2. It buckets WITH_ANGLE exit angles at thresholds 1/6/46/136/171/190/225/315/355/361 into directional types — needs: Templates Host APK smali from the Y181B image.
 - VMSPlugin reads only Type/TypeV2 and drops the roundabout exit number — needs: decompile of the Y181B proto builder path (the `h.b.e` switch above does not read an exit number).
 - iAP2 → androidx angle conversion: CCW `(180 − a) mod 360`, CW `(180 + a) mod 360`, 0 → 360 — needs: on-vehicle validation (derived only).
-- gminfo3.7 cluster renders the app bitmap via a `ClusterIconContentProvider` shim; `TurnType` secondary — needs: shim source and cluster capture.
-- gminfo3.7 cluster renderer is a separate cluster ECU over Automotive Ethernet receiving data only — needs: network capture or ECU analysis.
+- gminfo3.7 cluster renders the app bitmap via a `ClusterIconContentProvider` shim, and `TurnType` is secondary — needs: shim source and cluster capture.
+- gminfo3.7 cluster renderer is a separate cluster ECU over Automotive Ethernet. It receives data only — needs: network capture or ECU analysis.
 - gm_ccpa NETPROBE lines `route_guidance: comp=42 state=NoRouteSet(0) maneuvers=18 current=13`, `route_guidance: maneuver burst count=19 idx=0..18`, `routeGuidanceState=3 (was 0)`; no `NavigationState` emission toward `com.gm.vmsplugin` logged — needs: 2026-11-12 retained `main` log (not in evidence roots).

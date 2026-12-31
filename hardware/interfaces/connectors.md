@@ -47,7 +47,7 @@ Source: ALLDATA end views `A11 Radio X2` … `A11 Radio X11 (IOK)`. Coax connect
 
 ### 1.1 X5 — as wired on the test vehicle
 
-Receptacle has 29 cavities; the harness populates p1/3/9/10/11/12 only.
+The receptacle has 29 cavities. The harness populates p1/3/9/10/11/12 only.
 
 | Pin | Circuit | Function |
 |-----|---------|----------|
@@ -56,7 +56,7 @@ Receptacle has 29 cavities; the harness populates p1/3/9/10/11/12 only.
 | 9 / 10 | 655 / 5149 (BU, GY/YE); 654 / 5152 (BK/BN, BK/GY) | Cell-phone mic and voice-recognition mic (`Opt GF2-GF5 / IOK+UE1`) |
 | 11 / 12 | 7043 VT/YE / 7044 BU/BK | Microphone ± |
 
-p8 (LR speaker −, 116 GN/BK) appears in the ALLDATA superset end view but is not wired (see §1.4).
+Pin 8 (LR speaker −, 116 GN/BK) appears in the ALLDATA superset end view. It is not wired (see §1.4).
 
 Battery feed: fuse F32DR (15 A) in junction block X51R supplies circuit 2340. The circuit leaves X51R X2 pin 27 and goes to X5 pin 1 (BBM pp. 215, 219, 964). Ground: circuit 1051 goes from X5 pin 3 through splice J215 to ground G200 (BBM p. 991).
 
@@ -66,12 +66,12 @@ Microphone wiring (BBM):
 - The right front microphone B24RF uses circuits 7043 and 7044. These circuits go to X5 pins 11 and 12 (pp. 289, 241).
 - X5 pins 9 and 10 have two printed options (p. 241). Circuits 655 and 654 have the option string `- GF2- GF5- GFF+ IOK- UE1`. Circuits 5149 and 5152 (voice recognition audio) have the option string `IOK+ UE1`.
 - K73 X1 has circuits 655 and 654 at pins 22 and 21. It has circuits 5149 and 5152 at pins 15 and 14 (p. 526).
-- On a vehicle with UE1, the B24LF microphone thus goes to K73, and K73 sends voice recognition audio to X5 pins 9 and 10. This path comes from the circuit numbers. The BBM has no schematic of it.
+- On a vehicle with UE1, the B24LF microphone thus goes to K73. K73 sends voice recognition audio to X5 pins 9 and 10. This path comes from the circuit numbers. The BBM has no schematic of it.
 - The two microphone pairs go through inline connector X370A (p. 849).
 
 ### 1.2 X6 — as wired on the test vehicle
 
-Receptacle has 29 cavities; the harness populates p9/10/13 only.
+The receptacle has 29 cavities. The harness populates p9/10/13 only.
 
 | Pin | Circuit | Function |
 |-----|---------|----------|
@@ -81,7 +81,7 @@ Receptacle has 29 cavities; the harness populates p9/10/13 only.
 Circuit 24 is an input to the radio. The K219 Lighting Control Module drives it from K219 X1 pin 3 when the backup lamps are on. The radio uses this voltage as the reverse signal for the rear camera (BBM pp. 61, 120, 121).
 
 Speaker-level outputs (p1–6/8: LR+ 199, LF1+ 201, RF−1 117, RR− 115, LF−1 118, RF1+ 200, RR+ 46)
-appear in the ALLDATA superset end view (`A11 Radio X6 (IOK)`); not wired on the test vehicle (see §1.4).
+appear in the ALLDATA superset end view (`A11 Radio X6 (IOK)`). They are not wired on the test vehicle (see §1.4).
 
 ### 1.3 X11 — as wired on the test vehicle
 
@@ -103,14 +103,14 @@ Mate: harness connector 13529935 = Delphi/Aptiv drawing 33283033 ("TAXI ASM CONN
 12-way female CTS-050, male-plug shell with female sockets, CPA. Datasheet:
 [`datasheets/Delphi_33283033_TAXI_12way_F_CTS050_A11-X11_mate.pdf`](../datasheets/Delphi_33283033_TAXI_12way_F_CTS050_A11-X11_mate.pdf).
 
-**X11 p1/2 [?].** T1 tap on p1/2: bidirectional traffic, same VLAN trunk and same 9016/49156 service allow-list as Bus 2 (p3/4), opposite PHY master/slave role. No GM circuit number assigned to p1/2. Source (external archive, not in repo):
-`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §14. Function: not confirmed.
+**X11 p1/2 [?].** A T1 tap on p1/2 shows bidirectional traffic. It has the same VLAN trunk and the same 9016/49156 service allow-list as Bus 2 (p3/4), but the opposite PHY master/slave role. No GM circuit number is assigned to p1/2. Source (external archive, not in repo):
+`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §14. The function is not confirmed.
 
 The BBM shows X11 cavities 1 and 2 as not occupied (p. 250). K56 X3 shows two Ethernet Bus 2 pairs on an IOK vehicle: one pair at pins 9 and 10, and one pair at pins 7 and 8 (BBM p. 512). The BBM does not show the radio end of the second pair. The traffic on X11 p1/2 is probably the second Bus 2 pair from K56 X3 pins 7 and 8 (see Unverified).
 
 ### 1.4 Speaker-level cavities
 
-X5/X6 speaker cavities: not populated on the test-vehicle harness (§1.1, §1.2). Audio to the amplifier: Ethernet Bus 6 (see [`audio.md`](audio.md)). ALLDATA has separate `Speakers (UQA)` and `Speakers (U95-UQF)` schematics.
+The test-vehicle harness does not populate the X5/X6 speaker cavities (§1.1, §1.2). Audio goes to the amplifier on Ethernet Bus 6 (see [`audio.md`](audio.md)). ALLDATA has separate `Speakers (UQA)` and `Speakers (U95-UQF)` schematics.
 
 ### 1.5 As-wired datasets: vehicle vs bench
 
@@ -121,13 +121,13 @@ X5/X6 speaker cavities: not populated on the test-vehicle harness (§1.1, §1.2)
 | X7 | FPD-Link to display | FPD-Link to display |
 | X11 | Ethernet Buses 2/4/6 | Not populated |
 
-Bench column source: `carplay/gm_pi/docs/07_BENCH_TEST_GUIDE.md` (GM_research). Bench has no AVB path to an amplifier.
+Bench column source: `carplay/gm_pi/docs/07_BENCH_TEST_GUIDE.md` (GM_research). The bench has no AVB path to an amplifier.
 
-CAN 5 (X6 p9/10): in-vehicle, link to T3 X3 p11/12 (ALLDATA); on the bench, the emulator board drives CAN 5 to bring the radio up.
+CAN 5 (X6 p9/10): in the vehicle, the link goes to T3 X3 p11/12 (ALLDATA). On the bench, the emulator board drives CAN 5 to bring the radio up.
 
 ### 1.6 X7 / X8 connector identity
 
-X7 (display) and X8 (USB) are the radio's only 12-way HSAL-2 ports (§1 table): both 12-way male 2.0 mm HSAL-2; keying color GY = display (13511515), BK = USB (13545174). PCB silkscreen: `LVDS` (X7), `USB2.0` (X8) (PCB photo).
+X7 (display) and X8 (USB) are the only 12-way HSAL-2 ports of the radio (§1 table). Both are 12-way male 2.0 mm HSAL-2. The keying color GY = display (13511515) and BK = USB (13545174). PCB silkscreen: `LVDS` (X7), `USB2.0` (X8) (PCB photo).
 
 ## 2. Rear-Panel Layout (left to right, as installed)
 
@@ -147,7 +147,7 @@ Details in [`display.md`](display.md) and [`usb.md`](usb.md).
 
 ## 3. FAKRA / Coax Connectors (USCAR-18 keyed)
 
-Code-to-signal mapping is [C] from schematics (ALLDATA *Antennas*). Assignment of a signal to a physical jack (left or right group): unverified.
+The code-to-signal mapping is [C] from schematics (ALLDATA *Antennas*). The assignment of a signal to a physical jack (left or right group) is unverified.
 
 | Code | Color | Signal | Notes |
 |------|-------|--------|-------|
@@ -160,7 +160,7 @@ Code-to-signal mapping is [C] from schematics (ALLDATA *Antennas*). Assignment o
 
 ## 4. Stac64 Signal / Power / Network Headers
 
-Circuit names and numbers are [C] from service diagrams. Cavity numbers vary by variant.
+Circuit names and numbers are [C] from service diagrams. Cavity numbers differ by variant.
 
 ### 4.1 Power and ground
 
@@ -184,7 +184,7 @@ The K9 Body Control Module is the power mode master, and the K56 gateway is the 
 | Ethernet Bus 4 ± | BRN / GRY (7211/7210) | Same |
 | Ethernet Bus 6 ± | YEL / GRN (7215/7214) | Same |
 
-On the test vehicle X6 populates only CAN 5 ± (p9, p10) and backup lamp control (p13) in a 29-way shell (§1.2).
+On the test vehicle, X6 populates only CAN 5 ± (p9, p10) and backup lamp control (p13) in a 29-way shell (§1.2).
 
 ### 4.3 Controls and audio-adjacent discretes
 
@@ -238,6 +238,6 @@ On the test vehicle X6 populates only CAN 5 ± (p9, p10) and backup lamp control
 - Camera coax terminates at an FPD-Link III DS90UB954-Q1 deserializer — needs: board marking or firmware string (0 hits for ds90u/ub954 in Y181B vendor/system).
 - X11 p1/2 traffic is the second Ethernet Bus 2 pair from K56 X3 pins 7 and 8 (BBM p. 512) — needs: a continuity test or the retained pcap.
 - Display backlight path is in-band over FPD-Link I2C (serializer → panel register `0x20`, write-gated by GHS) — needs: citation in `video/display_subsystem.md` to capture/firmware offset.
-- Bench radio and display boot and operate on 12 V; bench USB state — needs: bench log.
+- The bench radio and display boot and operate on 12 V. The bench USB state is also unverified — needs: bench log.
 - Keying alone prevents X7/X8 cross-mating — needs: physical test or Molex HSAL-2 keying specification citation.
 - Location of ground G200 — needs: ALLDATA ground location view. The BBM does not give the location.

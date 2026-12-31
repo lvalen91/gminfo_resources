@@ -16,7 +16,7 @@ Evidence path abbreviations used below:
 | `apr2026:` | `evidence/enumeration/Y181/apr2026/raw/` |
 | `enum0909:` | `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/` |
 
-Y177 vs Y181B: 100 of 100 audio/video/codec config files compared (`vendor/etc/{*.xml,*.conf,*.cfg,pulse/*,init/*}`, `system/etc/iptables.rules`, `system/bin/init_ethernet.sh`) are byte-identical (cmp of `Y177_cleanroom.img` extract against `Y181B:`).
+Y177 vs Y181B: the comparison checked 100 of 100 audio/video/codec config files (`vendor/etc/{*.xml,*.conf,*.cfg,pulse/*,init/*}`, `system/etc/iptables.rules`, `system/bin/init_ethernet.sh`). All are byte-identical (cmp of `Y177_cleanroom.img` extract against `Y181B:`).
 
 ---
 
@@ -75,9 +75,9 @@ Rows are not in a verified total boot order (see Unverified).
 
 ## Output Audio Buses
 
-CarAudioService lists 8 output buses (bus0-bus7) (`apr2026:car_service.txt:419-513`). The audio policy has 12 output bus devices with patches (bus0-bus8, bus11-bus13; see Audio Patches); bus8/11/12/13 are absent from `car_audio_configuration.xml`.
+CarAudioService lists 8 output buses (bus0-bus7) (`apr2026:car_service.txt:419-513`). The audio policy has 12 output bus devices with patches (bus0-bus8, bus11-bus13; see Audio Patches). bus8/11/12/13 are absent from `car_audio_configuration.xml`.
 
-The Harman audio HAL routes bus8/11/12/13 the same way as bus0-bus7. These are `AUDIO_DEVICE_OUT_BUS` device ids 10-13 (`Y181B:vendor/etc/audio_routing_configuration.xml:64-87`), with playback paths to ALSA PCMs `pcmEcall_p`, `pcmUnduck_p`, `pcmCue_p`, `pcmHPMutex_p` (`audio_routing_configuration.xml:1141-1158`; `type pulse`, `device combined`, `Y181B:vendor/etc/asound.conf:75-93`). These PCMs are PulseAudio crossbar inputs (`Y181B:vendor/etc/pulse/crossbar.conf:74-91`). Harman source assigned to each: [automotive_audio.md](automotive_audio.md#output-buses).
+The Harman audio HAL routes bus8/11/12/13 the same way as bus0-bus7. These are `AUDIO_DEVICE_OUT_BUS` device ids 10-13 (`Y181B:vendor/etc/audio_routing_configuration.xml:64-87`). Their playback paths go to ALSA PCMs `pcmEcall_p`, `pcmUnduck_p`, `pcmCue_p`, `pcmHPMutex_p` (`audio_routing_configuration.xml:1141-1158`; `type pulse`, `device combined`, `Y181B:vendor/etc/asound.conf:75-93`). These PCMs are PulseAudio crossbar inputs (`Y181B:vendor/etc/pulse/crossbar.conf:74-91`). See [automotive_audio.md](automotive_audio.md#output-buses) for the Harman source assigned to each.
 
 | Bus address | Usages | Evidence |
 |-------------|--------|----------|
@@ -142,11 +142,11 @@ Source: `apr2026:car_service.txt:419-513`. Group default/current are CarVolumeGr
 
 ### ECNR HAL
 
-`vendor.gm.audio@1.0::IECNRControl` is declared in `Y181B:vendor/etc/vintf/manifest.xml` and has symbols in `vendor/lib64/vendor.gm.audio@1.0-impl.so` and `vendor.gm.audio@1.0.so`. At runtime it is declared but "cannot be fetched from service manager" (`apr2026:hal_list.txt:57,166`).
+`Y181B:vendor/etc/vintf/manifest.xml` declares `vendor.gm.audio@1.0::IECNRControl`, and it has symbols in `vendor/lib64/vendor.gm.audio@1.0-impl.so` and `vendor.gm.audio@1.0.so`. At runtime the manifest declares it, but it "cannot be fetched from service manager" (`apr2026:hal_list.txt:57,166`).
 
 ### Harman SSE tuning files
 
-21 files in `Y181B:vendor/etc/scd/` (all listed names present, none extra). `SSE_HF_GM_INFO3_` prefix abbreviated as `…`. Bandwidth column is from the file name (NB/WB/SWB).
+`Y181B:vendor/etc/scd/` has 21 files (all listed names present, none extra). The `SSE_HF_GM_INFO3_` prefix is abbreviated as `…`. The Bandwidth column comes from the file name (NB/WB/SWB).
 
 Sample rates per scenario (`Y181B:vendor/etc/sse.xml:4-159`, 13 scenarios, `DirectionType` 0 and 1 each): NB files 8000 Hz (FrameShift 128), WB files 16000 Hz (256), SWB / FT_SWB files 24000 Hz (256), `*_48khz_DL` files 48000 Hz (512, `DirectionType` 1). `ECNR_SCENARIO_AA_BT_WB` (index 10) uses `…GoogleAutoTelWB.scd` at 16000 Hz for both directions (`sse.xml:124-135`). `sse.xml` references the files under `/data/vendor/scd/`.
 
@@ -174,7 +174,7 @@ Sample rates per scenario (`Y181B:vendor/etc/sse.xml:4-159`, 13 scenarios, `Dire
 | `SSE_TELEPHONY_SWB_VoIP.scd` | SWB | VoIP |
 | `SSE_TELEPHONY_SWB_VoIP_48khz_DL.scd` | SWB | VoIP |
 
-String `harman_Preprocessing` is present in `Y181B:vendor/lib64/soundfx/libharmanpreprocessing_gm.so`.
+The string `harman_Preprocessing` is present in `Y181B:vendor/lib64/soundfx/libharmanpreprocessing_gm.so`.
 
 ---
 
@@ -220,13 +220,13 @@ Source for this section: `Y181B:vendor/etc/audio_policy_configuration.xml` devic
 | mic_for_raw | DEFAULT | 48000 Hz |
 | TelephonyTx | TELEPHONY_TX | 8000, 16000, 24000 Hz, mono |
 
-TelephonyTx route source: mixPort `direct output` (flags `DIRECT|VOIP_RX`; mixPort also offers 44100/48000, mono+stereo).
+TelephonyTx route source: mixPort `direct output` (flags `DIRECT|VOIP_RX`). This mixPort also offers 44100/48000, mono and stereo.
 
 ---
 
 ## Audio Codecs
 
-Sources: `Y181B:vendor/etc/media_codecs_google_audio.xml` (OMX.google.*), `/apex/com.android.media.swcodec/etc/media_codecs.xml` (c2.android.*), `enum0909:media_player.txt`. Opus (48 kHz) and raw PCM (8-192 kHz) decoder rows are OMX.google limits; G.711 rows (6 ch) are Codec2 limits. Codec2 gives Opus 8000/12000/16000/24000/48000 Hz and raw PCM 8000-96000 Hz (see `audio_codecs.md`).
+Sources: `Y181B:vendor/etc/media_codecs_google_audio.xml` (OMX.google.*), `/apex/com.android.media.swcodec/etc/media_codecs.xml` (c2.android.*), `enum0909:media_player.txt`. The Opus (48 kHz) and raw PCM (8-192 kHz) decoder rows are OMX.google limits. The G.711 rows (6 ch) are Codec2 limits. Codec2 gives Opus 8000/12000/16000/24000/48000 Hz and raw PCM 8000-96000 Hz (see `audio_codecs.md`).
 
 ### Decoders
 
@@ -278,7 +278,7 @@ Source: `enum0909:dumpsys_audio.txt:32-129`. Mute-affected bitmask `0x6f` (`dump
 | ACCESSIBILITY | 1-40 | No |
 | ASSISTANT | 0-40 | No |
 
-TTS: `Y181B:vendor/etc/audio_policy_engine_volumes.xml:183-185` declares `indexMax` 15; runtime `enum0909:dumpsys_audio.txt:104-110` STREAM_TTS Max 40, volume 40; `enum0909:dumpsys_media_audio_policy.txt:2998-3004` tts group Index Max 40.
+TTS: `Y181B:vendor/etc/audio_policy_engine_volumes.xml:183-185` declares `indexMax` 15. At runtime, `enum0909:dumpsys_audio.txt:104-110` shows STREAM_TTS Max 40, volume 40. `enum0909:dumpsys_media_audio_policy.txt:2998-3004` shows the tts group Index Max 40.
 
 ### Volume state
 
@@ -348,15 +348,15 @@ Source: `Y181B:vendor/etc/audio_effects.xml`.
 | voice_communication | AEC, NS |
 | voice_recognition | AEC, NS |
 
-No active `<postprocess>` element.
+There is no active `<postprocess>` element.
 
-Bass Boost: `audio_effects.xml:50` comment `FIXME: Bassboost effect is causing crash (OAM-68864). Hence disabling it for now.`; `:51` still declares `<effect name="bassboost" library="bundle" .../>`.
+Bass Boost: `audio_effects.xml:50` has the comment `FIXME: Bassboost effect is causing crash (OAM-68864). Hence disabling it for now.`. Line `:51` still declares `<effect name="bassboost" library="bundle" .../>`.
 
 ---
 
 ## Audio Policy Product Strategies
 
-Strategy names/IDs: `enum0909:dumpsys_media_audio_policy.txt:2785-2871` (dump also lists rerouting 29, patch 30). Usages: `audio_policy_engine_product_strategies.xml`. CarAudio VolumeGroup column is derived from `car_audio_configuration.xml` contexts; it is not the policy-engine volume group (engine groups ids 1-11: oem_traffic_anouncement, oem_adas_2, oem_adas_3, media_car_audio_type_3, media_car_audio_type_7, media, speech, system, phone, ring, tts; `dumpsys_media_audio_policy.txt:2891-2998`).
+Strategy names/IDs: `enum0909:dumpsys_media_audio_policy.txt:2785-2871` (the dump also lists rerouting 29, patch 30). Usages: `audio_policy_engine_product_strategies.xml`. The `car_audio_configuration.xml` contexts determine the CarAudio VolumeGroup column. It is not the policy-engine volume group (engine groups ids 1-11: oem_traffic_anouncement, oem_adas_2, oem_adas_3, media_car_audio_type_3, media_car_audio_type_7, media, speech, system, phone, ring, tts; `dumpsys_media_audio_policy.txt:2891-2998`).
 
 | Strategy | ID | Usages | CarAudio VolumeGroup (derived) | Output bus |
 |----------|----|--------|--------------------------------|------------|
@@ -376,7 +376,7 @@ Strategy names/IDs: `enum0909:dumpsys_media_audio_policy.txt:2785-2871` (dump al
 | system | 27 | SONIFICATION | 0 | bus7_system_sound_out |
 | tts | 28 | TTS | — | unverified (`dumpsys_media_audio_policy.txt:26` "TTS output not available") |
 
-OEM strategies use Bundle key `oem` (values 1-3) and `car_audio_type` (values 1, 2, 3, 7) (`audio_policy_engine_product_strategies.xml`).
+OEM strategies use the Bundle key `oem` (values 1-3) and `car_audio_type` (values 1, 2, 3, 7) (`audio_policy_engine_product_strategies.xml`).
 
 ---
 
@@ -393,11 +393,11 @@ Single primary zone, 6 volume groups (`Y181B:vendor/etc/car_audio_configuration.
 | 4 | call | bus4_call_out |
 | 5 | music | bus0_media_out |
 
-bus8_ecall_ring_out, bus11_mix_unduck_out, bus12_audio_cue_out, bus13_high_priority_mutex_out are in no volume group.
+bus8_ecall_ring_out, bus11_mix_unduck_out, bus12_audio_cue_out, and bus13_high_priority_mutex_out are in no volume group.
 
 ### Harman HAL volumeGroup ids
 
-Source: `<volumeGroup>` of each `<AudioSource>` in `Y181B:vendor/etc/audioConfigurations.xml` (line = block start). These ids are not the CarAudioService group ids above.
+Source: `<volumeGroup>` of each `<AudioSource>` in `Y181B:vendor/etc/audioConfigurations.xml` (line = block start). These ids are not the CarAudioService group ids given above.
 
 | `volumeGroup` | Sources (examples) |
 |---------------|--------------------|
@@ -424,7 +424,7 @@ Source: `<volumeGroup>` of each `<AudioSource>` in `Y181B:vendor/etc/audioConfig
 | ASSISTANCE_SONIFICATION (13) | SYSTEM_SOUND | bus7_system_sound_out | Mix 2 |
 | VIRTUAL_SOURCE (15), CALL_ASSISTANT (17) | INVALID (0) | none | none |
 
-Sources: usage→context `Y181B:system/priv-app/CarService/CarService.apk` class `com.android.car.audio.CarAudioContext`, static `CONTEXT_TO_USAGES` (jadx; CALL_ASSISTANT absent from the table, `getContextForUsage` default 0); context→bus `Y181B:vendor/etc/car_audio_configuration.xml:25-79`; live usage rules per bus `enum0909:dumpsys_media_audio_policy.txt:2711-2778` (Audio Policy Mix 1-8). `bus8_ecall_ring_out`, `bus11_mix_unduck_out`, `bus12_audio_cue_out`, `bus13_high_priority_mutex_out`: no CarAudio context and no policy mix.
+Sources: usage→context `Y181B:system/priv-app/CarService/CarService.apk` class `com.android.car.audio.CarAudioContext`, static `CONTEXT_TO_USAGES` (jadx; CALL_ASSISTANT is absent from the table, `getContextForUsage` default 0); context→bus `Y181B:vendor/etc/car_audio_configuration.xml:25-79`; live usage rules per bus `enum0909:dumpsys_media_audio_policy.txt:2711-2778` (Audio Policy Mix 1-8). `bus8_ecall_ring_out`, `bus11_mix_unduck_out`, `bus12_audio_cue_out`, and `bus13_high_priority_mutex_out` have no CarAudio context and no policy mix.
 
 ---
 
@@ -485,11 +485,11 @@ Source: `Y181B:vendor/etc/pulse/crossbar.conf`, `Y181B:vendor/etc/pulse/default.
 | gPTP | `daemon_cl eth0 -G audio -V -GM ...` (service `vendor.gptp_a`) for `persist.vendor.eavb.mode=m` + `automotive_profile=y` | `Y181B:vendor/etc/init/daemon_cl.rc` |
 | TX streams (`-p CSM` profile) | `csm_amp` 6 ch, stream ID `91e0f000fe810001`, DMAC `91:e0:f0:00:fe:02`; `csm_rsi` 4 ch, `91e0f000fe810002`, `91:e0:f0:00:fe:03`; `csm_tcp` 1 ch, `91e0f000fe810003`, `91:e0:f0:00:fe:06` | `Y181B:vendor/lib64/pluginias-media_transport-avb_configuration_reference.so` file offsets 0xf7b0, 0xf7d8, 0xf800; [../platform/avb_audio_transport.md](../platform/avb_audio_transport.md) §11.4 |
 | RX streams (`-p CSM` profile) | `91e0f000fe820001` DMAC `91:e0:f0:00:fe:04` 2 ch; `91e0f000fe840001` DMAC `91:e0:f0:00:fe:05` 2 ch; `91e0f000fe850001` DMAC `91:e0:f0:00:fe:07` 4 ch | same file, offsets 0xf708, 0xf758, 0xf730; same section |
-| Oversleep warnings | strings `more oversleep events occurred since the last message`, `overslept more than` present; 0 occurrences in 4 device logcats (Y175 20260117; Y181 20251220, 20260407, 20260909) | strings of streamhandler .so; `grep -ci oversleep` |
+| Oversleep warnings | strings `more oversleep events occurred since the last message`, `overslept more than` are present; 0 occurrences in 4 device logcats (Y175 20260117; Y181 20251220, 20260407, 20260909) | strings of streamhandler .so; `grep -ci oversleep` |
 
-Physical amplifier path, links, T3 amplifier: `platform/avb_audio_transport.md` §7, `hardware/interfaces/audio.md` §3-4. UQA wiring: Ethernet Bus 6 circuits 7215/7214 at T3 X3 pins 1/2, AUTOSAR CAN Bus 5 circuits 4985/4984 at T3 X3 pins 11/12 (ALLDATA `Diagrams/Connector Views/Component Connector End Views/T3 Audio Amplifier X3/README.md:35-36,40-41`; schematic `Accessories and Optional Equipment/Diagrams/Electrical (OE)/Radio-Navigation System Schematics (IOK)/Audio Amplifier Power, Ground and Serial Data (UQA)`).
+For the physical amplifier path, links, and T3 amplifier, see `platform/avb_audio_transport.md` §7 and `hardware/interfaces/audio.md` §3-4. UQA wiring: Ethernet Bus 6 circuits 7215/7214 at T3 X3 pins 1/2; AUTOSAR CAN Bus 5 circuits 4985/4984 at T3 X3 pins 11/12 (ALLDATA `Diagrams/Connector Views/Component Connector End Views/T3 Audio Amplifier X3/README.md:35-36,40-41`; schematic `Accessories and Optional Equipment/Diagrams/Electrical (OE)/Radio-Navigation System Schematics (IOK)/Audio Amplifier Power, Ground and Serial Data (UQA)`).
 
-Speaker system variants (`GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`, PDF pages): the RPO list defines three speaker systems: U95 (base, two speakers), UQF (standard audio), and UQA (premium audio with a branded amplifier) (page 14, General Information). The fuse table of the X53AF junction block assigns fuse F16DL (30 A) to the T3 Audio Amplifier for UQA (page 211, X53AF Body Wiring Harness Junction Block). Ethernet bus 6 connects only the A11 Radio and the T3 Audio Amplifier (page 171, Data Communications). The T3 connectors have no analog audio input from the radio (pages 733 to 735, T3 Audio Amplifier X1, X2 and X3). Thus, Ethernet bus 6 is the only audio path from the radio to the amplifier. The test vehicle is a 2024 Silverado 2500 HD LTZ with RPO UQA, the Bose premium audio system with the T3 amplifier (owner-confirmed 2026-12-30).
+Speaker system variants (`GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`, PDF pages): the RPO list defines three speaker systems. These are U95 (base, two speakers), UQF (standard audio), and UQA (premium audio with a branded amplifier) (page 14, General Information). The fuse table of the X53AF junction block assigns fuse F16DL (30 A) to the T3 Audio Amplifier for UQA (page 211, X53AF Body Wiring Harness Junction Block). Ethernet bus 6 connects only the A11 Radio and the T3 Audio Amplifier (page 171, Data Communications). The T3 connectors have no analog audio input from the radio (pages 733 to 735, T3 Audio Amplifier X1, X2 and X3). Ethernet bus 6 is therefore the only audio path from the radio to the amplifier. The test vehicle is a 2024 Silverado 2500 HD LTZ with RPO UQA, the Bose premium audio system with the T3 amplifier (owner-confirmed 2026-12-30).
 
 ### EAVB mode -> AudioParameterFramework config
 
@@ -526,7 +526,7 @@ pcm_type.smartx {
 | `Y181B:vendor/etc/init/vendor.harman.tuner-service.rc:36-42` | comment `# I2C[0] Saturn, I2C[1] TEF Background, I2C[3] Dirana`; `chmod 666 /dev/i2c-3` |
 | Runtime listing `evidence/enumeration/Y181/raw/i2c_devices.txt:5` | `audioserver audioserver`, `crw-rw-rw-` (0666) |
 
-`/dev/i2c-3` is the Dirana bus: AM/FM tuner option `i2cTuner12="/dev/i2c-3/38"` (`Y181B:vendor/etc/tuner/dev-tuner-amfm_options.xml:5`); `Y181B:vendor/lib64/libhmdirana3layer.so` opens ``/dev/i2c-%d`` (strings `Audio DSP Error: Could not open file`, `nxp775x I2C write error`, source path `ampcontrolplugin/imp/pf/common/dirana3_interface/systemAPIs/Linux/i2c_access.c`). Kernel codec modules `snd_soc_tdf8532` and `snd_soc_sst_bxt_tdf8532` drive TDF8532 (`apr2026:kernel_modules.txt:14-15`). No config or binary string ties it to `/dev/i2c-3`.
+`/dev/i2c-3` is the Dirana bus: AM/FM tuner option `i2cTuner12="/dev/i2c-3/38"` (`Y181B:vendor/etc/tuner/dev-tuner-amfm_options.xml:5`); `Y181B:vendor/lib64/libhmdirana3layer.so` opens ``/dev/i2c-%d`` (strings `Audio DSP Error: Could not open file`, `nxp775x I2C write error`, source path `ampcontrolplugin/imp/pf/common/dirana3_interface/systemAPIs/Linux/i2c_access.c`). Kernel codec modules `snd_soc_tdf8532` and `snd_soc_sst_bxt_tdf8532` drive TDF8532 (`apr2026:kernel_modules.txt:14-15`). No config file and no binary string ties this codec to `/dev/i2c-3`.
 
 ---
 

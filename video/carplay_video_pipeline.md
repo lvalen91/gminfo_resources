@@ -2,7 +2,7 @@
 
 Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.3`, Android 12 (API 32). EV (470, Qualcomm) not covered.
 
-Scope: stock GM CarPlay through Harman CINEMO/NME libraries, from static analysis of `/Volumes/Y181B_cleanroom/os/system/lib64/libNme*.so` (`strings`, disassembly) and `DelayedWKSApp.apk` (jadx), plus live ADB captures in `evidence/enumeration/Y181/`. The same tree is under `/os` in `GM_research/aaos/gm_aaos/2024_Silverado_ICE/firmware/update_packages/Y181B/mountables/Y181B_cleanroom.img` (ext4, volume name `Y181B_cleanroom`).
+Scope: stock GM CarPlay through Harman CINEMO/NME libraries. The sources are static analysis of `/Volumes/Y181B_cleanroom/os/system/lib64/libNme*.so` (`strings`, disassembly) and `DelayedWKSApp.apk` (jadx), plus live ADB captures in `evidence/enumeration/Y181/`. The same tree is under `/os` in `GM_research/aaos/gm_aaos/2024_Silverado_ICE/firmware/update_packages/Y181B/mountables/Y181B_cleanroom.img` (ext4, volume name `Y181B_cleanroom`).
 
 `NvdecSW`, `Cinemo/nvdec/H264DEC`, `NmeCreateCodecNvdecSW` and `NvdecError_*` are symbol/module names inside `libNmeVideoSW.so`. The unit has no NVIDIA hardware (GPU string `Intel(R) HD Graphics 505 (APL 3)`, `vendor/lib64/hw/vulkan.broxton.so`).
 
@@ -45,7 +45,7 @@ Full inventory of 27 `libNme*.so`: [cinemo_nme_framework.md](cinemo_nme_framewor
 
 APK = jadx `/Volumes/Y181B_cleanroom/os/system/priv-app/DelayedWKSApp/DelayedWKSApp.apk` (SHA-256 `8a4fd60db9d0cb7e7cd0037d2f4059cb78bf3d0d8b9577833728430f3e78cfb9`).
 
-With the stock default (`persist.hw.decoder.cp` unset), the CarPlay player requests hardware decode and `libNmeVideo.so` lists `NmeCodecGAVD` (MediaCodec through `libNmeVideoGAVD.so`) ahead of `NmeCodecNvdecSW`.
+With the stock default (`persist.hw.decoder.cp` unset), the CarPlay player requests hardware decode. In this case, `libNmeVideo.so` lists `NmeCodecGAVD` (MediaCodec through `libNmeVideoGAVD.so`) ahead of `NmeCodecNvdecSW`.
 
 ## Advertised CarPlay screen (static code)
 
@@ -60,7 +60,7 @@ APK `com.gm.server.carplay.service.internals.CarPlayManager`:
 | Frame rate | `registerScreen()` sets `Cinemo.CARPLAY_DISPLAY_MAXFPS` = 30 (constant); log `initializeCarPlay() HU fps=<n>but we are using 30` |
 | Metadata | `Cinemo.CARPLAY_DISPLAYS` entry with features, maxFPS, pixel height/width, physical height/width (mm), UUID, primary input device |
 
-Arithmetic with the live values: 636 dp × density 1.25 = 795 px; 2400 − 189 − 795 = 1416; 960 − 118 = 842 (panel 2400×960, bar sizes 189 and 118: [display_subsystem.md](display_subsystem.md#system-ui-layout)). The jadx output does not resolve the two bar dimension resources by name.
+Arithmetic with the live values: 636 dp × density 1.25 = 795 px; 2400 − 189 − 795 = 1416; 960 − 118 = 842. The panel is 2400×960 and the bar sizes are 189 and 118 ([display_subsystem.md](display_subsystem.md#system-ui-layout)). The jadx output does not resolve the two bar dimension resources by name.
 
 ## CarPlay service layer (live)
 
@@ -83,7 +83,7 @@ ip -6 route add fe80::/64 dev usb0 proto static table local_network
 # ip -6 route add fe80::/64 dev usb0 proto static table local
 ```
 
-USB gadget functions for CarPlay (`ffs.iAPClient`, `ncm.usb0`, VID 0x0451 PID 0xD101): `init.carplay.rc`, see [analysis/platform_faq.md](../analysis/platform_faq.md).
+The USB gadget functions for CarPlay (`ffs.iAPClient`, `ncm.usb0`, VID 0x0451 PID 0xD101) are in `init.carplay.rc`. See [analysis/platform_faq.md](../analysis/platform_faq.md).
 
 Aptiv USB devices attached to the unit (VID 10646 = 0x2996), `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gmccpa_probe_20260909_225421/logcat_main.txt`:
 
@@ -123,7 +123,7 @@ Panel `DD134IA-01B` (CMN), 2400x960, 60.001434 Hz, VSYNC period 16666268 ns, pre
 
 ## AirPlay configuration file
 
-`libNmeCarPlay.so` contains the path string `/etc/airplay.conf` (`strings -a`). No `airplay*.conf` exists under `/system` or `/vendor` in the Y181B image (`find`); `system/etc/airplay.conf`, `vendor/etc/airplay.conf` and `product/etc/airplay.conf` are absent (`debugfs stat` on `Y181B_cleanroom.img`).
+`libNmeCarPlay.so` contains the path string `/etc/airplay.conf` (`strings -a`). No `airplay*.conf` exists under `/system` or `/vendor` in the Y181B image (`find`). The files `system/etc/airplay.conf`, `vendor/etc/airplay.conf` and `product/etc/airplay.conf` are absent (`debugfs stat` on `Y181B_cleanroom.img`).
 
 ## MFi authentication I2C path — 2026-11-17
 
@@ -150,4 +150,4 @@ AAOS guest I2C bus 2, 7-bit address 0x10, is the Apple authentication chip-ID di
 - Unit of `video_frame_drop_threshold` (stock value `"0"`); `video_extra_surfaces` is additional surface buffers — needs: decompilation of option parsing.
 - Latency budget (transport 1-5 ms, NAL parse <1 ms, decode 5-10 ms, surface copy 1-2 ms, SF 0-16 ms, scanout 8 ms, total ~20-40 ms) — needs: on-device latency measurement.
 - Android Auto runtime decoder is `OMX.Intel.hw_vd.h264` (MediaCodec code path proven: [README.md](README.md#android-auto-video-path-static-code)) — needs: an Android Auto session log.
-- Native Linux probe06: DesignWare I2C instance 2 at PCI 00:16.2 is `/dev/i2c-5`; transfer selecting 0x00 at 0x10 on bus 5 returned `i2ctransfer: I2C_RDWR: Remote I/O error`; native i2c-2 is the i915 GMBUS misc adapter — needs: probe06 session log.
+- Native Linux probe06: DesignWare I2C instance 2 at PCI 00:16.2 is `/dev/i2c-5`. A transfer that selects 0x00 at 0x10 on bus 5 returned `i2ctransfer: I2C_RDWR: Remote I/O error`. Native i2c-2 is the i915 GMBUS misc adapter — needs: probe06 session log.

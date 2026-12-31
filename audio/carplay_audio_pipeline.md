@@ -22,9 +22,9 @@ Evidence path abbreviations:
 | Audio HAL | `audio.primary.broxton.so`, `soundfx/libharmanpreprocessing_gm.so`, `libaudiocontrol_gm.so` | `Y181B:vendor/lib64/` |
 | PulseAudio | `module-combine-sink`; sink `alsa_output.avb.csm_amp` | `Y181B:vendor/etc/pulse/default.pa`; `pulse/crossbar.conf:129` |
 
-AudioFlinger, bus layout, PulseAudio crossbar: `audio_subsystem.md`. AVB transport and amplifier: `../platform/avb_audio_transport.md`.
+`audio_subsystem.md` describes AudioFlinger, the bus layout, and the PulseAudio crossbar. `../platform/avb_audio_transport.md` describes the AVB transport and the amplifier.
 
-In `alsa_output.avb.csm_amp`, `csm` means CSM, the Center Stack Module. CSM is the A11 Radio itself and the AVB talker. `amp` is the listener. Evidence: ALLDATA `GM_research/AllData/2024 Chevy Truck Silverado 2500 4WD V8-6.6L/ALL Diagnostic Trouble Codes ( DTC )/Testing and Inspection/Diagnostic Trouble Code Descriptions/Diagnostic Trouble Code (DTC) List - Vehicle/B1B79 - Cellular, Entertainment, and Navigation/README.md:39` ("A11 Radio (Center Stack Module)"); GMHomeScreen string `updater_11_2_message_csm` "CSM Radio ECU Infotainment Licenses" (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/emu/hy/re/GMHomeScreen.jadx/resources/res/values/strings.xml:8231`; `values-tr-rTR/strings.xml:7055` "Center Stack Module - CSM").
+In `alsa_output.avb.csm_amp`, `csm` means CSM, the Center Stack Module. CSM is the A11 Radio itself and the AVB talker. `amp` is the listener. Evidence: ALLDATA `GM_research/AllData/2024 Chevy Truck Silverado 2500 4WD V8-6.6L/ALL Diagnostic Trouble Codes ( DTC )/Testing and Inspection/Diagnostic Trouble Code Descriptions/Diagnostic Trouble Code (DTC) List - Vehicle/B1B79 - Cellular, Entertainment, and Navigation/README.md:39` ("A11 Radio (Center Stack Module)"). The GMHomeScreen string `updater_11_2_message_csm` reads "CSM Radio ECU Infotainment Licenses" (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/emu/hy/re/GMHomeScreen.jadx/resources/res/values/strings.xml:8231`; `values-tr-rTR/strings.xml:7055` reads "Center Stack Module - CSM").
 
 ### NME library sizes
 
@@ -161,13 +161,13 @@ Source: `Y181B:vendor/etc/audio_effects.xml`.
 </preprocess>
 ```
 
-Output effects declared: Bass Boost, Virtualizer, Equalizer, Volume (library `bundle`); Environmental/Preset Reverb (library `reverb`). UUIDs: `audio_subsystem.md` § Audio Effects.
+The declared output effects are Bass Boost, Virtualizer, Equalizer, and Volume (library `bundle`), and Environmental/Preset Reverb (library `reverb`). `audio_subsystem.md` § Audio Effects lists the UUIDs.
 
 ---
 
 ## CarPlay SCD Files
 
-12 of the 21 files in `Y181B:vendor/etc/scd/` (full list: `audio_subsystem.md` § Harman SSE tuning files).
+The CarPlay set has 12 of the 21 files in `Y181B:vendor/etc/scd/` (full list: `audio_subsystem.md` § Harman SSE tuning files).
 
 ECNR scenarios (`Y181B:vendor/etc/sse.xml:4-39,88-123`; first file `DirectionType` 0, second `DirectionType` 1 at 48000 Hz): `ECNR_SCENARIO_CARPLAY_WB` 16000 Hz, `ECNR_SCENARIO_CARPLAY_NB` 8000 Hz, `ECNR_SCENARIO_CARPLAY_FT` 24000 Hz, `ECNR_SCENARIO_CARPLAY_WIFI_WB` 16000 Hz, `ECNR_SCENARIO_CARPLAY_WIFI_NB` 8000 Hz, `ECNR_SCENARIO_CARPLAY_WIFI_FT` 24000 Hz.
 
@@ -192,7 +192,7 @@ ECNR scenarios (`Y181B:vendor/etc/sse.xml:4-39,88-123`; first file `DirectionTyp
 
 ### pulseaudio.rc
 
-`Y181B:vendor/etc/init/pulseaudio.rc`; started from `Y181B:vendor/etc/init/hw/init.audio.rc:40-45` after `init.svc.vendor.avbstreamhandler running`, `vendor.avb.streamhandler.ready true`, `vendor.pulseaudio-fs-prepared 1`.
+The service is defined in `Y181B:vendor/etc/init/pulseaudio.rc`. It starts from `Y181B:vendor/etc/init/hw/init.audio.rc:40-45` after `init.svc.vendor.avbstreamhandler running`, `vendor.avb.streamhandler.ready true`, `vendor.pulseaudio-fs-prepared 1`.
 
 ```rc
 service vendor.pulseaudio /vendor/bin/pulseaudio
@@ -317,7 +317,7 @@ Source: `grep -a` over `lib64:libNme*.so`.
 - Priority column (Normal/High/Urgent/Critical) per CarPlay audio type — needs: focus/ducking config or log.
 - Duck levels (eCall mutes all; call -24 dB; nav -12 dB; assistant -12 dB; notification -6 dB on media) — needs: amp/HAL ducking config or measured capture.
 - System latency budget (jitter buffer 20-50 ms, decoder 5-10 ms, AudioFlinger 8 ms, HAL 8 ms, PulseAudio/AVB 2-5 ms, DSP 5-10 ms, total ~50-90 ms) — needs: end-to-end latency measurement.
-- External amplifier performs per-bus mixing, ducking, EQ, fading, speaker routing; T3 DSP part number (DSP presence proven: [automotive_audio.md](automotive_audio.md#t3-amplifier-firmware-sps-calibration-set)) — needs: amp tuning-DB decode or capture.
+- The external amplifier performs per-bus mixing, ducking, EQ, fading, and speaker routing; T3 DSP part number (DSP presence proven: [automotive_audio.md](automotive_audio.md#t3-amplifier-firmware-sps-calibration-set)) — needs: amp tuning-DB decode or capture.
 - Audio source and device `libNmeCarPlay.so` opens for capture; AEC/NS/AGC stages active inside `sse_vc_ul`; encoder order up to AirPlay RTP; mic array processing — needs: HAL/NME runtime trace.
 - NME decode call sequence beyond `NmeCreateCodecAAC`/`SetPrimaryConfig` (`Initialize`, `Write`, `ConsumePTS`, `NormalizeBuffer`, `DeliverPCM` order) — needs: disassembly of `libNmeAudioAAC.so`/`libNmeAudio.so`.
 - `NmeResample` converts any input rate to 48 kHz — needs: disassembly or runtime log.

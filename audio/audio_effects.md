@@ -76,7 +76,7 @@ Implementation UUIDs: `FX:51-62`. Names and vendor strings: `strings` of the lib
 
 ## Effect Descriptors (static)
 
-The table shows `effect_descriptor_t` structs read from the libraries in `SFX` (type UUID, implementation UUID, `apiVersion`, `flags`, `cpuLoad`, `memoryUsage`, name, implementor; located by the implementation UUID from `FX`). API 2.0 is `apiVersion` `0x00020000` for all 15.
+The table shows `effect_descriptor_t` structs. They were read from the libraries in `SFX`. Each struct holds the type UUID, implementation UUID, `apiVersion`, `flags`, `cpuLoad`, `memoryUsage`, name, and implementor. The implementation UUID from `FX` located each struct. API 2.0 is `apiVersion` `0x00020000` for all 15.
 
 | Effect | Type UUID | Flags | cpuLoad | memoryUsage | Library : file offset of impl UUID |
 |--------|-----------|-------|---------|-------------|------------------------------------|
@@ -104,7 +104,7 @@ Library SHA-256 (Y181B image): `libharmanpreprocessing_gm.so` `80cb300333ddc86be
 
 ## Unverified
 
-- Harman preprocessing is tuned for GM cabin acoustics — needs: tuning data or firmware evidence.
+- The Harman preprocessing is tuned for GM cabin acoustics — needs: tuning data or firmware evidence.
 - Multichannel content is automatically downmixed to stereo on output — needs: runtime capture of a multichannel track's effect chain.
-- Music playback chain Decoder → Equalizer → Bass Boost → Virtualizer → Loudness Enhancer → Volume — needs: dumpsys media.audio_flinger effect chain during playback.
-- Effects load on demand and unload when not in use — needs: runtime log of effect create/release.
+- The music playback chain is Decoder → Equalizer → Bass Boost → Virtualizer → Loudness Enhancer → Volume — needs: dumpsys media.audio_flinger effect chain during playback.
+- Effects load on demand and unload when the system does not use them — needs: runtime log of effect create/release.

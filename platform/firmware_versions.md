@@ -1,7 +1,11 @@
 # Firmware Versions
 
-Version and identity reference for gminfo37 (Intel Apollo Lake / Broxton, Android 12 / API 32): Y175 / Y177 / Y181(B) comparison, build strings and fingerprints, patch levels, kernels, component part numbers, slot and update history, naming scheme.
-Not here: module IDs and signing (see [ota_programming_roles.md](ota_programming_roles.md)), CalDef/UDS tables ([vehicle_config.md](vehicle_config.md)), security posture ([security.md](security.md)), boot flow ([boot_chain.md](boot_chain.md)).
+This document is a version and identity reference for gminfo37 (Intel Apollo Lake / Broxton,
+Android 12 / API 32). It compares Y175, Y177, and Y181(B): build strings and fingerprints, patch
+levels, kernels, component part numbers, slot and update history, and the naming scheme.
+This document does not cover module IDs and signing (see [ota_programming_roles.md](ota_programming_roles.md)),
+CalDef/UDS tables ([vehicle_config.md](vehicle_config.md)), security posture ([security.md](security.md)),
+or boot flow ([boot_chain.md](boot_chain.md)).
 
 Evidence tags: **[C]** confirmed live (adb getprop / running radio / recovery-export direct read), **[S]** static firmware or snapshot analysis only, **[I]** inferred from other facts, **[U]** unverified. Dates are capture dates.
 Coverage: Y175 column [C] live 2026-10-05; Y181B [C] live adb + recovery export 2026-11-12; Y177 is [S] only (runtime-dump snapshot from the 2025 Y177.6.1 YAML).
@@ -33,7 +37,7 @@ Evidence pointers:
   - All SoC Android modules have a new part number: system (`86283152`→`86331654`), boot (`86283154`→`86331652`), bootloader-utils (`86283164`→`86331623`), vendor (`86283156`→`86331650`), acpio (`86283162`→`86331630`), vbmeta (`86283158`→`86331644`), product (`86283160`→`86331636`).
   - VIP_APP has a new part number (`86283151`→`86331656`).
   - The security/boot-trust modules are byte-identical in the two builds: VIP_BOOT `85056831`, SOC_HostOS/GHS `85098662`, SOC_ABL `85738845`.
-  - VIP_APP is the only *extracted image* that has a byte comparison (549,518 B, 28.4%). No difference in security behaviour is established (section 7).
+  - VIP_APP is the only *extracted image* that has a byte comparison (549,518 B, 28.4%). Section 7 establishes no difference in security behaviour.
 
 ### Y175 vs Y181 behavioural differences
 
@@ -50,7 +54,7 @@ Evidence pointers:
 
 ## Y181B runtime/export identity (2026-11-12)
 
-The bench radio is identified by the operator as **Y181B**. Both [recovery exports](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#02-y181b-recovery-usb-capture-verified-2026-11-12) retain the same `update/moduleinfo` and `recovery/props.log`. The version text alone does not distinguish Y181 from Y181B; package/module identities and capture provenance are the distinguishing evidence.
+The bench radio is identified by the operator as **Y181B**. Both [recovery exports](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#02-y181b-recovery-usb-capture-verified-2026-11-12) retain the same `update/moduleinfo` and `recovery/props.log`. The version text alone does not distinguish Y181 from Y181B; package/module identities and capture provenance distinguish them instead.
 
 | Exported component | Part number / version |
 |---|---|
@@ -68,7 +72,7 @@ The bench radio is identified by the operator as **Y181B**. Both [recovery expor
 
 - The `UpdateDB` history includes manifest `86405527.mnf`, version `SIHM22B-00499.03`; cached older manifests are not a current-module inventory.
 - The switch row is the updater's reported module identity/version; it does not resolve physical-chip identity against board teardown or switch-flash evidence. Ethernet switch silicon varies by board revision (Broadcom BCM89551 on the MY22 teardown unit vs Marvell 88Q5050 module string here): board variant, not contradiction. Switch detail: [ethernet_networking.md](ethernet_networking.md), [hardware_specs.md](../hardware/specs.md).
-- `moduleinfo` inventories 18 modules; its timestamp field is 2026-11-12 13:10:49 AKST, i.e. written by the normal-Android updater [I] (2026 wall clock vs recovery's 2010/2011 clock). Module IDs, signing tiers, and the three modules not in the 15-module package list (53, 54, 81): [ota_programming_roles.md](ota_programming_roles.md).
+- `moduleinfo` inventories 18 modules; its timestamp field is 2026-11-12 13:10:49 AKST, i.e. the normal-Android updater wrote it [I] (2026 wall clock vs recovery's 2010/2011 clock). Module IDs, signing tiers, and the three modules not in the 15-module package list (53, 54, 81): [ota_programming_roles.md](ota_programming_roles.md).
 - Part-number naming: 85738845 appears as "SoC boot" (export table), `SOC_ABL` (VIP file table, DPS list) and is module 72; the radio's `SOC_BOOT` name belongs to module 72 (85738845), while module 23 (86331652, the Android boot above) is `SOC_ANDROID_BOOT` radio-side and labelled `SOC_BOOT` only in the package table (name collision, not a data conflict; use module IDs).
 
 ### 2.1 Live cross-check (adb, 2026-11-12, read directly from the running radio) [C]
@@ -117,7 +121,7 @@ The Y175 fingerprint is firmware-VERIFIED: present ×4 in `Y175_bench/EMMC/Y175B
 | SOC_HOSTOS (module 21) | not recorded | 85098662 | 85098662 (IDENTICAL) |
 | SOC_ABL (module 72) | not recorded | 85738845 | 85738845 (IDENTICAL) |
 
-- `VIP_BOOT 85056831`, `SOC_HOSTOS 85098662` and `SOC_ABL 85738845` are identical between Y177 and Y181 (part-number inventory, moduleinfo/DPS export; SOC_HOSTOS is a GHS INTEGRITY ELF — see below). Y177's SOC_ABL part equals Y181's (version 2344), so Y177's bootloader is 2344 [I]; it was never read live.
+- `VIP_BOOT 85056831`, `SOC_HOSTOS 85098662` and `SOC_ABL 85738845` are identical between Y177 and Y181 (part-number inventory, moduleinfo/DPS export; SOC_HOSTOS is a GHS INTEGRITY ELF — see below). Y177's SOC_ABL part equals Y181's (version 2344), so Y177's bootloader is 2344 [I]; no capture ever read it on a live unit.
 - An older VIP_APP, `2B.174.4.1` (build 24Mar22-0256), appears in the July 2024 UART capture `evidence/enumeration/VIP_log_2B.174.4.1_10JUL24.txt` (cited in [security.md](security.md)); it predates the Y175 radio's own `2B.175.1.5`.
 - GHS INTEGRITY hypervisor: identical in Y177 and Y181. Version `INTEGRITY IoT 2020.18.19 MY22-026`; SOC_HOSTOS is a 14.9 MB statically linked GHS INTEGRITY ELF, **x86-64** (the ELF header claims EM_386/32-bit but the code is x86-64: `movabs`/REX, `crt_x64.86`); build path `/home/mal/gm_release/MY22-026/final/iot/rtos/`. Hypervisor behaviour: [vip_ipc_ghs.md](vip_ipc_ghs.md).
 
@@ -137,7 +141,7 @@ Source: exported `/update_cache` data from both recovery archives. The `update/`
 | Current slot | `_a` | live `ro.boot.slot_suffix` |
 | `LastCheckUpdateTime` | 2026-11-07 23:09 UTC | `UpdateDB` |
 
-USB `00499.03` plus two OTAs on 2026-09-28 is supported by the set above: two OTA rows, the `00499.03` ProgrammingStatus (17:25:28 local) and USB row id 29; the earlier USB row (id 24) is the 2026-08-25 install.
+The set above supports USB `00499.03` plus two OTAs on 2026-09-28: two OTA rows, the `00499.03` ProgrammingStatus (17:25:28 local) and USB row id 29; the earlier USB row (id 24) is the 2026-08-25 install.
 
 ### 5.1 Slot sequence
 
@@ -154,13 +158,13 @@ Rollback protection is a GHS counter in `misc`, independent of AVB (both Y177 an
 
 ## 7. Y177 vs Y181 security-behaviour equivalence
 
-No security behavioural difference is established between Y177 and Y181. VIP_BOOT (85056831), SOC_HOSTOS (85098662) and SOC_ABL (85738845) are identical in Y177 and Y181; the GHS INTEGRITY hypervisor is identical. The VIP_APP image differs by 549,518 bytes (28.4%) between Y177 and Y181. Non-zero code bytes are present at the VIP security-function offsets Y175 `0xb6708`, Y177 `0xb67d4`, Y181 `0xb67d0`; function size/semantics are not byte-re-derived here (see `## Unverified`). VIP byte diff and function location: [security.md](security.md), VIP security function section.
+No evidence establishes a security behavioural difference between Y177 and Y181. VIP_BOOT (85056831), SOC_HOSTOS (85098662) and SOC_ABL (85738845) are identical in Y177 and Y181; the GHS INTEGRITY hypervisor is identical. The VIP_APP image differs by 549,518 bytes (28.4%) between Y177 and Y181. Non-zero code bytes are present at the VIP security-function offsets Y175 `0xb6708`, Y177 `0xb67d4`, Y181 `0xb67d0`; this document does not byte-re-derive function size/semantics here (see `## Unverified`). VIP byte diff and function location: [security.md](security.md), VIP security function section.
 
 ## 8. Version naming convention
 
 Pattern: `W[platform]-Y[version].[minor].[patch]-[variant]-[build]`
 
-- **W213E** / **W231E**: platform identifier. 213 = Y175 and 231 = Y177/Y181 hardware generation, E = variant. [I]: inferred from the fingerprint suffixes `/213` and `/231`, not a documented GM scheme.
+- **W213E** / **W231E**: platform identifier. 213 = Y175 and 231 = Y177/Y181 hardware generation, E = variant. [I] This is inferred from the fingerprint suffixes `/213` and `/231`, not from a documented GM scheme.
 - **Y181**: major version (Y-series).
 - **3.2**: minor and patch.
 - **SIHM22B**: build variant identifier.
@@ -181,5 +185,10 @@ Pattern: `W[platform]-Y[version].[minor].[patch]-[variant]-[build]`
 
 ## Unverified
 
-- VIP security validator function of ~906 B at Y175 `0xb6708` / Y177 `0xb67d4` / Y181 `0xb67d0` — needs: RH850 disassembly of `85759599_rh850` (Ghidra) to re-derive function extent and semantics. Non-zero code bytes at those offsets are confirmed; the ~906 B size and "security validator" role are not byte-re-derived.
-- Y181 -> Y177 downgrade behavioral result (partitions write, GHS rejects at boot, A/B fallback); Y181 -> Y181 reinstall succeeds — needs: the bench recovery/update_engine log of the failed downgrade.
+- The VIP security validator function of ~906 B at Y175 `0xb6708` / Y177 `0xb67d4` / Y181 `0xb67d0`
+  needs an RH850 disassembly of `85759599_rh850` (Ghidra) to re-derive function extent and
+  semantics. This confirms non-zero code bytes at those offsets; it does not byte-re-derive the
+  ~906 B size or the "security validator" role.
+- The Y181 -> Y177 downgrade behavioral result (partitions write, GHS rejects at boot, A/B
+  fallback), and the claim that Y181 -> Y181 reinstall succeeds, need the bench
+  recovery/update_engine log of the failed downgrade.

@@ -2,9 +2,9 @@
 
 Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.3`. EV (470, Qualcomm) not covered.
 
-Scope: strings of the CINEMO software H.264 decoder (`NmeCodecNvdecSW`) and its callers. `libNmeVideo.so` lists this decoder after the MediaCodec-based `NmeCodecGAVD` when hardware decode is enabled ([carplay_video_pipeline.md](carplay_video_pipeline.md#decoder-selection-static-code)). Source: `/Volumes/Y181B_cleanroom/os/system/lib64/` — `libNmeVideoSW.so` (661,016 B), `libNmeVideo.so` (123,680 B), `libNmeCarPlay.so` (1,060,128 B); `strings -a`. `NvdecSW`/`NvdecError_*` are CINEMO symbol names for its software decoder.
+Scope: this document covers the strings of the CINEMO software H.264 decoder (`NmeCodecNvdecSW`) and its callers. When hardware decode is enabled, `libNmeVideo.so` lists this decoder after the MediaCodec-based `NmeCodecGAVD` ([carplay_video_pipeline.md](carplay_video_pipeline.md#decoder-selection-static-code)). The source is `/Volumes/Y181B_cleanroom/os/system/lib64/` with `libNmeVideoSW.so` (661,016 B), `libNmeVideo.so` (123,680 B) and `libNmeCarPlay.so` (1,060,128 B). The command was `strings -a`. `NvdecSW`/`NvdecError_*` are CINEMO symbol names for its software decoder.
 
-The H.264 bitstream structure (Annex B start codes, NAL header F/NRI/type fields, NAL types 1/5/6/7/8/9, emulation-prevention byte removal) is defined by ITU-T H.264 §7.3.1 and Annex B; it is not restated here.
+ITU-T H.264 §7.3.1 and Annex B define the H.264 bitstream structure. This includes Annex B start codes, NAL header F/NRI/type fields, NAL types 1/5/6/7/8/9 and emulation-prevention byte removal. This document does not restate it.
 
 ## Decoder entry points (`libNmeVideoSW.so`)
 
@@ -46,7 +46,7 @@ rbsp_sei_spare_pic
 rbsp_sei_user_data_registered_itu_t_t35
 ```
 
-The payloadType each handler is dispatched on is not established from the binary.
+The binary does not establish the payloadType for which each handler is dispatched.
 
 ## Validation and error strings
 
@@ -73,11 +73,11 @@ libNmeVideo.so:    OnSurface() - discard surface with no PTS!
 
 - SEI payloadType numbers per handler — needs: decompilation of the SEI dispatch in `libNmeVideoSW.so`.
 - CarPlay video arrives as Annex B byte stream — needs: decompilation of `OnFrame()` or a capture of the AirPlay screen stream.
-- `OnFrame()` control flow (size check, corruption check triggering keyframe request, length check) and IDR handling (reset decoder state, clear DPB) — needs: decompilation; basis is string presence only.
+- `OnFrame()` control flow (size check, corruption check triggering keyframe request, length check) and IDR handling (reset decoder state, clear DPB) — needs: decompilation. The basis is string presence only.
 - `NvdecDeliverHeaders()` handling per error (skip for 10/12-bit, 4:2:2/4:4:4, High 10; reduce buffers on memory errors) — needs: decompilation.
 - SPS/PPS fields parsed (`profile_idc`, `level_idc`, `pic_width_in_mbs_minus1`, `chroma_format_idc`, `entropy_coding_mode_flag`, ...) — needs: decompilation of `vrbsp_sequence.cpp` code.
-- DPB frame-state enum (UNUSED/SHORT_TERM_REF/LONG_TERM_REF/NON_REF/DISPLAYED) — needs: decompilation; no such enum strings located.
-- Late-frame dropping decision flow in `QualityControl()` — needs: decompilation; the `QualityControl(...)` strings are present in `libNmeVideo.so` (10) and `libNmeVideoRenderer.so` (5) (`strings -a`, Y181B `system/lib64`).
+- DPB frame-state enum (UNUSED/SHORT_TERM_REF/LONG_TERM_REF/NON_REF/DISPLAYED) — needs: decompilation. No such enum strings were located.
+- Late-frame dropping decision flow in `QualityControl()` — needs: decompilation. The `QualityControl(...)` strings are present in `libNmeVideo.so` (10) and `libNmeVideoRenderer.so` (5) (`strings -a`, Y181B `system/lib64`).
 - CarPlay IDR interval 1-2 s; ~80% P-frames — needs: stream capture.
 - Decode times (IDR 8-15 ms, P 3-8 ms, B 5-10 ms at 1080p) and memory usage (~75-90 MB) — needs: on-device measurement.
 - `video_extra_surfaces` default 3-4 — needs: decompilation of option defaults.

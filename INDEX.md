@@ -1,6 +1,6 @@
 # Index: where to find things
 
-Routing page for the whole repository. Paths are the current layout; [PATH_MAP.md](PATH_MAP.md) maps old paths to new ones. [README.md](README.md) describes the project and directory layout.
+Routing page for the whole repository. Paths are the current layout. [PATH_MAP.md](PATH_MAP.md) maps old paths to new ones. [README.md](README.md) describes the project and directory layout.
 
 ## Top-level map
 
@@ -23,7 +23,7 @@ Routing page for the whole repository. Paths are the current layout; [PATH_MAP.m
 |---|---|
 | What are the SoC, RAM, storage, display and UART map? | [hardware/specs.md](hardware/specs.md) |
 | What ports does the radio listen on? VLANs, switch, ADB over network | [platform/ethernet_networking.md](platform/ethernet_networking.md) |
-| Which CAN IDs were captured? | [platform/can_network.md](platform/can_network.md), [diagnostics/GM_CAN_UDS_REFERENCE.md](diagnostics/GM_CAN_UDS_REFERENCE.md), [in-vehicle ID inventory](evidence/reports/can_invehicle_id_inventory.tsv) |
+| Which CAN IDs appear in the captures? | [platform/can_network.md](platform/can_network.md), [diagnostics/GM_CAN_UDS_REFERENCE.md](diagnostics/GM_CAN_UDS_REFERENCE.md), [in-vehicle ID inventory](evidence/reports/can_invehicle_id_inventory.tsv) |
 | Vehicle network topology, ECU census, SecOC | [platform/vehicle_network.md](platform/vehicle_network.md) |
 | Boot phases, A/B slots, AVB flow | [platform/boot_chain.md](platform/boot_chain.md) |
 | Recovery, ELK, fastbootd, lock state | [platform/elk_recovery.md](platform/elk_recovery.md) |
@@ -68,8 +68,9 @@ Per-document maturity ratings for `research/` are in [research/MATURITY_RATINGS.
 ## External sources, not included in this repository
 
 A separate external working directory (not mirrored here) holds raw captures, vendor
-installers/tools, and RE workspaces. ALLDATA-sourced material is the separate archive
-`GM_research/AllData` (not in-repo), cited as reference only. Category map:
+installers/tools, and RE workspaces. ALLDATA-sourced material is in the separate archive
+`GM_research/AllData` (not in-repo). This repo cites that material as reference only.
+Category map:
 
 | Category | Distilled into (this repo) |
 |---|---|
@@ -86,5 +87,5 @@ installers/tools, and RE workspaces. ALLDATA-sourced material is the separate ar
 | Raw EEPROM dumps (stock, modified, debugging, a third ADB-enabled variant) and a glitch-tooling note | `eeprom/bins/` holds 2 (`Y181_ADB_enabled_HC.bin`, `Y181_ADB_enabled_LTZ.bin`); the others kept external — see note below |
 
 **Notes:**
-- Additional external EEPROM variants (a third ADB-enabled variant, a "debugging" variant) are not copied in; their byte-level differences from the in-repo variants are not re-verifiable here (compared files external).
-- No VIN in this repo. Some external-tree items carry a real VIN or unit serial in name or content; redact before citing or copying.
+- Additional external EEPROM variants (a third ADB-enabled variant, a "debugging" variant) are not copied in. Their byte-level differences from the in-repo variants are not re-verifiable here, because the compared files stay external.
+- No VIN is in this repo. Some external-tree items carry a real VIN or unit serial in name or content. Redact the VIN or serial before you cite or copy such an item.

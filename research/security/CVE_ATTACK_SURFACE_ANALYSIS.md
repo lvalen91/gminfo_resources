@@ -1,7 +1,7 @@
 # CVE and Attack Surface Analysis
 
-Applicability is decided by kernel version, kernel config gates, Android SPL, and silicon.
-CVE descriptions and fixed-in versions are cited from public advisories (vendor facts only).
+Kernel version, kernel config gates, Android SPL, and silicon decide applicability.
+Public advisories supply the CVE descriptions and fixed-in versions (vendor facts only).
 
 ## Platform baseline (verified)
 
@@ -12,9 +12,9 @@ CVE descriptions and fixed-in versions are cited from public advisories (vendor 
 
 Android 12 (API 32) on both (`ro.build.version.release=12`/`sdk=32`,
 `evidence/enumeration/{Y181/jun2026,Y175}/raw/all_properties.txt`). SPL reflects Android
-framework patches only; kernel CVEs are governed by kernel version, not SPL. No stock build
-(Y175/Y177/Y181/Y181B) boots permissive; init forces enforcing, and SELinux mode is not
-cmdline-, VIP-, or EEPROM-driven — owned by `KERNEL_CVE_ANALYSIS.txt` Appendix E.8.
+framework patches only. Kernel version, not SPL, governs kernel CVEs. No stock build
+(Y175/Y177/Y181/Y181B) boots permissive. Init forces enforcing, and SELinux mode is not
+cmdline-, VIP-, or EEPROM-driven. `KERNEL_CVE_ANALYSIS.txt` Appendix E.8 owns this topic.
 
 ## Kernel-config gates (verified)
 
@@ -103,9 +103,9 @@ All Android Security Bulletin CVEs with ASB date ≤ build SPL are patched at fr
 
 ## Keys
 
-Trust-anchor and signing-key facts are owned by
 `../boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md` (§2/§3/§6/§13) and
-`../boot-update-recovery/GHS_FILE_MAP_85098662.md`; concise posture restated here.
+`../boot-update-recovery/GHS_FILE_MAP_85098662.md` own the trust-anchor and signing-key
+facts. This section restates the posture in short form.
 
 | Layer | Key | Replaceable | Status | Evidence |
 |---|---|---|---|---|
@@ -120,9 +120,9 @@ HLOS AVB OEM RSA-2048 root: SOC bootloader `.oemkeys`, file `85738845`, embedded
 (`BOOT_TRUST_ANCHOR_AND_KEYS.md:74`; GHS_DOWNGRADE §8.3) — not `testkey_rsa4096.pem`/`avb_releasekey.pem`.
 `current_android_key` RSA-2048 modulus/exponent and file-form offsets (raw `ghs_isys_a.img`
 partition form vs ipk-wrapped `85098662` +0x220): BOOT_TRUST §6/§13, `GHS_FILE_MAP_85098662.md`.
-SOC_BOOT (id 23) and SOC_ABL (id 72) carry no GM TSS detached package signature; SOC_ABL is
-authenticated by Intel CSE/Boot Guard (`BOOT_TRUST_ANCHOR_AND_KEYS.md:70`;
-`GM_AAOS_Y181_SECURITY_ANALYSIS.txt` §5). Private keys in GM HSM, not software-extractable.
+SOC_BOOT (id 23) and SOC_ABL (id 72) carry no GM TSS detached package signature. Intel CSE/Boot
+Guard authenticates SOC_ABL instead (`BOOT_TRUST_ANCHOR_AND_KEYS.md:70`;
+`GM_AAOS_Y181_SECURITY_ANALYSIS.txt` §5). The private keys stay in the GM HSM; software cannot extract them.
 RSA-1024 scan candidate (unvalidated): `RSA1024_PRIVATE_KEY_GHS_INTEGRITY.md`.
 gm_protokey software-bypass candidates (`ro.boot.bootreason=warm`; delete
 `/data/vendor/gm/security/.validation`; `/data/gmprotokey/trigger/`): untested, listed in
@@ -138,7 +138,7 @@ GHS HOSTOS image `85098662` is byte-identical across Y175/Y177/Y181/Y181B, sha25
 | `VMM: Warning: A/B metatdata CRC failure!` | evidence/decompiled/ghs_str.txt:43973 | "Warning" (not Error/Fatal) |
 
 ## Unverified
-- Boot Guard FPF fused (`HFSTS6` bit30=1, MKHI `SocCfgLock`=1, `HFSTS1` bit4=0 Manufacturing Mode closed) on Y175 bench — needs: retained `/dev/mei0` capture. Owned by `HARDWARE_HYPERVISOR_ATTACK_VECTORS.md`.
+- Boot Guard FPF fused (`HFSTS6` bit30=1, MKHI `SocCfgLock`=1, `HFSTS1` bit4=0 Manufacturing Mode closed) on Y175 bench — needs: retained `/dev/mei0` capture. `HARDWARE_HYPERVISOR_ATTACK_VECTORS.md` owns this item.
 - Enrolled OEM Boot Guard KM hash, Keybox provisioning, reject-vs-measure behavior — needs: bench SPI/MEI reads.
 - Production `HDCIEN=0`/`IA32_DEBUG_INTERFACE` MSR lock state on this unit — needs: bench MSR read.
 - CVE-2024-36971 / CVE-2023-6931 reachability and capability gates (`CapEff`, `perf_event_paranoid`) from uid=2000 — needs: on-device capability probe.

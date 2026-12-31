@@ -9,24 +9,27 @@
 The later direct CAN5 campaign transferred all fourteen genuine LTZ containers
 without MDI2 or calibration clearing, including already-matching modules.
 Working restart verification required the vehicle-VIN CAN input test after an
-intermediate NoVIN failure. The owner confirmed the homescreen; fresh readback
-matched all fourteen LTZ identities and the supplied VIN, all module statuses00,
+intermediate NoVIN failure. The owner confirmed the homescreen. A fresh readback
+matched all fourteen LTZ identities and the supplied VIN, all module statuses 00,
 and F0F1/F0F2=`0000`. Genuine HC transferred all fourteen
 containers and completed F198/F199/039B/F190 finalization. HC mute restart
-reached calibration state2/HMI ready/Propulsion; all fourteen HC identities,
-the VIN and module/error statuses were verified afterward. The distinct HC
+reached calibration state 2/HMI ready/Propulsion. All fourteen HC identities,
+the VIN, and module/error statuses were verified afterward. The distinct HC
 logo and its moving welcome animation were owner-observed. A later
-modified slot `0C` test was rejected with `7F 36 72`; genuine slot `0C` was restored
-in the same session and HC restart/identity/status checks passed again. The owning
+modified slot `0C` test was rejected with `7F 36 72`. Genuine slot `0C` was restored
+in the same session, and HC restart/identity/status checks passed again. The owning
 [CAN campaign](../platform/can_bench_experiments.md#full-genuine-ltzhc-rewrite-through-canable--2026-11-16)
 records preparation, transport differences, NoVIN recovery and remaining limits.
 No `0249`, `FF00`, or substitute calibration clear was used in this campaign.
 
 ### CANable full-package rewrite — driver requirements
 
-Full-package genuine LTZ rewrite over CAN5 requires (a) no per-slot session re-entry
-(the VIP treats it as "programming ended" between slots) and (b) TransferData blocks sized
-without the off-by-two that drops full-size (≥4095-byte) blocks. With both, live `F182`
+A full-package genuine LTZ rewrite over CAN5 needs two conditions:
+
+- No per-slot session re-entry (the VIP treats it as "programming ended" between slots).
+- TransferData blocks sized without the off-by-two error that drops full-size (≥4095-byte) blocks.
+
+When both conditions are met, the live `F182`
 readback matches all 14 slots against their stock LTZ containers byte-for-byte.
 Analysis and the per-slot verification table are in the
 [CAN campaign](../platform/can_bench_experiments.md#full-genuine-ltz-rewrite--two-driver-process-bugs-found-and-fixed-1414-verified--2026-11-25).
@@ -34,9 +37,9 @@ Analysis and the per-slot verification table are in the
 ### CANable custom-slot write — marker-pair byte order
 
 Custom (non-stock) single-slot write through the CAN613/614 VIP development-memory
-interface requires the marker-pair values in the wire byte order; byte-swapped values
-are rejected (driver-side, not a firmware or toolkit limit). Verified by a clean UDS
-transfer and owner-observed removal of the modified feature (SXM) from AAOS Radio.
+interface requires the marker-pair values in the wire byte order. Byte-swapped values
+are rejected (driver-side, not a firmware or toolkit limit). A clean UDS
+transfer and the owner-observed removal of the modified feature (SXM) from AAOS Radio verify this.
 Trace and reproduction are in the
 [custom calibration workflow doc](../research/eeprom-calibration/CANABLE_CALIBRATION_BENCH_TRIALS.md#marker-pair-values-must-be-sent-in-wire-byte-order);
 the mechanism and full results table are owned by the
@@ -46,12 +49,12 @@ the mechanism and full results table are owned by the
 
 Follow-up tests retained concurrent USB logcat and append-only UART observation.
 The UART matcher accepts whitespace around SID/ISID separators.
-No additional raw capture files were created; the owner's screen logger was
-not reconfigured. Calibration clearing was reserved for the final state-changing diagnostic test; its completed result is recorded below.
+No additional raw capture files were created. The owner's screen logger was
+not reconfigured. Calibration clearing was reserved for the final state-changing diagnostic test. Its completed result is recorded below.
 
 Per-ID baseline: `22 48 38 -> 7F 22 31` and `22 51 51 -> 7F 22 22`. DID4838's
 live Java method generates an out-of-range response. DID5151 attempts DAB
-signal-strength prerequisites; logcat reported `pre-condition of signal strength failed`.
+signal-strength prerequisites. logcat reported `pre-condition of signal strength failed`.
 
 | Read group | Direct live-code finding |
 |---|---|
@@ -65,12 +68,12 @@ signal-strength prerequisites; logcat reported `pre-condition of signal strength
 | F09A/F0F4/F1DB/F1DC | Inherits the VIP pass-through DID handler. The bounded phase containing these four requests produced four UART SID 09 / ISID 00 events, consistent with forwarding rather than a missing Ethernet SID mapping. Final replies remained NRC 11. |
 
 **03D8 sequence resolved:** request-results before start returned 7F 31 22.
-31 01 03 D8 then returned 71 01 03 D8 after one pending reply; following
+31 01 03 D8 then returned 71 01 03 D8 after one pending reply. The following
 31 03 03 D8 returned **71 03 03 D8 07**. The live implementation defines
-result bits 0/1/2/3 as audio-unmuted, audio-screen displayed, AM enabled and
+result bits 0/1/2/3 as audio-unmuted, audio-screen displayed, AM enabled, and
 FM enabled. The returned 07 reports the first three. A subsequent 22 47 75
 returned positive data (one byte). Thus 4775 is an additional readable DID in
-the post-action state: 136 distinct positive DIDs have now been observed across
+the post-action state. 136 distinct positive DIDs have now been observed across
 states, while the original exhaustive level-09 sweep remains 135 in its tested
 state. This is a demonstrated direct-T1 control operation, not just a class
 inventory. No calibration erase occurred.
@@ -89,13 +92,13 @@ The one-byte option record is mandatory. Option 03 is the no-op branch;
 **Programming precondition check:** after a level-01 grant,
 31 01 FF 01 returned **71 01 FF 01 00 86 04 03 00**. The parser checks
 programmed state, authenticated backup/system power-mode monitors, security
-state and UpdateManager's unlock timeout. Its programmed-state enum maps 00
-to FULLY_PROGRAMMED. The five-byte result's remaining flags require their
-precise field semantics; the succeeding 10 02 still returned 7F 10 22.
+state, and UpdateManager's unlock timeout. Its programmed-state enum maps 00
+to FULLY_PROGRAMMED. The five-byte result's remaining flags still need their
+precise field semantics. The succeeding 10 02 still returned 7F 10 22.
 Executing FF01 alone therefore does not establish programming readiness.
 
 **5F correlation:** a fresh 27 5F attempt produced six pending responses and
-7F 27 25 at 29.991 seconds. It was mapped to native SecurityAccess; the UART
+7F 27 25 at 29.991 seconds. It was mapped to native SecurityAccess. The UART
 observer counted no UART diagnostic event in that phase. This does not share
 the proven missing-SID-map explanation of services 11/23. The specific
 local/security forwarding path is still being traced. Default session was
@@ -104,9 +107,9 @@ restored after each bounded probe.
 ### Completed resolution actions, security profiles and access limits
 
 All addresses below are offsets in the inspected native ELF. Ghidra imported
-x86:LE:64 at image base 00100000; add that base to the listed offsets for its
+x86:LE:64 at image base 00100000. Add that base to the listed offsets for its
 listing. The installed ghidra-diag/PyGhidra workflow used separate temporary
-projects for diagnosticsd, calserviced and gm_update_engine; the GUI MCP initially
+projects for diagnosticsd, calserviced, and gm_update_engine. The GUI MCP initially
 reported NO_PROGRAM. Static conclusions remain distinguished from live tests.
 The running native calibration/client/update-engine executables could not be
 byte-matched: USB reads returned Permission denied. Their reference call chains
@@ -115,21 +118,21 @@ are supporting evidence, while wire responses and daemon logs are live evidence.
 **Programming gate resolved in code:** native session handling sends its internal
 state query 5 to SessionControlHandler.getEcuInternalProgrammingStateResponse.
 That live Java method returns positive only when the authenticated
-BackupSystemPowerModeProtectedRemoteProgrammingActive signal is true; missing,
-unavailable or false signals give conditionsNotCorrect. Its VHAL property is
+BackupSystemPowerModeProtectedRemoteProgrammingActive signal is true. Missing,
+unavailable, or false signals give conditionsNotCorrect. Its VHAL property is
 0x2120105C; authenticated system power mode is 0x11400409. CarService listed
 clients for both properties. Shell get-property-value/help commands were denied
-with `requires non-user build`; direct VHAL debug access also failed. No signal
-injection was conducted. Grants 01, 03 and 05 each gave the same FF01 precheck
-reply 71 01 FF 01 00 86 04 03 00 and 10 02 -> 7F 10 22. RIDs 0209 and 0300
+with `requires non-user build`. Direct VHAL debug access also failed. No signal
+injection was conducted. Grants 01, 03, and 05 each gave the same FF01 precheck
+reply 71 01 FF 01 00 86 04 03 00. Each also gave 10 02 -> 7F 10 22. RIDs 0209 and 0300
 returned 7F 31 7F in extended session, matching their programming-session gate.
-Reference Java 0209 checks a selected partition's programmed state; 0300 builds
-a fixed one-byte response 10. Neither was executed in programming mode.
+Reference Java 0209 checks a selected partition's programmed state. 0300 builds
+a fixed one-byte response 10. Neither request ran in programming mode.
 
 **Security profiles are not an ascending privilege hierarchy.** The odd
 SecurityAccess selectors identify independent permission profiles. Every row
 below is a recovered native-table permission, not proof of a working operation.
-Other session, payload, vehicle-state, backend and signature checks still apply.
+Other session, payload, vehicle-state, backend, and signature checks still apply.
 
 | Selector or operation | Permitted non-default levels, hex |
 |---|---|
@@ -147,7 +150,7 @@ Other session, payload, vehicle-state, backend and signature checks still apply.
 Generic wildcard rows can allow level 00/default, but a specific row overrides
 that general permission. No listed DID write was exercised. Nine grants were
 validated; 5F never granted. Successful memory-read authorization still reaches
-the missing converter mapping already documented, rather than a working reader.
+the missing converter mapping that is already documented, rather than a working reader.
 
 **Further routine outcomes:**
 
@@ -169,11 +172,11 @@ encoded empty-option F181 requests from UID 2000 returned SecurityException:
 `To Read Vehicle Internal Information Requires Privileged Permission if privileged, or Dangerous Permission if otherwise.`
 The live permission helper checks CAR_VENDOR_EXTENSION for VIN and the protected
 GM vehicle-internal-information permission for other DIDs. Thus the observed
-Android/CAN interface exists but these shell calls are rejected before manager
-dispatch; this is not proof of a missing daemon or a working UID-0 shell.
+Android/CAN interface exists, but these shell calls are rejected before manager
+dispatch. This is not proof of a missing daemon or a working UID-0 shell.
 
 **LLDB runtime validation:** the NDK-30 server crashed with exit 139 during an
-attach attempt; the Android Studio server (23.0.1) then worked with the installed
+attach attempt. The Android Studio server (23.0.1) then worked with the installed
 LLDB client. It attached to an owned disposable UID-2000 sleep
 process and detached. The same path against the identified root-owned
 diagnosticsd returned `Operation not permitted`. The target daemon retained its
@@ -182,12 +185,12 @@ removed. No successful trace of the root daemon or Ghidra Trace RMI mirroring
 was claimed. All MEC checks around the attempts returned FF.
 
 **Other remaining read limits:** 42BE's attempted temporary property write was
-rejected (`Failed to set property 'persist.sys.clockOffset' to '0'.`); the original
+rejected (`Failed to set property 'persist.sys.clockOffset' to '0'.`). The original
 value was unchanged. SXM C00A–C00D probes produced actual resource/handler
-exceptions; their wrappers call SxmDiagnosticsManager revision APIs and parse
+exceptions. Their wrappers call SxmDiagnosticsManager revision APIs and parse
 returned strings. Exact API-error/format causes are not fully resolved. GPS
-source selection, missing fixes, unsupported DAB/source prerequisites and AVB
-empty-port data were identified, but no GNSS signal, DAB hardware/source or AVB
+source selection, missing fixes, unsupported DAB/source prerequisites, and AVB
+empty-port data were identified, but no GNSS signal, DAB hardware/source, or AVB
 endpoint was fabricated. A successful cold-start/full-wipe test was not claimed.
 
 ### Final calibration clear: completed, MEC preserved
@@ -195,10 +198,10 @@ endpoint was fabricated. A successful cold-start/full-wipe test was not claimed.
 The owner explicitly requested the clear after the other controlled tests,
 with the additional requirement that MEC not be reset or set to zero.
 22 F1 A0 returned **62 F1 A0 FF** immediately before the operation. Extended
-session and the documented level-01 grant were established. Exactly one
-**31 01 02 49** was sent. It produced one pending frame, then
-**71 01 02 49**, with the final reply at **0.126 seconds**. No subsequent 0249
-request-results was sent, because that path clears again.
+session and the documented level-01 grant were established. The test sent exactly one
+**31 01 02 49**. It produced one pending frame, then
+**71 01 02 49**, with the final reply at **0.126 seconds**. The test did not send a subsequent 0249
+request-results, because that path clears again.
 
 Concurrent logcat confirmed:
 
@@ -207,40 +210,40 @@ CalibrationStorage.cpp(596): clearAllOverrides - ALL OVERRIDES CLEARED!
 calserviced.c(444): set_update_J5: Created Persistent J5 Indicator.
 ```
 
-The full F182 payload comparison is decisive: all **14 module records with
+The full F182 payload comparison is decisive. All **14 module records with
 tags 02–0F changed from their pre-clear package identities to part
-number 70008, DLS 00**. Total record count stayed 28; the other 14 records did
+number 70008, DLS 00**. The total record count stayed 28. The other 14 records did
 not change. Immediate and three-second readbacks matched. Counting records
 alone would have missed the clear's effect. This is current selected-module
 metadata evidence, not a direct post-clear SQLite row-count query.
 
 MEC returned **62 F1 A0 FF** immediately afterward, at three seconds and on a
 later final read. No MEC write/reset command was sent. Android boot identity
-was unchanged, and default session was restored. The UART observer
-remained live and saw diagnostic SID events; no reboot was demonstrated.
+stayed unchanged, and default session was restored. The UART observer
+stayed live and saw diagnostic SID events. No reboot was demonstrated.
 
 The reference native path is CalibrationAccessor.clearAllOverrides (25F30) ->
 GMCalibrationManager.clearAllOverrides -> CalibrationService/CalibrationServiceBase
 -> CalibrationStorage.clearAllOverrides (50670). It erases override directories,
-restores its base database, updates indicators and notifies listeners. Its
+restores its base database, updates indicators, and notifies listeners. Its
 setExternalIndicators helper calls requestShutdownOnNextPowerCycle and creates
-a persistent J5 indicator; in this reference the power helper logs NOOP until
-VIP is ready rather than issuing a power command. No direct MEC write was found
-in that traced path. The owner power-cycled the radio; the observed fault is recorded below. No automatic power-cycle was initiated.
+a persistent J5 indicator. In this reference, the power helper logs NOOP until
+VIP is ready, rather than issuing a power command. No direct MEC write was found
+in that traced path. The owner power-cycled the radio; the observed fault is recorded below. No automatic power-cycle happened.
 
 A new, explicit follow-up request then authorized the separate full ADB-UDS
-candidate sweep after this clear. That trial is documented independently below;
-no additional calibration clear or MEC write is part of it.
+candidate sweep after this clear. That trial is documented independently below.
+No additional calibration clear or MEC write is part of it.
 
 ### Full ADB-over-UDS candidate trial after calibration clear
 
-At the owner's explicit follow-up request, the reported candidate
-31 01 03 32 DD 42 10 EE was tested with every domain DD=00–FF and both
-EE=01 (reported enable) / EE=00 (reported disable), in default session and
-after each available granted security profile. This was a newly requested
-post-clear test; no further calibration-clear or MEC-write request was sent.
-The fixed tester/target and custom T1 transport from the validated procedure
-were used. USB logcat and the owner's existing UART logger were monitored.
+At the owner's explicit follow-up request, the test tried the reported candidate
+31 01 03 32 DD 42 10 EE with every domain DD=00–FF. The test used both
+EE=01 (reported enable) and EE=00 (reported disable). It ran the candidate
+in default session and after each available granted security profile. This was a newly requested
+post-clear test. The test sent no further calibration-clear or MEC-write request.
+The test used the fixed tester/target and custom T1 transport from the validated procedure.
+USB logcat and the owner's existing UART logger were monitored.
 A 22 F1 A0 guard followed every candidate request and required FF throughout.
 
 | Context | Candidate requests | Final NRC distribution / limitation |
@@ -258,24 +261,23 @@ A 22 F1 A0 guard followed every candidate request and required FF throughout.
 
 Total candidate requests: **5120**; MEC checks: 5121; elapsed seconds: 418.89.
 Final MEC reply: `62 F1 A0 FF`. Default session restored.
-Android `adb_enabled` before/after: `1` / `1`; USB ADB remained available.
+Android `adb_enabled` before/after: `1` / `1`. USB ADB stayed available.
 No pending responses or transport errors occurred. The concurrent monitor
 counted 41,193 diagnostic logcat lines and 5,123 UART events during the
 trial phase. These counts include the interleaved MEC reads and session
-setup; they do not establish that the RH850 received each ADB candidate.
-The owned USB-logcat monitor was stopped afterward; the owner's UART logger
+setup. They do not establish that the RH850 received each ADB candidate.
+The owned USB-logcat monitor was stopped afterward. The owner's UART logger
 was left running. The subsequent owner power-cycle produced the fault documented below.
-No positive candidate response was observed. This result is limited to the tested radio/build, target, transport, sessions and payload layout; it is not proof against every OEM ADB-control mechanism.
-Programming session was not included because its authenticated vehicle-state gate remained unsatisfied. Seed profile 5F was not included because no grant was established.
+No positive candidate response was observed. This result is limited to the tested radio/build, target, transport, sessions, and payload layout. It is not proof against every OEM ADB-control mechanism.
+The test did not include a programming session, because its authenticated vehicle-state gate remained unsatisfied. The test did not include seed profile 5F, because no grant was established.
 
 #### Post-reboot direct T1 ADB-enable trial
 
 The owner rebooted the radio while retaining T1 connectivity and UART logging.
 No authorized USB or TCP ADB device was available. An initial attempt to use
-an ADB forward stopped at `adb: device offline`; no diagnostic request was
-sent by that attempt. A direct source-bound VLAN-4 connection to port 49156
-then reached diagnosticsd **without using ADB**. The temporary host interface
-was configured from the cleanroom firewall rules and removed afterward.
+an ADB forward stopped at `adb: device offline`. That attempt sent no diagnostic request. A direct source-bound VLAN-4 connection to port 49156
+then reached diagnosticsd **without using ADB**. The test configured the temporary host interface
+from the cleanroom firewall rules and removed it afterward.
 
 | Step | Observed final response |
 |---|---|
@@ -287,15 +289,15 @@ was configured from the cleanroom firewall rules and removed afterward.
 | MEC guard after attempt | `62 F1 A0 FC` |
 | Restore default `10 01` | `50 01 00 64 01 F2` |
 
-The domain-zero enable candidate was sent once; no disable, broad sweep,
-MEC write, calibration clear or flash/programming request was sent. Post-test
+The test sent the domain-zero enable candidate once. The test sent no disable, broad sweep,
+MEC write, calibration clear, or flash/programming request. Post-test
 ADB enumeration found no authorized or unauthorized USB/TCP device. A
 privileged source-bound check of radio TCP port 9040 (ADB listener in the working T1 ADB setup)
 returned `ConnectionRefusedError: [Errno 61] Connection refused`. The initial
 unprivileged check's `OSError: [Errno 65] No route to host` was therefore a
 host-access artifact, not evidence that the radio's T1 network was down.
 The radio time could not be checked or set over ADB in this disconnected
-state; no fresh Android logcat attribution is claimed for this trial.
+state. No fresh Android logcat attribution is claimed for this trial.
 
 **Static rejection path:** the Y175 cleanroom DelayedWKSApp, byte-matched to
 the live APK before the reboot (SHA-256
@@ -304,30 +306,30 @@ contains `MY22CsmRIDRequestResponsePipeline`. It constructs `RID%04XHandler`,
 tries common and MY22 RID namespaces, and returns `REQUEST_OUT_OF_RANGE`
 when neither supplies a handler. No `RID0332Handler` class descriptor was
 present in the APK's three DEX files. This provides a static explanation
-consistent with the T1 rejection; it is not a fresh runtime stack trace or
+consistent with the T1 rejection. It is not a fresh runtime stack trace or
 proof that VIP rejected the routine over CAN.
 
 The same APK contains `RDMSADBHandler.RDMSADBEnable` and its USB-role/bridge
-setup path. That Binder service is a separate local Android interface;
-no call chain from RID0332 or an externally reachable T1 method to it has
-been established. Its existence does not make an ADB-enable UDS command
+setup path. That Binder service is a separate local Android interface.
+No one has established a call chain from RID0332 or an externally reachable T1 method to it.
+Its existence does not make an ADB-enable UDS command
 available automatically. Firmware strings mentioning ICUSB also do not
 identify such a command.
 
 **Manual recovery follow-up, 2026-11-15:** enabling ADB through AAOS settings
-restored an authorized USB connection with `adb_enabled=1`. The Android clock
-was synchronized from the Mac and its timezone checked. The radio's ADB
-listener was restored to TCP 9040 through USB; a fresh T1 shell returned UID
+restored an authorized USB connection with `adb_enabled=1`. The test synchronized the Android clock
+from the Mac and checked its timezone. The radio's ADB
+listener was restored to TCP 9040 through USB. A fresh T1 shell returned UID
 2000 and read back port 9040. The post-sync clock difference was approximately
 0.4 seconds. This was manual UI enablement followed by ADB transport setup,
 not successful UDS activation.
 
 One instrumented enable-only retry after manual recovery again returned
-`7F 31 31`; MEC remained FC, `adb_enabled` remained 1 and default session was
-restored. No fresh `RID0332Handler` reflection log was captured, so the
+`7F 31 31`. MEC stayed FC, `adb_enabled` stayed 1, and default session was
+restored. The test captured no fresh `RID0332Handler` reflection log. So the
 missing-handler explanation remains grounded in the matched APK's factory
-and class inventory rather than a newly observed exception for this retry.
-The temporary diagnostic forward was removed; working USB/T1 ADB remained.
+and class inventory, not in a newly observed exception for this retry.
+The test removed the temporary diagnostic forward; working USB/T1 ADB remained.
 
 **Remaining open:** a build-specific diagnostic route that reaches the real
 ADB-enable operation, its payload/gates, and a successful offline-to-online
@@ -338,13 +340,13 @@ further direct-CAN testing is pending the owner's USB CAN adapter.
 #### AME8030 mechanism identified; CAN-level route still open
 
 A live bench session (VIN redacted; confirmed 2024 model year from `22 F1 90`) found
-the real ADB-enable mechanism is **not** RoutineControl `0332`. A non-mutating UDS
+that the real ADB-enable mechanism is **not** RoutineControl `0332`. A non-mutating UDS
 service-presence scan on `0x14DA80F1` (bare-SID probing, destructive SIDs excluded)
 found every vendor-range SID (`0x80`–`0xFF`, including `0xDA`/`0xDB`) absent from the
-VIP's CAN-served set, and both RDBI `22 80 30` and RID `31 03 80 30` return `7F ... 31`
+VIP's CAN-served set. Both RDBI `22 80 30` and RID `31 03 80 30` return `7F ... 31`
 (not a served DID/RID). The application-layer ADB frame `DA 80 30 03 xx xx 01`
-(handler `AME8030Class`, mode `01` = enable) is confirmed real in the Android guest,
-not on the VIP's CAN endpoint: `0xDA`/`0xDB` is a SoC-internal PCI vendor-message
+(handler `AME8030Class`, mode `01` = enable) is confirmed real in the Android guest.
+It is not confirmed on the VIP's CAN endpoint. `0xDA`/`0xDB` is a SoC-internal PCI vendor-message
 selector (`AMEDispatcher`, item id `0x8030`), not a CAN SID.
 
 A follow-up multi-agent firmware pass (VIP DID/RID tables, VIP transport, SoC
@@ -354,18 +356,18 @@ CAN `0x14DA80F1` -> VIP DCM -> SPI-IPC diag channel -> J6/SoC -> Android guest V
 VM, and the AME/ADB logic lives in that guest image, not in HostOS itself) ->
 `PciVendorMessageHandlerImpl`/`AMEDispatcher` -> `AME8030Class` ->
 `setprop sys.usb.config=adb`. Three agents
-independently found no DoIP below the Android guest: the VIP is CAN-only and HostOS
-is SPI-IPC-only, so a DoIP server for AME would have to live in the guest over the
-Ethernet PCI-passthrough path — untested, unproven, and the current leading
+independently found no DoIP below the Android guest. The VIP is CAN-only, and HostOS
+is SPI-IPC-only. So a DoIP server for AME would have to live in the guest, over the
+Ethernet PCI-passthrough path. This is untested and unproven, but it is the current leading
 hypothesis for whether this is reachable off-CAN at all.
 
 **Still unresolved:** the exact CAN-level DID/RID (if any) that tunnels the
-`80 30 ...` AME payload through the VIP — `0x8030` itself is confirmed absent from
-both the VIP's served-DID table and the SoC's DiagnosticDataID table, so it is the
+`80 30 ...` AME payload through the VIP. `0x8030` itself is confirmed absent from
+both the VIP's served-DID table and the SoC's DiagnosticDataID table. So it is the
 internal AME selector, not a wire identifier. This narrows, rather than replaces,
-the "remaining open" item above, and additionally rules out RoutineControl `0332` as
-the mechanism on this 2024 ICE build — consistent with the static finding that the
-2026 EV's `RID0332Handler` is a different vehicle/stack and does not exist here either.
+the "remaining open" item above. It also rules out RoutineControl `0332` as
+the mechanism on this 2024 ICE build. This is consistent with the static finding that the
+2026 EV's `RID0332Handler` is a different vehicle/stack, and also does not exist here.
 
 ### Owner power-cycle after clear: NoCalibration fault
 
@@ -373,37 +375,37 @@ After the owner powered the radio back on, the display reported bad or
 incomplete calibration and could not be used to enable ADB. The existing
 RH850 UART capture showed `evPowerModeOn`, `SystemState=AnimationInit`,
 `SystemState=HmiInit`, then at approximately 23.3 seconds
-`evt=evSTARTUP_FAULT_TIMEOUT`, `SystemState=NoCalibration (0xe)` and
+`evt=evSTARTUP_FAULT_TIMEOUT`, `SystemState=NoCalibration (0xe)`, and
 `st=NoCalibration`. The state persisted after HMI-ready events. Calibration
-group responses were logged before the fault; receiving those groups does
+group responses were logged before the fault. Receiving those groups does
 not establish that the complete selected calibration set was accepted.
 
-Fresh read-only T1 requests still worked: MEC returned `62 F1 A0 FF`;
+Fresh read-only T1 requests still worked: MEC returned `62 F1 A0 FF`.
 F182 retained 28 records with all 14 tags 02–0F at part 70008 / DLS 00.
-Thus the clear persisted across power loss and the resulting base-only set
-was insufficient for normal startup. USB ADB returned `error: no devices found`;
-a connection check of T1 ADB port 9040 also failed. No
+Thus the clear persisted across power loss, and the resulting base-only set
+was insufficient for normal startup. USB ADB returned `error: no devices found`.
+A connection check of T1 ADB port 9040 also failed. No
 post-boot Android clock synchronization or logcat inspection was possible
 through ADB. T1 activity is not evidence that ADB is enabled.
 
-The fault is consistent with removal of the applied calibration modules;
-the exact startup validity check and cause of ADB unavailability remain
+The fault is consistent with removal of the applied calibration modules.
+The exact startup validity check and cause of ADB unavailability remain
 untraced. The preceding ADB-UDS trial had no positive responses and left
-`adb_enabled=1` before power-off. At this stage no post-boot programming,
-additional clear, MEC write, guessed calibration restoration or further ADB
-toggle had been sent. The later successful MDI2 recovery is recorded below.
+`adb_enabled=1` before power-off. At this stage, the test had sent no post-boot programming,
+additional clear, MEC write, guessed calibration restoration, or further ADB
+toggle. The later successful MDI2 recovery is recorded below.
 The supplied update-cache ZIP contains the database but none of the 14
 applied `.cmod` packages, so it is not a complete restoration source.
 
 ### Direct-T1 stock LTZ restoration attempt and shell checks
 
-At the owner's request after the NoCalibration boot, the GM LTZ package
-was loaded from the existing stock cache. All 14 unmodified containers
-matched the independently pinned LTZ_REFERENCE SHA-256 values; total
-46,162 bytes. The existing MDI2 orchestration was not run because it
+At the owner's request after the NoCalibration boot, the test loaded the GM LTZ package
+from the existing stock cache. All 14 unmodified containers
+matched the independently pinned LTZ_REFERENCE SHA-256 values, a total of
+46,162 bytes. The test did not run the existing MDI2 orchestration, because it
 requires MDI2 and sends another clear before checking programming mode.
 No source code was changed. An initial local helper import failed with
-`ModuleNotFoundError: No module named 'Crypto'` before network I/O; loading
+`ModuleNotFoundError: No module named 'Crypto'` before network I/O. Loading
 only the standard-library calibration validation helpers resolved it.
 
 The direct custom-T1 endpoint returned:
@@ -418,40 +420,39 @@ The direct custom-T1 endpoint returned:
 | MEC after | `62 F1 A0 FF` |
 | Restore `10 01` | `50 01 00 64 01 F2` |
 
-No TransferData or TransferExit was sent, no calibration bytes were written,
-and no additional clear, reset, DTC/communication control or MEC write was
-sent. The first RequestDownload rejection confirms that a valid package alone
+The test sent no TransferData or TransferExit, wrote no calibration bytes,
+and sent no additional clear, reset, DTC/communication control, or MEC write.
+The first RequestDownload rejection confirms that a valid package alone
 cannot pass the active-session gate. The traced authenticated
-remote-programming property remains the known programming-mode gate; its
+remote-programming property remains the known programming-mode gate. Its
 post-boot value could not be inspected without ADB.
 
-Targeted TCP checks were bound to the existing T1 source addresses on both
-VLANs; no Wi-Fi or USB RNDIS probes were used. SSH 22, telnet 23 and ADB 5555
+The test bound targeted TCP checks to the existing T1 source addresses on both
+VLANs, and used no Wi-Fi or USB RNDIS probes. SSH 22, telnet 23, and ADB 5555
 timed out on both VLANs. ADB port 9040 timed out on VLAN4 and returned
 `Connection refused` on VLAN5. Other known allow-listed VLAN5 debug ports
-2942, 9090, 6060, 12345, 1234 and 1235 all returned `Connection refused`.
+2942, 9090, 6060, 12345, 1234, and 1235 all returned `Connection refused`.
 No interactive network shell was established at that checkpoint. The
 [working T1 ADB setup](diagnosticsd_network_topology.md#working-t1-adb-follow-up)
-used radio TCP 9040 after configuring its listener; network ADB is available
+used radio TCP 9040 after configuring its listener. Network ADB is available
 with that listener configured. Timeouts do not distinguish
 filtering from absent listeners. The RH850 UART logger remained the owner's
-existing output-only capture; no serial input or UART shell command was sent.
+existing output-only capture. The test sent no serial input or UART shell command.
 
 ### Successful MDI2 LTZ recovery after calibration clear
 
-**Result: the cleared A11 radio was restored with the stock LTZ
-package and the owner confirmed normal display and radio operation.** All
-14 calibration slots 02–0F matched post-reset F182 metadata, the supplied VIN
-matched readback, and F0F1 programming-error code and F0F2 boot-information
+**Result: the test restored the cleared A11 radio with the stock LTZ
+package. The owner confirmed normal display and radio operation.** All
+14 calibration slots 02–0F matched post-reset F182 metadata, and the supplied VIN
+matched readback. The F0F1 programming-error code and F0F2 boot-information
 status both returned `0000`. The direct-T1 attempt above transferred no data.
 
-The successful path used the main native Python package in `mdi2_client`,
-its project venv, MDI2 USB RNDIS management and the TCP/10123 D-PDU CAN tunnel
+The successful path used the main native Python package in `mdi2_client`
+and its project venv. It also used MDI2 USB RNDIS management and the TCP/10123 D-PDU CAN tunnel
 to A11/ECU `0x80`. It did not use the custom direct-T1 programming endpoint,
-the old MDI2 client or the file-logging bench wrapper. The package was the
-existing stock `24_LTZ_A11` cache: all 14 unmodified containers matched the
-independently pinned `LTZ_REFERENCE` SHA-256 values. No client source file
-was changed during recovery.
+the old MDI2 client, or the file-logging bench wrapper. The package was the
+existing stock `24_LTZ_A11` cache. All 14 unmodified containers matched the
+independently pinned `LTZ_REFERENCE` SHA-256 values. The recovery changed no client source file.
 
 #### Issues and resolutions
 
@@ -466,15 +467,15 @@ was changed during recovery.
 | Erased VIN blocked programming | The owner supplied `<EXPECTED_VIN>`. After package/source, BCM OFF and voltage checks, extended session and the existing SecurityAccess helper were followed by `2E F190 <EXPECTED_VIN>`. F190 was read back and matched before a fresh recovery plan and write. The real VIN was used only in memory and is omitted here. |
 
 The source-profile exception was an explicitly authorized, in-memory recovery
-adaptation. It was not a new CLI option, a persistent monkeypatch or a general
+adaptation. It was not a new CLI option, a persistent monkeypatch, or a general
 removal of source validation. An unmodified `mdi2.cli write --confirm` still
-rejects the cleared baseline. Likewise, a 17-byte F190 response is not enough:
-the pre-write VIN must be printable and equal the intended VIN.
+rejects the cleared baseline. Likewise, a 17-byte F190 response is not enough.
+The pre-write VIN must be printable and must equal the intended VIN.
 
 #### Successful programming sequence
 
-1. Validate all 14 stock LTZ hashes; resolve the adapter; confirm a real 9052
-   reply; re-arm D-PDU. Use one diagnostic client at a time.
+1. Validate all 14 stock LTZ hashes. Resolve the adapter. Confirm a real 9052
+   reply. Re-arm D-PDU. Use one diagnostic client at a time.
 2. Confirm the radio VIN is either erased (`FF` × 17) or already equal to the
    supplied VIN. Validate the exact cleared source profile, BCM OFF and
    programming voltage before restoring an erased VIN. Stop on another VIN.
@@ -485,46 +486,45 @@ the pre-write VIN must be printable and equal the intended VIN.
    pre_reset=False)` orchestration with the same narrow process-local source
    classifier. Its fresh-start preflight and immediate pre-programming checks
    retained package hashes, VIN, source stability, BCM OFF and voltage.
-5. Run the existing SPS sequence: extended session, DTC logging off, normal
-   communication off, SecurityAccess, pre-programming 0249, programming
+5. Run the existing SPS sequence in this order: extended session, DTC logging off,
+   normal communication off, SecurityAccess, pre-programming 0249, programming
    session, all 14 container transfers, and F0F0 status verification. The
-   existing SecurityAccess path succeeded; no CMAC key derivation
+   existing SecurityAccess path succeeded. No CMAC key derivation
    or MEC-write command was supplied.
-6. Reconnect for finalization: default session, ECU identity F1B0, extended
-   session and SecurityAccess; write F198 and current-date F199; finalize
-   with 039B; personalize F190; issue the single final `11 01` reset.
+6. Reconnect for finalization in this order: default session, ECU identity F1B0,
+   extended session and SecurityAccess, write F198 and current-date F199, finalize
+   with 039B, personalize F190, then issue the single final `11 01` reset.
    There was **no pre-reset** and no automatic programming retry.
 7. After the built-in reboot wait, use a fresh link to verify the supplied
    VIN and compare every calibration slot. Slots **02, 03, 04, 05, 06, 07,
    08, 09, 0A, 0B, 0C, 0D, 0E and 0F** all matched; F0F1 and F0F2 were `0000`.
 
 The transaction status string was `RESET_ACCEPTED_NOT_VERIFIED`. That string
-describes the transaction's reset acknowledgement; the enclosing live writer
-completed fresh post-reset VIN and metadata reads. Display
-operation, startup completion and normal radio operation were also owner-observed.
+describes the transaction's reset acknowledgement. The enclosing live writer
+completed fresh post-reset VIN and metadata reads. The owner also observed
+display operation, startup completion, and normal radio operation.
 Metadata matching does not constitute full payload readback.
 
 #### RH850 UART confirmation and remaining messages
 
 The owner-supplied `inVehicle_Cal_Success` capture contains pre-recovery
-data, including `ReportCalibrationState- 0` and `NoCalibration`. Those pre-recovery
-entries must not be attributed to the final successful boots. The two later
-boot sections, identified by boot counters **118** and **119**, both report
-`ReportCalibrationState- 2` and have no `NoCalibration` or
-`evSTARTUP_FAULT_TIMEOUT` entry within their respective captured sections.
+data, including `ReportCalibrationState- 0` and `NoCalibration`. Do not attribute those pre-recovery
+entries to the final successful boots. Two later
+boot sections are identified by boot counters **118** and **119**. Both report
+`ReportCalibrationState- 2`. Neither has a `NoCalibration` or
+`evSTARTUP_FAULT_TIMEOUT` entry within its captured section.
 
 | Later boot | Calibration report | HMI ready | Subsequent operating state |
 |---|---|---|---|
 | 118 | State `2` at 5.789 s | `evHMIReady` at 24.580 s | `Accessory (0x7)` at 25.118 s |
 | 119 | State `2` at 5.766 s | `evHMIReady` at 20.928 s | `Accessory (0x7)` at 20.928 s, then `LocalInfotainment (0x8)` at 57.075 s |
 
-The later logs still contain SBAT NVM initialization, Leo-switch initialization
-and u-blox UART-read failures, plus `Failed to read RVS_STATUS from NVM` and
+The later logs still contain SBAT NVM initialization, Leo-switch initialization,
+and u-blox UART-read failures. They also contain `Failed to read RVS_STATUS from NVM` and
 invalid BCM protokey-seed messages. A shutdown-animation failsafe timeout also
-appears in the last captured operating cycle. These were not demonstrated
-to block the recovered radio, and no fixes for them were established by this
-calibration operation. Neither USB ADB restoration nor the final MEC value
-was measured as part of the successful MDI2 verification.
+appears in the last captured operating cycle. The test did not show that these
+block the recovered radio, and this calibration operation established no fix for them.
+The successful MDI2 verification measured neither USB ADB restoration nor the final MEC value.
 
 #### Bench UART `benchMCU_bootsRadio_postVehicleCAL.log`
 
@@ -536,9 +536,9 @@ report in the captured section. These findings are consistent with persistence o
 restored calibration while capturing startup/shutdown activity during the
 vehicle-to-bench transition. The owner reported a factory
 reset after moving this radio in both directions, bench to
-vehicle and vehicle back to bench. The later bench reset/startup events must
-be interpreted with that observed factory-reset context, rather than assumed
-to be unprompted faults during otherwise steady operation.
+vehicle and vehicle back to bench. Interpret the later bench reset/startup events
+with that observed factory-reset context, rather than assume
+they are unprompted faults during otherwise steady operation.
 
 | Boot | Observed sequence / actual messages | Interpretation |
 |---|---|---|
@@ -548,29 +548,28 @@ to be unprompted faults during otherwise steady operation.
 
 The configured startup-fault timeout is 15 seconds. In boot 123 the observed
 interval from HmiInit to timeout is 14.995 seconds, consistent with that
-deadline; the log does not establish the underlying reason for late HMI
+deadline. The log does not establish the underlying reason for late HMI
 readiness. `Unknown PLC/SysState Message (0x66) received from J6` appears
 once per boot, and boot 123 also reports
-`Invalid IPC message recieved on DIAG channel`. These make SoC–MCU protocol
-and lifecycle coordination useful follow-up targets; they do not prove a
+`Invalid IPC message recieved on DIAG channel`. These make SoC-MCU protocol
+and lifecycle coordination useful follow-up targets. They do not prove a
 particular firmware-version mismatch or a need to reflash calibration again.
 The same `0x66` message also occurs in the in-vehicle captures, including the
-successful boots, so it does not discriminate the bench transition or prove
+successful boots. So it does not discriminate the bench transition, and does not prove
 a bench-only incompatibility.
 
 The bench capture also reports RTC dates in June 2024 and 140 exact
 `Unable to Transmit RTE Date/Time` messages. Cross-device chronology should
-use the MCU uptime and boot sections rather than that calendar clock. No
-clock correction or other live-device action was performed for this log
-review. The successful in-vehicle boots 118/119 above and these later bench
-startup faults are separate observations; no new calibration fix is claimed.
+use the MCU uptime and boot sections rather than that calendar clock. This log
+review performed no clock correction or other live-device action. The successful in-vehicle boots 118/119 above and these later bench
+startup faults are separate observations. No new calibration fix is claimed.
 
 #### Diagnostic transfer and move-triggered factory resets
 
 The owner's identification of `EXT_DIAG` with the active calibration tool is
-corroborated by `inVehicle_Cal_Success`: **989 EXT_DIAG lines** span MCU uptime
-117.876–125.063 seconds, including **14 `evMode34` RequestDownload events**,
-**14 `evMode37` TransferExit events**, `evMode36` transfer-data events and
+corroborated by `inVehicle_Cal_Success`. **989 EXT_DIAG lines** span MCU uptime
+117.876-125.063 seconds. They include **14 `evMode34` RequestDownload events**,
+**14 `evMode37` TransferExit events**, `evMode36` transfer-data events, and
 `CAL_UPDATE_INIT_QUEUED` / `CAL_UPDATE_DATA_QUEUED` states. These are the
 radio MCU's external-diagnostic calibration-transfer state machine, consistent
 with the main MDI2 tool's 14-container write. `EXT_DIAG` is absent from
@@ -578,9 +577,9 @@ with the main MDI2 tool's 14-container write. `EXT_DIAG` is absent from
 a factory-reset or calibration-failure indication.
 
 The owner observed a factory reset when moving the same radio from bench
-to vehicle, and again when returning it to the bench after vehicle-side
-calibration. The current UART captures show controlled-reset, reflash and
-startup transitions, but do not print an Android user-data wipe reason or
+to vehicle. The owner observed it again when returning the radio to the bench after vehicle-side
+calibration. The current UART captures show controlled-reset, reflash, and
+startup transitions. They do not print an Android user-data wipe reason, and do not
 identify which vehicle/bench message requested it. The MDI2 recovery procedure
 did not send UDS 0247 user-data wipe. Its 0249 calibration clear and final
 `11 01` ECU reset are distinct operations from an Android user-data factory
@@ -593,14 +592,14 @@ BCM-replacement wipe path in this software, not the cause of the present
 move-triggered wipes. See the
 [recovery boot ledger](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md).
 `cal_vin_relearn_en = 1` also appears in all supplied UART captures, but an
-enabled relearn calibration is not evidence that relearning or wiping ran.
+enabled relearn calibration is not evidence that relearning or a wipe ran.
 
-The radio's internal RH850/VIP MCU, the vehicle's K9 BCM and K56 gateway are
+The radio's internal RH850/VIP MCU, the vehicle's K9 BCM, and K56 gateway are
 distinct roles. Moving an intact A11 changes its external vehicle-network
-environment; it does not by itself replace its internal RH850. The
+environment. It does not by itself replace its internal RH850. The
 bench setup is documented as an external OPU CAN emulator on X6 p9/p10,
-providing wake/keep-alive traffic to the radio RH850; the emulator's exact
-BCM identity/security messages have not been captured or decoded. A change
+providing wake/keep-alive traffic to the radio RH850. No one has captured or decoded the
+emulator's exact BCM identity/security messages. A change
 in presented vehicle/BCM identity or security context remains the leading
 move-related explanation. The Android
 `gm_protokey` daemon's ProtoKey validation-failure branch declares `BCM_REPLACED`, writes a recovery command with
@@ -608,24 +607,24 @@ move-related explanation. The Android
 PowerModing. The compared value is derived ProtoKey validation, not a literal
 BCM serial/VIN comparison. A failed existing validation-record read can reach
 the same branch. The PAL accepts a status-plus-16-byte-key message on security
-IPC channel 9; invalid seed UART lines alone do not establish that branch.
+IPC channel 9. Invalid seed UART lines alone do not establish that branch.
 See the [owning code trace](../platform/security.md#bcm-replacement-factory-wipe-code-trace-2026-11-14).
 The bench UART's `Shutdown request = 0 0 B R` matches the branch's reboot
-control tuple, but is not unique proof of its caller. Current Android logs
-and a comparison of delivered emulator/vehicle key context are still needed
-to attribute each observed move-triggered wipe. The LTZ metadata and calibration state `2`
+control tuple, but is not unique proof of its caller. Attributing each observed
+move-triggered wipe still needs current Android logs
+and a comparison of delivered emulator/vehicle key context. The LTZ metadata and calibration state `2`
 in the later bench boots remain evidence that calibration recovery persisted.
 
 #### UART correlation with the BCM replacement code path
 
 **The captured security material changes between vehicle and bench.** The two
 8-byte seed halves logged immediately before ProtoKey status `1` were
-compared in memory. Vehicle boots **118 and 119** report the same pair;
-bench boots **121 and 123** report the same pair; **both halves differ between
+compared in memory. Vehicle boots **118 and 119** report the same pair.
+Bench boots **121 and 123** report the same pair. **Both halves differ between
 the vehicle pair and the bench pair**. Thus the logs establish a stable,
-environment-dependent security input rather than only missing/invalid BCM
-responses. The values, checksums and hashes of those values are not retained
-here. The exact 17-byte security IPC message was not independently captured.
+environment-dependent security input, rather than only missing/invalid BCM
+responses. The values, checksums, and hashes of those values are not retained
+here. No one independently captured the exact 17-byte security IPC message.
 
 | Capture / boot | MCU uptime | Event and code correlation |
 |---|---:|---|
@@ -641,28 +640,28 @@ here. The exact 17-byte security IPC message was not independently captured.
 The first bench accepted-key emission to reset request is **6.030 seconds**.
 The traced `BCM_REPLACED` branch waits **five seconds** before its recovery
 request. The extra 1.030 seconds could include IPC delivery, validation,
-command-file I/O and scheduling; those components were not individually
-timed. The timing is consistent with the path, not an exact callback-to-reset
+command-file I/O, and scheduling; the test did not time those components individually.
+The timing is consistent with the path, not an exact callback-to-reset
 measurement. Both events above use the same MCU uptime base, so the
 comparison does not depend on the stale RTC or UART USB receive latency.
 
 This produces a coherent static/runtime chain: a different accepted security
-context is reported after moving to the bench; the SoC later issues the
-same `0, 0, BR` request used by the Android replacement-wipe branch; RH850
-executes the controlled shutdown/reset; a later boot reports the same bench
+context is reported after moving to the bench. The SoC later issues the
+same `0, 0, BR` request used by the Android replacement-wipe branch. RH850
+executes the controlled shutdown/reset. A later boot reports the same bench
 context without another recorded reset request. It supports the owner's
 factory-reset observation and the new-environment validation-record model.
-It does not make `BR` a unique caller identifier or directly show the Android
+It does not make `BR` a unique caller identifier. It also does not directly show the Android
 validator returning `2`, `bcm_replaced`, or the recovery command file on
 that boot. Those remain the missing direct attribution records.
 
 The vehicle capture does **not** contain an equally complete reset-request
-sequence: boot 118 shows shutdown completion and unmount at 87.772–87.786 s,
-but no captured `0 0 B R` request preceding it. Older vehicle boot 117 instead
+sequence. Boot 118 shows shutdown completion and unmount at 87.772–87.786 s.
+No captured `0 0 B R` request precedes it. Older vehicle boot 117 instead
 has repeated invalid-seed/status-`3` messages, which the PAL does not forward
 as a ready key. Do not equate those messages with the accepted-key validation
 failure path. `inVehicle.log` is the first **1,262 parsed lines** of
-`inVehicle_Cal_Success`; it is overlapping evidence, not a second independent
+`inVehicle_Cal_Success`. It is overlapping evidence, not a second independent
 occurrence of those events.
 
 The function-level decision and recovery-command construction are maintained
@@ -671,12 +670,12 @@ in the [security code trace](../platform/security.md#bcm-replacement-factory-wip
 #### Partial post-factory-reset Ethernet capture
 
 The owner supplied `radio-en12-20261114.pcapng` as a post-factory-reset boot
-capture, with early radio traffic missed while T1 polarity was corrected.
+capture, with early radio traffic missed while the test corrected T1 polarity.
 The file contains **615,366 packets** over **391.771 seconds**. The first
 radio-associated source appears at capture +186.628 s; earlier packets are
 discovery queries from the other source. This gives approximately **205.143
 seconds of radio-visible traffic**, not a measured power-on-to-boot interval.
-There is no synchronized Android uptime anchor for this capture.
+This capture has no synchronized Android uptime anchor.
 
 | Captured evidence | Result / interpretation |
 |---|---|
@@ -691,42 +690,47 @@ There is no synchronized Android uptime anchor for this capture.
 
 The generic dissector also labels the first TSCF payload as ACF LIN but warns
 `expected: 1024 bytes, available: 12 bytes`. That is insufficient to claim a
-real LIN transaction, malformed radio firmware or carried BCM identity; the
+real LIN transaction, malformed radio firmware, or carried BCM identity. The
 vendor AVTP framing needs validation before interpreting that control payload.
 
 This capture supports Android networking and AVB activity after the reported
 factory reset. It does not establish a fresh OS installation, a new Android
-build, the wipe's cause or a complete reboot timeline. An Ethernet
+build, the wipe's cause, or a complete reboot timeline. An Ethernet
 tap also does not expose the OPU emulator's CAN exchange with RH850. Testing
 the BCM-context hypothesis requires the current Android recovery wipe reason
 and a comparison of the emulator/vehicle identity-security CAN traffic.
 
 #### Synchronized power-on follow-up
 
-A later owner-controlled power-on was monitored with the T1/USB adapter
-already powered and both Ethernet and receive-only RH850 UART readers armed
-while the radio was off. Relative to the first received UART bytes, early
-SoC power-level responses appeared at +0.966/+1.286 s, the first radio
-Ethernet frame at +3.085 s, AVB at about +3.9 s, calibration state `2` at
-+5.872 s and HMI ready at +21.172 s. Ethernet and AVB activity therefore
+A later owner-controlled power-on was monitored. The T1/USB adapter was
+already powered. Both Ethernet and receive-only RH850 UART readers were armed
+while the radio was off. Relative to the first received UART bytes, the test recorded these events:
+
+- Early SoC power-level responses at +0.966/+1.286 s
+- First radio Ethernet frame at +3.085 s
+- AVB at about +3.9 s
+- Calibration state `2` at +5.872 s
+- HMI ready at +21.172 s
+
+Ethernet and AVB activity therefore
 preceded HMI readiness. The measurement does not identify which component
-initialized Ethernet or prove that AAOS had not started before the first
+initialized Ethernet, or prove that AAOS had not started before the first
 packet. The detailed timing and clock limitations are maintained in the
 [existing boot-timing record](../runtime/boot_timing.md#synchronized-rh850-uart-and-ethernet-power-on-measurement-2026-11-14).
-No raw capture files were written.
+The test wrote no raw capture files.
 
 The subsequent [GHS code analysis](../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md#ethernet-initialization-and-guest-ownership-code-trace-2026-11-14)
 located PCI Ethernet passthrough registration, generic Intel NIC reset/link/
-ring setup and the `GmEth` resource granted to Android Guest1. It did not
-identify the producer of the first VLAN-2 AVTP frames or establish that an
+ring setup, and the `GmEth` resource granted to Android Guest1. It did not
+identify the producer of the first VLAN-2 AVTP frames, or establish that an
 early Android kernel networking path was absent.
 
-Live T1 AAF payloads were
-extracted while a known MP3 looped in the radio's player. The 768-byte
+The test extracted live T1 AAF payloads
+while a known MP3 looped in the radio's player. The 768-byte
 stream carried six-position 48 kHz / 16-bit big-endian PCM, with player
 audio in positions 1/2. Decoded waveform comparisons exceeded 0.9999 in
-aligned reference windows. macOS-playable WAVs and audio-only raw PCM were
-created; no network identifiers or packet files were retained. See the
+aligned reference windows. The test created macOS-playable WAVs and audio-only raw PCM;
+it retained no network identifiers or packet files. See the
 [owning audio extraction record](../platform/avb_audio_transport.md#3-live-avtp-player-audio-recovery).
 
 See the [main-client recovery notes](../tools/mdi2_client/docs/CALIBRATION_WRITE.md#cleared-a11-recovery-2026-11-14)
@@ -739,11 +743,11 @@ identifiers are not copied into this repository.
 In-memory comparison of **378 logged seed-buffer/checksum records** matched
 **Adler-32** over the associated eight-byte buffers. Eight zero bytes give
 Adler-32 **524289** (`0x00080001`), consistent with the logged zero-buffer
-case. Seed values, derived values and per-device checksums are not retained.
+case. The test did not retain seed values, derived values, or per-device checksums.
 
 This identifies a logged buffer checksum, **not** the UDS `27` seed-to-key
 algorithm, a secret key, or an accepted diagnostic response calculation.
-The BCM ProtoKey input, its diagnostic checksum and a UDS SecurityAccess
+The BCM ProtoKey input, its diagnostic checksum, and a UDS SecurityAccess
 challenge are separate objects. The available UART observations do not
 recover the protected seed/key math. See the existing
 [seed/key and calibration signatures reference](../research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md)
@@ -751,28 +755,28 @@ for the separately traced DPS/backend CMAC path.
 
 #### Audio usage follow-up
 
-The known-MP3 recovery was followed by the installed AAOS Audio Probe.
+The installed AAOS Audio Probe followed the known-MP3 recovery.
 All **16 public Android 12 usage IDs** produced live T1 PCM. Media/game/default,
-assistant/accessibility and call/signalling/ringtone used positions 1/2;
-navigation used position 3; alarm, notifications (including deprecated variants)
+assistant/accessibility, and call/signalling/ringtone used positions 1/2.
+Navigation used position 3. Alarm, notifications (including deprecated variants),
 and sonification used position 4 in the same 768-byte AAF stream. Media
 left-only/right-only isolated positions 1/2. The 128-/512-byte streams stayed
 silent. These are logical transport positions, not Bose speaker labels.
 
-All five advertised system usages (17, 1000–1003) were attempted using the
+The test attempted all five advertised system usages (17, 1000–1003) using the
 system setter. Their effective IDs matched the request, but each returned
-`focus_result=0`; no signal was emitted and no wire mapping is established.
-The probe was built, installed, run on the radio, and visually checked;
-playback was stopped after testing. No privileged policy was changed.
+`focus_result=0`. The test emitted no signal, and established no wire mapping.
+The test built, installed, and ran the probe on the radio, and visually checked it;
+it stopped playback after testing. No privileged policy was changed.
 
-Audio was tagged **VLAN 2 / PCP 2**, with EtherType `0x22f0`; accompanying
+Audio was tagged **VLAN 2 / PCP 2**, with EtherType `0x22f0`. The accompanying
 gPTP was **untagged** (`0x88f7`). The empirically validated active packing is
 48 kHz signed PCM16 big-endian, 64 frames × six positions per payload.
-Generic AAF channel fields conflict with that packing; control/TSCF semantics
+Generic AAF channel fields conflict with that packing. Control/TSCF semantics
 remain unresolved. A 48 kHz transport does not establish Bose maximum rate.
 
 The complete usage-ID/bus mapping, stream inventory, raw header layout,
-synthetic PCM sample and replacement-endpoint limitations are maintained in
+synthetic PCM sample, and replacement-endpoint limitations are maintained in
 one [VLAN 2 reference](../platform/avb_audio_transport.md#4-vlan-stream-inventory-and-packet-layout).
 These audio findings do not change diagnosticsd authorization, establish
 GHS ownership of the first packets, or demonstrate amplifier playback.
@@ -781,9 +785,9 @@ GHS ownership of the first packets, or demonstrate amplifier playback.
 
 Owner-authorized tests evaluated the GWM `FDF0` boot-target lead on the
 isolated GM bench radio. A temporary ADB forward reached the same
-`diagnosticsd` listener using custom TCP framing, tester F4 and target 0084;
-this is an Android Ethernet diagnostic path, not a CAN transaction. The radio
-clock was synchronized against the Mac before time-sensitive observations.
+`diagnosticsd` listener using custom TCP framing, tester F4, and target 0084.
+This is an Android Ethernet diagnostic path, not a CAN transaction. The test
+synchronized the radio clock against the Mac before time-sensitive observations.
 
 Extended session `10 03` and the level-1 seed/key exchange succeeded.
 
@@ -799,84 +803,84 @@ Extended session `10 03` and the level-1 seed/key exchange succeeded.
 
 Live Android logs show missing `DIDFDF0Handler` for the DID requests and
 missing `IOCID8180Handler` for I/O control, in both common and MY22 namespaces.
-The latter request was recognized natively as `DIAG_CPID_CONTROL`; it did not
+The latter request was recognized natively as `DIAG_CPID_CONTROL`. It did not
 fail because the service was converted to UNKNOWN. NRC 31 here does not
 establish that the RH850 rejected either identifier over CAN.
 
-Android boot identity was unchanged across both write experiments. A
+Android boot identity stayed unchanged across both write experiments. A
 receive-only 115200-baud UART observer saw **238 bytes** during the 8180 test
 and no matching ELK/reset event in that bounded window. The FDF0-test
 observer had a shutdown/descriptor cleanup error, so it supplies no reliable
 negative UART conclusion. Neither observation establishes complete MCU
-silence or proves every partition remained unchanged.
+silence, or proves every partition stayed unchanged.
 
-No positive write/control response, reboot or ELK entry was observed; no
-calibration transfer, flash erase or persistent Android configuration edit
-was performed. The default diagnostic session was restored, UART reader
-closed, and temporary ADB forward removed. The MDI2 was not connected; the
+The test observed no positive write/control response, reboot, or ELK entry. It performed no
+calibration transfer, flash erase, or persistent Android configuration edit.
+The test restored the default diagnostic session, closed the UART reader,
+and removed the temporary ADB forward. The MDI2 was not connected. The
 owner is awaiting a USB CAN adapter after unreliable MDI2/CAN communication.
-CAN-side testing was pending at this checkpoint. The2026-11-17 follow-up below
+CAN-side testing was pending at this checkpoint. The 2026-11-17 follow-up below
 records two rejected direct-CAN candidates.
 
 The [owning firmware analysis](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#vip-elk-control-selector-and-gwm-comparison-2026-11-15)
-records the matched cleanroom APK, VIP payload load map and compiled
+records the matched cleanroom APK, VIP payload load map, and compiled
 selector-8180 → one-byte E0 control request. That compiled branch narrows the
-next CAN test; it is not a verified universal boot-target command.
+next CAN test. It is not a verified universal boot-target command.
 
-**Direct-CAN ELK follow-up,2026-11-17:** Extended session and profile01 granted.
+**Direct-CAN ELK follow-up, 2026-11-17:** Extended session and profile 01 granted.
 `2F 81 80 03 → 7F 2F 31`; separate native-label candidate
 `AE 81 80 03 → 7F AE 11`. Neither produced a positive ELK control response.
-No ELK boot was established; no ADB boot comparison or new UART evidence was
+The test established no ELK boot, and no ADB boot comparison or new UART evidence was
 available. Default session restored. The compiled internal sender alone does
 not establish an external CAN invocation path. The owning firmware analysis
 above records the callback chain. Subsequent static tracing resolved this
-rejection: parserD1498 callsCC95E against the221-entry CAN identifier table;
-8180 is absent, so NRC31 is returned before callback dispatch. None of the39
-configured2F short-term-control callback entries points to57BC8. Normal I/O
-forwarding uses transaction kind5; ELK8180 uses the distinct kind4 adapter.
+rejection: parser D1498 calls CC95E against the 221-entry CAN identifier table.
+8180 is absent, so NRC31 is returned before callback dispatch. None of the 39
+configured 2F short-term-control callback entries points to 57BC8. Normal I/O
+forwarding uses transaction kind 5; ELK 8180 uses the distinct kind 4 adapter.
 This is not a missing security or power-mode prerequisite for the tested request.
 
-A distinct routine path `31 01 F000 8180 03` was
-traced and exercised. T1/profile01 returned7F3131;
-direct CAN profiles01/09/0B/0D returned7F3133. Immediate RAM readback under0D
-showed the routine's required DCM access mask satisfied (session4, security40),
-but its separate application-security word FEBD0CF8 remained0. Temporarily
-setting that word to1 with verified readback yielded `7101F000818003`.
-The original zero word was restored and verified immediately afterward.
-UART recorded `Diag Elk Reboot Req`, `Elk Reboot Response 0`, controlled reset
-and a new VIP boot; the display turned off and ADB disconnected. T1 reconnect
+The test traced and exercised a distinct routine path, `31 01 F000 8180 03`.
+T1/profile 01 returned 7F3131; direct CAN profiles 01/09/0B/0D returned 7F3133.
+Immediate RAM readback under 0D
+showed the routine's required DCM access mask satisfied (session 4, security 40),
+but its separate application-security word FEBD0CF8 remained 0. Temporarily
+setting that word to 1 with verified readback yielded `7101F000818003`.
+The test restored and verified the original zero word immediately afterward.
+UART recorded `Diag Elk Reboot Req`, `Elk Reboot Response 0`, controlled reset,
+and a new VIP boot. The display turned off, and ADB disconnected. T1 reconnect
 timed out. USB enumerated titan_gm_my22 (8087:09EF), and
 `fastboot getvar version-bootloader` returned `kernelflinger-07.02-userdebug`,
-confirming SoC ELK execution. Three subsequent variable queries timed out;
-repeat-command reliability and write permissions remain unverified.
+confirming SoC ELK execution. Three subsequent variable queries timed out.
+Repeat-command reliability and write permissions remain unverified.
 The owning firmware analysis above records the dispatcher,
-two separate access gates and post-reset observations.
+two separate access gates, and post-reset observations.
 
 #### ABFT handler and validation-only follow-up
 
 Current Y175 tracing resolves more than a generic background-file callback:
 
-- `diagnosticsd` RVA2ade0 copies the routine payload into a string; RVA34eb0
+- `diagnosticsd` RVA2ade0 copies the routine payload into a string. RVA34eb0
   forwards it and the subfunction to the registered HIDL handler.
 - Current gm_update_engine RVA64330 is
   `DiagnosticsHandler::handleAuthorizedBackgroundFileTransferRequest`.
-  Start1 calls `onTransferAuthorized(true,string)`; Stop2 calls it withfalse.
+  Start1 calls `onTransferAuthorized(true,string)`; Stop2 calls it with false.
   RVA 51910 is not this function in the inspected Y175
   binary. Its hash remains `0f47923bf545394b9f1cf1d229061158af2c20c4038aa33e8c77e76ef6181f73`.
 - `DaemonState::onTransferAuthorized` RVA753b0 checks BootControl and the
-  update-attempter instance, parses an InstallPlan and calls applyNewPlan on
-  parse success. Stop calls `cancelUpdate(true)`; it is not a read-only query.
+  update-attempter instance, parses an InstallPlan, and calls applyNewPlan on
+  parse success. Stop calls `cancelUpdate(true)`. It is not a read-only query.
 - InstallPlanUtils::parse RVA3bad0 uses JSON. It requires `filePath` and
-  `partNumber`; iterated module entries require `modID`, `fileName`,
+  `partNumber`. Iterated module entries require `modID`, `fileName`, and
   `fileSize`. Module IDs are parsed as hexadecimal strings, sizes as decimal
   strings. Recognized optional fields include source_slot, localFile,
-  downloaded and installed. Source-slot information participates in A/B
+  downloaded, and installed. Source-slot information participates in A/B
   selection. This is an update/install plan, not a proven arbitrary file copier.
 
-Only mandatory-field rejection probes were sent, with explicit guards
+The test sent only mandatory-field rejection probes, with explicit guards
 preventing any other RID and with no partNumber/module list/source_slot.
-The static missing-field branches return before applyNewPlan. No Stop was
-sent, no complete plan was submitted and no transfer/install was attempted.
+The static missing-field branches return before applyNewPlan. The test sent no Stop,
+submitted no complete plan, and attempted no transfer/install.
 
 | Current profile / request | Result | Evidence limit |
 |---|---|---|
@@ -885,9 +889,9 @@ sent, no complete plan was submitted and no transfer/install was attempted.
 | Extended, level05,0475 results | `7F 31 22` | Same NRC as the `0475 results, level 05` routine-table row; not a transfer test. |
 | Extended, level09,0475 start with `{}` | `7F 31 33` | Level09 does not imply superset permission over level05. |
 
-Both security grants succeeded using the already documented bench exchange;
-default session and temporary forwards were restored. A complete plan still
-requires module-writer, signature and slot-selection review before a
+Both security grants succeeded using the already documented bench exchange.
+The test restored default session and temporary forwards. A complete plan still
+requires module-writer, signature, and slot-selection review before a
 non-clearing experiment. Calibration clearing remains forbidden.
 
 #### Diagnostic control coverage audit
@@ -895,13 +899,13 @@ non-clearing experiment. Calibration clearing remains forbidden.
 **The complete sweep was a DID-read enumeration, not an exhaustive control
 exercise.** The initial static/community audit performed no live operations.
 A later authorized bounded bench pass exercised 24 of 25 IOCID IDs. The first
-frequency tests were release-only; a subsequent pass verified actual FM/AM
+frequency tests were release-only. A subsequent pass verified actual FM/AM
 source changes and tuning with readback/rollback. See the live results in the
 [protocol reference](diagnosticsd_protocol.md#live-bench-controls).
-USB override discovery was also tested, without demonstrated application;
-the [updater reference](../platform/ota_update_stack.md#current-y175-development-calibration-import-route-2026-11-15)
-owns that experiment. Calibration clearing is forbidden; no programming or
-reboot was performed in these passes.
+The test also tried USB override discovery, without demonstrated application.
+The [updater reference](../platform/ota_update_stack.md#current-y175-development-calibration-import-route-2026-11-15)
+owns that experiment. Calibration clearing is forbidden. These passes performed no programming or
+reboot.
 
 | Surface | What was exercised | What remains untested/unproven |
 |---|---|---|
@@ -916,20 +920,20 @@ reboot was performed in these passes.
 
 The [IOCID inventory](diagnosticsd_protocol.md#implemented-iocid-inventory-and-candidate-controls)
 identifies UI-key injection, fixed faceplate events, tones, equalizer,
-source and frequency controls. The live pass verifies specific working
-paths rather than treating positive responses as sufficient evidence: AF,
-source NONE and the unsupported4785 handler illustrate that distinction.
+source, and frequency controls. The live pass verifies specific working
+paths, rather than treating positive responses as sufficient evidence. AF,
+source NONE, and the unsupported 4785 handler illustrate that distinction.
 Do not blanket-test routine-results: 0249's results implementation itself
 clears calibration data.
 
 The [updater import analysis](../platform/ota_update_stack.md#current-y175-development-calibration-import-route-2026-11-15)
 owns the privileged file mover and its discovery/caller gates. Root ownership
 of diagnosticsd does not make the connected client a root shell. Existing
-UID2000 Binder experiments hit diagnostic permission checks; debugger attach
+UID2000 Binder experiments hit diagnostic permission checks. Debugger attach
 to the root daemon returned `Operation not permitted`. FSA RemoteModuleHMI,
-NetworkAccessManagement and DisplaysCoordination expose separate partially
-mapped control surfaces, documented in the [FSA reference](../platform/fsa_protocol.md),
-not established arbitrary-execution or filesystem-write endpoints.
+NetworkAccessManagement, and DisplaysCoordination expose separate partially
+mapped control surfaces, documented in the [FSA reference](../platform/fsa_protocol.md).
+These are not established arbitrary-execution or filesystem-write endpoints.
 
 ## Unverified
 

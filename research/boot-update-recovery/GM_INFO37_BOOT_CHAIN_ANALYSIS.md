@@ -3,9 +3,9 @@
 **Module:** A11 CSM (Central Stack Module) | **Vehicle:** 2024/2025 Chevrolet Silverado 2500 HD
 (T1XX platform) | **Firmware:** Y181 primary, Y175/Y177 compared where relevant.
 
-**Scope:** architectural binary-RE walkthrough of one boot — power-on through VIP, Intel CSE/ABL,
-GHS INTEGRITY, AVB, AAOS init — the security-boundary table, and the QEMU-portability dependency
-table that `platform/emulator.md` points back into.
+**Scope:** This is an architectural binary-RE walkthrough of one boot: power-on through VIP, Intel
+CSE/ABL, GHS INTEGRITY, AVB, and AAOS init. It also covers the security-boundary table, and the
+QEMU-portability dependency table that `platform/emulator.md` points back into.
 
 **Companion docs (pointer only, not restated here):**
 - Byte-level forensic evidence base (hashes, hex dumps, string offsets, `cmp` diffs): `BOOT_CHAIN_ANALYSIS.txt` (BCA).
@@ -48,7 +48,7 @@ static firmware, `[X]` external.
 
 ## 1. Hardware Architecture Overview
 
-Dual-processor: Renesas VIP (power, vehicle interfaces) and Intel Atom SoC (GHS hypervisor + Android guest VM).
+The module uses two processors: Renesas VIP (power, vehicle interfaces) and Intel Atom SoC (GHS hypervisor + Android guest VM).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -176,7 +176,7 @@ VIP_APP Module Init:
 The VIP firmware names this subsystem `SbaTicketValidation` (log tag `[SBAT]`). It validates a
 secure-boot authorization ticket against NVM blocks F0F3/F0F4 and the `keyNBID`/`appNBID`
 anti-rollback generation IDs (`[SBAT] SbaTicketValidation:` strings, §6; VIP UART boot log). No
-firmware string spells out the leading "SBA" below "Sba Ticket" further.
+firmware string spells out the leading "SBA" further than "Sba Ticket".
 SBAT/ProtoKey gate-independence: `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`.
 
 ### 4.4 EEPROM Read (M24C64)
@@ -187,9 +187,9 @@ read payload at `0x0061–0x0396`. The APP resolves NvM block jobs through Ea. F
 
 ### 4.5 Security Validation Function (@ 0xb67d0)
 
-Three-way VIP_APP diff (Y175/Y177/Y181): full ~906-byte function in all three builds, no stub
-(`VIP_FIRMWARE_Y177_Y181_COMPARISON.md §2`; ledger D2a-033 flags the ~906 B semantic as pending
-RH850 disasm, see [Unverified](#unverified)).
+A three-way VIP_APP diff (Y175/Y177/Y181) finds the full ~906-byte function in all three builds,
+with no stub (`VIP_FIRMWARE_Y177_Y181_COMPARISON.md §2`; ledger D2a-033 flags the ~906 B semantic
+as pending RH850 disasm, see [Unverified](#unverified)).
 
 | Version | Function entry | Function Size | Behavior |
 |---------|----------------|---------------|----------|
@@ -209,8 +209,8 @@ Validation function (Y181 @0x000b67d0; Y177 @0xb67d4; Y175 @0xb6708):
 Entry bytes identical across all three builds: `88 07 e3 ff 06 c8 99 00 03 3d 05 45 07 4d 83 a7`.
 Aligned body diffs: 15/906 bytes (Y177↔Y181), 18/906 bytes (Y175↔Y181). SOC_HOSTOS (GHS) and SOC_ABL
 are MD5-identical between Y177 and Y181 packages; only VIP_APP differs build-to-build (§Appendix D).
-Reading Y177 at the fixed offset `0xb67d0` lands 4 bytes early on the tail of the preceding function
-(`00 52 7f 00 …`); the function begins at `0xb67d4`.
+A read of Y177 at the fixed offset `0xb67d0` lands 4 bytes early, on the tail of the preceding
+function (`00 52 7f 00 …`). The function begins at `0xb67d4`.
 
 This function is a `$27`/seed-access validator, not the ADB gate and not SELinux. No
 `selinux`/`enforce`/`permissive` strings exist in the VIP image. ADB-gate resolution:
@@ -282,9 +282,9 @@ CSE Initialization:
 | **Size** | ~6MB (signed) |
 | **Secure Boot** | `ABL.secureboot=1` |
 
-SOC_ABL is kernelflinger ("ELK"). Lock-state backend, Boot Guard/FPF fuse status, and the `OEMLock`
-UEFI variable mechanism: `platform/elk_recovery.md §2.3`, `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`;
-summarized in §10.1.
+SOC_ABL is kernelflinger ("ELK"). The lock-state backend, Boot Guard/FPF fuse status, and the `OEMLock`
+UEFI variable mechanism are covered in `platform/elk_recovery.md §2.3` and `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`.
+§10.1 gives a summary.
 
 ```
 ABL Execution:
@@ -298,12 +298,12 @@ ABL Execution:
 Intel Slim Bootloader hands off to SOC_ABL (kernelflinger), which loads GHS INTEGRITY. GHS's VMM1
 task — not ABL directly — performs AVB and launches the Android guest VM (§7-§8).
 
-GHS image authentication: the GHS image carries an appended RSA-2048/SHA-256/PKCS#1-v1.5 signature in
-its tail (sig @ `0xe3cc00`, modulus @ `0xe3cd00`, exp 65537) over `image[0:0xe3cb98]`. Signing OEM
-"OS Kernel" key (fp `e99d2f48…`) is embedded in the Boot-Guard-authenticated SPI OBB/ELK (@
-`0x114000`) and hashed in the CSE FTPR Key Manifest (@ `0x60354`), not in the mutable eMMC ABL. The
-IPK checksum (`0x5fffc6f3`, not a signature) and Gate-1 self-integrity are integrity layers beneath
-the OBB-rooted signature. Owner:
+GHS image authentication: the GHS image carries an appended RSA-2048/SHA-256/PKCS#1-v1.5 signature
+in its tail (sig @ `0xe3cc00`, modulus @ `0xe3cd00`, exp 65537) over `image[0:0xe3cb98]`. The
+Boot-Guard-authenticated SPI OBB/ELK embeds the signing OEM "OS Kernel" key (fp `e99d2f48…`) (@
+`0x114000`), and the CSE FTPR Key Manifest hashes it (@ `0x60354`); the mutable eMMC ABL does not
+hold it. The IPK checksum (`0x5fffc6f3`, not a signature) and Gate-1 self-integrity are integrity
+layers beneath the OBB-rooted signature. Owner:
 [BOOT_TRUST_ANCHOR_AND_KEYS.md §8](BOOT_TRUST_ANCHOR_AND_KEYS.md#8-ghs-image-authentication-is-the-verifier-itself-verified).
 Runtime enforcement by sig-corrupt boot test: see [Unverified](#unverified).
 
@@ -457,13 +457,13 @@ vbmeta Verification:
 └── Prepare for signature verification
 ```
 
-`"AVB0"` is the stock upstream `libavb` `AVB_MAGIC` (`vbmeta.img` offset 0 = `41 56 42 30`). Header
-is upstream (RSA2048/SHA256, `avbtool 1.2.0`, flags=`0x00000000`, verification NOT disabled), zero
-GM-specific fields. The header `required_libavb_version` field is major=1 minor=0; the `1.1` value in
-the ABL cmdline (§5.3) and `androidboot.vbmeta.avb_version` is the runtime property, not the header
-field (ledger D2a-010; BOOT_TRUST §4). This magic is distinct from the `\0AB0` magic guarding the
-misc/BCB A/B-slot-metadata structure (§7.2). Parser-level RE (guard functions, fuzz targets against
-`.vmm1`): `VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md`.
+`"AVB0"` is the stock upstream `libavb` `AVB_MAGIC` (`vbmeta.img` offset 0 = `41 56 42 30`). The
+header is upstream (RSA2048/SHA256, `avbtool 1.2.0`, flags=`0x00000000`, verification NOT
+disabled), with zero GM-specific fields. The header `required_libavb_version` field is major=1
+minor=0. The `1.1` value in the ABL cmdline (§5.3) and `androidboot.vbmeta.avb_version` is the
+runtime property, not the header field (ledger D2a-010; BOOT_TRUST §4). This magic is distinct
+from the `\0AB0` magic that guards the misc/BCB A/B-slot-metadata structure (§7.2). Parser-level RE
+(guard functions, fuzz targets against `.vmm1`): `VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md`.
 
 ### 7.4 Verify vbmeta Signature
 
@@ -604,7 +604,7 @@ class hal:   android.hardware.automotive.vehicle@2.0-service-gm, android.hardwar
 class main:  gmprotokey, GHSCalibrations, gm_update_engine, surfaceflinger, audioserver, bootanimation
 ```
 
-`vold`/`apexd` both `reboot_on_failure` on crash.
+`vold`/`apexd` both set `reboot_on_failure` on crash.
 
 ### 8.7 GM Security Services
 
@@ -711,7 +711,7 @@ POWER ON (T=0ms)
 | **dm-verity** | Hash tree | Conditional | Active in enforcing |
 | **SELinux** | MAC policy | OS-side only | Statement below |
 
-SELinux mode is decided OS-side (init/ramdisk), not by the VIP. Y175, Y177, and Y181 share a
+The OS side (init/ramdisk) decides SELinux mode, not the VIP. Y175, Y177, and Y181 share a
 byte-identical init that forces enforcing (`research/security/KERNEL_CVE_ANALYSIS.txt` Appendix E.8).
 
 ### 10.2 VIP Security Control
@@ -743,10 +743,10 @@ SELinux mode decided OS-side (ramdisk/init) — independent of this function and
 - **MEC ≠ 0**: VIP ignores hypervisor-startup issues for that boot cycle.
 
 The ADB-gate semantics are settled: nonzero MEC in `[1,255]` = bypass; 0, query failure, or ≥256 =
-cert check enforced (code-verified; the "bypassed/unlocked vs production/locked" framing was a
-misframing, and "244 = production/locked" is wrong). The hypervisor-startup-timeout suppression here
-(MEC ≠ 0 → ignore) is a distinct consumer of the same byte. The increment/decrement mechanism is
-code-identified (VIP_APP `FUN_0009ee42`); the only open item is the condition that writes
+cert check enforced (code-verified). The earlier "bypassed/unlocked vs production/locked" framing
+was a misframing, and "244 = production/locked" is wrong. The hypervisor-startup-timeout suppression
+here (MEC ≠ 0 → ignore) is a distinct consumer of the same byte. The increment/decrement mechanism
+is code-identified (VIP_APP `FUN_0009ee42`). The only open item is the condition that writes
 `DAT_febd3725 = 2` (the increment trigger), in a Ghidra-unanalyzed region at VIP_APP `0x9c730`.
 See `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`,
 `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` Open Conflicts.
@@ -765,8 +765,8 @@ dealer branch at >=3 — `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md §2.2.1`.
 [SS_SWC] ****CSM reset for SoC-Only reset will not be active for this boot cycle****
 ```
 
-After 3 consecutive failures: hypervisor startup timer disabled, CSM reset disabled, system
-continues booting without those two checks.
+After 3 consecutive failures, the hypervisor startup timer is disabled and the CSM reset is
+disabled; the system continues to boot without those two checks.
 
 ---
 
@@ -774,8 +774,8 @@ continues booting without those two checks.
 
 ### 11.1 Dual-Processor Architecture
 
-VIP (always-on MCU; power, CAN, security) and Intel Atom x7-A3960 (GHS hypervisor + Android guest).
-VIP boots first and controls SoC power sequencing.
+The module has two processors: VIP (always-on MCU; power, CAN, security) and Intel Atom x7-A3960
+(GHS hypervisor + Android guest). VIP boots first and controls SoC power sequencing.
 
 ### 11.2 VIP Does Not Control SELinux Posture
 
@@ -789,13 +789,14 @@ management.
 
 ### 11.4 AVB Enforced by GHS
 
-Implemented in the GHS VMM1 task: vbmeta signature verification (RSA-2048), boot-image hash
+The GHS VMM1 task implements this: vbmeta signature verification (RSA-2048), boot-image hash
 verification, rollback-index checking.
 
 ### 11.5 A/B Metadata Uses Only CRC32
 
-No cryptographic signature on the A/B slot metadata in `misc`. `[inferred]` manipulation vector for
-forcing slot switching or boot failures; not demonstrated (see [Unverified](#unverified)).
+The A/B slot metadata in `misc` has no cryptographic signature. `[inferred]` this could be a
+manipulation vector that forces slot switching or boot failures; this is not demonstrated (see
+[Unverified](#unverified)).
 
 ### 11.6 MEC Counter Affects Behavior
 
@@ -804,8 +805,8 @@ unverified (§10.3; [Unverified](#unverified)).
 
 ### 11.7 Failure Recovery Mode
 
-After 3 consecutive boot failures: hypervisor timer disabled, CSM reset disabled, boot continues
-without those checks (§10.4).
+After 3 consecutive boot failures, the hypervisor timer is disabled and the CSM reset is disabled;
+the boot continues without those checks (§10.4).
 
 ---
 
@@ -822,7 +823,7 @@ without those checks (§10.4).
 | `86331654` | 1.5 GB | SOC_SYSTEM (Android /system image) |
 | `86331650` | 467 MB | SOC_VENDOR (Android /vendor image) |
 
-Android image roles per `GM_research/aaos/gm_aaos/2024_Silverado_ICE/firmware/update_packages/Y181B/USB_Files/delivery_manifest.csv` (modules 57/22/26). File hashes (SHA-256/MD5): `BOOT_CHAIN_ANALYSIS.txt`, except the §4.5 comparison in Appendix D.
+Android image roles come from `GM_research/aaos/gm_aaos/2024_Silverado_ICE/firmware/update_packages/Y181B/USB_Files/delivery_manifest.csv` (modules 57/22/26). File hashes (SHA-256/MD5) are in `BOOT_CHAIN_ANALYSIS.txt`, except the §4.5 comparison in Appendix D.
 
 ### Documentation Files Consulted
 
@@ -898,7 +899,7 @@ init: critical process died, rebooting
 | Android Init | 3000ms | 6000ms |
 | Boot Complete | 10000-15000ms | 120000ms |
 
-Typical-time column is estimated, not from an independent timing trace (see [Unverified](#unverified)); timeout column from PLC cal values (§3, §4.8).
+The typical-time column is estimated, not from an independent timing trace (see [Unverified](#unverified)). The timeout column comes from PLC cal values (§3, §4.8).
 
 ---
 
@@ -916,12 +917,12 @@ Typical-time column is estimated, not from an independent timing trace (see [Unv
 | **UFRAME Timeout** | 20ms |
 | **Physical** | UART `/dev/ttyS1`, 1,000,000 baud (`/vendor/etc/ipc4.cfg` `com_speed=1000000`, read from the SOC_VENDOR image `GM_research/aaos/gm_aaos/2024_Silverado_ICE/firmware/update_packages/Y181/86331650`; `platform/vip_ipc_ghs.md` §3.3). |
 
-This HDLC/IPC framing is the VIP↔SoC link at the GHS-task level. On the Android guest side there is
-no `N_HDLC` line discipline in the kernel (kernel `.config` extraction); the guest never owns
-`/dev/ttyS1` as a kernel HDLC device. The link surfaces to Android guest userspace via `IPCServer`
-fanning the channel into per-channel Unix sockets (`/vendor/etc/ipc4.cfg`) that `libipc.so` clients
-(VHAL, powermode, rtcd, gmlocation) connect to. Wire format: `platform/boot_chain.md`,
-`platform/emulator.md`.
+This HDLC/IPC framing is the VIP↔SoC link at the GHS-task level. On the Android guest side there
+is no `N_HDLC` line discipline in the kernel (kernel `.config` extraction). The guest never owns
+`/dev/ttyS1` as a kernel HDLC device. The link surfaces to Android guest userspace through
+`IPCServer`, which fans the channel into per-channel Unix sockets (`/vendor/etc/ipc4.cfg`) that
+`libipc.so` clients (VHAL, powermode, rtcd, gmlocation) connect to. Wire format:
+`platform/boot_chain.md`, `platform/emulator.md`.
 
 ### GHS IPC Channels
 
@@ -942,8 +943,9 @@ Full channel enumeration: `GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md`.
 
 ## Appendix D: Binary Evidence (pointer)
 
-Byte-level proof underlying this walkthrough — file hashes, hex dumps, string offsets with addresses,
-`cmp -l` diff counts, init-script captures, reproduction commands — lives in `BOOT_CHAIN_ANALYSIS.txt`.
+Byte-level proof that underlies this walkthrough — file hashes, hex dumps, string offsets with
+addresses, `cmp -l` diff counts, init-script captures, reproduction commands — lives in
+`BOOT_CHAIN_ANALYSIS.txt`.
 The §4.5 security-function evidence is kept here:
 
 **Region @ 0xb67ce (security function), Y177 vs Y181, byte-for-byte:**
@@ -953,8 +955,8 @@ Y177 (86283151): 000b67ce: ff30 0052 7f00 8807 e3ff 06c8 9900 033d  .0.R........
 Y181 (86331656): 000b67ce: 7f00 8807 e3ff 06c8 9900 033d 0545 074d  ...........=.E.M
 ```
 
-Shared function bytes `7f 00 88 07 e3 ff …` appear at `0xb67ce` in Y181 but at `0xb67d2` in Y177; the
-leading `ff 30 00 52` in Y177 is the tail of the preceding function (§4.5).
+Shared function bytes `7f 00 88 07 e3 ff …` appear at `0xb67ce` in Y181 but at `0xb67d2` in Y177.
+The leading `ff 30 00 52` in Y177 is the tail of the preceding function (§4.5).
 
 Hashes: SOC_HOSTOS (85098662) and SOC_ABL (85738845) are MD5-identical between the Y177 and Y181
 update packages; only VIP_APP (86283151 vs 86331656) differs. SHA-256:
@@ -964,50 +966,51 @@ Y181/86331656 (VIP_APP) `dbdbb9da3dc14f93e37b94c0e1c5a42921c46fc6e89911159872a6e
 MD5: `ded73e3f9026fc8f802bd7485837fc45` (85098662, both builds, identical),
 `61efd392e75660c3eafa92b01be8ed7b` (85738845, both builds, identical), VIP_APP
 `680b0e61aa6c39a28badbd73e5356af2` (Y177/86283151) vs `e47928d9f409834083abc9a068ce65e0`
-(Y181/86331656, different). Build-to-build difference is confined to VIP_APP and is the 15-18
-recompiled-source bytes of §4.5, not a disabled check.
+(Y181/86331656, different). The build-to-build difference is confined to VIP_APP, and is the
+15-18 recompiled-source bytes of §4.5, not a disabled check.
 
 ---
 
 ## Appendix E: Kernel Configuration + GHS Coupling
 
-Extracted from the Y181B boot image, cross-checked byte-identical against the live device `.config`.
-Material already stated in `platform/emulator.md` and `platform/boot_chain.md` is pointered; only
-boot-image/kernel-identity evidence unique to this tier is kept.
+The team extracted this from the Y181B boot image, and cross-checked it byte-identical against
+the live device `.config`. Material already stated in `platform/emulator.md` and `platform/boot_chain.md` is
+pointered; only boot-image/kernel-identity evidence unique to this tier is kept.
 
 ### E.1 Boot Image (Y181 build 86331652)
 
 Android boot header v2, page size 2048. Kernel: x86_64 bzImage, 15,364,688 bytes, LZ4-compressed
-vmlinux, load addr `0x10008000`. Ramdisk: 20,984,589 bytes, LZ4-legacy, load `0x11000000`. "Second"
-8061-byte blob is an Intel NHLT audio-DSP ACPI table wrapper, not boot code. `dtb` size 0 (no device
-tree — pure ACPI). Evidence: `firmware/update_packages/Y181/86331652` header (python struct read,
-ledger D2a-028). Format and load addrs also match Y175 boot_a.img, but the two byte-sizes are
-build-scoped: Y175 boot_a.img (`emmc_dump/Y175_bench/EMMC/Y175B_partitions/boot_a.img`) has
-kernel_size=15,348,304 and ramdisk_size=19,752,549.
+vmlinux, load addr `0x10008000`. Ramdisk: 20,984,589 bytes, LZ4-legacy, load `0x11000000`. The
+"Second" 8061-byte blob is an Intel NHLT audio-DSP ACPI table wrapper, not boot code. `dtb` size 0
+(no device tree — pure ACPI). Evidence: `firmware/update_packages/Y181/86331652` header (python
+struct read, ledger D2a-028). Format and load addrs also match Y175 boot_a.img, but the two
+byte-sizes are build-scoped: Y175 boot_a.img
+(`emmc_dump/Y175_bench/EMMC/Y175B_partitions/boot_a.img`) has kernel_size=15,348,304 and
+ramdisk_size=19,752,549.
 
 ### E.2 Kernel Identity (unique)
 
 `Linux version 4.19.305-240125T145315Z-gf1edde901aa7 ... SMP PREEMPT ... Tue Jul 22 07:52:16 EDT
 2025`, clang 12.0.7 (Android r416183b1), x86_64, SMP, `NR_CPUS=32`, `HZ=1000`, X2APIC, KASLR on.
-Android Common Kernel 4.19 base, GM/Intel-patched (GHS drivers, Titan/Broxton Apollo Lake program,
-IPU4 camera, Trusty TEE).
+This is the Android Common Kernel 4.19 base, GM/Intel-patched (GHS drivers, Titan/Broxton Apollo
+Lake program, IPU4 camera, Trusty TEE).
 
 ### E.3 GHS Coupling, Platform, Storage, virtio, Cmdline, First-Stage Mount (pointer)
 
-`CONFIG_PARAVIRT` off / no pv-ops contract, the `ghs_comms` PCI driver (vendor `0x1B95`, device
-`0xA000`) and sibling GHS-coupled drivers, the Apollo-Lake platform config, the virtio-pci-legacy-only
-storage/console posture (no `VIRTIO_MMIO`/`VIRTIO_NET`; incompatible with goldfish/ranchu), the full
-boot cmdline (base `enforcing=0 androidboot.selinux=permissive` tokens followed by a later
-`enforcing=1 androidboot.selinux=enforcing` pair that wins), and the ACPI SSDT
-(`ANDR0001`)/static-A/B first-stage-mount chain are stated in full in `platform/emulator.md` and
-`platform/boot_chain.md`.
+`platform/emulator.md` and `platform/boot_chain.md` state in full: `CONFIG_PARAVIRT` off / no
+pv-ops contract, the `ghs_comms` PCI driver (vendor `0x1B95`, device `0xA000`) and sibling
+GHS-coupled drivers, the Apollo-Lake platform config, the virtio-pci-legacy-only storage/console
+posture (no `VIRTIO_MMIO`/`VIRTIO_NET`; incompatible with goldfish/ranchu), the full boot cmdline
+(base `enforcing=0 androidboot.selinux=permissive` tokens followed by a later `enforcing=1
+androidboot.selinux=enforcing` pair that wins), and the ACPI SSDT (`ANDR0001`)/static-A/B
+first-stage-mount chain.
 
 ---
 
 ## Appendix F: QEMU Portability — Dependency Classification
 
-Current status (real GM kernel boots to a themed AAOS home screen on `qemu-system-x86_64`/q35) is
-owned by `platform/emulator.md`: live state, native-VHAL/no-shim finding, software-rendering graphics
+`platform/emulator.md` owns the current status (real GM kernel boots to a themed AAOS home screen
+on `qemu-system-x86_64`/q35): live state, native-VHAL/no-shim finding, software-rendering graphics
 stack. The one table `platform/emulator.md` points back into this doc for:
 
 ### F.1 Per-Dependency Classification
@@ -1040,7 +1043,7 @@ a software shim; hard-blocker = absent, stays dead)
 
 - TI DP83TC811 Ethernet PHY identity — needs: direct part read or schematic citation (currently "likely").
 - Phase-time estimates (§2, Appendix B typical-time column) — needs: an independent boot timing trace (UART/logic-analyzer timestamps).
-- SBAT acronym: the firmware names the subsystem `SbaTicketValidation` (§4.3/§6), so SBAT = "Sba Ticket". No firmware string or GM doc spells out the leading "SBA" yet — needs: a GM doc that defines the acronym.
-- VIP security validator ~906-byte size/semantics (@Y175 0xb6708 / Y177 0xb67d4 / Y181 0xb67d0) — needs: RH850 disassembly of 85759599 (D1 Ghidra project `85759599_rh850`); image+offset present, function boundary/size not re-derived (ledger D2a-033).
-- GHS-image signature runtime enforcement via one-byte sig-corrupt A/B boot test (§5.2) — needs: preserved `runA_capture.txt`/`runB_capture.txt` ioreg/USB-enum captures or a cold-boot UART of a flipped-byte GHS flash; sig cryptographic validity is verified (BOOT_TRUST §8), the reject-to-fastboot behavior is not on disk (ledger D2a-008).
+- SBAT acronym: the firmware names the subsystem `SbaTicketValidation` (§4.3/§6), so SBAT = "Sba Ticket". No firmware string or GM doc spells out the leading "SBA" yet. Needs: a GM doc that defines the acronym.
+- VIP security validator ~906-byte size/semantics (@Y175 0xb6708 / Y177 0xb67d4 / Y181 0xb67d0) — needs: RH850 disassembly of 85759599 (D1 Ghidra project `85759599_rh850`). The image and offset are present; the function boundary/size is not re-derived (ledger D2a-033).
+- GHS-image signature runtime enforcement via one-byte sig-corrupt A/B boot test (§5.2) — needs: preserved `runA_capture.txt`/`runB_capture.txt` ioreg/USB-enum captures or a cold-boot UART of a flipped-byte GHS flash. Sig cryptographic validity is verified (BOOT_TRUST §8); the reject-to-fastboot behavior is not on disk (ledger D2a-008).
 - A/B-metadata CRC32 manipulation vector (§11.5) and MEC≠0 "modified boot path" (§11.6) — needs: a bench demonstration or runtime capture; currently `[inferred]`.

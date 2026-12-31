@@ -1,17 +1,17 @@
 # CAN network message dictionary
 
-CAN ID, DLC, period and field reference for the radio's local CAN segment in the test vehicle
-(2024 Silverado HD) and for the A11 VIP_APP receive/transmit configuration. Bench experiment
-records: [`can_bench_experiments.md`](can_bench_experiments.md). Vehicle topology, ECU census
-and diagnostic addressing: [`vehicle_network.md`](vehicle_network.md).
+This document is a CAN ID, DLC, period and field reference. It covers the radio's local CAN segment in the test vehicle
+(2024 Silverado HD) and the A11 VIP_APP receive/transmit configuration. For bench experiment
+records, see [`can_bench_experiments.md`](can_bench_experiments.md). For vehicle topology, ECU census,
+and diagnostic addressing, see [`vehicle_network.md`](vehicle_network.md).
 
 ## CAN mechanism (brief)
 
-The radio's CAN node is the VIP MCU (RH850/F1K), diagnostic address `0x80`. It exchanges CAN
+The radio's CAN node is the VIP MCU (RH850/F1K), at diagnostic address `0x80`. It exchanges CAN
 data with the Intel SoC over an internal HDLC IPC link ([`ethernet_networking.md`](ethernet_networking.md)#can-bus,
-[`vehicle_network.md`](vehicle_network.md) join points). IDs are 11-bit unless written as
-eight hex digits (29-bit). DLC is the byte count. Byte positions are zero-based (`b0` = first
-transmitted byte); bit 0 is the least-significant bit of its byte. This numbering is not DBC
+[`vehicle_network.md`](vehicle_network.md) join points). IDs are 11-bit, unless written as
+eight hex digits (29-bit). DLC is the byte count. Byte positions are zero-based (`b0` = the first
+transmitted byte). Bit 0 is the least-significant bit of its byte. This numbering is not the DBC
 `@0`/`@1` start-bit notation.
 
 ## Evidence and capture notation
@@ -25,10 +25,10 @@ transmitted byte); bit 0 is the least-significant bit of its byte. This numberin
 | FRAMEMAP | Emulator VHAL frame map `aaos/gm_aaos/2024_Silverado_ICE/emu/y181_integration/emu_integration/framemap.txt` (GM_research), line given per entry |
 | UART-F2, UART-F3 | Radio UART logs `uart_2026-12-04T22-44-52Z.log`, `uart_2026-12-04T23-04-10Z.log` recorded with F2/F3 |
 
-**`IN-VEHICLE-OBSERVED`** = measured in F1–F3 (passive, listen-only). Confidence words:
-**CONFIRMED** (rule holds on every or nearly every frame, recomputed from F1–F3, or read from a
-firmware image), **VALIDATED** (firmware descriptor and/or external definition applied to the
-logs and consistent with them), **INFERRED** (consistent evidence, not proven),
+**`IN-VEHICLE-OBSERVED`** means measured in F1–F3 (passive, listen-only). The confidence words are:
+**CONFIRMED** (the rule holds on every or nearly every frame, recomputed from F1–F3, or read from a
+firmware image), **VALIDATED** (a firmware descriptor or an external definition applies to the
+logs and is consistent with them), **INFERRED** (consistent evidence, not proven), and
 **UNDETERMINED**.
 
 ## In-vehicle capture (test vehicle, 2026-12-04)
@@ -120,20 +120,20 @@ ID/DLC matches with other platforms' DBCs that F1–F3 contradict:
 | `25E`, `25F` | tester-request names ([CT6O]) | 100 ms median period; `25E` one constant payload (`6A 06 A0 6A 00 00 00 00`), `25F` 5,754 distinct payloads in F2 |
 | `208`, `209` | `PPEI_Vehicle_Speed_and_Distance` ([SE]) | `208` is a companion counter frame; `209` (DLC 4) is all-zero in every frame |
 
-`49B` (VIN ID on the Cadillac in [S1]) is a slot-3 RX entry (DLC 8); 0 of 3,085 frames consist
-of VIN characters. `370`, `712`, `75F`, `0C9`, `0F1`, `1E5`, `1F1`, `1F5` do not occur in F1–F3.
+`49B` (VIN ID on the Cadillac in [S1]) is a slot-3 RX entry (DLC 8). 0 of 3,085 frames consist
+of VIN characters. `370`, `712`, `75F`, `0C9`, `0F1`, `1E5`, `1F1`, and `1F5` do not occur in F1–F3.
 
-External sources, retrieved 2026-12-05; only IDs, signal names, bit positions and scales are
-reproduced: [SA] decoded CAN log sample, unnamed vehicle; [S2] Cadillac Global B article;
+External sources, retrieved 2026-12-05. Only IDs, signal names, bit positions and scales are
+reproduced here: [SA] decoded CAN log sample, unnamed vehicle; [S2] Cadillac Global B article;
 [A], [CT6O], [OD] opendbc Global A powertrain / Cadillac CT6 object / Opel Omega 2001 DBCs;
 [GMW] GMW8762 DBC; [SE] GM signal inventory without bit layouts.
 
 ## Verified A11 signal translations
 
-Field layouts from the signal-descriptor table (24-byte records; byte 2–3 = PDU handle, byte
-11 = width, byte 12 = payload bit position of the LSB). FW175 base file `0x28112` (ROM
-`0x4FB8C`); FW181 base file `0x2812A`. PDU handle → CAN ID from bytes 8–9 of the RX-table
-entry. Names are the FW175 UART format strings (`[SS_SWC] …`, `[PROTOKEY] …`).
+These are field layouts from the signal-descriptor table (24-byte records; byte 2–3 = PDU handle, byte
+11 = width, byte 12 = payload bit position of the LSB). The FW175 base file is `0x28112` (ROM
+`0x4FB8C`); the FW181 base file is `0x2812A`. The CAN ID comes from the PDU handle through bytes 8–9 of the RX-table
+entry. The names are the FW175 UART format strings (`[SS_SWC] …`, `[PROTOKEY] …`).
 
 | ID / DLC | Field | Signal / PDU (FW175) | FW175 log string |
 |---|---|---|---|
@@ -155,7 +155,7 @@ entry. Names are the FW175 UART format strings (`[SS_SWC] …`, `[PROTOKEY] …`
 Descriptor entries for signals `133`, `134`, `14A`, `660` are byte-identical in FW175 and FW181.
 Signal indices `84B`, `D93`, `DE0`, `C72`–`C77` hold different records in FW181 (index
 numbering differs between builds). `Com_ReceiveSignal` indexes the table by signal ID × 24.
-Bench-trial effects of these fields: [§Unverified](#unverified) and
+For the bench-trial effects of these fields, see [§Unverified](#unverified) and
 [`can_bench_experiments.md`](can_bench_experiments.md).
 
 Field extraction: `ready = bool(data[1] & 0x02)`; `status = (data[0] >> 5) & 7`;
@@ -163,7 +163,7 @@ Field extraction: `ready = bool(data[1] & 0x02)`; `status = (data[0] >> 5) & 7`;
 
 ## Firmware receive/transmit configuration
 
-FW175 and FW181 RX tables are byte-identical (299 × 12 bytes); TX tables are byte-identical
+The FW175 and FW181 RX tables are byte-identical (299 × 12 bytes). Their TX tables are byte-identical
 (58 × 12 bytes).
 
 | Item | FW175 (file) | FW181 (file / ROM) |
@@ -174,7 +174,7 @@ FW175 and FW181 RX tables are byte-identical (299 × 12 bytes); TX tables are by
 | Callback pointers slots 1–4 | `0xEB276`, `0xED018`, `0xC6EE0`, — | `0xEB33E`, `0xED0E0`, `0xC6FA8`, `0x10DB22` |
 | Slot-3 wrapper (file) | `0x9F466` | `0x9F52E` |
 
-FW181 tables are `0x18` bytes later than FW175; lookup, dispatch and slot-3 callback `0xC8`
+FW181 tables start `0x18` bytes later than FW175. The lookup, dispatch, and slot-3 callback start `0xC8`
 later. RX entry layout: bytes 0–3 ID word (bit 31 = extended), 4–7 mask word, 8–9 PDU
 handle, 10 length/flags (DLC minimum = byte & `0x7F`), 11 callback slot. TX entry layout:
 bytes 0–3 ID, 4–5 handle, 7 DLC, 9 type. Callback slots are software dispatch indices, not
@@ -189,14 +189,14 @@ RX entries by slot: **277** exact standard IDs → slot 3; **20** → slot 2; **
 | 2 | `680`, `3FA`, `3F2`, `3F1`, all DLC 8 | `14DAF645`; `14DA80F1`–`14DA80F5`; `10EBFEF1`–`10EBFEF5`; `10DBFEF1`–`10DBFEF5`, all DLC 8 |
 | 4 | `613`, DLC 8 | None |
 
-TX table: 45 standard entries (the 40 radio IDs of [§The 40 radio IDs](#the-40-radio-ids) plus
+The TX table has 45 standard entries (the 40 radio IDs of [§The 40 radio IDs](#the-40-radio-ids), plus
 `228` DLC 6, `614`, `3F0`, `3F3`, `3FB` DLC 8) and 13 extended entries, all DLC 8:
 `14DCF180`–`14DCF580`, `14DAFC80`, `14DAF180`–`14DAF580`, `14DA45F6`, `10DBFEF6` (bit 31
 format flag removed).
 
-Of the 32 harness IDs, 17 are exact slot-3 entries. The other 15:
-`145 18E 1C6 1E5 1F1 1F5` fall in the slot-1 range; `01E 0AA 0C1 0C9 0F1 26F 435 50F 551`
-have no entry and are dropped by the lookup.
+Of the 32 harness IDs, 17 are exact slot-3 entries. The other 15 split into two groups:
+`145 18E 1C6 1E5 1F1 1F5` fall in the slot-1 range, and `01E 0AA 0C1 0C9 0F1 26F 435 50F 551`
+have no entry and the lookup drops them.
 
 ### Y181 image: acceptance filter, lookup and offsets
 
@@ -210,13 +210,13 @@ FW181, radare2 and read-only Ghidra (Ghidra address = file offset):
 | Lookup / dispatch | ROM `0xEA9AE` / `0xEA93E` (file `0xC2F34` / `0xC2EC4`) | Linear scan from index `0x012A`; exact ID compare, or inclusive range for mask bits `0x60000000`; no match → no callback; dispatch requires DLC ≥ entry byte 10 & `0x7F`; callback table file `0x22E66` |
 | Callers of lookup | file `0xC1F56`, `0x671AC` | No other caller |
 
-Code building the `54E`/`54F` trailer and any MAC/freshness handling: not located in FW181
-(Ghidra string search; no byte search).
+A Ghidra string search did not locate the code that builds the `54E`/`54F` trailer, or any
+MAC/freshness handling, in FW181 (no byte search).
 
 ### Signal-descriptor table decode
 
-Descriptor layout and per-signal fields: [§Verified A11 signal translations](#verified-a11-signal-translations).
-FW181 gear-related descriptors (base file `0x2812A`):
+For the descriptor layout and per-signal fields, see [§Verified A11 signal translations](#verified-a11-signal-translations).
+These are the FW181 gear-related descriptors (base file `0x2812A`):
 
 | Signal | PDU (CAN ID) | Width | LSB bit | Field |
 |---|---|---:|---:|---|
@@ -228,8 +228,8 @@ FW181 gear-related descriptors (base file `0x2812A`):
 
 ### Exact standard-ID slot-3 inventory
 
-`ID:DLC` (hex ID, decimal DLC) of the 277 slot-3 entries; identical in FW175 and FW181.
-Configured receive entries, not decoded meanings.
+`ID:DLC` (hex ID, decimal DLC) of the 277 slot-3 entries; these are identical in FW175 and FW181.
+These are configured receive entries, not decoded meanings.
 
 ```text
 016:8 023:8 028:8 029:8 02A:8 02B:8 02C:6 02D:8 032:8 037:6 08C:6 0B5:8 202:6 204:6 20D:6 227:6
@@ -254,8 +254,8 @@ Configured receive entries, not decoded meanings.
 
 ## The 32 harness IDs
 
-IDs transmitted by the bench harness (bench capture `can5-harness-only.jsonl`, not retained;
-see [§Unverified](#unverified)). Route = FW181 lookup result. Vehicle = presence and median
+These are IDs that the bench harness transmits (bench capture `can5-harness-only.jsonl`, not retained;
+see [§Unverified](#unverified)). Route = the FW181 lookup result. Vehicle = presence and the median
 period (TSV, F2+F3).
 
 | ID | DLC | FW181 route | Vehicle period ms | Vehicle class (TSV) |
@@ -295,8 +295,8 @@ period (TSV, F2+F3).
 
 ## The 40 radio IDs
 
-Radio-transmitted IDs: all 40 are FW175/FW181 TX-table entries and occur in F1–F3 with the
-TX-table DLC. Period = TSV median (F2+F3). Records = F1/F2/F3.
+These are the radio-transmitted IDs. All 40 are FW175/FW181 TX-table entries, and they occur in F1–F3 with the
+TX-table DLC. Period = the TSV median (F2+F3). Records = F1/F2/F3.
 
 | ID | DLC | Period ms | Records F1/F2/F3 | Payload finding (F1–F3) |
 |---|---:|---:|---|---|
@@ -341,14 +341,14 @@ TX-table DLC. Period = TSV median (F2+F3). Records = F1/F2/F3.
 | 58B | 6 | 1000 | 2072/739/274 | constant |
 | 59B | 6 | 1000 | 2072/739/274 | constant |
 
-"constant" = one payload across F1–F3; "—" = payload varies, meaning undecoded.
+"constant" means one payload across F1–F3. "—" means the payload varies and its meaning is undecoded.
 
 ## Published candidates (external DBC comparison)
 
 Global A powertrain DBC [A] entries for `0C9`, `0F1`, `1E5`, `1F1`, `1F5` match the bench
-harness ID and DLC. None of these five IDs occurs in F1–F3; `1E5`, `1F1`, `1F5` reach only the
-FW181 slot-1 range entry and `0C9`, `0F1` have no RX entry. On the vehicle segment, speed,
-steering angle and power mode are carried by `229`/`22A`, `023` and `284`. `264` b3 bit 6
+harness ID and DLC. None of these five IDs occurs in F1–F3. `1E5`, `1F1`, `1F5` reach only the
+FW181 slot-1 range entry, and `0C9`, `0F1` have no RX entry. On the vehicle segment, `229`/`22A`, `023`, and `284`
+carry the speed, steering angle, and power mode. `264` b3 bit 6
 (FW181 signal `0xCAC`) is 0 in all 14,069 vehicle frames. `370` (power-mode field in [S2]) does
 not occur in F1–F3.
 
@@ -385,8 +385,8 @@ CAN ranges not reproduced in the current docs, kept in
 
 ## Complete RX catalog — every CAN ID VIP_APP is configured to receive
 
-FW181 RX table (299 entries): 282 exact standard IDs, 16 exact extended IDs, 1 standard-ID
-range. Datetime frame descriptor comparison: [`../research/datetime/Y181_vip_can_datetime_decode.txt`](../research/datetime/Y181_vip_can_datetime_decode.txt).
+The FW181 RX table has 299 entries: 282 exact standard IDs, 16 exact extended IDs, and 1 standard-ID
+range. For the datetime frame descriptor comparison, see [`../research/datetime/Y181_vip_can_datetime_decode.txt`](../research/datetime/Y181_vip_can_datetime_decode.txt).
 
 ### Dispatch breakdown (299 entries, by callback slot)
 
@@ -399,7 +399,7 @@ range. Datetime frame descriptor comparison: [`../research/datetime/Y181_vip_can
 
 ### Known-meaning rows
 
-Slot-3 IDs with a firmware-descriptor field, VHAL signal name, or log-verified decode.
+These are slot-3 IDs with a firmware-descriptor field, a VHAL signal name, or a log-verified decode.
 
 | CAN ID | DLC | Field / meaning | Evidence |
 |---|---:|---|---|
@@ -422,24 +422,24 @@ Slot-3 IDs with a firmware-descriptor field, VHAL signal name, or log-verified d
 | `264` | 8 | b3 bit 6 validity (`0xCAC`); b3 bit 7 + b4 bits 0–2 value (`0xCAD`) | FW181 descriptors |
 | `204` | 6 | authenticated format (companion `208`) | F1–F3 |
 
-Other slot-3 IDs: configured, no field evidence. 200 of 277 occur in F1–F3.
+Other slot-3 IDs are configured, with no field evidence. 200 of 277 occur in F1–F3.
 
 ### PRNDL/gear receive path
 
-FW181 descriptors `0xDCB` (`40B` b4 bits 5–7, 3-bit, ComIPdu handle `0x10D`), `0xCAC` (`264`
-b3 bit 6) and `0xCAD` (`264` b3 bit 7 + b4 bits 0–2, 4-bit, handle `0x31`); see
+FW181 descriptors: `0xDCB` (`40B` b4 bits 5–7, 3-bit, ComIPdu handle `0x10D`), `0xCAC` (`264`
+b3 bit 6), and `0xCAD` (`264` b3 bit 7 + b4 bits 0–2, 4-bit, handle `0x31`). See
 [§Signal-descriptor table decode](#signal-descriptor-table-decode). `40B` b0–b3 are the
-authenticated-format prefix (companion `705`). Vehicle raw-value candidate mapping:
+authenticated-format prefix (companion `705`). For the vehicle raw-value candidate mapping, see
 [§In-vehicle signal candidates](#in-vehicle-signal-candidates). `1F5` has no slot-3 entry.
 
-AAOS consumes gear via VHAL `GEAR_SELECTION` propId `0x11400400`, registered by 2 clients, with a
-Supported-gears list including `1`/`2`/`4`/`8` (`VehicleGear` NEUTRAL=1, REVERSE=2, PARK=4, DRIVE=8)
+AAOS consumes gear through VHAL `GEAR_SELECTION` propId `0x11400400`. 2 clients register it. Its
+Supported-gears list includes `1`/`2`/`4`/`8` (`VehicleGear` NEUTRAL=1, REVERSE=2, PARK=4, DRIVE=8)
 (`GM_research/.../analysis/adb/Y181/gm_enum_20260407_222927/raw/car_service.txt:15,362`). Which raw
 CAN value maps to which gear letter is unverified (see [## Unverified](#unverified)).
 
 ## Complete TX catalog — every CAN ID VIP_APP is configured to transmit
 
-58 entries (FW175 file `0x23D06`, FW181 file `0x23D1E`):
+The TX table has 58 entries (FW175 file `0x23D06`, FW181 file `0x23D1E`):
 
 | Group | Entries |
 |---|---|
@@ -447,8 +447,8 @@ CAN value maps to which gear letter is unverified (see [## Unverified](#unverifi
 | Standard, not observed in F1–F3 | `228` (DLC 6), `614`, `3F0`, `3F3`, `3FB` (DLC 8) |
 | Extended (DLC 8) | `14DCF180`–`14DCF580`, `14DAFC80`, `14DAF180`–`14DAF580`, `14DA45F6`, `10DBFEF6` |
 
-Diagnostic addressing `14DA{target}{source}`: radio `0x80`, tester `F1`–`F5`. In F1–F3 the
-radio transmits `14DAF180`/`F380`/`F580` and `14DA45F6`; `14DCF180`–`F580`, `14DAFC80` and
+Diagnostic addressing: `14DA{target}{source}`, radio `0x80`, tester `F1`–`F5`. In F1–F3 the
+radio transmits `14DAF180`/`F380`/`F580` and `14DA45F6`. `14DCF180`–`F580`, `14DAFC80`, and
 `10DBFEF6` do not occur.
 
 ## Unverified

@@ -2,23 +2,23 @@
 
 For the **Y181B AAOS reader audit** of the Y175B bench database, see [CalDef analysis, section 2.2](../eeprom-calibration/CALDEF_VIP_CALIBRATION_ANALYSIS.txt). The counts and predictor below describe the Y175 image.
 
-Links every row of the gminfo37 calibration database to what the **Y175** Android image does with it, as far as files
-on disk can show. The passes share one status ladder:
+This document links every row of the gminfo37 calibration database to what the **Y175** Android image does with it, as far as the files
+on disk show. The passes share one status ladder:
 
 - **First slice** (100 settings: projection, Wi-Fi, Bluetooth, home screen): hand-traced rules, offline predictor.
 - **Wide pass** (all 2573 image rows plus one bench-only row): automated classification of every name, with hand-traced
   rules added only where the code was read (framework launcher icons and icon ordering).
 - **Settings pass** (the three packages that draw Settings, plus the time-of-day service): 25 hand-traced rules, 11
-  value effects, 5 first-slice rules revised; one time-of-day rule added afterwards (`time.trusted_clock_sync`).
+  value effects, 5 first-slice rules revised. A later step added one time-of-day rule (`time.trusted_clock_sync`).
   See [Settings](#settings).
 - **Bench pass** (30 candidate names: logging, diagnostics, hidden menu rows): 5 hand-traced rules, 2 value effects, and
-  a list of what stayed unresolved. See [Bench and development value](#bench-and-development-value).
+  a list of the unresolved items. See [Bench and development value](#bench-and-development-value).
 - **Network-destinations pass** (every row naming an external server host, IP, URL or its port): full inventory, a
-  reader/no-reader verdict per destination, and a per-destination TLS/certificate-validation check of whether redirecting
-  the address to an owner-controlled host would work. 1 rule and 6 value effects added. See
+  reader/no-reader verdict per destination, and a per-destination TLS/certificate-validation check. The check shows whether a redirect of
+  the address to an owner-controlled host would work. The pass added 1 rule and 6 value effects. See
   [Network destinations](#network-destinations).
-- **GNSS-source follow-up** (two calibrations, `GNSS_DR_SRC` and `GPS_DATA_SOURCE`): the native navigation-sensor
-  daemon and its configuration read, 2 rules added, saved bench logs applied. See
+- **GNSS-source follow-up** (two calibrations, `GNSS_DR_SRC` and `GPS_DATA_SOURCE`): the pass read the native navigation-sensor
+  daemon and its configuration, added 2 rules, and applied saved bench logs. See
   [Position and time sources](#position-and-time-sources).
 
 | File | Content |
@@ -47,11 +47,11 @@ on disk can show. The passes share one status ladder:
 | Total | 2574 | 100 | 982 | 505 |
 
 Total 2574 = 2573 image-database rows (`CalSets.db`, direct count) + 1 bench-only row present only in the live database.
-`OverRiden` in the live database (`database/CalSets.db` in `GM_research/aaos/gm_aaos/2024_Silverado_ICE/emmc_dump/Y175_bench/EMMC/Y175B_partitions/calibration.img`) holds the owning slot: 982 nonzero (0=1592, 4=404, 5=194, 15=114, 9=48, 11=41, 6=34, 7=34, 8=30, 10=23, 2=21, 12=20, 13=19); `map.json` `settings[*].bench_slot` equals it for 2574/2574 names. Image databases (Y181B `vendor/calibrations/CalSets.db`, emu `hy/cald/gmv/CalSets.db`) have `OverRiden` = 0 on all 2573 rows.
+`OverRiden` in the live database (`database/CalSets.db` in `GM_research/aaos/gm_aaos/2024_Silverado_ICE/emmc_dump/Y175_bench/EMMC/Y175B_partitions/calibration.img`) holds the owning slot. There are 982 nonzero values (0=1592, 4=404, 5=194, 15=114, 9=48, 11=41, 6=34, 7=34, 8=30, 10=23, 2=21, 12=20, 13=19). The `map.json` field `settings[*].bench_slot` equals it for 2574/2574 names. Image databases (Y181B `vendor/calibrations/CalSets.db`, emu `hy/cald/gmv/CalSets.db`) have `OverRiden` = 0 on all 2573 rows.
 Override-XML entries across slots total 983 (982 present in the live database, one override ID absent — see Value
 layers). The 14 applied override payloads on the bench decompress byte-for-byte to the pinned stock LTZ containers.
 
-Of the 170 "read" rows, 165 have a typed getter call in decompiled Java and 5 rest only on the native read-set check
+Of the 170 "read" rows, 165 have a typed getter call in decompiled Java. The other 5 rest only on the native read-set check
 (`animengine`, `vehiclepanel`).
 
 ## Value layers
@@ -59,11 +59,11 @@ Of the 170 "read" rows, 165 have a typed getter call in decompiled Java and 5 re
 1. **Image:** `vendor/calibrations/CalSets.db`, no overrides. Y175 and Y181 values match for every shared ID.
 2. **Overrides:** the 14 applied payloads on the bench match the corresponding stock LTZ files (the supplied archive
    has a 15th file that is not applied).
-3. **Live:** the bench `calibration` partition's `CalSets.db` (read from a copy of an eMMC dump). All 685
-   single-value overrides compared match it. 297 more complex entries were not compared, one override ID is absent,
+3. **Live:** the `CalSets.db` of the bench `calibration` partition (read from a copy of an eMMC dump). All 685
+   single-value overrides that were compared match it. The comparison did not include 297 more complex entries. One override ID is absent,
    5 rows without an override slot differ from the image, and one row exists only in the live database.
 
-`bench` in `map.json` is the stored value at dump time, not proof of what a running process read.
+`bench` in `map.json` is the stored value at dump time. It is not proof of what a running process read.
 
 Array, record and binary values are clipped in `map.json` (head plus length).
 
@@ -112,26 +112,26 @@ No rule has been confirmed by an isolated, controlled change.
 
 ## How names reach code on this platform
 
-Checked on the Y175 image; each item changes what a search has to look for.
+These items come from the Y175 image. Each item changes what a search must look for.
 
 - **By name:** `gm.calibrations.CalibrationManager.getBoolean("Name", default)` and siblings. The dex holds the name.
 - **By GUID:** `gm.calibrations.GMCalibrationsManager.getBoolean(GROUP.Name_CalID)`. The constant is inlined, so the dex
-  holds only the row GUID (`_vZTHQMZZEeOEzdA9o_rOxw`). A name search misses these; 29 files on the image carry GUIDs.
+  holds only the row GUID (`_vZTHQMZZEeOEzdA9o_rOxw`). A name search misses these. 29 files on the image carry GUIDs.
 - **Compatibility layer:** `gm.compat.calibrations.CalibrationManager` forwards to either API and holds a
   name-to-GUID map.
 - **Native by GUID:** `android::GMCalibrationManager::getCalibration(const char*, ...)` and `getMultiCalibrations`;
   binaries keep name and GUID strings in pointer tables.
 - **Native by symbol:** `libcalmgr.so` exports one `gm::calibrations::CalId::<Name>` object per calibration. A binary
-  can read a calibration while holding no string for it (`animengine`, the vehicle HAL, `vehiclepanel`).
-- **PAL table:** `libpal_calibrations.so` exports 336 `<GROUP>_<Name>` objects. No ELF file on the image imports them;
+  can read a calibration while it holds no string for it (`animengine`, the vehicle HAL, `vehiclepanel`).
+- **PAL table:** `libpal_calibrations.so` exports 336 `<GROUP>_<Name>` objects. No ELF file on the image imports them.
   `calserviced` imports only `calibration_pal_init`/`finalize`. Symbol names (`getCalDataRequest`,
-  `palCalibrationCore::readRequest`) indicate a request server; its peer was not identified.
+  `palCalibrationCore::readRequest`) indicate a request server. Its peer was not identified.
 - **To the hypervisor side:** `GHSCalibrations` (230 names) writes calibration messages to `/dev/ghs/cal`.
 - **Cached copies:** `gm.content.CalibrationShadow` persists values under the app cache directory (`calshadow/<name>`)
   and refreshes them when the calibration update indicator changes.
 - **Enum catalogs:** GMSettings, GMConnections and CarSettings bind each name to an enum entry (`CalItem.X`) and read
-  it through `CalibrationRequest.getBooleanValue(CalItem.X)` and siblings. Values are cached in static maps for the
-  life of the process, and a missing row reads as the entry's own default.
+  it through `CalibrationRequest.getBooleanValue(CalItem.X)` and siblings. The code caches values in static maps for the
+  life of the process. A missing row reads as the default of the entry.
 
 Twelve packages embed the full generated constant classes (all or nearly all 2573 names) and are not evidence of use:
 info3.jar, diagnostics_pci_impl.jar, GMSXM, GMBugReportService, GMTrustedDevice, GMEcommPayment, GMAlexa, GMTCPS,
@@ -139,8 +139,8 @@ GMSubscriptionManager, GMNotifications, GMMyBrand, GMAnalytics. Their own code w
 
 ## Per-group result
 
-133 groups: 132 CalDef groups in the image database and one bench-only row. Groups are arranged in 13 families; each
-table row is one group, each family has one note on what static files can and cannot show. "Named by" lists the
+There are 133 groups: 132 CalDef groups in the image database and one bench-only row. The groups are in 13 families. Each
+table row is one group. Each family has one note on what static files can and cannot show. "Named by" lists the
 packages (Java read sites) and native files that name the most rows of the group.
 
 ### Home screen and launcher
@@ -156,10 +156,10 @@ packages (Java read sites) and native files that name the most rows of the group
 | `GIS538_MYMODEUI` | 3 | 0 | 0 | 0 | 0 | 3 | none |
 | `GIS1000_UIFRAMEWORKWIDGETS` | 1 | 0 | 1 | 0 | 0 | 0 | GMSubscriptionManager 1 |
 
-The best-covered family. The framework class `gm.content.LauncherIconCalibrationHelper` (info3.jar) holds one switch
+This is the best-covered family. The framework class `gm.content.LauncherIconCalibrationHelper` (info3.jar) holds one switch
 case per icon type and one ordering list, so 94 of the 109 `GIS501_HOMESCREENUI` rows have a traced rule (`icon.*`,
 `ApplicationOrdering*`). GMHomeScreen bundles an obfuscated copy of the same switch; its hotspot case has one extra
-term and its ordering list has 44 slots against the framework's 43. Not shown statically: which copy the running home screen uses for a given icon, whether an app is installed, and
+term and its ordering list has 44 slots against 43 in the framework. Static files do not show these items: which copy the running home screen uses for a given icon, whether an app is installed, and
 the cached values in `calshadow/LauncherIcon` under the app cache directory. `GIS674_MYMODE` (54 of 55 rows) and the
 other small groups have no reader on this image.
 
@@ -179,7 +179,7 @@ other small groups have no reader on this image.
 | `USB` | 6 | 0 | 0 | 1 | 0 | 5 | none |
 | `BLUETOOTHHMIPERFORMANCE` | 5 | 0 | 0 | 0 | 0 | 5 | none |
 
-The first-slice rules live here (projection allowance, wireless listeners, hotspot, Settings); the Settings ones now
+The first-slice rules are here (projection allowance, wireless listeners, hotspot, Settings). The Settings rules now
 name the row they control ([Settings](#settings)). `BLUETOOTHFEATUREENABLES`
 (profile enables, microphone setup) appears only in the table exported by `libpal_calibrations.so`, and `HANDSFREE`
 only as a pointer table in `vehicleaudiocontrol`: both are name only, and no Java code reads the profile enables, so
@@ -217,15 +217,15 @@ power, device limits) and `GIS512_CONNECTIONS` has no reader on the image.
 | `TELEMATICSAUDIOCONTROLCALIBRATIONS` | 2 | 0 | 0 | 0 | 0 | 2 | none |
 | `AMPINTERFACE` | 1 | 0 | 1 | 0 | 0 | 0 | GMAudioServer 2, GMSystemUI 2, DelayedWKSApp 1 |
 
-Almost entirely native. `vehicleaudiocontrol` holds 297 names and 262 GUIDs in pointer tables and imports
-`GMCalibrationManager::getCalibration`; the getter is reached through helper functions that take the GUID in a
-register, so a per-name read was not established and the rows stay name only. The chime groups (`GIS631_*`,
-`GLOBALCHIMEGAINCALS`) are in `GHSCalibrations`, which writes calibration messages to `/dev/ghs/cal`; their consumer is
-outside Android. Values here are mostly arrays, records and binary tuning blobs, so even a located read would not give
+These groups are almost entirely native. `vehicleaudiocontrol` holds 297 names and 262 GUIDs in pointer tables and imports
+`GMCalibrationManager::getCalibration`. Helper functions that take the GUID in a
+register reach the getter. A per-name read was therefore not established, and the rows stay name only. The chime groups (`GIS631_*`,
+`GLOBALCHIMEGAINCALS`) are in `GHSCalibrations`, which writes calibration messages to `/dev/ghs/cal`. Their consumer is
+outside Android. The values here are mostly arrays, records and binary tuning blobs. Even a located read would not give
 a behaviour statement without the DSP semantics. Voice-tuning names also appear as file names under `vendor/etc/gmvt`.
 `GIS631_CONFIGCHIMEPROD_CADTHEME1_GLOBALB` (156 of 158 rows), `CODEC` and `VOLUMEGROUPRAMPTIMES` have no reader here.
-Six of the seven traced rows are Settings ones (chime and start-up volume limits, audio-cue rows); their audio-side
-use stays untraced. The seventh, `ENABLE_FADE`, gates the fade/balance row of the audio settings list
+Six of the seven traced rows are Settings rows (chime and start-up volume limits, audio-cue rows). Their audio-side
+use is not traced. The seventh, `ENABLE_FADE`, gates the fade/balance row of the audio settings list
 (`tuner.settings_fade_balance_row`).
 
 ### Tuner
@@ -243,15 +243,15 @@ use stays untraced. The seventh, `ENABLE_FADE`, gates the fade/balance row of th
 | `GIS653_AMFMTUNERCOMMON` | 7 | 0 | 0 | 1 | 3 | 3 | vendor.harman.tuner-service 3, GHSCalibrations 1 |
 | `GIS756_SXMAPP` | 6 | 0 | 0 | 0 | 1 | 5 | none |
 
-Split three ways. `vendor.harman.tuner-service` carries 64 names in a pointer table and imports
+Three components share the reads. `vendor.harman.tuner-service` carries 64 names in a pointer table and imports
 `getMultiCalibrations` (name only). `GMTunerService` reads 11 by typed getter. GMAudio defines 51 names as
-constants in `EnumCalibrations` and resolves them at run time through an alias map and a call into GMAudioServer
-(`AudioCalibrationManager`), which is why 33 rows stop at "mentioned": the lookup key is built at run time and the
-value crosses a process boundary. The bench pass followed that path end to end for the keys the audio settings list
+constants in `EnumCalibrations`. It resolves them at run time through an alias map and a call into GMAudioServer
+(`AudioCalibrationManager`). For this reason 33 rows stop at "mentioned": the code builds the lookup key at run time and the
+value crosses a process boundary. The bench pass followed that path end to end for the keys that the audio settings list
 tests (GMAudio `p003c/a.java` alias map, binder call, GMAudioServer `SettingsSession.getCalibration`, a reflective
 `CalibrationManager.get(name)`): `RDS_Radio_Menu_Item_On` and `FM_RDS_TP_enabled` are traced to list rows
-([Bench and development value](#bench-and-development-value)). Of the 16 `*_Menu_Item_On` names in `GIS502_TUNERHMI`
-that is the only one with a use: five more are constants with no call site, ten appear nowhere outside the bulk
+([Bench and development value](#bench-and-development-value)). Of the 16 `*_Menu_Item_On` names in `GIS502_TUNERHMI`,
+that is the only one with a use. Five more are constants with no call site. Ten appear nowhere outside the bulk
 lists. HD and SXM rows are largely unread on this image.
 
 ### Camera and video
@@ -270,7 +270,7 @@ lists. HD and SXM rows are largely unread on this image.
 | `GIS742_DIGITALREARVIEWCAMERAINPUTFAULTDETECTION_VIDEOSWITCHREQUIREMENTS` | 2 | 0 | 0 | 0 | 1 | 1 | GHSCalibrations 1 |
 
 `FRONTREARCAMERASTATIC` is in the PAL table (86 rows) and partly in `GHSCalibrations` (50): the rear-view pipeline that
-uses crop, overlay and guideline geometry runs outside Android, so those rows are name only. Java reads 11 of them
+uses crop, overlay and guideline geometry runs outside Android. Therefore those rows are name only. Java reads 11 of them
 (DelayedWKSApp camera model). The two `RVS_*` rows used by the launcher-icon switch are traced. The TW8845 register
 groups and `GIS942_AUGMENTEDREALITY_GLOBALB` have no reader on the image.
 
@@ -292,9 +292,9 @@ groups and `GIS942_AUGMENTEDREALITY_GLOBALB` have no reader on the image.
 
 `GIS641_DIAGNOSTICCALDEF_GLOBALB` (DTC and DID masks) is in the PAL table and in a pointer table of
 `vendor.gm.diagnostics.ethernet@1.0-impl.so`: name only. `GIS621_DIAGNOSTICCALDEF_GLOBALA` (88 of 89 rows) and the CSM
-groups are not referenced by any code on the image. Mask values gate which DTCs or DIDs a diagnostic server reports,
-which a static read of the Android side cannot confirm. The family holds no enumeration-typed row: 258 booleans,
-15 integers, 3 strings, 2 floats and 1 array, so nothing in it selects a logging level. `VN_ACTIVATION` (boolean) is
+groups are not referenced by any code on the image. Mask values gate which DTCs or DIDs a diagnostic server reports.
+A static read of the Android side cannot confirm this. The family holds no enumeration-typed row: 258 booleans,
+15 integers, 3 strings, 2 floats and 1 array, Therefore nothing in it selects a logging level. `VN_ACTIVATION` (boolean) is
 among the 88 unreferenced `GIS621_DIAGNOSTICCALDEF_GLOBALA` rows.
 
 ### System state, display, controls
@@ -320,10 +320,10 @@ among the 88 unreferenced `GIS621_DIAGNOSTICCALDEF_GLOBALA` rows.
 | `GIS549_MULTIFUNCTIONINFOTAINMENTCONTROLLER` | 1 | 0 | 0 | 0 | 0 | 1 | none |
 
 `GIS618_SYSTEMSTATE` and `GIS619_BRIGHTNESSCONTROL_GLOBALB` (timeouts, brightness tables) are PAL-table rows: power
-moding and backlight are handled below Android. Java reads cover time of day (CriticalWKSApp `TimeofDayService`,
+moding and backlight are handled below Android. The Java reads cover time of day (CriticalWKSApp `TimeofDayService`,
 traced in [Clock and time zone](#clock-and-time-zone)), the multifunction controller and faceplate mapping
 (DelayedWKSApp) and a few gesture timeouts. `GARAGEMODECONFIGURATIONS` is imported by
-the vehicle HAL as `CalId` symbols, but its five `CalibrationManager::get` calls go through a wrapper, so the reads are
+the vehicle HAL as `CalId` symbols. Its five `CalibrationManager::get` calls go through a wrapper. Therefore the reads are
 not paired with names. Steering-wheel switch and most faceplate rows have no reader here.
 
 ### Climate, seats, energy, trailering, vehicle apps
@@ -346,10 +346,10 @@ not paired with names. Steering-wheel switch and most faceplate rows have no rea
 | `HYBRID` | 3 | 0 | 0 | 0 | 0 | 3 | none |
 | `DRIVEMODEVISUALIZATIONANDCONFIGURATION_GLOBALB` | 2 | 0 | 0 | 0 | 0 | 2 | none |
 
-Well covered for reads: GMHvac (through a checked wrapper), GMSeatStatusPane, GMTrailer (`TrailerCalibrationManager`
-reads 39 rows into one object) and the DelayedWKSApp energy service. These are "read, effect not traced": the read is
-located, the UI consequence of each value was not followed. `GIS520_ENERGYUI` (71 of 79 rows), `OFFROADAPP` and
-`HMIEXTERNALVEHICLEFEATURES` are mostly unread, consistent with features for other propulsion types or vehicle lines,
+The reads are well covered: GMHvac (through a checked wrapper), GMSeatStatusPane, GMTrailer (`TrailerCalibrationManager`
+reads 39 rows into one object) and the DelayedWKSApp energy service. These rows are "read, effect not traced". The read is
+located. The UI consequence of each value was not followed. `GIS520_ENERGYUI` (71 of 79 rows), `OFFROADAPP` and
+`HMIEXTERNALVEHICLEFEATURES` are mostly unread. This is consistent with features for other propulsion types or vehicle lines,
 but that reason is an inference.
 
 ### Navigation and location
@@ -366,8 +366,8 @@ but that reason is an inference.
 `GNSS_DR` is read natively (`libnavsens_gm.so`, `vendor.gm.gmlocation@1.0-service`, pointer tables) and is in the
 PAL table: name only, except `GNSS_DR_SRC`, whose effect is traced (rule `gnss.source_select`,
 [Position and time sources](#position-and-time-sources)). The VIP boot log prints three more of the group as read by
-the microcontroller (`VEHYAW`, `CSMGYR`, `CSMACCL`); VIP firmware is outside this map. `ADASIS` (85 of 86 rows) and `NAVAPP` (21 of 23) have no reader; the embedded navigation they
-configure is disabled by calibration on the bench set (`APPLICATION_HOMESCREEN_NAV_ENABLED` = 0).
+the microcontroller (`VEHYAW`, `CSMGYR`, `CSMACCL`). VIP firmware is outside this map. `ADASIS` (85 of 86 rows) and `NAVAPP` (21 of 23) have no reader. The bench calibration set disables the embedded navigation that they
+configure (`APPLICATION_HOMESCREEN_NAV_ENABLED` = 0).
 
 ### Speech
 
@@ -406,16 +406,15 @@ Static files therefore say nothing about them beyond "no consumer found on this 
 | `GIS525_AUTHENTICATORUI` | 1 | 1 | 0 | 0 | 0 | 0 | none |
 | `SFS22_SECURITYEVENTLOGGINGFRD` | 1 | 0 | 0 | 0 | 0 | 1 | none |
 
-A few reads in GMTeenMode, the account and registration services and GMSubscriptionManager. GMSettings and
-GMConnections name 34 calibrations through a `CalItem` enum whose entries are fetched on demand by
-`getBooleanValue(CalItem.X)` calls; these are now resolved as reads (`ENUM_KEYS` in `rules.py`) and all 34 are read
-somewhere in the shared code. Most of them sit in other CalDef groups, so this family's counts understate what Settings
-reads: see [Settings](#settings), which is organised by screen. Most personalization and driver-workload rows have no
+GMTeenMode, the account and registration services and GMSubscriptionManager have a few reads. GMSettings and
+GMConnections name 34 calibrations through a `CalItem` enum. `getBooleanValue(CalItem.X)` calls fetch the entries on demand. The map now resolves these as reads (`ENUM_KEYS` in `rules.py`), and the shared code reads all 34
+somewhere. Most of them sit in other CalDef groups. The counts of this family therefore understate what Settings
+reads: see [Settings](#settings), which is organized by screen. Most personalization and driver-workload rows have no
 reader on the image. That includes all the menu-presence rows of `GIS1007_SETTINGS_GLOBALB` (`PIXEL_REFRESHER_MENU`,
 `P_DISPLAY_UNIT_MENU_PRESENT`, `P_HUD_*`, `P_IPC_SPEED_SIGN_MENU_PRESENT`, `P_TIRE_LOAD_MENU_PRESENT`): none is in the
-`CalItem` catalogs of the three Settings packages or in any other dex or ELF file, and the group's two name-only rows
+`CalItem` catalogs of the three Settings packages or in any other dex or ELF file. The group's two name-only rows
 are a `GHSCalibrations` entry (`P_IPC_AR_CAMERA_PRESENT`) and the generic word `Search`. `MAX_LOGIN_ATTEMPTS` and
-`SECURITY_EVENT_LOGGING_ENABLED` (the single `SFS22_SECURITYEVENTLOGGINGFRD` row) are likewise unread.
+`SECURITY_EVENT_LOGGING_ENABLED` (the single `SFS22_SECURITYEVENTLOGGINGFRD` row) are also unread.
 
 ### Connected services and updates
 
@@ -437,15 +436,14 @@ are a `GHSCalibrations` entry (`P_IPC_AR_CAMERA_PRESENT`) and the generic word `
 | `GIS675_VCA_COMMANDCONTROL` | 1 | 0 | 0 | 0 | 0 | 1 | none |
 | `PARTNERAPPSCALS` | 1 | 0 | 1 | 0 | 0 | 0 | DelayedWKSApp 1 |
 
-Good read coverage: `GIS887_REMOTEPROGRAMMINGHMI_GLOBALB` and `GIS864_USBPROG_GLOBALB` are read in full by the
-framework update classes (`Calibrations.OTA`, `Calibrations.USB`), server names and timers by the token, registration
-and subscription services. `REMOTESERVERSETTINGS` now has 9 traced rows: the server host and port strings that the
+The read coverage is good. The framework update classes (`Calibrations.OTA`, `Calibrations.USB`) read `GIS887_REMOTEPROGRAMMINGHMI_GLOBALB` and `GIS864_USBPROG_GLOBALB` in full. The token, registration
+and subscription services read the server names and timers. `REMOTESERVERSETTINGS` now has 9 traced rows. These are the server host and port strings that the
 account-token, personalization-sync, device-registration, trailering and app-shop clients read to build their HTTPS
 URLs, plus the `BACK_OFFICE_SERVER_ENABLED` / `APP_SHOP_SERVER_ENABLED` gates. Its one remaining read-only row is
-`APP_SHOP_SERVER_NAME` (read by GUID, effect traced in rule `net.appshop_salesforce` but kept at "read" because it has
-no string-literal read site), and five rows have no reader at all: `SECURITY_EVENT_LOGGING_SERVER_NAME`,
+`APP_SHOP_SERVER_NAME`. The code reads it by GUID. Its effect is traced in rule `net.appshop_salesforce`, but the row stays at "read" because it has
+no string-literal read site. Five rows have no reader at all: `SECURITY_EVENT_LOGGING_SERVER_NAME`,
 `SPEECH_REC_SERVER_NAME`, `SPEECH_REC_SERVER_HOST_PORT` and the two `APP_SHOP_SERVER_*_HOST_PORT` ports. The GM back-office
-host `BACKOFFICE_SERVER_NAME` (`SFS1_PERSONALIZATIONFRD`, nine reader packages) is now traced too. OMA-DM, reflash and
+host `BACKOFFICE_SERVER_NAME` (`SFS1_PERSONALIZATIONFRD`, nine reader packages) is also traced. The OMA-DM, reflash and
 programming-master groups are unread: `OVER_THE_AIR_REFLASH_SERVER_NAME` / `_HOST_PORT` have no reader on the Android
 image. The full destination inventory and the per-destination TLS verdict are in [Network destinations](#network-destinations).
 
@@ -459,11 +457,10 @@ image. The full destination inventory and the per-destination TLS verdict are in
 | `GIS500_UI` | 10 | 2 | 1 | 0 | 0 | 7 | GMSystemUI 9, DelayedWKSApp 8, GMConnections 8 |
 | `LANGUAGEANDREGIONALIZATIONGLOBALA` | 5 | 2 | 3 | 0 | 0 | 0 | DelayedWKSApp 10, libnavsens_gm.so 5, GMConnections 4 |
 
-`GMBrand`, `GMModel` and `GMTrim` are read by nearly every GM package (theme and feature selection) and by
-`animengine`, where the read set was checked in disassembly. `COUNTRY_CODE` is traced for the Alexa icon, CarPlay
+Nearly every GM package reads `GMBrand`, `GMModel` and `GMTrim` (theme and feature selection). `animengine` also reads them. A disassembly check confirmed the read set there. `COUNTRY_CODE` is traced for the Alexa icon, CarPlay
 touch fidelity and four Settings rows; its other reads are not followed. `GMBrand` and `GMModel` are traced only for
 the Settings rows that test them. `REGIONS` is traced for the region and RDS-category rows of the audio settings list
-(`tuner.settings_region_rows`); its other reads are not followed. The fuel-type rows are imported by the vehicle HAL.
+(`tuner.settings_region_rows`); its other reads are not followed. The vehicle HAL imports the fuel-type rows.
 
 ### Unassigned
 
@@ -477,9 +474,9 @@ the Settings rows that test them. `REGIONS` is traced for the region and RDS-cat
 
 ## Settings
 
-Organised by screen, not by CalDef group: the 46 calibrations named here come from 22 groups. Rule ids refer to
-`rules.py`; "Bench" and "Image" are the rule's result with the bench dump values and the image defaults, every runtime
-state assumed to allow the feature.
+This section is organized by screen, not by CalDef group. The 46 calibrations named here come from 22 groups. Rule ids refer to
+`rules.py`. "Bench" and "Image" are the result of the rule with the bench dump values and the image defaults. Every runtime
+state is assumed to allow the feature.
 
 ### Who draws what
 
@@ -493,26 +490,24 @@ state assumed to allow the feature.
 Home page rows (CarSettings `homepage_fragment.xml`): Connections (`com.gm.settings.app.CONNECTIONS`, GMConnections),
 Vehicle (`…VEHICLE`, GMSettings), Notifications, Apps, Date and time (`…DATETIME`, GMSettings), Display and Sounds
 (`…DISPLAY`, `…SOUNDS`, GMSettings `DisplayActivity`), Profiles and accounts, Privacy, Security, System, Updates
-(`…UPDATES`, GMSWUpdater), plus two groups filled from other packages' manifests. No home-page row is gated by a
-calibration inside CarSettings; the Settings launcher icon itself is `icon.settings`
+(`…UPDATES`, GMSWUpdater), plus two groups filled from the manifests of other packages. No calibration inside CarSettings gates a home-page row. The Settings launcher icon itself is `icon.settings`
 (`APPLICATION_HOMESCREEN_SETTINGS_ENABLED`).
 
 Three mechanisms connect a calibration to a row:
 
-1. **List filter.** A repository or signal class answers `isAvailable()`; the list builder leaves the row out.
+1. **List filter.** A repository or signal class answers `isAvailable()`. The list builder leaves the row out.
 2. **View visibility.** A data-binding class sets a row's views `VISIBLE` or `GONE` from an observable.
-3. **Package manager.** GMSettings start-up enables or disables an activity (`setComponentEnabledSetting`). CarSettings
-   builds some rows from `queryIntentActivitiesAsUser` by `com.android.settings.category`, so the row follows the
-   component state. This state is stored under `/data` and changes only when GMSettings next starts as the Settings
+3. **Package manager.** The GMSettings start-up enables or disables an activity (`setComponentEnabledSetting`). CarSettings
+   builds some rows from `queryIntentActivitiesAsUser` by `com.android.settings.category`. The row therefore follows the
+   component state. The system stores this state under `/data`. It changes only when GMSettings next starts as the Settings
    client.
 
 ### The obfuscated layer, resolved
 
-GMSettings and GMConnections keep the Kotlin source-file name of every class ("compiled from" in jadx output), which
-names the R8-renamed classes. Requests are dispatched by name: a view tag or activity call gives an event key,
+GMSettings and GMConnections keep the Kotlin source-file name of every class ("compiled from" in jadx output). This name identifies the R8-renamed classes. The code dispatches requests by name. A view tag or activity call gives an event key,
 `res/raw/eventmap.json` maps it to a method name, and `IManager.class.getMethod(name)` invokes it (GMSettings
-`O/a.java`, GMConnections `T/a.java`). A handler method with no Java caller is therefore not dead until its event key
-has been checked too.
+`O/a.java`, GMConnections `T/a.java`). A handler method with no Java caller is therefore not dead until a check of its event key
+is also complete.
 
 | GMSettings class | Source file | Role |
 |---|---|---|
@@ -532,8 +527,8 @@ has been checked too.
 | `V/*` | `*BindingImpl.java` | Data-binding classes, one per layout |
 
 Callbacks read: `Q/C0162h` (cases 2, 3, 4), `Q/C0166l` (case 4), `Q/C0169o` (case 0), `Q/H` (case 3),
-`Q/J` (case 2), `Q/z` (case 2), `Q/w` (case 2). The other `ExtensionFunctions.kt` classes were only checked for which
-use cases they import (none of the calibration-dependent ones beyond those listed) and are not otherwise resolved.
+`Q/J` (case 2), `Q/z` (case 2), `Q/w` (case 2). The check of the other `ExtensionFunctions.kt` classes covered only the
+use cases that they import (none of the calibration-dependent ones beyond those listed). They are not otherwise resolved.
 GMConnections uses the same layout: `V/j` (`SDKManager.kt`), `V/b`, `V/e`, `V/g` (Bluetooth, hotspot, Wi-Fi network
 request handlers), `p007d0/b` (`ResponseListener.kt`), `p000a0/*` (binding classes).
 
@@ -570,16 +565,16 @@ All are evidence level `traced`: code read, nothing run.
 
 Precision notes:
 
-- "Left out of the list" was traced to the list the response listener or signal supervisor builds. For the Vehicle
-  rows the final row view was not inspected.
-- "Listed" in Apps says the entry passes this filter, not that the package is installed. For the four Corvette-only
-  filters the bench set (`GMBrand` 3, `GMModel` 4) never reaches the calibration test.
-- The two package-manager rows rest on one fact not read in code: that a disabled activity is not returned by the
-  query (standard platform behaviour; the query passes no flag that would include disabled components).
-- A listed Wi-Fi networks or hotspot row can still be greyed by `fid_wifi_disable_status`, `fid_hotspot_disable_status`
-  and the MEC counter (runtime state, not calibrations).
-- The Connections list also has a trusted-device row gated by `PlatformUtil.isGASBuild()` and the brand system
-  property, not by a calibration read in these packages.
+- The trace of "Left out of the list" ends at the list that the response listener or signal supervisor builds. For the Vehicle
+  rows, the final row view was not inspected.
+- "Listed" in Apps means that the entry passes this filter. It does not mean that the package is installed. For the four Corvette-only
+  filters, the bench set (`GMBrand` 3, `GMModel` 4) never reaches the calibration test.
+- The two package-manager rows rest on one fact that is not read in code: the query does not return a disabled activity
+  (standard platform behaviour; the query passes no flag that would include disabled components).
+- `fid_wifi_disable_status`, `fid_hotspot_disable_status`
+  and the MEC counter (runtime state, not calibrations) can still grey a listed Wi-Fi networks or hotspot row.
+- The Connections list also has a trusted-device row. `PlatformUtil.isGASBuild()` and the brand system
+  property gate it. A calibration read in these packages does not gate it.
 
 Value effects added (`VALUE_EFFECTS`): `MinChimeVolumeStep`, `MaxChimeVolumeStep` (chime volume slider ends),
 `DefaultMaximumStartupVolume`, `GIS887_VehicleTransmissionType` (door-lock description text),
@@ -589,10 +584,10 @@ Value effects added (`VALUE_EFFECTS`): `MinChimeVolumeStep`, `MaxChimeVolumeStep
 
 | Setting | Where | What is known |
 |---|---|---|
-| `DataServicesEnable` | `PermissionsRepository.isDataServicesCalibrationEnabled()` → `Q/H` → `Z/c.h0` (GM privacy list) | When false the list builder skips updating the Data Services row state; it does not remove the row. The visible result was not resolved, and no launcher of this screen's intent action (`…evG_PrivacyList`) was found in the 82 decompiled packages |
-| `Apple_CarPlay_enableWireless`, `AndroidAuto_enableWireless` | `ProjectionRepository.isWirelessProjectionEnabled()` → GMConnections `V/b` → observable `t0` | Selects the "connect phone" header text of `ProjectionPopUpConnectPhone` and is bound into the projection phone lists; per-view effect not resolved |
+| `DataServicesEnable` | `PermissionsRepository.isDataServicesCalibrationEnabled()` → `Q/H` → `Z/c.h0` (GM privacy list) | When false, the list builder skips the update of the Data Services row state. It does not remove the row. The visible result was not resolved, and no launcher of this screen's intent action (`…evG_PrivacyList`) was found in the 82 decompiled packages |
+| `Apple_CarPlay_enableWireless`, `AndroidAuto_enableWireless` | `ProjectionRepository.isWirelessProjectionEnabled()` → GMConnections `V/b` → observable `t0` | Selects the "connect phone" header text of `ProjectionPopUpConnectPhone`. The code binds it into the projection phone lists. The per-view effect is not resolved |
 | `EnableBluetooth`, `BluetoothDevicePairLimit` | `ui.settings_bluetooth` | Bound into three phone-list layouts; per-view effect not resolved |
-| `GMBrand` | `WiFiHotspotRepository.getCollectionsName()`, `AuthenticationRepository.getOwnerCenterName()`, theme helper (`p038n0/b`, with `GMModel`) | Selects a store name string, the brand passed to sign-in screens and the UI theme; one theme (brand 9, model 7 or 8) changes a flag on the display-mode row. Not followed further |
+| `GMBrand` | `WiFiHotspotRepository.getCollectionsName()`, `AuthenticationRepository.getOwnerCenterName()`, theme helper (`p038n0/b`, with `GMModel`) | Selects a store name string, the brand passed to sign-in screens and the UI theme. One theme (brand 9, model 7 or 8) changes a flag on the display-mode row. The trace does not go further |
 | `REGIONS` | `TimeZoneManager.prepareTimeZones()` | Value 7 changes how the `Asia/Shanghai` entry of the time-zone list is labelled |
 | `COUNTRY_CODE` | `GMAuthUtil` | Passed into account creation |
 | `BTConnectionRequestTimer` | `BluetoothRepository.getConnectionRequestTimeout()` | Returned as the pairing timeout to the Phones screen (value effect) |
@@ -607,17 +602,17 @@ Value effects added (`VALUE_EFFECTS`): `MinChimeVolumeStep`, `MaxChimeVolumeStep
 - **GM application list.** `ApplicationsRepository.getAvailableApplications()` (with the CarPlay and Android Auto
   filter of `ui.settings_carplay_app`) has no caller: `GetAvailableApplicationsUseCase` is never instantiated in
   GMSettings or GMConnections.
-- **Bluetooth, Wi-Fi, hotspot and projection use cases inside GMSettings.** Same code as GMConnections, no call sites
-  in the GMSettings package; only GMConnections runs them.
+- **Bluetooth, Wi-Fi, hotspot and projection use cases inside GMSettings.** This is the same code as in GMConnections. The GMSettings package has no call sites
+  for it. Only GMConnections runs it.
 
 ### Clock and time zone
 
 Question: can FM RDS clock time set the clock or the time zone without the telematics module?
 
 **Implementation exists.** `com.gm.server.timeofday.TimeofDayService` in CriticalWKSApp observes `Settings.Global`
-`auto_time` and `auto_time_zone` and is the component that calls `AlarmManager.setTime` and `setTimeZone`. It publishes
-binder service `TimeofDay`; the framework's `NtpTrustedTime.getInstance()` returns `android.util.GMTrustedTime`, which
-reads that binder instead of querying an NTP server.
+`auto_time` and `auto_time_zone`. It is the component that calls `AlarmManager.setTime` and `setTimeZone`. It publishes
+binder service `TimeofDay`. `NtpTrustedTime.getInstance()` in the framework returns `android.util.GMTrustedTime`. This class
+reads that binder. It does not query an NTP server.
 
 | Quantity | Source | Selected by |
 |---|---|---|
@@ -631,47 +626,46 @@ What the code does with RDS (rule `time.rds_local_source`):
    symbols name `RdsClockTime`, `CTunerClientAdapter::processRdsClockTime`, `sendRdsTime`, `CTuner::updateRdsTime`,
    `localTimeOffset`, the text `RdsClockTime Disabled` and the calibration name
    `GIS653_FMTUNER_FM_RDS_Clocktime_enabled`; `vendor/etc/tuner/tuner.json` sets `FM_RDS_CLOCK_TIME_ENABLED` to 1. The
-   binary was not decompiled: that it decodes the RDS clock-time group, and whether the calibration or the JSON value
-   decides, is inferred from names only.
+   binary was not decompiled. The names alone give the inference that it decodes the RDS clock-time group. The same applies to the question of whether the calibration or the JSON value
+   decides.
 2. GMTunerService (`com.gm.gmaudio.tuner`, `k/m.java`) reads that parameter through `RadioTuner.getParameters` and
-   parameter updates, adds an elapsed-time stamp and puts the JSON string into its media-session extras.
-3. `GMTunerTimeSource` (CriticalWKSApp) reads the extras. It accepts a value when two successive values lie within
-   180 s and either bit *country code* of `PI_CODE_CONFIGURATION` (bench 0) is set or the value is within
+   parameter updates. It adds an elapsed-time stamp and puts the JSON string into its media-session extras.
+3. `GMTunerTimeSource` (CriticalWKSApp) reads the extras. It accepts a value when two successive values are within
+   180 s of each other and either bit *country code* of `PI_CODE_CONFIGURATION` (bench 0) is set or the value is within
    `RDS_CLOCK_TIME_MAX_DIFF` (5) minutes of the system's own local clock.
 4. `LocalTimeHandler` uses it as local time when `FM_RDS_Clocktime_enabled` is true and the vehicle's cellular local
    time is unavailable or invalid.
-5. While `auto_time_zone` is 1, `TimeofDayService` rounds (local time minus trusted time) to half hours and, if the
-   offset changed, sets the time zone to the first zone id for that raw offset whose id contains `GMT`, else the first
-   id. After the first two minutes (and unless the current offset is zero) a change must lie between
-   `TZDSTAdjust_LL` and `TZDSTAdjust_UL` seconds (1800 to 3600) and persist for `TZDSTAckWaitTime` (600) one-second
-   polls. The media-session listener is registered on a user switch, not at service start.
+5. While `auto_time_zone` is 1, `TimeofDayService` rounds (local time minus trusted time) to half hours. If the
+   offset changed, it sets the time zone to the first zone id for that raw offset whose id contains `GMT`, else the first
+   id. After the first two minutes (and unless the current offset is zero), a change must be between
+   `TZDSTAdjust_LL` and `TZDSTAdjust_UL` seconds (1800 to 3600). It must persist for `TZDSTAckWaitTime` (600) one-second
+   polls. The service registers the media-session listener on a user switch, not at service start.
 
 Answers, with their basis:
 
 - **RDS never sets the clock** (verified in code): every `AlarmManager.setTime` call in the service takes trusted
-  time, the remote real-time clock or the default; local time is not an argument to any of them. Manual entry in
+  time, the remote real-time clock or the default. Local time is not an argument to any of them. Manual entry in
   Settings is the other writer.
 - **RDS can set the time zone, only with `FM_RDS_Clocktime_enabled` = 1** (verified in code, not run). On the bench
-  and image value 0 the tuner source is never selected and the Settings row falls back to the OnStar-subscription
+  and image value 0, the code never selects the tuner source. The Settings row falls back to the OnStar-subscription
   term.
 - **The clock still needs a trusted source or manual entry.** With `GPS_DATA_SOURCE` = 2 that source is the vehicle
-  property `UTC`. Which module feeds that property is outside this code (the enum calls it "ExternalOnStarGPS", the
-  service "TCP_GPS"): inferred, not traced, that it is the telematics module. With no trusted time the service keeps
-  the remote real-time clock's time; the time-zone offset is then computed against that clock.
+  property `UTC`. The module that feeds that property is outside this code (the enum calls it "ExternalOnStarGPS", the
+  service "TCP_GPS"). That it is the telematics module is inferred, not traced. With no trusted time, the service keeps
+  the time of the remote real-time clock. The service then computes the time-zone offset against that clock.
 - **Settings and the service use different conditions.** Settings shows the automatic rows only for
-  `GPS_DATA_SOURCE` 2 with `BACK_OFFICE_SERVER_ENABLED`, or 1 without it, and forces `auto_time` to 0 otherwise. The
-  service looks at `GPS_DATA_SOURCE` alone and applies trusted time in both modes (in manual mode it keeps the user's
-  offset in `persist.sys.clockOffset`).
+  `GPS_DATA_SOURCE` 2 with `BACK_OFFICE_SERVER_ENABLED`, or 1 without it. Otherwise it forces `auto_time` to 0. The
+  service looks at `GPS_DATA_SOURCE` alone and applies trusted time in both modes (in manual mode it keeps the offset of the user
+  in `persist.sys.clockOffset`).
 - **`auto_time` selects the offset, not whether the clock is corrected** (verified in code, rule
   `time.trusted_clock_sync`). No branch on the mode skips a clock write. With `auto_time` = 1 the clock is set to
-  trusted time and the offset is reset to 0. With 0 the clock is set to trusted time minus the stored offset, and
-  the offset is recomputed at every time set as (trusted time, or the remote real-time clock when there is none)
-  minus the system clock. A forced `auto_time` = 0 therefore leaves the correction running; the result is right only
-  if the stored offset is 0. An offset taken from a manual entry made against a wrong remote clock stays applied
-  when trusted time arrives, until the next manual entry or a switch to automatic.
+  trusted time and the offset is reset to 0. With 0, the clock is set to trusted time minus the stored offset. The service recomputes the offset at every time set as (trusted time, or the remote real-time clock when there is none)
+  minus the system clock. A forced `auto_time` = 0 therefore leaves the correction running. The result is right only
+  if the stored offset is 0. An offset from a manual entry made against a wrong remote clock stays applied
+  when trusted time arrives. It stays until the next manual entry or a switch to automatic.
 - **Three unrelated numbers.** The drift monitor is a repeating alarm every 30 minutes (`startDriftMonitor()`,
-  1800000 ms) that re-runs the clock comparison in both modes and re-sets the clocks when the remote clock is more
-  than 1.5 s, or the system clock more than 0.5 s, from the expected value. It is a re-check period: the service has
+  1800000 ms). It re-runs the clock comparison in both modes. It re-sets the clocks when the remote clock is more
+  than 1.5 s, or the system clock more than 0.5 s, from the expected value. It is a re-check period. The service has
   no upper bound on how far trusted time may move the clock. `RDS_CLOCK_TIME_MAX_DIFF` (5 minutes) limits RDS local
   time only (step 3). The half-hour step is the rounding of the time-zone offset (step 5).
 - **Unknown:** whether the GM location HAL passes fixes on to `GMLocationClient` with `GPS_DATA_SOURCE` = 1 (see
@@ -690,8 +684,8 @@ Question: without the telematics module, which position or clock-time source can
 the standard `android.hardware.gnss` `IGnss/default` (what `LocationManager`'s `gps` provider reads) and the vendor
 `INavsens`, which `vendor.gm.gmlocation@1.0-service` consumes. `IGMLocationService` is implemented by
 `GMLocationServiceImpl` in DelayedWKSApp (binder name `com.gm.server.location.NonMaskableLocationService`); it holds
-no source logic and relays that HAL's callbacks to `GMLocationClient`. The two stacks differ in route and permission,
-not in receiver.
+no source logic. It relays the callbacks of that HAL to `GMLocationClient`. The two stacks differ in route and permission.
+They do not differ in receiver.
 
 | `GNSS_DR_SRC` | Daemon variant | Position, time and satellites come from | Basis |
 |---|---|---|---|
@@ -699,19 +693,19 @@ not in receiver.
 | 1 (enum `CSM`; Java `DrType.ADR`) | `int_gps`, log `GPS mode is requested` | A u-blox receiver on `/dev/ttyACM0`, read by the daemon | Same function and file; not observed |
 
 - **"TCP" is not TCP/IP.** It is the name of the external source (read elsewhere in this repository as telematics
-  communication processor). Android opens no network or telematics endpoint for it: the fix arrives on the same
-  serial IPC to the VIP that carries vehicle data. The daemon's own TCP/IP code (a u-center server on the u-blox
+  communication processor). Android opens no network or telematics endpoint for it. The fix arrives on the same
+  serial IPC to the VIP that carries vehicle data. The own TCP/IP code of the daemon (a u-center server on the u-blox
   path, a client transport class) is not in the `ext_gps` chain of the configuration.
 - **Which module the VIP takes that position from is inferred, not traced.** VIP firmware is outside the Android
   image and was not read. The names point at the telematics module (`ExternalOnStarGPS`, frame
   `TCICOnStarGPSPosition` in `diagnostics/GM_CAN_UDS_REFERENCE.md`).
 - **Observed, value 0:** `evidence/enumeration/Y175/raw/logcat.txt` (2026-01-17) has the daemon reporting
   `Total satellites : 10, UsedInFix : 8` and the GM location HAL logging `.mDRSource = GNSS_DR_EXTERNAL`,
-  `.mFixType = _3D`, valid UTC, ten times a second; `Y175_VIP.log` of that day has `GNSS_DR_SRC=0`. Whether the
-  telematics module was connected in that session is not recorded.
+  `.mFixType = _3D`, valid UTC, ten times a second. `Y175_VIP.log` of that day has `GNSS_DR_SRC=0`. The record does not show whether the
+  telematics module was connected in that session.
 - **Value 1 has nothing to read on the Y175 bench unit.** Every saved VIP boot log has
   `UBLOX is not supported in the current hardware`, two failed baud-rate polls ending `u-blox UART BR unknown`,
-  `Gyro Device Not present` and `Accel Device not present`, all with `GNSS_DR_SRC=0`; the owner reports the same
+  `Gyro Device Not present` and `Accel Device not present`, all with `GNSS_DR_SRC=0`. The owner reports the same
   lines from a live boot with the value set to 1 (2026-11-28, log not saved here). The 2026-01-17 device list has no
   `/dev/ttyACM0`. The probe result does not depend on the calibration.
 
@@ -723,26 +717,26 @@ not in receiver.
 | 1 | `GMLocationClient` fix time (rule `time.location_fix_source`) | The daemon's fix, so `GNSS_DR_SRC` and its source |
 | 0 | None | Remote real-time clock, manual entry |
 
-The service never calls `android.location.LocationManager` (41 files searched); no calibration routes the standard
+The service never calls `android.location.LocationManager` (41 files searched). No calibration routes the standard
 `gps`, `network` or fused provider into the clock.
 
 Consequences:
 
-- A calibration cannot add a receiver. Value 0 depends on what the VIP forwards; value 1 needs a u-blox receiver this
+- A calibration cannot add a receiver. Value 0 depends on what the VIP forwards. Value 1 needs a u-blox receiver that this
   unit does not have.
 - `GPS_DATA_SOURCE` = 1 with `GNSS_DR_SRC` = 0 is the one untested combination that could matter: it takes time from
   the external fix instead of the vehicle property. It helps only if that fix still arrives without the telematics
-  module, and only if the GM location HAL publishes it (its publish step was not disassembled).
-- **Not explained by this trace:** the owner's report that Google Maps shows a correct position with the telematics
-  module disconnected. If the `gps` provider had a fix then, the VIP has a position source other than that module and
+  module. It also helps only if the GM location HAL publishes the fix (the publish step was not disassembled).
+- **Not explained by this trace:** the report of the owner that Google Maps shows a correct position with the telematics
+  module disconnected. If the `gps` provider had a fix then, the VIP has a position source other than that module, and
   the combination above would see it too. If the position came from the `network` or fused provider (Wi-Fi based),
   no GNSS source is involved and nothing here can use it for time. `adb shell dumpsys location`, or logcat tags
-  `NAVD` and `GM_LOCATION`, taken with the module disconnected, separates the two.
+  `NAVD` and `GM_LOCATION`, taken with the module disconnected, separates the two cases.
 
 ### Not covered
 
-- Rows whose availability comes from a vehicle property (most Vehicle settings): the property's own dependence on
-  calibrations is in the vehicle HAL, not read.
+- Rows whose availability comes from a vehicle property (most Vehicle settings): the dependence of the property on
+  calibrations is in the vehicle HAL. This map does not read it.
 - GMSWUpdater, GMTCPS, GMOnStar and GMTrustedDevice screens; the resource-overlay packages; `/data` state (component
   enable state, `Settings.Global` values, per-process calibration caches).
 - GMSettings account, profile and security screens beyond the two calibrations named above.
@@ -750,19 +744,19 @@ Consequences:
 ## Bench and development value
 
 Question: which calibrations give a bench researcher richer logging or diagnostics, or an extra Settings or HMI menu
-row? 30 candidate names were checked (every `LOG`, `DEBUG`, `DIAGNOSTIC` and `MENU`-type name outside the DTC masks).
-Same standard as the rest of the map: a claim needs a read site and a followed effect. Evidence level of every rule
+row? The check covered 30 candidate names (every `LOG`, `DEBUG`, `DIAGNOSTIC` and `MENU`-type name outside the DTC masks).
+The standard is the same as in the rest of the map: a claim needs a read site and a followed effect. The evidence level of every rule
 here is `traced`: code read, nothing run.
 
 How "no reader" was established for a name: its name and its row GUID are absent from the dex string tables of all
 packages on the image and from every ELF file (`packages.json`, `native.json`), apart from the twelve catalog packages,
-`calserviced` and `libcalmgr.so`; a second scan of every dex, bundled library and asset inside the 423 archives for the
-security-event names agreed. Limits as in [Status of a setting](#status-of-a-setting): controllers outside Android and
+`calserviced` and `libcalmgr.so`. A second scan of every dex, bundled library and asset inside the 423 archives for the
+security-event names gave the same result. The limits are the same as in [Status of a setting](#status-of-a-setting): controllers outside Android and
 by-group reads are invisible.
 
 ### Richer logging, diagnostics or telemetry
 
-**Nothing confirmed.** No calibration on this image was found to raise log output, enable a diagnostic view or select
+**Nothing confirmed.** The check found no calibration on this image that raises log output, enables a diagnostic view or selects
 a logging level.
 
 | Name | Image | Bench | Result |
@@ -777,16 +771,16 @@ a logging level.
 Security-event logging, stated precisely:
 
 - **Confirmed absent on the Android image:** a consumer of the three calibrations as a security-event feature, and
-  any GM-authored security-event logger. The only code matching "security event" in any dex, library or asset is
-  AOSP's `android.app.admin.SecurityLog` (device-policy audit log, `services.jar`, `KeyChain.apk`), Chrome and Google
+  any GM-authored security-event logger. The only code that matches "security event" in any dex, library or asset is
+  `android.app.admin.SecurityLog` of AOSP (device-policy audit log, `services.jar`, `KeyChain.apk`), Chrome and Google
   components. None of them reads a calibration.
-- **So this map cannot say** what GM counts as a security event, whether such events are recorded, or whether a
+- **So this map cannot say** what GM counts as a security event. It also cannot say whether the system records such events, or whether a
   module outside Android (hypervisor side, telematics) implements the feature from its own copy of the calibration.
   The names are in `calserviced` and `libcalmgr.so` only because those hold every row. They are not in the 230-name
-  `GHSCalibrations` list sent to the hypervisor side or in the PAL table.
-- **No viewer:** no screen, log file or event list tied to these names exists in the Settings packages or elsewhere.
-- **The bench already has `SECURITY_EVENT_LOGGING_ENABLED` = 0** through the LTZ override. Since nothing on the
-  image reads it, no behaviour difference between 0 and 1 can be predicted from static files.
+  `GHSCalibrations` list sent to the hypervisor side. They are not in the PAL table.
+- **No viewer:** the Settings packages and other packages contain no screen, log file or event list tied to these names.
+- **The bench already has `SECURITY_EVENT_LOGGING_ENABLED` = 0** through the LTZ override. Nothing on the
+  image reads it. Static files therefore cannot predict a behaviour difference between 0 and 1.
 
 What the port row really feeds (rule `trailer.backoffice_sync`, privacy-relevant):
 
@@ -795,21 +789,21 @@ What the port row really feeds (rule `trailer.backoffice_sync`, privacy-relevant
    `https://vehicle.api.gm.com:20445/api/v2` from the image and bench values.
 2. Only the full trailering app (`TraileringAppType` = 2: bench 2, image 0) creates the network manager, and not in
    demo mode. It starts the back office when a network is active and the OnStar account is active with the `TRAILER`
-   entitlement (state 1, or 2 with type `Data`). Without an OnStar account record the state stays unknown, it retries,
-   and no request adapter is built.
-3. Then: one profile sync, repeated every 30 minutes (`persist.gm.bo.trailer.sync`, minutes, overrides). Requests go
-   to `/trailering/...` paths that carry the VIN and trailer ids, with a bearer token from the GM auth-token service
-   (scopes `user_trailer`, `trailer`) over TLS 1.2 against the GM root store. Bodies are trailer profiles, checklists,
+   entitlement (state 1, or 2 with type `Data`). Without an OnStar account record, the state stays unknown. The app retries,
+   and it builds no request adapter.
+3. Then the app does one profile sync and repeats it every 30 minutes (`persist.gm.bo.trailer.sync`, minutes, overrides). Requests go
+   to `/trailering/...` paths that carry the VIN and trailer ids. They use a bearer token from the GM auth-token service
+   (scopes `user_trailer`, `trailer`) over TLS 1.2 against the GM root store. The bodies are trailer profiles, checklists,
    maintenance reminders, tyre-pressure sensor data and a metrics record (distance delta, fuel economy, transmission
    temperature).
-4. The request client is built with Retrofit log level `FULL`; Retrofit's Android default logs requests and responses
-   to logcat tag `Retrofit`. That is fixed in code, not a calibration.
+4. The app builds the request client with Retrofit log level `FULL`. The Android default of Retrofit logs requests and responses
+   to logcat tag `Retrofit`. This is fixed in code. It is not a calibration.
 
 Confirmed in code: the read, the URL, the app-type and entitlement conditions, the 30-minute schedule, the endpoint
 list. Inferred, not followed line by line: that a network change leads to the VIN event that starts the sequence, and
 the exact body of each request. Not known: whether a bench without a subscribed OnStar account ever reaches state
-"available" (the code says it should not), and whether the server accepts the connection. Changing the port row would
-move or break trailer sync; it would not switch any logging on or off.
+"available" (the code says it should not), and whether the server accepts the connection. A change to the port row would
+move or break trailer sync. It would not switch any logging on or off.
 
 ### Extra Settings or HMI menu rows
 
@@ -824,12 +818,12 @@ Confirmed gates, all in the audio settings list that GMAudio (`com.gm.hmi.radio`
 | Every source: fade/balance | `ENABLE_FADE` | shown | shown | `tuner.settings_fade_balance_row` |
 
 Rows of that list with no calibration gate: equaliser, manage favourites, AM station update; for a DAB source the
-announcements entry and the two linking toggles. Sound mode and Bose AudioPilot follow values in the settings response,
-not calibrations read here.
+announcements entry and the two linking toggles. Sound mode and Bose AudioPilot follow values in the settings response.
+They do not follow calibrations read here.
 
 So on the bench set, two hidden tuner rows can be made to appear: traffic program (`FM_RDS_TP_enabled` = 1) and the
-RDS categories and region rows (`REGIONS` = 2 or 4). `REGIONS` and `FM_RDS_TP_enabled` are also read by the tuner HAL
-and other services, so either change has effects beyond the menu that are not traced.
+RDS categories and region rows (`REGIONS` = 2 or 4). The tuner HAL and other services also read `REGIONS` and `FM_RDS_TP_enabled`.
+Either change therefore has effects beyond the menu that are not traced.
 
 Not confirmed, with the reason:
 
@@ -845,57 +839,55 @@ Not confirmed, with the reason:
 
 **No calibration adds or removes a row of Developer options.**
 
-- Stock screen: CarSettings' System page has one entry row (`DeveloperOptionsEntryPreferenceController`). It is shown
+- Stock screen: the System page of CarSettings has one entry row (`DeveloperOptionsEntryPreferenceController`). The page shows it
   when `Settings.Global development_settings_enabled` is set for an admin user without the `no_debugging_features`
-  restriction, and opens `com.android.car.developeroptions` (`CarDeveloperOptions.apk`). That package holds no
+  restriction. The row opens `com.android.car.developeroptions` (`CarDeveloperOptions.apk`). That package holds no
   calibration name or GUID and does not use the calibration API. CarSettings reads calibrations in two classes only
   (`ApplicationListItemManager`, `QuickStartupPreferenceController`); `SUSPEND_TO_RAM_ENABLE` remains a System row, not
   a Developer options row.
-- GM screen: GMSettings carries its own developer-options list (`DeveloperOptionsRepository`: ADB, bug report, mock
-  location, pointer location, GPU and animation options). It reads no calibration either; availability is the same
+- GM screen: GMSettings has its own developer-options list (`DeveloperOptionsRepository`: ADB, bug report, mock
+  location, pointer location, GPU and animation options). It also reads no calibration. The availability is the same
   global setting plus the user restriction and an app preference. Whether this GM list is reachable on this build was
   not checked.
 
 ## Network destinations
 
-Every calibration in the image database (`CalSets.db`, 2573 rows) whose name or value names an external network
-destination — a server hostname, IP, URL, or the port that pairs with one — with, for each, whether live Android code
-reads it and, for the ones that are read, whether redirecting the address to an owner-controlled host would actually
-connect or would be refused by the client's TLS checks. Local-only addresses (the Wi-Fi hotspot's own DHCP/DNS pool,
-`WIFIINFO3` `DHCPStartIPAddress` / `DHCPEndIPAddress` / `DNSIPAddress`, all image value `TODO`) are excluded: they are
+This section covers every calibration in the image database (`CalSets.db`, 2573 rows) whose name or value names an external network
+destination. A destination is a server hostname, an IP, a URL, or the port that pairs with one. For each calibration, the section shows whether live Android code
+reads it. For each calibration that code reads, it shows whether a redirect of the address to an owner-controlled host would actually
+connect or would be refused by the TLS checks of the client. The section excludes local-only addresses (the own DHCP/DNS pool of the Wi-Fi hotspot,
+`WIFIINFO3` `DHCPStartIPAddress` / `DHCPEndIPAddress` / `DNSIPAddress`, all image value `TODO`). They are
 not external destinations and have no reader.
 
 ### The GM transport, and what a redirect does to it
 
 Every GM back-office / PAPI / trailering / registration client that was read routes through one TLS stack,
-`gm.android.security.GMHttpsConnector` (in `gmsecurity.jar`; used directly by `GMTrailer`'s `TrustClient` and by
-`GMRegistrationService`, and through the `gm.compat` wrapper by `GMSubscriptionManager`, `GMEcommPayment`, `GMAnalytics`,
-`GMTCPS`, `GMMyBrand`, `GMNotifications`, `GMRSISrc` and `GMTrustedDevice`). Its `getSSLSocketFactory()` builds the
-`SSLContext` trust managers from a `KeyStore` loaded **only** with the certificates of `GMTrustedGmRootCertificateStore`
-— GM's own root CAs under `$ANDROID_ROOT/etc/security/gmcerts`, with a `$ANDROID_DATA/misc/keychain/gmcerts-{added,removed}`
-overlay — never the system CA store. Its `HostnameVerifier.verify()` returns `true` unconditionally. Client auth (the
-device's own cert from `GMKeyChain`, alias `BO_ALIAS`) is on for every path except first-time registration.
+`gm.android.security.GMHttpsConnector` (in `gmsecurity.jar`). `GMTrailer` (`TrustClient`) and `GMRegistrationService` use it directly. `GMSubscriptionManager`, `GMEcommPayment`, `GMAnalytics`,
+`GMTCPS`, `GMMyBrand`, `GMNotifications`, `GMRSISrc` and `GMTrustedDevice` use it through the `gm.compat` wrapper. Its `getSSLSocketFactory()` builds the
+`SSLContext` trust managers from a `KeyStore` loaded **only** with the certificates of `GMTrustedGmRootCertificateStore`.
+These are the own root CAs of GM under `$ANDROID_ROOT/etc/security/gmcerts`, with a `$ANDROID_DATA/misc/keychain/gmcerts-{added,removed}`
+overlay. The store is never the system CA store. Its `HostnameVerifier.verify()` returns `true` unconditionally. Client auth (the
+own cert of the device from `GMKeyChain`, alias `BO_ALIAS`) is on for every path except first-time registration.
 
-The consequence for the owner's goal: **the server certificate must chain to a GM root CA; the hostname is not checked.**
-So pointing one of these calibrations at a home-lab host that presents a self-signed or public-CA certificate makes
-`checkServerTrusted` fail and the **TLS handshake is refused** — the client does **not** fall back to sending the data
+The consequence for the goal of the owner: **the server certificate must chain to a GM root CA. The code does not check the hostname.**
+Suppose one of these calibrations points at a home-lab host that presents a self-signed or public-CA certificate. Then `checkServerTrusted` fails and the **TLS handshake is refused**. The client does **not** fall back to sending the data
 in plaintext. The disabled hostname verifier does not help, because the trust anchor, not the hostname, is the gate. A
-redirect only yields observable traffic if the owner also installs their own CA into the GM store (`gmcerts-added`, which
-needs root on the head unit); once that CA is trusted, the disabled hostname check means the owner's cert can carry any
+redirect yields observable traffic only if the owner also installs their own CA into the GM store (`gmcerts-added`, which
+needs root on the head unit). After the head unit trusts that CA, the disabled hostname check means that the cert of the owner can carry any
 name and still be accepted for the redirected host. `GMAuthTokenService` and `GMAPIManager` build their `https://…` URLs
-from these calibrations but hand the actual request to the bundled OnStar SDK (`com.gm.onstar.sdk`), whose HTTP client is
-not present in these decompiled trees; their URLs are HTTPS and nothing indicates a weaker transport, so their verdict is
+from these calibrations. They hand the actual request to the bundled OnStar SDK (`com.gm.onstar.sdk`). The HTTP client of that SDK is
+not present in these decompiled trees. Their URLs are HTTPS and nothing indicates a weaker transport. Their verdict is therefore
 recorded as "unconfirmed (OnStar SDK), but same GM HTTPS URL".
 
-No calibration separately gates verbose logging for these clients: the Retrofit `LogLevel.FULL` seen in `GMTrailer`
+No calibration separately gates verbose logging for these clients. The Retrofit `LogLevel.FULL` seen in `GMTrailer`
 (`BOServiceGenerator`) and in `GMSubscriptionManager` (`MutualAuthRetrofitDaoFactory`, `AbstractMutualAuthRetrofitDaoFactory`)
-and the `DEBUG = true` in `GMHttpsConnector` are all hard-coded, not calibration-controlled.
+and the `DEBUG = true` in `GMHttpsConnector` are all hard-coded. No calibration controls them.
 
 ### The seven `RemoteServerSettings` / slot-05 server strings
 
-Stock override slot 5 (part `87846416`) ships six host strings; the image `REMOTESERVERSETTINGS` group holds six
-`*_SERVER_NAME` strings. Naming every one (a seventh string, `BACKOFFICE_SERVER_NAME`,
-shares the slot-5 part but belongs to `SFS1_PERSONALIZATIONFRD`, not `REMOTESERVERSETTINGS`):
+Stock override slot 5 (part `87846416`) ships six host strings. The image `REMOTESERVERSETTINGS` group holds six
+`*_SERVER_NAME` strings. The list below names every one. A seventh string, `BACKOFFICE_SERVER_NAME`,
+shares the slot-5 part but belongs to `SFS1_PERSONALIZATIONFRD`, not `REMOTESERVERSETTINGS`:
 
 1. `ACCOUNT_AUTHENTICATOR_SERVER_NAME` — `vehicle.api.gm.com` — **read** (GMAuthTokenService auth URL; GMTrailer BO host).
 2. `APP_SHOP_SERVER_NAME` — `sit-gm.cs21.force.com` (live `gm.secure.force.com`) — **read** (GMSubscriptionManager, by GUID).
@@ -907,8 +899,8 @@ shares the slot-5 part but belongs to `SFS1_PERSONALIZATIONFRD`, not `REMOTESERV
 
 ### Inventory
 
-"Redirect verdict" is for a home-lab host the owner controls: *rejected at TLS* = the client refuses the connection
-(GM-root-pinned trust); *unconfirmed* = the URL is HTTPS but the transport code was not in the decompiled tree.
+"Redirect verdict" is for a home-lab host that the owner controls. *Rejected at TLS* means that the client refuses the connection
+(GM-root-pinned trust). *Unconfirmed* means that the URL is HTTPS but the transport code was not in the decompiled tree.
 
 | Calibration | Group | Image value | Reader status | Redirect verdict · evidence |
 |---|---|---|---|---|
@@ -933,16 +925,15 @@ shares the slot-5 part but belongs to `SFS1_PERSONALIZATIONFRD`, not `REMOTESERV
 
 ### Transport binding (does the traffic reach Wi-Fi at all?)
 
-Separate from the certificate check: no confirmed-live client pins its socket or process to the cellular/telematics
+This check is separate from the certificate check. No confirmed-live client pins its socket or process to the cellular/telematics
 transport. A grep for `addTransportType(0)` / `TRANSPORT_CELLULAR` across every reader package finds it only in the
-Android framework's own `services.jar` and in GMAlexa's network-*monitoring* companion, never in a GM back-office client's
-request path. What the clients actually do:
+`services.jar` of the Android framework and in the network-*monitoring* companion of GMAlexa. It is never in the request path of a GM back-office client. The clients do the following:
 
 - **No binding — default/active network** (`GMTrailer`, `GMRegistrationService`, `GMAuthTokenService`, `GMAPIManager`):
   they read `ConnectivityManager.getActiveNetworkInfo()` only (`TrailerNetworkConnectionManager.java:372`,
-  `RegistrationService.java:533`; `GMConnectionManager.java`) or, for the auth-token service, touch no
-  `ConnectivityManager` at all. The HTTPS request goes out over whatever network is the process/system default — which, on
-  a vehicle connected to Wi-Fi with the telematics data link down, is Wi-Fi.
+  `RegistrationService.java:533`; `GMConnectionManager.java`). The auth-token service touches no
+  `ConnectivityManager` at all. The HTTPS request goes out over the network that is the process/system default. On
+  a vehicle connected to Wi-Fi with the telematics data link down, that network is Wi-Fi.
 - **`bindProcessToNetwork`, no transport type** (`GMSubscriptionManager`
   `network/connectionmanager/impl/Connectivity.java`; `GMTCPS` `t2/g.java` + `t2/b.java`; `GMAnalytics` `e1/a.java`):
   SDK ≥ 28 they `requestNetwork(new NetworkRequest.Builder().addCapability(12).removeCapability(13).build(), …)` —
@@ -955,12 +946,12 @@ request path. What the clients actually do:
   1 (Wi-Fi). A `tcpOnly` call requests ETHERNET only, excluding Wi-Fi; `GMAnalytics` `e1/a.java` goes further and returns
   "not online" when Wi-Fi is the active transport on a `tcpOnly` upload.
 
-So transport routing does **not** independently block a Wi-Fi redirect the way a hard cellular pin would: for the
-non-binding clients and the no-transport binders, when Wi-Fi is the default INTERNET network the traffic routes over it
-(and is then rejected by the TLS pinning above). The caveat is runtime default-network ranking, which static files cannot
-settle: when both the telematics Ethernet link and Wi-Fi are up, a binder that lists ETHERNET first — or any `tcpOnly`
-path — may bind to the telematics link instead of Wi-Fi. Forcing Wi-Fi to be the only, or the default, INTERNET network
-(telematics data inactive) is the reliable way to keep these connections on the observable path.
+So transport routing does **not** independently block a Wi-Fi redirect the way a hard cellular pin would. For the
+non-binding clients and the no-transport binders, when Wi-Fi is the default INTERNET network, the traffic routes over it
+(and the TLS pinning above then rejects it). The caveat is the runtime default-network ranking, which static files cannot
+settle. When both the telematics Ethernet link and Wi-Fi are up, a binder that lists ETHERNET first, or any `tcpOnly`
+path, may bind to the telematics link instead of Wi-Fi. The reliable way to keep these connections on the observable path is to force Wi-Fi to be the only INTERNET network, or the default one
+(telematics data inactive).
 
 ### Destination couplings
 
@@ -979,13 +970,13 @@ on the image for `SECURITY_EVENT_LOGGING_SERVER_NAME`, `SPEECH_REC_*`, `APP_SHOP
   disassembled (`Positioning::updateActiveVariants` in `libnavsens_gm.so`, rule `gnss.source_select`); nothing else
   native was decompiled, and build_map.py checks Java anchors only.
 - 174 resource-overlay packages and the Google prebuilt apps were not examined for calibration-dependent behaviour.
-- The scan covers the Y175 image. Y181 values match for shared IDs; Y181 code was not re-scanned.
-- Rule anchors check that text exists, not that the logic is unchanged. Re-read the code for another build.
-- The Settings pass also read apktool output (layouts, `res/raw/eventmap.json`, smali) of GMSettings, GMConnections and
-  CarSettings and `aapt2` manifest dumps of all packages. Rule anchors cover the Java side only; layout and manifest
-  facts are stated in rule notes and in [Settings](#settings).
-- Rebuild inputs (merged values, site lists, jadx trees) are derived from firmware and the bench dump and are not
-  stored here.
+- The scan covers the Y175 image. Y181 values match for shared IDs. The scan did not cover the Y181 code again.
+- Rule anchors check that text exists. They do not check that the logic is unchanged. Read the code again for another build.
+- The Settings pass also used apktool output (layouts, `res/raw/eventmap.json`, smali) of GMSettings, GMConnections and
+  CarSettings and `aapt2` manifest dumps of all packages. Rule anchors cover the Java side only. The rule notes and [Settings](#settings) state the layout and manifest
+  facts.
+- The rebuild inputs (merged values, site lists, jadx trees) come from firmware and the bench dump. This repository does not
+  store them.
 
 ## Rebuild
 

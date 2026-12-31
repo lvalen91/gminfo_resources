@@ -1,6 +1,6 @@
 # Video PTS Timing Strategies
 
-Scope: design note for a third-party Android MediaCodec projection client (`carlink_native`) used with the CPC200-CCPA adapter. Not firmware of the head unit. The `carlink_native` source (`H264Renderer.java`, `UsbDeviceWrapper.kt`) is not present in the repo or evidence roots (`find` over GM_research and in-vehicle: no match).
+Scope: design note for a third-party Android MediaCodec projection client (`carlink_native`). The client works with the CPC200-CCPA adapter. It is not firmware of the head unit. The `carlink_native` source (`H264Renderer.java`, `UsbDeviceWrapper.kt`) is not present in the repo or evidence roots (`find` over GM_research and in-vehicle: no match).
 
 Platform context: ICE, Intel Apollo Lake (gminfo3.7). EV (470, Qualcomm) not covered.
 
@@ -25,7 +25,7 @@ Platform context: ICE, Intel Apollo Lake (gminfo3.7). EV (470, Qualcomm) not cov
 ## Unverified
 
 - CPC200-CCPA video header is 20 bytes: width @0, height @4, encoderState @8, PTS (ms, LE) @12, flags @16 — needs: adapter USB capture or adapter firmware analysis (adapter repo `CPC200-CCPA_resources`).
-- Adapter PTS reflects iPhone capture time and is monotonically increasing; large gaps indicate WiFi/USB loss — needs: timestamped adapter captures.
-- `OMX.Intel.hw_vd.h264` requires monotonically increasing PTS, performs no PTS-based reordering, outputs in decode order with PTS preserved — needs: decoder test on the unit.
-- Thresholds `FRAME_DROP_THRESHOLD_MS = 50`, `IDR_REQUEST_GAP_THRESHOLD_MS = 500`, 60 fps synthetic default as used in `carlink_native` — needs: the `carlink_native` source.
+- The adapter PTS reflects iPhone capture time and increases monotonically. Large gaps indicate WiFi/USB loss — needs: timestamped adapter captures.
+- `OMX.Intel.hw_vd.h264` requires a PTS that increases monotonically. It performs no PTS-based reordering. It outputs in decode order with the PTS preserved — needs: decoder test on the unit.
+- The thresholds `FRAME_DROP_THRESHOLD_MS = 50`, `IDR_REQUEST_GAP_THRESHOLD_MS = 500`, and the 60 fps synthetic default as used in `carlink_native` — needs: the `carlink_native` source.
 - Comparative properties of source vs synthetic PTS (A/V sync accuracy, drift, VFR handling, CPU overhead) — needs: measurements on the unit.

@@ -5,14 +5,14 @@ Evidence tag used here: **[X]** = external, single-source, not verified against 
 
 Related: [qualcomm_cadillac_platform.md](qualcomm_cadillac_platform.md) (platform variant), [hardware_specs.md](../hardware/specs.md) (Intel A3960 SoC/I-O datasheet facts), [boot_chain.md](boot_chain.md), [security.md](security.md), [ota_programming_roles.md](ota_programming_roles.md), [vehicle_network.md](vehicle_network.md), [vip_ipc_ghs.md](vip_ipc_ghs.md)
 
-Target platform: Intel Atom x7-A3960 (Apollo Lake / Goldmont), Android 12 AAOS under GHS INTEGRITY IoT hypervisor. All clones are placed in `~/Downloads/github/` unless noted.
-The A3960 datasheet-confirmed SoC / platform I/O spec lives in [hardware_specs.md](../hardware/specs.md); it is not repeated here.
+Target platform: Intel Atom x7-A3960 (Apollo Lake / Goldmont), Android 12 AAOS under GHS INTEGRITY IoT hypervisor. All clones are in `~/Downloads/github/` unless noted.
+The A3960 datasheet-confirmed SoC / platform I/O spec is in [hardware_specs.md](../hardware/specs.md). This document does not repeat it.
 
 ## 1. Intel APL / Android reference sources
 
 ### 1.1 Project Celadon (Intel's Android-on-x86 reference)
 
-Intel's Android-on-x86 reference. No dedicated AAOS branch; AAOS support is delivered as patches.
+Project Celadon is the Intel Android-on-x86 reference. It has no dedicated AAOS branch. Intel delivers AAOS support as patches.
 
 Cloned repositories:
 
@@ -48,7 +48,7 @@ repo sync -c -j8
 lunch caas-userdebug && make -j$(nproc)
 ```
 
-The celadon-binary repo (prebuilts) returns HTTP 404; the build must be made from source.
+The celadon-binary repo (prebuilts) returns HTTP 404. You must make the build from source.
 
 ### 1.2 Slim Bootloader (Gordon Peak MRB reference)
 
@@ -95,13 +95,13 @@ The celadon-binary repo (prebuilts) returns HTTP 404; the build must be made fro
 
 ### 1.8 Kernel 4.19 config (live device)
 
-Not available from any public source. Extract from the connected device:
+No public source has it. Extract it from the connected device:
 
 ```bash
 adb shell "gzip -dc /proc/config.gz" > gm_kernel_4.19.305.config
 ```
 
-`CONFIG_IKCONFIG_PROC=y` was confirmed in the Jun 2026 enumeration (no further source recorded), so the config is accessible.
+The Jun 2026 enumeration confirmed `CONFIG_IKCONFIG_PROC=y` (no further source recorded). Therefore the config is accessible.
 
 ### 1.9 Research axis mapping
 
@@ -117,7 +117,7 @@ adb shell "gzip -dc /proc/config.gz" > gm_kernel_4.19.305.config
 
 ## 2. surrealdev.com (Snipesy / Surreal Development) bibliography [X]
 
-Canonical bibliography for the *"Rooting the Cadillac"* series and related posts by **Snipesy / Surreal Development LLC**. All other docs that cite this site (`vehicle_network.md` Plane 1a and vlan502, section 3 below / `ota_programming_roles.md` Global-B provisioning, `../hardware/specs.md` VIP sleep, `research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md` section 7) draw from these and should point here.
+Canonical bibliography for the *"Rooting the Cadillac"* series and related posts by **Snipesy / Surreal Development LLC**. All other docs that cite this site draw from these posts and must point here. These docs are `vehicle_network.md` Plane 1a and vlan502, section 3 below / `ota_programming_roles.md` Global-B provisioning, `../hardware/specs.md` VIP sleep, and `research/mdi2-bench-sessions/MDI2_RAW_UDS_BYPASS_GUIDE.md` section 7.
 
 | Article | Published | License | URL |
 |---|---|---|---|
@@ -126,28 +126,28 @@ Canonical bibliography for the *"Rooting the Cadillac"* series and related posts
 | The ABCs of Global B | 2026-06-16 | **CC0 1.0** (public domain) | `https://surrealdev.com/the-abcs-of-global-b/` |
 | Maybe you should decline OTAs? | 2026-07-30 | no explicit license; opinion piece, facts not integrated | `https://surrealdev.com/maybe-you-should-decline-otas/` |
 
-- **Author/credits:** posts by *Snipesy*; Part 1 also credits Jessie Hoogestraat, Stephanie Howanietz, and Kevin Pham (Deoxy). Disclaimed as personal/independent research, not official Surreal Development guidance.
-- **License precision:** only *The ABCs of Global B* is released CC0 1.0 - its text/figures may be reused freely. The two *Rooting the Cadillac* posts carry no reuse license, so this repo paraphrases their facts (with attribution) rather than copying text.
-- **Reliability:** single-source, other-vehicle (Cadillac Lyriq + 2023 Colorado). Tagged [X] throughout and cross-checked against our own Intel-platform findings; see each citing doc for the agree/conflict caveats (notably the SDGM/CGM/SGM naming and the "$27-against-SDGM" framing, which conflict with this repo's captures - detailed in section 3).
+- **Author/credits:** *Snipesy* wrote the posts; Part 1 also credits Jessie Hoogestraat, Stephanie Howanietz, and Kevin Pham (Deoxy). The author states that the posts are personal and independent research, not official Surreal Development guidance.
+- **License precision:** only *The ABCs of Global B* is released CC0 1.0. You can reuse its text and figures freely. The two *Rooting the Cadillac* posts carry no reuse license. This repo therefore paraphrases their facts (with attribution) and does not copy text.
+- **Reliability:** the source is a single source about other vehicles (Cadillac Lyriq + 2023 Colorado). This repo tags it [X] throughout and cross-checks it against the Intel-platform findings of this repo. See each citing doc for the agree/conflict caveats. The SDGM/CGM/SGM naming and the "$27-against-SDGM" framing conflict with this repo's captures (detailed in section 3).
 - Primary vehicles of the source: 2025 Cadillac Lyriq (Qualcomm) and a 2023 Chevy Colorado (Intel).
 
 ### 2.1 Rooting the Cadillac Part 1 - quoted/derived items used elsewhere [X]
 
-- **Low-power sleep.** Part 1 (Snipesy, 2026-08-15) reports the RH850 "VIP" powers itself down in deep sleep and wakes on a hardware signal direct from its **CAN phy**, letting the whole radio idle at **sub-milliamp** draw on the always-on 12 V feed. Consistent with this board's VIP role (power/CAN/early-boot); the sub-mA figure is the author's Cadillac measurement, **not independently confirmed on this A11 unit.** [X] Owner of the VIP-side description: [hardware_specs.md](../hardware/specs.md) / [vip_ipc_ghs.md](vip_ipc_ghs.md).
+- **Low-power sleep.** Part 1 (Snipesy, 2026-08-15) reports that the RH850 "VIP" powers itself down in deep sleep. It wakes on a hardware signal direct from its **CAN phy**. The whole radio then idles at **sub-milliamp** draw on the always-on 12 V feed. This is consistent with this board's VIP role (power/CAN/early-boot). The sub-mA figure is the author's Cadillac measurement, **not independently confirmed on this A11 unit.** [X] The VIP-side description is in: [hardware_specs.md](../hardware/specs.md) / [vip_ipc_ghs.md](vip_ipc_ghs.md).
 - Platform, display, BOM and VIN-gate facts from Part 1: [qualcomm_cadillac_platform.md](qualcomm_cadillac_platform.md).
 - SecOC CAN authentication (Plane 1a) and VLAN-502 CAN-over-Ethernet mirror (Part 2 / same source): [vehicle_network.md](vehicle_network.md).
 
 ## 3. The ABCs of Global B - Global B provisioning and SPS/DPS economics (external corroboration) [X]
 
-> **Source.** Snipesy / Surreal Development, *"The ABCs of Global B"*, 2026-06-16, **CC0 1.0** (`https://surrealdev.com/the-abcs-of-global-b/`). Independent public RE; primary vehicles a 2023 Chevy Colorado (Intel) and 2025 Cadillac Lyriq (Qualcomm SA8155P). **[X]** = external/other-vehicle, not independently confirmed on this A11 unit; it corroborates the reconciled model in [ota_programming_roles.md](ota_programming_roles.md), but read the caveats.
+> **Source.** Snipesy / Surreal Development, *"The ABCs of Global B"*, 2026-06-16, **CC0 1.0** (`https://surrealdev.com/the-abcs-of-global-b/`). It is independent public reverse engineering. The primary vehicles are a 2023 Chevy Colorado (Intel) and a 2025 Cadillac Lyriq (Qualcomm SA8155P). **[X]** = external/other-vehicle, not independently confirmed on this A11 unit; it corroborates the reconciled model in [ota_programming_roles.md](ota_programming_roles.md). Read the caveats.
 
 - **Global B lineage.** GM's newer architecture (author says previously branded **Ultifi** / "VIP Architecture"), standard across the GM lineup **since 2023**, replacing Global A. This repo treats **Ultifi** as the GM *Android service layer* (`com.gm.ultifi.*`), so "Global B = Ultifi" is the author's naming, not a confirmed equivalence here. [X]
-- **Circle of accountability.** Every significant module (30+ on some vehicles) handshakes the central gateway at start using a factory-provisioned secret; one failure gives whole-vehicle **no start** + DTC **U1962**. Proper module replacement requires GM's **Serial Data Authentication Configuration (SDAC)** run against GM's **"back office"** (Azure-hosted for NA), which holds the CA/private keys - the vehicle cannot self-provision. [X]
-  - *Naming:* the author uses **SDGM = SGM = CGM = "central gateway"** interchangeably. This repo does not adopt that equation: (a) CAN gateway `0x45` is not established as the CGM (see [vehicle_network.md](vehicle_network.md) join points, item 3; external `VEHICLE_NETWORK_TOPOLOGY.md` notes, not in this repository), and (b) **SGM** here = Shanghai-GM (SAIC-GM regional key backend, `tisvcsv4.dll`). "SDGM" is the author's term.
-- **$27 SecurityAccess.** Author states $27 is taken **against the SDGM/central gateway** (not the target module, unlike Global A); seed changes per request; the tester must round-trip GM's servers (SPS2/3) for the key; **secondary $27 blockers** (notably key reprogramming) use a *different* server-side key, so gateway access is not whole-vehicle access. *Caveat:* on **this** platform the DPS capture shows $27 as a **per-ECU** exchange (seed/key direct to ECU `0x80` radio - `LIVE_DPS_CAPTURE_ECU80_AUG2026.md`; this file captures only ECU `0x80`), so the "always against the SDGM" framing is Cadillac-specific / unconfirmed here. The per-VIN SPS-events cap and secondary-key detail are additive. [X]
-- **SPS/DPS economics and bypass.** SPS3 about **$4,400/yr** or **$45** temporary single-VIN license; gives an SPS3 credential usable to obtain $27. **DPS** provisions $27 just-in-time for suppliers (privileged actions including key reprogramming, but not arbitrary-image install). Author: it is "trivial" to **spoof the SPS3/DPS flow** (pretend to be the vehicle) or **hijack a live SPS session** to grab the $27 key; GM has **rate-limited SPS events per VIN** to hamper tuners. [X]
-- **GM cloud/OTA auth composition.** The head-unit's GM-server auth is built from **3 configurable values - gateway/CGM id + radio/CSM id + VIN** (~40 bytes entropy) - plus baked-in hardcoded values and an **obfuscated OAuth2 secret shared per Android build** (author notes the OAuth2 secret is low-value; the 3 config values are the real secret). A signed cert derived from these is then used for all subsequent API calls; the **telematics module performs the actual OTA download**, radio only kicks off the campaign. Aligns with the Cloud -> CGM -> `gmConnectionService` -> `gm_update_engine` chain in [ota_update_stack.md](ota_update_stack.md) / [ota_programming_roles.md](ota_programming_roles.md); the 3-value + OAuth2 composition is new/additive. [X]
+- **Circle of accountability.** Every significant module (30+ on some vehicles) handshakes the central gateway at start with a factory-provisioned secret. One failure gives whole-vehicle **no start** + DTC **U1962**. Proper module replacement requires GM's **Serial Data Authentication Configuration (SDAC)** run against GM's **"back office"** (Azure-hosted for NA). The back office holds the CA/private keys. The vehicle cannot self-provision. [X]
+  - *Naming:* the author uses **SDGM = SGM = CGM = "central gateway"** interchangeably. This repo does not adopt that equation, for two reasons: (a) CAN gateway `0x45` is not established as the CGM (see [vehicle_network.md](vehicle_network.md) join points, item 3; external `VEHICLE_NETWORK_TOPOLOGY.md` notes, not in this repository), and (b) **SGM** here = Shanghai-GM (SAIC-GM regional key backend, `tisvcsv4.dll`). "SDGM" is the author's term.
+- **$27 SecurityAccess.** The author states that $27 is taken **against the SDGM/central gateway** (not the target module, unlike Global A). The seed changes per request. The tester must round-trip GM's servers (SPS2/3) for the key. **Secondary $27 blockers** (notably key reprogramming) use a *different* server-side key. Gateway access is therefore not whole-vehicle access. *Caveat:* on **this** platform the DPS capture shows $27 as a **per-ECU** exchange (seed/key direct to ECU `0x80` radio - `LIVE_DPS_CAPTURE_ECU80_AUG2026.md`; this file captures only ECU `0x80`). The "always against the SDGM" framing is therefore Cadillac-specific / unconfirmed here. The per-VIN SPS-events cap and secondary-key detail are additive. [X]
+- **SPS/DPS economics and bypass.** SPS3 costs about **$4,400/yr** or **$45** for a temporary single-VIN license. It gives an SPS3 credential that you can use to obtain $27. **DPS** provisions $27 just-in-time for suppliers (privileged actions including key reprogramming, but not arbitrary-image install). The author says it is "trivial" to **spoof the SPS3/DPS flow** (pretend to be the vehicle). The author says it is also "trivial" to **hijack a live SPS session** and grab the $27 key. GM has **rate-limited SPS events per VIN** to hamper tuners. [X]
+- **GM cloud/OTA auth composition.** The head-unit's GM-server auth uses **3 configurable values - gateway/CGM id + radio/CSM id + VIN** (~40 bytes entropy). It also uses baked-in hardcoded values and an **obfuscated OAuth2 secret shared per Android build**. The author notes that the OAuth2 secret has low value and that the 3 config values are the real secret. The head unit then uses a signed cert derived from these values for all subsequent API calls. The **telematics module performs the actual OTA download**. The radio only starts the campaign. This aligns with the Cloud -> CGM -> `gmConnectionService` -> `gm_update_engine` chain in [ota_update_stack.md](ota_update_stack.md) / [ota_programming_roles.md](ota_programming_roles.md). The 3-value + OAuth2 composition is new/additive. [X]
 
 ## Open conflicts
 
-None between sources in this document. Standing caveats (not conflicts between our own sources) are inline in section 3: author's SDGM=SGM=CGM equation vs this repo's unestablished `0x45`=CGM; author's "$27 against SDGM" vs per-ECU $27 in our DPS captures.
+None between sources in this document. Section 3 has the standing caveats inline. They are not conflicts between our own sources. They are the author's SDGM=SGM=CGM equation vs this repo's unestablished `0x45`=CGM, and the author's "$27 against SDGM" vs per-ECU $27 in our DPS captures.

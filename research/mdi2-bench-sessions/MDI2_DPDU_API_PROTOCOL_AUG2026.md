@@ -28,48 +28,48 @@ candidate subset). §11-§12 are live-hardware bench results layered on top of b
 
 ## 0. Both transports are real — this doc covers only the D-PDU path
 
-**Finding:** both transports are real. Cross-referencing a pre-existing
-corpus (`gm_dps/docs/DPS_MASTER_REFERENCE.md` §15.5, `LIVE_DPS_CAPTURE_ECU80_AUG2026.md`) shows a
+**Finding:** both transports are real. A cross-reference of a pre-existing
+corpus (`gm_dps/docs/DPS_MASTER_REFERENCE.md` §15.5, `LIVE_DPS_CAPTURE_ECU80_AUG2026.md`) shows that a
 live DPS session (Vehicle Architecture `GM VIP/SDV1 (GB)`, Subtype `DoIP (Optimal)`) ran genuine
-ISO-13400 DoIP through `GM_DOIP_32.dll` (source address `0x0EF5`) and captured real `$27 01` →
+ISO-13400 DoIP through `GM_DOIP_32.dll` (source address `0x0EF5`). The session captured real `$27 01` →
 `$67 01` SecurityAccess directly on the DoIP wire, across 27 ECUs. **Both the D-PDU/PDU-API
-path (TCP/10123) and the raw-DoIP path (`.70:13400`) are real, both carry live UDS, and which
-one a given DPS session uses is a config/subtype choice, not a fixed rule.**
+path (TCP/10123) and the raw-DoIP path (`.70:13400`) are real, and both carry live UDS. The config/subtype
+choice decides which path a given DPS session uses. It is not a fixed rule.**
 
-That 27-ECU DoIP sweep found the defect isolated to one ECU: only radio ECU `0x80` returns the
-degenerate all-`0xFF` SecurityAccess seed; all 26 other swept ECUs return varied real seeds.
-This confirms the all-`0xFF` behavior is specific to this one ECU's own `$27` implementation,
-not a systemic transport or tooling artifact.
+That 27-ECU DoIP sweep found the defect isolated to one ECU. Only radio ECU `0x80` returns the
+degenerate all-`0xFF` SecurityAccess seed. All 26 other swept ECUs return varied real seeds.
+This confirms that the all-`0xFF` behavior is specific to the `$27` implementation of this one ECU.
+It is not a systemic transport or tooling artifact.
 
 `GM_DOIP_32.dll` selects the tester source address from the DoIP version byte the entity announces: version `2` gives `0x0EF5`, version `3` gives `0x0E80`, and any other version aborts routing activation. `[FW]` (disassembly of `fcn.1000e540`, `0x1000ea08`-`0x1000ea4c`; source: external `GM_DOIP_32.dll` disassembly notes, §8). The live MDI2 bench uses `0x0EF5`.
 
-**Hazard (live capture session, 2026-08-24).** An independent DoIP client that connected over MDI2's RJ45 port with the same default tester source address (`0x0EF5`) evicted the concurrent USB-side session instead of being refused with the ISO 13400 "source address already registered on a different socket" response; the USB-side session then logged `Ethernet network is down` and timed out, which aborted a read-only module scan. The MDI2 therefore behaves as if it keys DoIP routing-activation sessions by tester source address rather than per physical interface `[I]` (distinct from the session-table exhaustion in §11.4). `[C]` for the incident (source: external bench-session notes, §15.6). Do not run an independent DoIP client against an MDI2 that a DPS/SPS session may be using, even on the other interface, unless it uses a non-colliding source address.
+**Hazard (live capture session, 2026-08-24).** An independent DoIP client connected over the RJ45 port of the MDI2 with the same default tester source address (`0x0EF5`). The MDI2 evicted the concurrent USB-side session. It did not refuse the client with the ISO 13400 "source address already registered on a different socket" response. The USB-side session then logged `Ethernet network is down` and timed out. This aborted a read-only module scan. The MDI2 therefore behaves as if it keys DoIP routing-activation sessions by tester source address and not per physical interface `[I]` (distinct from the session-table exhaustion in §11.4). `[C]` for the incident (source: external bench-session notes, §15.6). Do not run an independent DoIP client against an MDI2 that a DPS/SPS session can use. This applies even on the other interface. Use a non-colliding source address for such a client.
 
 **`J2534Wrapper.dll` is not a thin pass-through.** It independently performs DoIP discovery
 (`DoIPSendDiscoveryRequest[Ex]`, a `CDHCPListener` class that listens for DHCP offers to learn
 the MDI2's IP), device enumeration, and management of `GM_MDI_Ident.exe` as a Windows service
 (`OpenSCManager`/`StartService`). It shares source path
-`j2534-wrapper\win32\solutions\doip-stack\channel.cpp` with `GM_DOIP_32.dll` — same authored
-codebase, confirming the raw-DoIP and D-PDU paths above are sibling implementations, not
+`j2534-wrapper\win32\solutions\doip-stack\channel.cpp` with `GM_DOIP_32.dll`. The codebase has the same authors.
+This confirms that the raw-DoIP and D-PDU paths above are sibling implementations, not
 independent ones. Separately confirmed: **actual UDS diagnostics never flow through the J2534
 PassThru read/write API at all** (`j2534_api_log.txt` — only 6 distinct call types across the
 whole file: Open/ReadVersion/Connect/Ioctl/Disconnect/Close, no
-ReadMsgs/WriteMsgs/StartMsgFilter ever) — real UDS traffic goes exclusively over one of the two
+ReadMsgs/WriteMsgs/StartMsgFilter ever). Real UDS traffic goes exclusively over one of the two
 paths above.
 
 The 10 sessions this doc's captures are built from (streams 106,131,183,215,244,296,317,360,
 415,438 — a full radio recalibration/flash, several inventory reads, a bus-topology probe) all
-happened to use the D-PDU/PDU-API subtype. Zero UDS bytes crossed `.70:13400` in those sessions
-**because none of them ran the `DoIP (Optimal)` subtype**, not because that path doesn't work —
-the MDI2 still runs its Ethernet/DoIP-enable IOCTL sequence (`IOCTL 28`→`37`→`22`, §4/§10.4) once
-per DPS launch regardless, and `.70:13400` does come up (confirmed via UDP vehicle-announcement
+used the D-PDU/PDU-API subtype. Zero UDS bytes crossed `.70:13400` in those sessions.
+**None of them ran the `DoIP (Optimal)` subtype.** The cause is not a failure of that path.
+The MDI2 still runs its Ethernet/DoIP-enable IOCTL sequence (`IOCTL 28`→`37`→`22`, §4/§10.4) once
+per DPS launch regardless. `.70:13400` does come up (confirmed via UDP vehicle-announcement
 broadcasts).
 
 **What this means for this doc:** everything below (§1-§12) documents the D-PDU/PDU-API
-transport only, because that's what this capture set exercised end-to-end and server-side RE
-confirmed independently. It is not a claim that D-PDU is "the right path" and raw DoIP "the
-wrong path" — both are legitimate GM transports. The raw-DoIP session itself (topology,
-responder behavior, `.70` ownership question) is out of scope for this doc; see
+transport only. This capture set exercised that transport end-to-end, and server-side RE
+confirmed it independently. The doc does not claim that D-PDU is "the right path" and raw DoIP "the
+wrong path". Both are legitimate GM transports. The raw-DoIP session itself (topology,
+responder behavior, `.70` ownership question) is out of scope for this doc. See
 `../gm-dps/AUG24_SESSION_FULL_PCAP_TIMELINE.md` finding #1, which carries that as its own open item.
 
 > `mdi2_doip_query.py` needs a session-control fix (retry `10 03` through NRC `0x21`, etc.); that
@@ -85,7 +85,7 @@ over TCP — confirmed by the `PDU_COPT_*` ComPrimitive type constants observed 
 
 ## 2. Two-socket-per-session topology
 
-Every DPS "session" (whether a quick identify pass or a full flash) opens **two** TCP
+Every DPS "session" (a quick identify pass or a full flash) opens **two** TCP
 connections to `192.168.171.2:10123`, always adjacent stream ids (e.g. 317/318, 106/107,
 183/184):
 
@@ -100,7 +100,7 @@ connections to `192.168.171.2:10123`, always adjacent stream ids (e.g. 317/318, 
   confirmation — and occasionally `mid 1505` (multi-frame length indication, precedes a
   multi-frame UDS response).
 
-**A client that only opens one socket will never see a diagnostic response**, even if its
+**A client that opens only one socket never sees a diagnostic response**, even if its
 request goes out correctly.
 
 **Replay:** to replay against a live MDI, capture the live channel id from the `0x885` reply
@@ -144,8 +144,8 @@ request goes out correctly.
 ## 4. Per-operation bring-up sequence (gold-standard reconstruction, from stream 317 — a full
 radio flash — cross-checked against streams 106/131/183/215/244/296/360/415/438)
 
-DPS never reuses a ComLogicalLink across operations — every logical step (wake ECU, read a
-DID, do the flash) gets its own fresh CLL, created and destroyed. Two CLL flavours:
+DPS never reuses a ComLogicalLink across operations. Every logical step (wake ECU, read a
+DID, do the flash) gets its own fresh CLL. DPS creates and destroys each CLL. Two CLL flavours exist:
 
 **A. Resource `0x06` — raw-CAN link** (used briefly for bus-wide/monitor operations):
 ```
@@ -305,14 +305,14 @@ vehicle is GMLAN-only; the legacy probe is DPS being thorough, not a required st
    table both present in the binary), not an LFSR or small-seed scheme — see
    `eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md` for the full disasm writeup and
    `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` (GSK) for the canonical seed/key doc. The actual
-   key-derivation algorithm (how the 16-byte key is computed from ECUID+challenge) was **not**
-   recovered from this handler — no static secret/salt found in the VIP image — **OPEN**.
-4. **`10 02` (programmingSession) is requested AFTER SecurityAccess succeeds, not before** —
-   order is `27 01` → `27 02` → `31 01 02 49` → `10 02` → `34/36/37...`.
+   key-derivation algorithm (how the 16-byte key is computed from ECUID+challenge) is **not**
+   in the recovered handler — no static secret/salt found in the VIP image — **OPEN**.
+4. **A client requests `10 02` (programmingSession) AFTER SecurityAccess succeeds, not before.**
+   The order is `27 01` → `27 02` → `31 01 02 49` → `10 02` → `34/36/37...`.
 5. Bus-quiesce bracket around the flash: `10 03` (functional, all ECUs) → `85 02`
    (ControlDTCSetting off, functional) → `28 03 01` (CommunicationControl disableRxAndTx,
-   functional) → SecurityAccess+flash → `10 01` (defaultSession, functional) implicitly restores
-   both — **no explicit `85 01` or `28 00 01` is ever sent.**
+   functional) → SecurityAccess+flash → `10 01` (defaultSession, functional), which implicitly restores
+   both. **No client ever sends an explicit `85 01` or `28 00 01`.**
 
 ## 7. Flash/download cycle structure (14 cycles observed, all to ECU 0x80)
 
@@ -322,42 +322,42 @@ pending on the last block only, ~0.87s). `RequestDownload.size` always equals th
 `TransferData` payload for that cycle. Every `36 01` payload begins with a fixed GM SPS package
 header: `03 01 00 <u16 blockId> 00 "CSM" 00×21 <32-byte digest>` followed by ASCII
 `"Infotainment"`. Block IDs observed: `0x0002`-`0x000F` (14 blocks). After the last `37`, DPS
-reads `22 F0F0` (pending, then positive) which returns the list of just-programmed block IDs —
-a natural post-flash verification read to replicate.
+reads `22 F0F0` (pending, then positive), which returns the list of just-programmed block IDs.
+A client should replicate this natural post-flash verification read.
 
 ## 8. Native-client gap analysis (both existing scripts)
 
 `mdi2_replay.py` and `mdi2_doip_query.py` together implement only the session hello
-(`0x884`/`0x885`) and the device-global Ethernet-activation IOCTLs (28/37/22) — **neither ever
-sends a `PDUCreateComLogicalLink`, so neither ever obtains a CLL handle, so neither can ever
+(`0x884`/`0x885`) and the device-global Ethernet-activation IOCTLs (28/37/22). **Neither ever
+sends a `PDUCreateComLogicalLink`. Neither ever obtains a CLL handle. Neither can ever
 call `PDUConnect` or `PDUStartComPrimitive`. Zero UDS bytes reach the wire in any of the three
-captured attempts.** This is confirmed by direct comparison against real DPS traffic from the
-identical `0x884` handshake onward — real DPS's very next calls are `PDUIoCtl(0,0x0B)` →
-`PDUCreateComLogicalLink` (which the client never sends). This gap applies to both the D-PDU and
-the raw-DoIP script equally — it says nothing about which transport is "right" (§0).
+captured attempts.** A direct comparison against real DPS traffic confirms this from the
+identical `0x884` handshake onward: real DPS's very next calls are `PDUIoCtl(0,0x0B)` →
+`PDUCreateComLogicalLink` (which the client never sends). This gap applies equally to both the D-PDU and
+the raw-DoIP script. It says nothing about which transport is "right" (§0).
 
 Secondary bugs found in the existing scripts:
-- `mdi2_replay.py` opens only **one** TCP connection; a second, channel-bound connection is
+- `mdi2_replay.py` opens only **one** TCP connection. A second, channel-bound connection is
   required to ever see a response (`0x863` never arrives on the command socket).
-- `mdi2_replay.py`'s `send_raw()` uses a flat 2.0s recv timeout; the real IOCTL 37 ack takes
-  **3.26s**, so that specific call needs its own ≥5s timeout or the reply desyncs every
+- `mdi2_replay.py`'s `send_raw()` uses a flat 2.0s recv timeout, but the real IOCTL 37 ack takes
+  **3.26s**. That specific call needs its own ≥5s timeout, or the reply desyncs every
   subsequent request/response pairing by one frame.
-- `mdi2_replay.py`'s preamble-replay only patches the channel id at frame offset 7; the
-  `0x463`-family frames it's replaying (indices 13-17 of `PREAMBLE_HEX`) carry the channel id a
-  **second time at frame offset 11**, which is left stale.
-- Both scripts send a second, redundant `0x884` on the same socket; the channel-bound `0x884`
-  belongs on the second (event) connection, not repeated on the first.
+- `mdi2_replay.py`'s preamble-replay patches the channel id only at frame offset 7. The
+  `0x463`-family frames that it replays (indices 13-17 of `PREAMBLE_HEX`) carry the channel id a
+  **second time at frame offset 11**, and this copy stays stale.
+- Both scripts send a second, redundant `0x884` on the same socket. The channel-bound `0x884`
+  belongs on the second (event) connection, and a client must not repeat it on the first.
 
 ## 9. Recommended path forward (D-PDU, no hardware needed to prepare this)
 
-Build a client around the resource-`0x2A` CLL flow in §4, targeting ECU `0x45` first (it's the
-only ECU that needs an explicit wake — `10 03` retried through `7F 10 21`, then
-`31 01 02 0E FF FF FF`), then read `22 F0F3` as the simplest "did we get a real response" smoke
+Build a client around the resource-`0x2A` CLL flow in §4. Target ECU `0x45` first; it is the
+only ECU that needs an explicit wake (`10 03` retried through `7F 10 21`, then
+`31 01 02 0E FF FF FF`). Then read `22 F0F3` as the simplest "did we get a real response" smoke
 test (expected: `62 F0F3 <16 bytes>`). This mirrors stream 317 frames 24531-24638 and needs two
 sockets, the full resource-0x2A bring-up sequence, and the 174-byte `PDUSetUniqueRespIdTable`
 with `0x1F=0x14DA45F1` / `0x22=0x14DAF145`. Once that round-trips, the same skeleton generalizes
-to any ECU by discovering its response prefix via the `22 F1B0` functional sweep first (§5)
-rather than assuming `0x14DAF1<ecu>`.
+to any ECU: discover its response prefix via the `22 F1B0` functional sweep first (§5), and do
+not assume `0x14DAF1<ecu>`.
 
 > Both transports are real GM paths (§0); this section's contribution is the concrete D-PDU
 > build-order recommendation above, not a verdict on DoIP.
@@ -374,8 +374,8 @@ The two reconstructions were produced independently and they agree.
 **Provenance.** Three decompiled binaries from the Bosch VCI Software (GM) 9.1.2752.177
 installer — `DPDULib.dll` (Bosch's ISO 22900-2 D-PDU API implementation, 17,229 functions),
 `bvtx4j32.dll` (the SAE J2534 PassThru DLL layered on top of it, 7,764 functions), and
-`gm_mdi_manager.exe` (the MFC manager GUI, 4,477 functions). A 170-function protocol-candidate
-subset was annotated by six independent Opus passes; consensus STRONG 157 / MAJORITY 13 /
+`gm_mdi_manager.exe` (the MFC manager GUI, 4,477 functions). Six independent Opus passes annotated a 170-function protocol-candidate
+subset; consensus STRONG 157 / MAJORITY 13 /
 NONE 0. Per-function detail: `gm_dps/disassembly/annotations/mdi2mgr_candidates.annotations.md`
 (outside this tree). These binaries retain real C++ class/method names, `__FILE__` paths
 (`D:\ws\Global_VCI\vtx-vci\GM_9_1\6\...`) and unstripped log literals, which is why convergence
@@ -401,7 +401,7 @@ else                                                        { return 1; }  /* re
 
 A second, mode-aware version check exists separately in `DoIPUDPComm::ProcessVa`
 (`0x10123230`): on the vehicle-announcement path it explicitly rejects a stored version byte of
-`1` when running in ISO mode, logging `"ISO - But v1"`. So `0x01` is accepted by the generic
+`1` when it runs in ISO mode, logging `"ISO - But v1"`. So `0x01` is accepted by the generic
 header parser but refused by the ISO-mode VA handler. Send `02 FD`.
 
 ### 10.2 `DoIPVCIProto::ChkMsgHdr` is a source-address filter, NOT the version check
@@ -489,15 +489,15 @@ One analysis pass proposed mapping `22 = PDU_IOCTL_VEHICLE_ID_REQUEST` and
 
 1. **Arithmetically impossible.** The list has exactly 35 entries (globals `DAT_10147c70` …
    `DAT_10147cf8`, stride 4 ⇒ `(0xcf8-0xc70)/4 + 1 = 35`). No positional scheme, 0- or 1-based,
-   yields **37** — one of the three ids actually captured.
-2. **Contradicted by the mechanism (§10.5).** Each name gets its own out-parameter global that
-   `PDUGetObjectId` fills at runtime from the MDF; position in the source listing carries no
+   yields **37**, which is one of the three ids actually captured.
+2. **Contradicted by the mechanism (§10.5).** Each name gets its own out-parameter global.
+   `PDUGetObjectId` fills that global at runtime from the MDF. Position in the source listing carries no
    information about the assigned value.
 3. **Contradicted by direct behavioural observation (§10.4).** `PassThruConnect` demonstrably
-   calls `DAT_10147cd8` first, `DAT_10147cf8` second and `DAT_10147cc0` third, and the capture
-   shows `28` then `37` then `22` in exactly those positions, fixing 28 =
+   calls `DAT_10147cd8` first, `DAT_10147cf8` second and `DAT_10147cc0` third. The capture
+   shows `28` then `37` then `22` in exactly those positions. This fixes 28 =
    `MS_SET_ETH_PIN_OPTION`, 37 = `MS_SET_BRIDGE_SWITCH_STATE`, 22 = `GET_ETH_PIN_OPTION`. (The
-   positional guess would have given 21/20 for `GET_ETH_PIN_OPTION` — it does not even
+   positional guess would have given 21/20 for `GET_ETH_PIN_OPTION`. It does not even
    self-consistently reproduce one of the three.)
 
 Behavioural evidence beats name-position inference. §10.4's mapping stands.
@@ -513,7 +513,7 @@ Independently confirmed on the MDI2 side, matching the capture reconstruction:
 - Routing Activation request: 15 bytes (19 with the optional OEM-specific field).
 - Routing Activation response is validated as: source address `@+8`, entity address `@+10`,
   response code `@+12`.
-- Client side, `GM_DOIP_32.dll` treats response code `0x10` as success and waits at most 2000 ms for the response (log text "Timed out while waiting for routing activation response", return code 9). `[FW]` Source: external `GM_DOIP_32.dll` disassembly notes, §8, §12.
+- Client side, `GM_DOIP_32.dll` treats response code `0x10` as success and waits at most 2000 ms for the response. The log text is "Timed out while waiting for routing activation response" and the return code is 9. `[FW]` Source: external `GM_DOIP_32.dll` disassembly notes, §8, §12.
 - Vehicle announcement / VIR response layout: VIN `@+8` (17 bytes), logical address `@+0x19`,
   EID `@+0x1b` (6 bytes), GID `@+0x21` (6 bytes).
 - Vehicle Identification Request sizes: 8 B (broadcast), 14 B (by EID), 25 B (by VIN).
@@ -559,8 +559,8 @@ are Winsock-free. This has no relation to the TCP/10123 D-PDU port or 13400/1340
 ### 11.1 The 7-step pre-activation sequence (2026-08-25, capture + live replay)
 
 Real capture `DPS+SPS.pcapng` (frames 7447-7791) shows port **10123 refuses connections until a
-specific 7-step sequence completes on other ports first**. Reconstructed byte-for-byte from the
-capture and replayed against live MDI2 hardware (IP `192.168.171.2`, our host `.10`, real capture
+specific 7-step sequence completes on other ports first**. The team reconstructed the sequence byte-for-byte from the
+capture and replayed it against live MDI2 hardware (IP `192.168.171.2`, our host `.10`, real capture
 host was `.30`):
 
 1. **13-port magic handshake**, standard ports `9052,9001,9006,9051,9007,9014,9009,9003,9012,
@@ -579,16 +579,16 @@ host was `.30`):
 7. Real capture: TCP SYN to port 10123 **0.5ms after step 6 completes**, and it succeeds.
 
 All request/response payloads share an 8-byte header: 4 zero bytes + a big-endian
-length-of-remainder field (e.g. `...00cc` = 204 bytes follow → 212-byte total frame), followed by
+length-of-remainder field (e.g. `...00cc` = 204 bytes follow → 212-byte total frame). This header is followed by
 a per-port session tag (4 bytes, e.g. `fba0ae42`, `a2404d1c`, `d177f3f6`) that increments by a
-fixed +1 in its low byte on the 3 identical 9050 polls, then encrypted/opaque content.
+fixed +1 in its low byte on the 3 identical 9050 polls, and then by encrypted/opaque content.
 
 **Live-hardware replay result (byte-verbatim, all 7 steps exactly as captured, run 2026-08-25)**:
 every response byte matched the captured response byte-for-byte, for every step, including the
-9052/9009 "encrypted" exchanges — strong evidence this layer is a deterministic function of input
-bytes only, not a live random nonce/session key (a true nonce-based session would not reproduce
+9052/9009 "encrypted" exchanges. This is strong evidence that this layer is a deterministic function of input
+bytes only, and not a live random nonce/session key (a true nonce-based session would not reproduce
 identical ciphertext for identical stale-request replay days later). Despite the byte-perfect
-replay, **port 10123 remained refused (`ECONNREFUSED`)** in this live test — see §11.3/§11.4 for
+replay, **port 10123 remained refused (`ECONNREFUSED`)** in this live test. See §11.3/§11.4 for
 the eventual explanation.
 
 Reconstruction script: `mdi2_full_sequence.py` (scratchpad; implements all 7 steps with literal
@@ -597,25 +597,25 @@ captured bytes).
 ### 11.2 Cross-cycle confirmation (18 cycles in the same capture, frames 13039-13064)
 
 The capture contains **18 repeats** of the §11.1 cycle before a 10123 connection (paired SYNs at
-frames 7764/7774, 13064/13075, 15413/15425, … 47231/47244, etc.) — a **per-session ritual
+frames 7764/7774, 13064/13075, 15413/15425, … 47231/47244, etc.). It is a **per-session ritual
 repeated every time**, not a one-time device-boot unlock.
 
-Diffing cycle 1 (frame 7743+) against cycle 2 (frame 13039+) byte-for-byte isolates the actual
+A byte-for-byte diff of cycle 1 (frame 7743+) against cycle 2 (frame 13039+) isolates the actual
 variable: each TCP connection gets a 4-byte tag immediately after the 8-byte header (e.g.
-`fba0ae42` cycle 1 vs `9e3e5132` cycle 2 on port 9052; `d177f3f6` vs `a8a7c135` on port 9050)
-that increments by exactly +1 per subsequent message sent on that same connection, but the
-encrypted payload content after the tag is byte-identical across cycles. This is consistent with
+`fba0ae42` cycle 1 vs `9e3e5132` cycle 2 on port 9052; `d177f3f6` vs `a8a7c135` on port 9050).
+This tag increments by exactly +1 per subsequent message sent on that same connection. The
+encrypted payload content after the tag stays byte-identical across cycles. This is consistent with
 the tag being a client-chosen, per-connection nonce/counter that the device simply echoes and
-increments against, not a device-issued session secret — i.e. the live replay's reuse of stale
-tag values was not functionally wrong, since the device honored it and returned the
+increments against, not a device-issued session secret. That is, the live replay's reuse of stale
+tag values was not functionally wrong, because the device honored it and returned the
 expected structurally-correct response both times. This rules out "wrong nonce" as the reason
 10123 stayed refused in §11.1's live test.
 
 ### 11.3 `PDU START` resolved (2026-11-07) — port 10123's actual re-arm mechanism
 
-Decrypting the original capture's port-9050 traffic using the documented per-device Blowfish key
-reveals that the three preceding queries return a `PDU` application entry, and frame 7762
-requests `APP_NAME=PDU`, `COMMAND=START`, ending in the current management session id as a
+Decrypting the original capture's port-9050 traffic with the documented per-device Blowfish key
+reveals that the three preceding queries return a `PDU` application entry. Frame 7762
+requests `APP_NAME=PDU`, `COMMAND=START`, and ends with the current management session id as a
 little-endian u32 (matching the preceding `session_open` response). The response echoes the
 command, and the diagnostic port accepted connections immediately afterward.
 
@@ -625,8 +625,8 @@ entry, and sent the captured `PDU START` request with the fresh session id. Port
 and stayed open after the management session closed. The D-PDU client then opened its command and
 event sockets and obtained a channel id. A resource-0x2A link to radio ECU 0x80 (request
 `14DA80F1`, D-PDU response ID `145AF180`) then produced a successful `22 F1 A0` read-only transmit
-confirmation and ECU response `62 F1 A0 F2`; this validates native Python CAN transmit/receive
-for this read, but does not validate the ADB routine or identify its domain byte.
+confirmation and ECU response `62 F1 A0 F2`. This validates native Python CAN transmit/receive
+for this read. It does not validate the ADB routine. It does not identify its domain byte.
 
 This is reconstructed field-by-field in the live native client (`tools/mdi2_client/mdi2/`,
 `live_calibration.rearm_dpdu_tunnel`): `session_open` on 9052 (`master=True`) returns
@@ -635,22 +635,22 @@ the START message (`30080000…APP_NAME…PDU…COMMAND…START` + session id as
 reliably reopens TCP/10123. **Correction: `PDU START` lives on port 9050, not 9011** (§11.1's
 step 3 handshake on 9011 is a separate, unrelated exchange).
 
-This identifies a strong startup candidate, but does not prove that this command alone starts
-the service. Replaying the old ciphertext also reuses the old session ID, so identical replies
-do not establish that the request was authorized or took effect — a new request must use the
+This identifies a strong startup candidate. It does not prove that this command alone starts
+the service. Replaying the old ciphertext also reuses the old session ID. Identical replies
+therefore do not establish that the request was authorized or took effect. A new request must use the
 current session ID and key.
 
 ### 11.4 Session-table exhaustion, not device state corruption or a WiFi credential
 
 §11.1's byte-perfect replay still left 10123 refused. The mechanism (2026-11-14 bench):
 port 10123 (and the
-9052/9050/9011/9009 management handshake) is non-idempotent and fragile — one malformed D-PDU
-frame can close 10123 without self-rearming, and repeated reconnection attempts **exhaust the
+9052/9050/9011/9009 management handshake) is non-idempotent and fragile. One malformed D-PDU
+frame can close 10123 without self-rearming. Repeated reconnection attempts **exhaust the
 device's session table** (9052 stops answering its control frame — normally silent until the
 client sends it — and `session_open` returns no session id). The table does not drain on idle
-(75 s tested); a USB power-cycle clears it only because it restarts the device, not because the
+(75 s tested). A USB power-cycle clears it only because it restarts the device, not because the
 device was "wedged." **Releasing sessions (`session_close`) or letting the table drain is the
-correct fix; power-cycling is a last resort, not the first one.**
+correct fix. Power-cycling is a last resort, not the first one.**
 
 After a power-cycle + `rearm_dpdu_tunnel`, full function returns. Operational note: after a USB
 replug, macOS re-assigns `en17` a /32, so `sudo ifconfig en17 inet 192.168.171.30 netmask
@@ -658,37 +658,37 @@ replug, macOS re-assigns `en17` a /32, so `sudo ifconfig en17 inet 192.168.171.3
 not the interface name).
 
 A repeated bench sequence makes the pattern concrete: `10 03`→`50 03`, `27 01`/`27 02` (all-FF
-seed, 12-byte zero key)→`67 02`, then `11 01` (hard reset) sometimes returned `51 01` (accepted)
+seed, 12-byte zero key)→`67 02`, then `11 01` (hard reset). This sometimes returned `51 01` (accepted)
 and sometimes `7F 11 22` (conditions not correct) on consecutive attempts with a fresh `PDU
-START` each time, including once after an engine-off/accessory-on setup, and once with the
+START` each time. This included once after an engine-off/accessory-on setup, and once with the
 engine off and ignition on for the `22 F1 A0` resource-0x2A validation read in §11.3 above. A
-separate soft-reset attempt, `11 03`, returned `7F 11 12` (subfunction not supported); this was
-repeated after the ADB routine-domain tests specifically, and the radio was observed turning off
-immediately afterward — reboot completion was not verified, and the test did not include any
-calibration write or programming routine. Vehicle power mode was not independently measured for
-any of these attempts, so this establishes only that the sequence *can* succeed on this unit in
-this observed state — not that SecurityAccess was the sole missing precondition on all units, nor
-that repeating `PDU START` itself caused acceptance, nor that accessory-off is required. (The
+separate soft-reset attempt, `11 03`, returned `7F 11 12` (subfunction not supported). The team
+repeated this specifically after the ADB routine-domain tests, and observed the radio turning off
+immediately afterward. Nobody verified reboot completion, and the test did not include any
+calibration write or programming routine. Nobody independently measured vehicle power mode for
+any of these attempts. This establishes only that the sequence *can* succeed on this unit in
+this observed state. It does not establish that SecurityAccess was the sole missing precondition on all units, that
+repeating `PDU START` itself caused acceptance, or that accessory-off is required. (The
 separate SPS `Power Mode Control Off` Type 4 application establishes that such a workflow exists,
 not that SPS used it here.) The SPS calibration capture independently shows `11 01` followed by
-`51 01` (event frame 29532) after security access and programming operations — not a
+`51 01` (event frame 29532) after security access and programming operations. It is not a
 standalone-reset capture.
 
 **Clarifying note:** the "all-FF seed, 12-byte zero key" exchange in this bench
-sequence is the **degenerate bypass-state seed** — a real, directly observed live-bench result,
+sequence is the **degenerate bypass-state seed**, a real, directly observed live-bench result,
 also documented in `diagnostics/diagnosticsd_security_access.md` (level-1 seed/key exchange:
 `27 01` → `67 01` + 31 bytes of `0xFF`, then `27 02` + 12 zero bytes → `67 02`). It is **not**
-the same seed as the non-degenerate, per-request ECUID+challenge seed discussed in §6.3, whose
+the same seed as the non-degenerate, per-request ECUID+challenge seed discussed in §6.3. That seed's
 disputed total length (31 vs 32 bytes, tracked in Open Conflicts #1) is a separate, still-open
 question about the non-degenerate seed. §6.3's "misread" note refers only to that non-degenerate
-seed and does not apply to, or call into question, the all-`0xFF` bypass result reported here.
+seed. It does not apply to, or call into question, the all-`0xFF` bypass result reported here.
 
 ### 11.5 Local loopback Manager IPC (127.0.0.1:8125) — ident service and the WiFi-credential finding
 
 While investigating a frame gap (7516-7730) in §11.1's capture, this pcapng turned out to also
-contain merged USB-level frames (Wireshark multi-adapter capture) revealing a second, unrelated
-service: **TCP port 8125 on `127.0.0.1`** (loopback, tablet-local, not device traffic) — a local
-IPC/RPC service exposed by the Windows MDI2 Manager background process, that DPS/SPS talk to
+contain merged USB-level frames (Wireshark multi-adapter capture). These reveal a second, unrelated
+service: **TCP port 8125 on `127.0.0.1`** (loopback, tablet-local, not device traffic). This is a local
+IPC/RPC service that the Windows MDI2 Manager background process exposes. DPS/SPS talk to it
 *while* the device-side low-port dance (§11.1) is still in progress. Per §10.8 this port is
 `8097 + ProductGroupId`; for this bench (`ProductGroupId=28`) that's 8125. Decoded frames (format
 `[u32 total_len][u32 opcode][...payload]`, opcodes pair as request N / response N+1 or N+3):
@@ -705,11 +705,11 @@ IPC/RPC service exposed by the Windows MDI2 Manager background process, that DPS
   status value (`3`).
 - Two ~16.7KB responses list installed driver/module info per adapter
   (`ax9u_dlink_drivers-kernel_modules`, `ax9u_dlink_drivers-tools`, versions `0.1.2735.5` /
-  `3.0.14`, serial-like `370A0A00`) — `ax9u_dlink` appears to be a gadget-side internal driver
+  `3.0.14`, serial-like `370A0A00`). `ax9u_dlink` appears to be a gadget-side internal driver
   codename.
 
-**What the 28-byte value actually is (resolved 2026-08-25):** owned by
-`MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md` (MML) §2, which traces it end-to-end in Ghidra
+**What the 28-byte value actually is (resolved 2026-08-25):** `MDI2_MANAGER_IDENT_LOG_PULL_AUG2026.md`
+(MML) §2 owns this finding. It traces the value end-to-end in Ghidra
 pseudocode (`gm_mdi_ident.exe`'s `CClientConnectionMgr::OnDataReceived` `0x8d1` branch /
 `SID_WIFI_CREDENTIALS_SEND` / `CWifiCredentials_Send` / `CIdentWifi::SetWifiCredentials` /
 `bvtx_vci_rt_j.dll` `CDeviceMgr::SetConfigItems`) to the conclusion that the 28-byte value is
@@ -717,16 +717,15 @@ the VCI's own WiFi access-point WPA passphrase, unrelated to TCP/10123 authoriza
 §2 for the full derivation. Details from this doc's own capture that MML §2 does not state
 (MML §2 already states that the passphrase is only format-validated, never generated or looked
 up from a registry/DPAPI/backend store): the `"SN:module:fw"` string (the
-`BSH:<SERIAL>:28:<fw>:08` form captured in this doc) is the VCI's own WiFi SSID and the 28-byte
-hex value is its WPA passphrase; the lengths accepted by that validation (`ifm::ValidateWifiConfig`) are hex 26/10 chars = WEP,
-8-64 chars = WPA-PSK; and, as an inference from the format-only validation, the value is not
-derivable from the network capture alone — a different reason than first suspected.
+`BSH:<SERIAL>:28:<fw>:08` form captured in this doc) is the VCI's own WiFi SSID, and the 28-byte
+hex value is its WPA passphrase. The lengths that this validation (`ifm::ValidateWifiConfig`) accepts are hex 26/10 chars = WEP,
+8-64 chars = WPA-PSK. As an inference from the format-only validation, nobody can
+derive the value from the network capture alone. This is a different reason than first suspected.
 
-**This rules out** that this credential gates TCP/10123. With that and
-content/timing/source-IP/TCP-options/L2-MAC-identity/device-freshness all also
-ruled out by direct live testing (2026-08-25), **the actual answer is §11.4's session-table
-exhaustion** — the 10123 refusals in §11.1/§11.3 were not a missing credential or desynced device
-state, but a management-plane resource leak from repeated partial/malformed connection
+**This rules out** that this credential gates TCP/10123. Direct live testing (2026-08-25) also
+ruled out content/timing/source-IP/TCP-options/L2-MAC-identity/device-freshness. **The actual
+answer is §11.4's session-table exhaustion.** The 10123 refusals in §11.1/§11.3 were not a missing credential or desynced device
+state. They were a management-plane resource leak from repeated partial/malformed connection
 attempts.
 
 > The credential is a WiFi passphrase (above) and does not gate TCP/10123. The bench
@@ -742,24 +741,23 @@ beyond the `PDU START` mechanism in §11.3:
 
 - **Resource-0x2A bring-up + a radio read round-trips live.** A full bring-up (CreateCLL 0x2A,
   GetComParam×4, 174-byte SetUniqueRespIdTable for 0x80, SetComParam set, Connect, persistent-RX
-  StartComPrimitive, STARTCOMM, UPDATEPARAM) followed by `22 F190` returned the real VIN
+  StartComPrimitive, STARTCOMM, UPDATEPARAM) followed by `22 F190`. This returned the real VIN
   (`62 F190` + 17 ASCII bytes) on the persistent RX cop (cop 1), event type 1, preceded by a
-  `mid 1505` length indication — validating the correlation design against hardware. TX confirms
-  are event type 2; the strict `parse_radio_rx` allow-filter + skip-None discipline classifies
+  `mid 1505` length indication. This validates the correlation design against hardware. TX confirms
+  are event type 2. The strict `parse_radio_rx` allow-filter + skip-None discipline classifies
   them correctly.
 - **Malformed one-shot framing, not a proven power-mode gate.** `build_one_shot()`
-  already returns the complete D-PDU frame; the live sender had been wrapping it in another
+  already returns the complete D-PDU frame. The live sender wrapped it in another
   length/message header. The live sender now emits it unwrapped, with a regression against the
   captured stream-317 seed request. ComParam `0x19` and UPDATEPARAM trailers also now match the capture
   (`0x22` and a 25-byte trailer, respectively). Previous `0x2830` adapter rejections do not
-  establish ECU power mode or resource-lock state; no ECU response was obtained from those
-  malformed sends. The calibration workflow checks BCM F085 directly for the observed OFF value
+  establish ECU power mode or resource-lock state. No malformed send obtained an ECU response. The calibration workflow checks BCM F085 directly for the observed OFF value
   `00`. The data-wipe Service Mode prerequisite must not be generalized to calibration.
-- **CLL resource hygiene.** `LiveDpduSession.close` destroys its CLLs; partial link construction
-  now closes the session too. Cleanup remains necessary, but the malformed-send rejection does
+- **CLL resource hygiene.** `LiveDpduSession.close` destroys its CLLs. Partial link construction
+  now closes the session too. Cleanup remains necessary. The malformed-send rejection does
   not independently demonstrate a leaked CLL or identify a resource-lock status.
 - **Not yet done:** the single live LTZ **write**. The revised transport requires live
-  revalidation; an open diagnostic port alone does not establish radio communication. The
+  revalidation. An open diagnostic port alone does not establish radio communication. The
   source-profile gate now accepts the documented High Country baseline as well as LTZ, while the
   target still requires all fourteen pinned, unchanged LTZ containers. Reset, reconnect, identity,
   BCM OFF and post-reset voltage checks precede any programming.
@@ -774,13 +772,13 @@ beyond the `PDU START` mechanism in §11.3:
    random, from an independently and programmatically re-parsed capture,
    `module_dumps/10017909_canbus_reset/A11_sps_datareset_log.Txt`, a different physical unit).
    SecurityAccess seed length is an ECU firmware property, not per-unit-variable, so the two
-   captures should agree and currently don't; the 32-byte capture's raw bytes were never
-   re-verified by script (only by eye). `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` (GSK) states
-   31 bytes (16B ECUID + 15B challenge) as settled, drawing on its own capture set — but this
+   captures should agree, and currently they do not. Nobody re-verified the 32-byte capture's raw bytes
+   by script; they checked it only by eye. `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` (GSK) states
+   31 bytes (16B ECUID + 15B challenge) as settled, drawing on its own capture set. This
    doc's reader could not confirm that GSK's number closes this doc's specific 32-byte outlier,
-   since the two docs' disputed figures trace to different capture sets. Carried here (per
-   PLAN.md Open Conflicts item 6) in addition to GSK's own Open Conflicts section, rather than
-   treating GSK's settlement as automatically resolving this doc's unresolved reading.
+   because the two docs' disputed figures trace to different capture sets. This doc carries the conflict here (per
+   PLAN.md Open Conflicts item 6) in addition to GSK's own Open Conflicts section. It does not
+   treat GSK's settlement as automatically resolving this doc's unresolved reading.
 
 ---
 

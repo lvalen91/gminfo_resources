@@ -25,7 +25,7 @@ Evidence per row: [carplay_vs_android_auto.md](carplay_vs_android_auto.md), [../
 
 ## Unverified
 
-- Native CarPlay resolution 1416x842 @ 30 fps windowed — needs: capture cited by `hardware/specs.md` §6 or NME log.
-- CPC200 path decodes with `OMX.Intel.hw_vd.h264` at 2400x960 @ 30 fps fullscreen; AudioFlinger direct audio; adapter handles MFi — needs: February 2026 CPC200 rig logs.
-- Android Auto runtime decoder `OMX.Intel.hw_vd.h264` (MediaCodec code path proven: [../video/README.md](../video/README.md#android-auto-video-path-static-code)); USB AOA and Wi-Fi transport; Google certificate auth; resolution negotiated — needs: Android Auto session log.
-- Bench radio runs gm_ccpa (package `android.car.usb.handler`, CarPlay-only) with wireless CarPlay via OCBM box (`ocbmd`); HEVC 2400x960 via `OMX.Intel.hw_vd.h265`; AAC-LC 48 kHz playback; 16 kHz mono `VOICE_COMMUNICATION` uplink; "Android Auto" label in GM media-source list is `GALMediaBrowserService` — needs: 2026-11-12 retained `main` log (not in evidence roots).
+- The native CarPlay resolution is 1416x842 @ 30 fps windowed — needs: capture cited by `hardware/specs.md` §6 or NME log.
+- The CPC200 path decodes with `OMX.Intel.hw_vd.h264` at 2400x960 @ 30 fps fullscreen. It uses AudioFlinger direct audio. The adapter handles MFi — needs: February 2026 CPC200 rig logs.
+- The Android Auto runtime decoder is `OMX.Intel.hw_vd.h264` (MediaCodec code path proven: [../video/README.md](../video/README.md#android-auto-video-path-static-code)). The transport is USB AOA and Wi-Fi. Google certificate authentication and resolution negotiation also apply — needs: Android Auto session log.
+- Bench radio runs gm_ccpa (package `android.car.usb.handler`, CarPlay-only) with wireless CarPlay via OCBM box (`ocbmd`). It uses HEVC 2400x960 via `OMX.Intel.hw_vd.h265`, AAC-LC 48 kHz playback, and a 16 kHz mono `VOICE_COMMUNICATION` uplink. The "Android Auto" label in the GM media-source list is `GALMediaBrowserService` — needs: 2026-11-12 retained `main` log (not in evidence roots).

@@ -51,7 +51,7 @@ GHS exposes an `emmc-health` interface (`/dev/ghs/emmc-health`; absent in the em
 
 ## 3. Partition map
 
-The GPT has 26 partitions with A/B redundancy. The Android guest sees them as the virtio block devices `vda1`-`vda26` (guest view; native Linux sees the same GPT on `mmcblk*`). **The partition names, byte offsets and sizes below come from a direct GPT parse of the full Y175 eMMC image (`Y175B_Full_emmc.bin`, 63,996,690,432 B / 60 GiB; 512-byte LBA, 128 GPT entries).** Each row name is the GPT partition-name field, not a static inference. The parse agrees with §4.1: the `super` first LBA 741376 = byte offset `0x16a00000` = 379,584,512 B, which is equal to the measured `super` byte offset. The live Y181 radio has the same 26-partition name set in the same order (by-name symlink reads, `gm_enum_*/raw/partitions.txt`).
+The GPT has 26 partitions with A/B redundancy. The Android guest sees them as the virtio block devices `vda1`-`vda26` (guest view). Native Linux sees the same GPT on `mmcblk*`. **The partition names, byte offsets and sizes below come from a direct GPT parse of the full Y175 eMMC image (`Y175B_Full_emmc.bin`, 63,996,690,432 B / 60 GiB; 512-byte LBA, 128 GPT entries).** Each row name is the GPT partition-name field, not a static inference. The parse agrees with §4.1. The `super` first LBA 741376 equals byte offset `0x16a00000` = 379,584,512 B. This equals the measured `super` byte offset. The live Y181 radio has the same 26-partition name set in the same order (by-name symlink reads, `gm_enum_*/raw/partitions.txt`).
 
 | Device | Partition | Offset | Size | Description |
 |--------|-----------|--------|------|-------------|
@@ -82,16 +82,16 @@ Notes:
 - There are no `system_*`/`vendor_*`/`product_*` GPT entries on Y175 (those live inside `super`).
 - The Y175 `misc` offsets match Intel kernelflinger's BCB read at `0x800` ([`external_references.md`](external_references.md) §1.1, `kernelflinger.c`).
 - `data` on Y175 per fastbootd `getvar` is `0x9C1800000` = 39960 MiB [V]; the Y177 snapshot lists `data_partition` 39936 (section 6) [C, consistent within ~0.1%].
-- Fastbootd `getvar all` on Y175 also disclosed sizes for `boot`/`vbmeta`/`bootloader_{a,b}`, `misc` and `metadata` (security.md); the individual values are not recorded in the platform docs.
+- Fastbootd `getvar all` on Y175 also disclosed sizes for `boot`/`vbmeta`/`bootloader_{a,b}`, `misc` and `metadata` (security.md). The platform docs do not record the individual values.
 - `update_cache` (vda25) is the mount for the `/update_cache/...` paths (update staging, `recovery/command`, `calibrations` symlink, `bootup_log`, `update/moduleinfo`). The live Y181 `/proc/mounts` and fstab contain only `/update_cache` on `/dev/block/vda25` (ext4). There is no separate `/cache` mount (`gm_enum_20260909_225158/raw/{mounts,fstab}.txt`). Some documents say that exports came "from `/cache`". Those documents refer to this same filesystem. GM changed the name of the AOSP `cache` mount to `update_cache`.
-- Hardware areas outside the user GPT (Y175 image, 2026-11-20): the eMMC HW boot partitions `boot0`/`boot1` (2× 32 MiB) are **empty** (all-zero, unused); **RPMB** (~4 MiB, replay-protected) was **not captured** (0-byte stub); it is the one authenticated/replay-protected store not yet examined (relevant to the GHS-image-authentication question, [BOOT_TRUST_ANCHOR_AND_KEYS.md §8](../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md#8-ghs-image-authentication-is-the-verifier-itself-verified)).
+- Hardware areas outside the user GPT (Y175 image, 2026-11-20): the eMMC HW boot partitions `boot0`/`boot1` (2× 32 MiB) are **empty** (all-zero, unused). **RPMB** (~4 MiB, replay-protected) was **not captured** (0-byte stub). It is the one authenticated/replay-protected store that nobody has examined. It is relevant to the GHS-image-authentication question ([BOOT_TRUST_ANCHOR_AND_KEYS.md §8](../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md#8-ghs-image-authentication-is-the-verifier-itself-verified)).
 - `cert_a/b` are present in the GPT but **empty** on this image.
 
 ---
 
 ## 4. Dynamic partitions (`super`)
 
-`super` uses Android dynamic partitions to host `system`, `vendor` and `product`, all protected by dm-verity. `ro.boot.dynamic_partitions=true` is set. The ramdisk's `fstab.full_gminfo37_gb` marks these `logical,first_stage_mount` (on-device evidence below).
+`super` uses Android dynamic partitions to host `system`, `vendor` and `product`. dm-verity protects all three. `ro.boot.dynamic_partitions=true` is set. The ramdisk's `fstab.full_gminfo37_gb` marks these `logical,first_stage_mount` (on-device evidence below).
 
 ### 4.1 Y175 hardware measurement [V] (2026-11-17, read-only, Probe08 RAM boot, `dd` of GPT + first 128 KiB of `super`)
 
@@ -106,7 +106,7 @@ Notes:
 | GPT | no `system_*`/`vendor_*`/`product_*` entries |
 | Cmdline | stock cmdline has no `androidboot.android_dt_dir`; kf4abl appends none |
 
-Evidence files (outside the repo): `/tmp/aaos_y175/evidence/{gpt_live.txt,super_lpdump.txt}` (no unique GUIDs or serials recorded).
+The evidence files are outside the repo: `/tmp/aaos_y175/evidence/{gpt_live.txt,super_lpdump.txt}` (no unique GUIDs or serials recorded).
 
 Independent corroboration [V] (fastbootd `getvar all`, Y175, 2026-10-06): `dynamic-partition:true`, `super` size `0x465000000` with logical `system/vendor/product_{a,b}`, `data` `0x9C1800000`, `treble-enabled:true`, `current-slot:b`, `slot-count 2`, `max-download-size 0x10000000`.
 
@@ -120,7 +120,7 @@ Independent corroboration [V] (fastbootd `getvar all`, Y175, 2026-10-06): `dynam
 
 ### 4.3 Verity
 
-`system`, `vendor`, `product` are dm-verity protected (security.md). On live Y175 the capture recorded only `verifiedbootstate=green` and flash-lock props, with an empty `===VERITY` section, so runtime dm-verity status is not independently evidenced by that capture (boot_chain.md).
+dm-verity protects `system`, `vendor` and `product` (security.md). On live Y175 the capture recorded only `verifiedbootstate=green` and flash-lock props, with an empty `===VERITY` section. That capture therefore gives no independent evidence of the runtime dm-verity status (boot_chain.md).
 
 ---
 
@@ -138,7 +138,7 @@ Independent corroboration [V] (fastbootd `getvar all`, Y175, 2026-10-06): `dynam
 | Real-hardware cmdline | `clocksource=tsc tsc=reliable acpi_pm_good i915.avail_planes_per_pipe=0x000003 i915.enable_pvmmio=0 androidboot.diskbus=1c.0 androidboot.boot_devices=pci0000:00/0000:00:1c.0 androidboot.trustyimpl=-ghs androidboot.product.hardware.sku=gv221`, plus `slot_suffix`, `verifiedbootstate`, `vbmeta.avb_version=1.1`, `hash_alg=sha256` added during AVB (boot_chain.md). No `android_dt_dir` token is listed in the documented Y181B tokens either, but the lists are partial [C]. | |
 | Runtime fstab on the Y181.3.2 emulator reference | `/data` is `f2fs` with no `fileencryption=`/`metadata_encryption=` flag; the fstab carries the comment "Commented out tos and multiboot for disabling trusty" | [V] emulator (security.md) |
 
-Emulator artifacts for this mechanism (`mkstatic.py`, `patch_cpio.py`, `ssdt_noavb.aml`/`.dsl`, `fstab.patched`, `serial.log`) and the `mkdisk.py` LP `super` packing are owned by [emulator.md](emulator.md). Note the emulator's own disk layout is an LP `super` built by `mkdisk.py`; its comment "Y181 is static A/B, no super" describes only that layout (emulator.md L16).
+Emulator artifacts for this mechanism (`mkstatic.py`, `patch_cpio.py`, `ssdt_noavb.aml`/`.dsl`, `fstab.patched`, `serial.log`) and the `mkdisk.py` LP `super` packing are owned by [emulator.md](emulator.md). The emulator's own disk layout is an LP `super` that `mkdisk.py` builds. Its comment "Y181 is static A/B, no super" describes only that layout (emulator.md L16).
 
 SELinux labels relevant to storage/serial in the real-kernel build (`ttyS0` = `bluetooth_serial_device`, `ttyS1` = `ipc_serial_device`) are in [emulator.md](emulator.md).
 
@@ -146,7 +146,7 @@ SELinux labels relevant to storage/serial in the real-kernel build (`ttyS0` = `b
 
 ## 6. Mounted filesystem sizes (Y177.6.1 runtime snapshot)
 
-Values as recorded in `gminfo3.7_tech_specs.md` L74-89 (units not stated in the source; consistent with MiB). Y177 snapshot only; not re-measured on Y175 or Y181B.
+Values as recorded in `gminfo3.7_tech_specs.md` L74-89 (the source does not state units; the values are consistent with MiB). This is a Y177 snapshot only. Nobody re-measured it on Y175 or Y181B.
 
 | Key | Value |
 |---|---|
@@ -172,21 +172,21 @@ Values as recorded in `gminfo3.7_tech_specs.md` L74-89 (units not stated in the 
 
 ## 7. Access notes on storage paths (pointers)
 
-- Native Linux/ELK reads of the eMMC are read-only and did not mount filesystems; these are not proof of ELK flash-write permission (security.md; [elk_recovery.md](elk_recovery.md)).
-- UID 1000 `system_app` shell: `test -w` succeeded for `/update_cache/update` (Y175 write confirmed 2026-10-30 with an empty temp file) and failed for `/update_cache/calibrations`, a symlink to the calibration overrides directory (ota_update_stack.md L100-107).
-- UID 2000 USB ADB on Y175 returned `Permission denied` for metadata checks of `/mnt/vendor/calibration/overrides`, `/update_cache/calibrations`, `/update_cache/bootup_log/vendor/CalSets.db` (vehicle_config.md L28-36).
+- Native Linux/ELK reads of the eMMC are read-only and did not mount filesystems. They are not proof of ELK flash-write permission (security.md; [elk_recovery.md](elk_recovery.md)).
+- UID 1000 `system_app` shell: `test -w` succeeded for `/update_cache/update` (Y175 write confirmed 2026-10-30 with an empty temp file). It failed for `/update_cache/calibrations`, a symlink to the calibration overrides directory (ota_update_stack.md L100-107).
+- UID 2000 USB ADB on Y175 returned `Permission denied` for the metadata checks of `/mnt/vendor/calibration/overrides`, `/update_cache/calibrations`, `/update_cache/bootup_log/vendor/CalSets.db` (vehicle_config.md L28-36).
 - Calibration database and override semantics: [vehicle_config.md](vehicle_config.md). Update staging and USB flag files: [ota_update_stack.md](ota_update_stack.md).
 
 ---
 
 ## Open conflicts
 
-1. **Y181B `super` size.** An "8.6GB dynamic" figure for `super` is unexplained and unverified; no current source measures Y181B `super`. Y175 measures 18000 MiB twice (section 4.1). The 8.6GB figure does not match the Y175 group size 8996 MiB = 8.79 GiB. Treat the Y181B size as unknown.
-2. **Does real Y181B hardware resolve partitions via the SSDT or the plain-text fstab?** emulator.md and boot_chain.md mark it unconfirmed. Y175 evidence refutes the SSDT path (no `android_dt_dir`); the Y181B update engine proves `super` is in use at runtime but not how first-stage mount resolves it. No Y181B GPT read exists.
-3. **`vda` vs `mmcblk` numbering.** The `vda1`-`vda26` numbering in the map is the guest view; native Linux naming changed between `mmcblk2` and `mmcblk1` across boots. Mapping between `vdaN` and native partition indices is assumed identical (p13 `super` agrees with vda13 on Y175). On the live Y181 guest, the `vdaN` assignment of the two equal-size 64 MiB partitions `ghs_isys_a`/`ghs_isys_b` is not stable between boots. One session read `ghs_isys_a`→`vda1`, and a different session read `ghs_isys_a`→`vda2`. The GPT name set and order are fixed. The guest virtio enumeration order is not fixed.
+1. **Y181B `super` size.** An "8.6GB dynamic" figure for `super` is unexplained and unverified. No current source measures Y181B `super`. Y175 measures 18000 MiB twice (section 4.1). The 8.6GB figure does not match the Y175 group size 8996 MiB = 8.79 GiB. Treat the Y181B size as unknown.
+2. **Does real Y181B hardware resolve partitions via the SSDT or the plain-text fstab?** emulator.md and boot_chain.md mark it unconfirmed. Y175 evidence refutes the SSDT path (no `android_dt_dir`). The Y181B update engine proves that the radio uses `super` at runtime. It does not prove how first-stage mount resolves `super`. No Y181B GPT read exists.
+3. **`vda` vs `mmcblk` numbering.** The `vda1`-`vda26` numbering in the map is the guest view. Native Linux naming changed between `mmcblk2` and `mmcblk1` across boots. The mapping between `vdaN` and native partition indices is assumed identical (p13 `super` agrees with vda13 on Y175). On the live Y181 guest, the `vdaN` assignment of the two equal-size 64 MiB partitions `ghs_isys_a`/`ghs_isys_b` is not stable between boots. One session read `ghs_isys_a`→`vda1`, and a different session read `ghs_isys_a`→`vda2`. The GPT name set and order are fixed. The guest virtio enumeration order is not fixed.
 
 ## Unverified
 
 - Y181B `super` partition size — needs: a Y181B GPT read (the "8.6GB" figure is unexplained; Open conflicts #1).
 - How real Y181B hardware resolves first-stage partition mounts (SSDT vs plain-text fstab) — needs: a Y181B first-stage trace or GPT read (Open conflicts #2).
-- Y181 per-name GPT byte offsets and sizes — needs: a Y181 GPT read. On the live radio, `/proc/partitions` gives a permission-denied error, and the by-name symlinks give only the names and the order. The Y181 name set and order agree with the Y175 GPT. The Y175 offsets and sizes come from a confirmed GPT parse (§3). No independent read of the Y181 offsets and sizes for each partition exists.
+- Y181 per-name GPT byte offsets and sizes — needs: a Y181 GPT read. On the live radio, `/proc/partitions` gives a permission-denied error. The by-name symlinks give only the names and the order. The Y181 name set and order agree with the Y175 GPT. The Y175 offsets and sizes come from a confirmed GPT parse (§3). No independent read of the Y181 offsets and sizes for each partition exists.

@@ -1,10 +1,18 @@
 # Ethernet and Networking
 
-Scope: radio (gminfo37, Intel Apollo Lake, Android 12) network architecture: interfaces and addressing, backbone
-Ethernet switch, VLAN 4/5 address maps, listening ports and network ADB, mDNS, WiFi/Bluetooth, USB identifiers and
-gadget, UART device table, physical Automotive-Ethernet bus map (X11/X84).
+Scope: the network architecture of the radio (gminfo37, Intel Apollo Lake, Android 12). The topics are:
+- interfaces and addressing
+- the backbone Ethernet switch
+- VLAN 4/5 address maps
+- listening ports and network ADB
+- mDNS
+- WiFi/Bluetooth
+- USB identifiers and gadget
+- the UART device table
+- the physical Automotive-Ethernet bus map (X11/X84)
+
 Out of scope (pointers only): AVB/gPTP/AAF audio transport, ELK RAM-Linux network tests, UDS/MDI2 diagnostics, IPC
-channel detail, FSA wire protocol, host-firewall findings.
+channel detail, FSA wire protocol, and host-firewall findings.
 
 Related: [hardware_specs.md](../hardware/specs.md), [vehicle_network.md](vehicle_network.md),
 [avb_audio_transport.md](avb_audio_transport.md), [fsa_protocol.md](fsa_protocol.md), [elk_recovery.md](elk_recovery.md),
@@ -49,7 +57,7 @@ Evidence pointer abbreviations:
 ### 2.1 Variants (board-variant, not a discrepancy)
 
 `Y181B:vendor/etc/init/hw/init.bxtp_gm.rc:17-68` sets `vendor.harman.ethernetswitch` from
-`persist.vendor.harman.hardwareid`; `init.bxtp_gm.rc:1324-1328` and `ethmvlctrlmgr.rc:9-13` start the manager on that
+`persist.vendor.harman.hardwareid`. `init.bxtp_gm.rc:1324-1328` and `ethmvlctrlmgr.rc:9-13` start the manager on that
 property.
 
 | Variant | hardwareid values (`init.bxtp_gm.rc:17-68`) | `ethernetswitch` | Manager |
@@ -57,7 +65,7 @@ property.
 | Broadcom | ED, DV1, DV2, DV4, DV6, PV1, MY22PV01-05, PV1BCMX28, MY22PV07, MY22PV08 | `bcm` | `ethctrlmgr` |
 | Marvell 88Q5050 | MY23DV0, MY23DV1, PV1MVLX28, MY24DV1 | `mrvl` | `ethmvlctrlmgr` |
 
-- `ETHSW` is package `ethernet_gb_combined`. It contains the two switch images: the Broadcom image `BCM89530B0_globalB_22484A_3.1.3` (fwversion string at offset 173672) and the Marvell file `MVL88Q5050_globalB_234702AB_02_09_1003.bin` (offset 186597).
+- `ETHSW` is package `ethernet_gb_combined`. It contains two switch images: the Broadcom image `BCM89530B0_globalB_22484A_3.1.3` (fwversion string at offset 173672) and the Marvell file `MVL88Q5050_globalB_234702AB_02_09_1003.bin` (offset 186597).
 - Y181 runtime: `init.svc.ethmvlctrlmgr=running`, `init.svc.ethctrlmgr=stopped` (`Y181-JUN/all_properties.txt:105-106`;
   also `Y181-0909/all_properties.txt`); `ethmvlctrlmgr.rc` user `vendor_ethctrlmgr`.
 - Y175 runtime: `ethctrlmgr` running, `ethmvlctrlmgr` stopped (`Y175-ENUM/all_properties.txt:104-105`).
@@ -67,7 +75,7 @@ property.
 ### 2.2 Switch-port labels
 
 `ETHSW` `msrpCfg.streamCfg` (key at byte offset 180453) connects each VLAN 2 multicast stream to an egress
-port set. Each `mask` is a decimal bitmask and uses the same port numbers as
+port set. Each `mask` is a decimal bitmask. It uses the same port numbers as
 [section 2.4](#24-configured-vlans-and-port-numbering-reconciliation):
 
 | Stream DMAC | Stream | `mask` | Port bit(s) | Switch port |
@@ -108,8 +116,8 @@ audio table does not give labels for port bits 2 and 4.
 - `ETHSW` offset 164019: CLI help `avb port speed set <port> <auto|100|1000>`.
 - `portCfg intf 5` (1000) = `ethmvlctrl_globalB.cfg` `port7` (1000) = the I210 uplink (= stream-mask bit 5,
   section 2.2). The other `intf` / `portN` indices are the 100BASE-T1 leaf ports. Only the AMP leaf has a known
-  physical connector (port bit 1 = Ethernet bus 6, section 2.2). A map from the other leaves to physical
-  connectors is not established.
+  physical connector (port bit 1 = Ethernet bus 6, section 2.2). No map from the other leaves to physical
+  connectors exists.
 
 ### 2.4 Configured VLANs and port-numbering reconciliation
 
@@ -127,13 +135,13 @@ audio table does not give labels for port bits 2 and 4.
 - The VLAN 2 tagged member mask 43 (bits 0, 1, 3, 5) is equal to the union of the stream egress masks in
   [section 2.2](#22-switch-port-labels) (`csm_rsi` 1 | `csm_amp` 2 | `csm_tcp` 8 | clock reference 11 | RX 32 = 43).
   The union is the three audio-sink leaves and the I210 uplink. The VLAN 2 mask and the port-to-stream map agree.
-- VLAN IDs observed in `T1-IV`: untagged, 2, 4, 5. VLAN 6 and VLAN 9: not observed; function unknown.
+- The VLAN IDs observed in `T1-IV` are untagged, 2, 4, and 5. VLAN 6 and VLAN 9 are not observed. Their function is unknown.
 - VLAN 2: [avb_audio_transport.md](avb_audio_transport.md). Physical bus map:
   [Physical Automotive-Ethernet bus map](#physical-automotive-ethernet-bus-map); connector detail `../hardware/connectors.md`.
 
 ## 3. VLAN address maps
 
-Firmware labels are the comment lines in `Y181B:system/bin/init_ethernet.sh` (static routes on vlan5 and vlan4).
+The firmware labels are the comment lines in `Y181B:system/bin/init_ethernet.sh` (static routes on vlan5 and vlan4).
 
 ### 3.1 VLAN 5 - Vehicle LAN (192.168.1.x/24)
 
@@ -184,7 +192,7 @@ Firmware labels are the comment lines in `Y181B:system/bin/init_ethernet.sh` (st
 
 ### 4.1 Radio listeners
 
-Sources: `Y175-ENUM/open_ports.txt`, `Y181-JUN/open_ports.txt`, `Y181-0909/netstat_tulpn.txt`, `ss_listen.txt`. The `uid` column is each service's configured Android user (from its init `.rc` / known AOSP uid: `audioserver`=1041, `system`=1000, `root`=0, `dnsmasq`=1052), not a netstat socket-to-pid mapping (the captures show PID `-`).
+Sources: `Y175-ENUM/open_ports.txt`, `Y181-JUN/open_ports.txt`, `Y181-0909/netstat_tulpn.txt`, `ss_listen.txt`. The `uid` column is the configured Android user of each service (from its init `.rc` / known AOSP uid: `audioserver`=1041, `system`=1000, `root`=0, `dnsmasq`=1052). It is not a netstat socket-to-pid mapping (the captures show PID `-`).
 
 | Bind address | Port | Proto | uid | Service | Evidence |
 |---|---|---|---|---|---|
@@ -196,9 +204,9 @@ Sources: `Y175-ENUM/open_ports.txt`, `Y181-JUN/open_ports.txt`, `Y181-0909/netst
 | `::ffff:192.168.1.100` | 9016 | TCP | 1000 | FSA NetworkAccessManager (serviceId 1026) | same; `T1-IV` SYN `.112`->`.100:9016` |
 | `127.0.0.1`, `192.168.5.1` | 53 | TCP/UDP | 1052 (dnsmasq) | DNS | `Y175-ENUM/open_ports.txt:3-4` |
 
-- Additional loopback listeners `127.0.0.1:9112`, `::ffff:127.0.0.1:9001-9004` (`Y181-0909/netstat_tulpn.txt`,
-  `ss_listen.txt`, 2026-09-09); no socket-to-pid mapping in that capture.
-- `T1-IV`: ports 6363, 7000, 9040 not present on the tap.
+- Additional loopback listeners are `127.0.0.1:9112` and `::ffff:127.0.0.1:9001-9004` (`Y181-0909/netstat_tulpn.txt`,
+  `ss_listen.txt`, 2026-09-09). That capture has no socket-to-pid mapping.
+- In `T1-IV`, ports 6363, 7000, and 9040 are not present on the tap.
 - FSA wire protocol and service catalog: [fsa_protocol.md](fsa_protocol.md).
 
 ### 4.2 FSA client-side targets (IHU as client, VLAN 5)
@@ -217,15 +225,15 @@ Sources: `Y175-ENUM/open_ports.txt`, `Y181-JUN/open_ports.txt`, `Y181-0909/netst
 
 - `Y181B:system/etc/iptables.rules:17`: `-A INPUT -i vlan5 -p tcp -s 192.168.1.104 -d 192.168.1.100 --dport 9040 -j ACCEPT`.
   No rule for 5555.
-- Bench ADB port in code: `pibench/core/coordinators/adb.py:28` `ADB_TCP_PORT = 9040`; source-bound loopback relay
-  from the Pi: `adb.py:211`.
+- The bench ADB port in code is `pibench/core/coordinators/adb.py:28` `ADB_TCP_PORT = 9040`. The source-bound loopback relay
+  from the Pi is at `adb.py:211`.
 - Firewall and SoftAP: [security.md](security.md).
 
 ## 5. CarPlay mDNS fingerprint
 
-`T1-IV` (files 1, 2, 3, 6): `192.168.1.100` (untagged) and `172.16.4.100` (vlan4) answer `CarPlay._airplay._tcp.local`;
-SRV port 7000, target `Android.local`; A `192.168.1.100` / `172.16.4.100`; AAAA `fe80::4:ff:fe00:100`. PTR query
-`_carplay-ctrl._tcp.local` also present.
+In `T1-IV` (files 1, 2, 3, 6), `192.168.1.100` (untagged) and `172.16.4.100` (vlan4) answer `CarPlay._airplay._tcp.local`.
+The SRV port is 7000 and the target is `Android.local`. The A records are `192.168.1.100` / `172.16.4.100`. The AAAA record is `fe80::4:ff:fe00:100`. A PTR query
+`_carplay-ctrl._tcp.local` is also present.
 
 | TXT key | Value |
 |---|---|
@@ -239,8 +247,7 @@ SRV port 7000, target `Android.local`; A `192.168.1.100` / `172.16.4.100`; AAAA 
 `model=myChevrolet` equals `net.hostname` (section 1). The `deviceid` is a dedicated AirPlay identifier
 with a different OUI. It does not come from a vehicle interface MAC. Thus it is not equal to the `wlan0` MAC or to
 the Ethernet MACs (`T1-IV` files 1, 2). The `pi` persistent identifier does not change between announcements
-(`T1-IV` files 1, 2).
-Boot-time capture context:
+(`T1-IV` files 1, 2). For the boot-time capture context, see
 [Ethernet boot timing](../runtime/boot_timing.md#y175-ethernet-capture-boot-timing-2026-11-13).
 
 ## 6. WiFi and Bluetooth
@@ -251,14 +258,14 @@ Boot-time capture context:
 | wlan1 | UP, br0 member |
 | wlan2 | UP, br0 member |
 
-- Chip: `Y181-0909/dumpsys_wifi.txt:710` `Chip: 4359 Rev 5 Pkg 2`; `:711` Dongle Host Driver 1.363.74, FW wl0 9.40.117.30;
-  module `Y181B:vendor/lib/modules/bcmdhd.ko`.
+- Chip: `Y181-0909/dumpsys_wifi.txt:710` `Chip: 4359 Rev 5 Pkg 2`; `:711` Dongle Host Driver 1.363.74, FW wl0 9.40.117.30. The
+  module is `Y181B:vendor/lib/modules/bcmdhd.ko`.
 - `persist.sys.wifi.only2g=1` (section 1).
 - ELK native-Linux WiFi results: [elk_recovery.md](elk_recovery.md). SoftAP exposure: [security.md](security.md).
 
 ## 7. Bench connectivity and automatic time
 
-No retained ping/dumpsys/DHCP session log; results listed under [Unverified](#unverified).
+No ping, dumpsys, or DHCP session log is retained. The results are listed under [Unverified](#unverified).
 gPTP: [avb_audio_transport.md](avb_audio_transport.md).
 
 ## 8. Related runtime discriminators
@@ -304,13 +311,13 @@ IPC link: [vip_ipc_ghs.md](vip_ipc_ghs.md).
 
 ## Physical Automotive-Ethernet bus map
 
-`ALLDATA BBM` PDF p.170/171 (Ethernet Bus Description): point-to-point single twisted pair, 100/1000 Mbit, no terminating
-resistors; switch hosts A11 Radio and K56 Serial Data Gateway Module; other nodes are leaves. Shipped switch speeds:
+`ALLDATA BBM` PDF p.170/171 (Ethernet Bus Description): the bus is point-to-point single twisted pair, 100/1000 Mbit, with no terminating
+resistors. The switch hosts the A11 Radio and the K56 Serial Data Gateway Module. The other nodes are leaves. For the shipped switch speeds, see
 [section 2.3](#23-shipped-switch-speeds-c).
 
 Vehicle: 2024 Silverado 2500 4WD, radio RPO IOK (`GM_research/AllData/2024 Chevy Truck Silverado 2500 4WD V8-6.6L/`).
 `A11 Radio X11 (IOK)` end view (`.../Diagrams/Connector Views/Component Connector End Views/A11 Radio X11 (IOK)/README.md`)
-populates pins 3/4, 8/9, 11/12 only (buses 2, 6, 4).
+populates only pins 3/4, 8/9, and 11/12 (buses 2, 6, 4).
 
 **Radio (A11) Ethernet buses** (connector X11, `12-Way F 050 CTS Series (BK)`, service connector 13529935, OEM 35068239):
 
@@ -331,7 +338,7 @@ K56 <-> K161 Perf Data Recorder <-> P22F passenger seat back display.
 - X11 pins 1/2: the A11 X11 (IOK) view shows these pins as not occupied (`ALLDATA BBM` PDF p.250). The K56 X3 view
   shows two Ethernet bus 2 pairs on an IOK vehicle: pins 9/10 and pins 7/8 (`ALLDATA BBM` PDF p.512). The manual
   does not show the radio end of the second pair. The `T1-IV` tap on X11 pins 1/2 carries the VLAN 2 membership of
-  switch port bit 0 (`csm_rsi` + clock reference; section 2.2), and also VLAN 4/5 and untagged traffic. The switch
+  switch port bit 0 (`csm_rsi` + clock reference; section 2.2). It also carries VLAN 4/5 and untagged traffic. The switch
   leaf port is thus active. Hypothesis: X11 pins 1/2 are the second bus 2 pair from K56 X3 pins 7/8 (see
   [Unverified](#unverified)).
 
@@ -349,15 +356,15 @@ T14 CAN 6 [-], T15 PP-CAN 2 [-], T16 scan-tool B+ (`ALLDATA BBM` PDF p.171, X84 
 
 ## GM Cloud Endpoints and Service Architecture
 
-Cloud endpoint list: see [Unverified](#unverified). Update libraries (`libpal_swupdate_ecu.so`,
-`libpal_swupdate_hostos.so`, `vendor.gm.swupdate@1.0.so`): [ota_update_stack.md](ota_update_stack.md). Power mode and
-IPC: [vip_ipc_ghs.md](vip_ipc_ghs.md). Calibration / diagnostic authentication:
+For the cloud endpoint list, see [Unverified](#unverified). For the update libraries (`libpal_swupdate_ecu.so`,
+`libpal_swupdate_hostos.so`, `vendor.gm.swupdate@1.0.so`), see [ota_update_stack.md](ota_update_stack.md). For power mode and
+IPC, see [vip_ipc_ghs.md](vip_ipc_ghs.md). For calibration / diagnostic authentication, see
 [GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md](../research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md).
 
 ## CAN Bus
 
-Audio amplifier Ethernet endpoint: `192.168.1.103` `AMP_ETH` (`init_ethernet.sh:38-39`; not observed in `T1-IV`).
-CAN mechanism and signal dictionary: [can_network.md](can_network.md).
+The audio amplifier Ethernet endpoint is `192.168.1.103` `AMP_ETH` (`init_ethernet.sh:38-39`; not observed in `T1-IV`).
+For the CAN mechanism and signal dictionary, see [can_network.md](can_network.md).
 
 The K9 Body Control Module is the Power Mode Master. The K56 Serial Data Gateway Module is the backup master.
 The power modes are Off, Accessory, Run, Propulsion and Start (`ALLDATA BBM` PDF p.1012, Power Mode Description
@@ -379,12 +386,12 @@ and Operation). The VIP reads the power mode from CAN ([can_network.md](can_netw
 
 ## Open conflicts
 
-1. **Y175 switch package vs running manager.** `ETHSW` (Marvell) is in the Y175 package; Y175 runtime runs
-   `ethctrlmgr`. Manager selection is by `persist.vendor.harman.hardwareid` (section 2.1). Y175 bench unit hardwareid
-   value: not captured.
+1. **Y175 switch package vs running manager.** `ETHSW` (Marvell) is in the Y175 package, but the Y175 runtime runs
+   `ethctrlmgr`. The `persist.vendor.harman.hardwareid` property selects the manager (section 2.1). The hardwareid
+   value of the Y175 bench unit is not captured.
 2. **Port-numbering domains.** The gigabit uplink agrees in the three domains (`ETHSW` `intf` 5 =
    `ethmvlctrl_globalB.cfg` `port7` = stream-mask bit 5 = the I210 uplink; section 2.2). A full map from the other
-   leaf indices (`intf` 0-4/6/8/100/101 and `port1-4`) to physical connectors is not established.
+   leaf indices (`intf` 0-4/6/8/100/101 and `port1-4`) to physical connectors does not exist.
 
 ## Unverified
 

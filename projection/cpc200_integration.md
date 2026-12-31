@@ -1,6 +1,6 @@
 # CPC200-CCPA Adapter — moved
 
-Adapter documentation (Carlinkit A15W / CPC200-CCPA): https://github.com/lvalen91/CPC200-CCPA_resources — hardware revisions WR2C and WN16 in `documentation/01_Firmware_Architecture/hardware_revisions.md` of that repo.
+Adapter documentation (Carlinkit A15W / CPC200-CCPA) is at https://github.com/lvalen91/CPC200-CCPA_resources. The hardware revisions WR2C and WN16 are in `documentation/01_Firmware_Architecture/hardware_revisions.md` of that repo.
 
 Head-unit-side topics:
 
@@ -14,4 +14,4 @@ Head-unit-side topics:
 
 ## Unverified
 
-- Adapter firmware versions `2025.10.15.1127CAY` (Feb 2026 sessions) and `2025.12.29.1746CAY`; iMX6UL kernel; NXP IW416 WLAN; USB VID/PID 0x1314/0x1521 — needs: adapter captures (external repo).
+- These items are unverified: adapter firmware versions `2025.10.15.1127CAY` (Feb 2026 sessions) and `2025.12.29.1746CAY`; iMX6UL kernel; NXP IW416 WLAN; USB VID/PID 0x1314/0x1521. Adapter captures (external repo) are necessary to verify them.

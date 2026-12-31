@@ -1,6 +1,6 @@
 # Bench hardware setup: adapters, CAN/UART settings, harness emulator
 
-See the [current Pi host configuration](current_bench.md) and [test history](current_bench.md#test-history).
+See the [current Pi host configuration](current_bench.md) and the [test history](current_bench.md#test-history).
 
 ## Hardware and wiring
 
@@ -23,7 +23,7 @@ Harness cavity assignments: [interfaces/connectors.md §1.5](../interfaces/conne
 | Sample point | 87.5 % ((1+1+12)/16) | `pibench/core/profile.py:34` |
 | Keepalive (current stack) | ID `0x53B`, data `00 00 00 00 00 00 00 08`, period 2.0 s | `pibench/core/profile.py:29-31` |
 
-gs_usb control requests used by `tools/bench/can_bench_emulator.py` (USB interface 0 claimed, `:262`):
+`tools/bench/can_bench_emulator.py` uses these gs_usb control requests (it claims USB interface 0, `:262`):
 
 | Request | bRequest | Payload (little-endian) | Code |
 |---|---|---|---|
@@ -63,9 +63,9 @@ CAN ID dictionary and harness isolation evidence: [can_network.md](../../platfor
 | Launcher | [run_can_bench.sh](../../tools/bench/run_can_bench.sh): runs `can_bench_emulator.py replay` with `~/.local/share/gminfo-bench/venv/bin/python` | `tools/bench/run_can_bench.sh:5,10` |
 | Offline tests | 19 test functions (not executed here) | `tools/bench/test_can_bench_emulator.py` |
 
-Harness profile (tracked in repo): `tools/bench/pi_dashboard/deploy/harness-profile.json` — 32 frames, 32 unique 11-bit IDs,
-period 0.32027 s, `cycles_checked` 3806, first frame `0x145`. `pibench/core/profile.py:40` pins `DOCUMENTED_PERIOD = 0.320270`.
-Emulator source embeds no captured payloads.
+The repo tracks the harness profile `tools/bench/pi_dashboard/deploy/harness-profile.json`. It has 32 frames, 32 unique 11-bit IDs,
+period 0.32027 s, `cycles_checked` 3806, and first frame `0x145`. `pibench/core/profile.py:40` pins `DOCUMENTED_PERIOD = 0.320270`.
+The emulator source embeds no captured payloads.
 
 ```sh
 ./tools/bench/run_can_bench.sh
@@ -91,11 +91,11 @@ Emulator source embeds no captured payloads.
 - CAN acceptance sample 60 s, 8,458 frames, 70 unique IDs, zero errors/overflows, 10 s bins 1409/1410 — needs: retained capture.
 - `gs-usb` 0.3.1 `start()` fails with `USBError [Errno 13]` on macOS — needs: retained error log.
 - T1 diagnostic exchanges `3E00 → 7E00`, `22F181 → 62F181…`, `22F0F1 → 62F0F10000` over source-bound client — needs: pcap of that session.
-- BUELEC 100/1000Base-T1-TX-L converter must be forced to 100M on Y175 Bus 2 — needs: capture or link log.
+- The BUELEC 100/1000Base-T1-TX-L converter must be forced to 100M on Y175 Bus 2 — needs: capture or link log.
 - Harness-only power cycle: 23.17 s quiet gap, then same 32 IDs, no startup command — needs: retained capture.
 - Listen-only CANable (no ACK): harness repeats `0x458` ~3,800 frames/s; ACK restores ~100 frames/s loop — needs: retained capture.
 - 40 IDs absent when radio CAN disconnected are radio-originated — needs: radio-only RX capture.
 - `0x529` keepalive run sustained >12 h; b1 bit 7 On/Off selector; `4DA` b7 bit 0 DriverDoorOpen — needs: retained capture/log (see [can_bench_experiments.md](../../platform/can_bench_experiments.md#door-wake-and-explicit-shutdown-paths--2026-11-16)).
 - Timeout shutdown ~694 s after TX stopped (LocalInfotainment → HmiInactive → Sleep, SoC power-level 0) — needs: retained UART/CAN log.
-- Radio ran through the launcher with CANable GND on X5 pin 3 — needs: retained run log.
+- The radio ran through the launcher with CANable GND on X5 pin 3 — needs: retained run log.
 - Radio native kernel `7.3.5-probe-stable02` with USB ACM shell and T1/VLAN-5 SSH — needs: `uname -r` output / boot log (see [GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md](../../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#linux-735-stable02--verified-2026-11-17)).

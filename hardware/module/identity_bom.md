@@ -74,8 +74,8 @@ Notes:
 - VIP marking is `15873`; `TM52176` is the trace code only.
 - `BCM89551` is the switch on the photographed MY22/DV unit. The live Y181 bench radio uses the
   Marvell 88Q5050 (same specification; see §4.2).
-- The A3960 and LPDDR4 sit on a compute sub-board that is soldered onto the Harman carrier
-  board (owner-observed; [specs.md](../specs.md)); see §5 Photo Cross-Check.
+- The A3960 and LPDDR4 sit on a compute sub-board. This sub-board is soldered onto the Harman
+  carrier board (owner-observed; [specs.md](../specs.md)); see §5 Photo Cross-Check.
 
 ## 4. Bill of Materials
 
@@ -94,7 +94,7 @@ Notes:
 
 | Component | Part number | Package | Notes |
 |-----------|-------------|---------|-------|
-| Ethernet switch | Broadcom BCM89551B1BFBG (TN2224 P21, 395-34 P3 W) | BGA | BroadR-Reach automotive Ethernet. Board-variant IC: MY22/DV unit uses Broadcom, MY23+ boards use Marvell 88Q5050; same specification. Driver selection by `persist.vendor.harman.hardwareid` is [I]: the property is unreadable from shell uid, and `main.log` records an avc denial for `gm_update_engine` reading it. |
+| Ethernet switch | Broadcom BCM89551B1BFBG (TN2224 P21, 395-34 P3 W) | BGA | BroadR-Reach automotive Ethernet. Board-variant IC: MY22/DV unit uses Broadcom, MY23+ boards use Marvell 88Q5050; same specification. Driver selection by `persist.vendor.harman.hardwareid` is [I]: the property is unreadable from shell uid, and `main.log` records an avc denial that blocks `gm_update_engine` from a read of it. |
 | Ethernet switch FW flash | ISSI IS25LP016D-JNLE | SOIC-8 | 2 MB NOR, BCM89551 firmware. Partial dump; IC damaged during extraction. |
 | Ethernet MAC | Intel WGI210CL (I210) rev A3 (2214ASP) | QFN-48 | GbE for AVB audio; 25 MHz crystal (lid marking — see Unverified). `I210` in artifacts (`hardware/specs.md:41`). Port-speed settings: [`platform/ethernet_networking.md`](../../platform/ethernet_networking.md#23-shipped-switch-speeds-c) |
 | Wi-Fi / BT | Shielded module PN 4D+0847, EC-02 7A85H.G05 | Module, ~21.3×12.9×7.9 mm | — |
@@ -104,8 +104,8 @@ Notes:
 
 Live Y181 radio (`W231E-Y181.3.2-SIHM22B-499.3`) carries the Marvell variant:
 `MVL88Q5050_globalB_234702AB_02_09_1003`, part `85759612` (`platform/firmware_versions.md:61`;
-`platform/ethernet_networking.md:60` `ETHSW offset 186597`). Source `main.log` not preserved as a
-file in the repository. Two physical units, two switch ICs, one spec. [C]
+`platform/ethernet_networking.md:60` `ETHSW offset 186597`). The repository does not preserve the
+source `main.log` as a file. Two physical units carry two switch ICs to one spec. [C]
 
 ### 4.3 Audio and display
 
@@ -115,7 +115,7 @@ file in the repository. Two physical units, two switch ICs, one spec. [C]
 | Audio amplifier | NXP TDF8532 | — | External; reached over AVB Ethernet |
 | Display serializer | TI DS90UH949-Q1 (UH949Q, AT3S G4) | QFP-48 | FPD-Link III TX to display |
 | Camera deserializer | TI DS90UB954-Q1 (UB954Q, AVG3 G4) | QFP-48 | FPD-Link III RX hub for cameras |
-| Backlight driver | Analog Devices LT3899 (B64240) | QFN | Dual boost LED driver. Role unconfirmed — see Unverified. The live backlight path is an in-band I2C write (register `0x20`) to the faceplate controller at `0x12`, reached over FPD-Link through the DS90UH949-Q1/DS90UB948 serializer link (`video/display_subsystem.md`). |
+| Backlight driver | Analog Devices LT3899 (B64240) | QFN | Dual boost LED driver. Role unconfirmed — see Unverified. The live backlight path is an in-band I2C write (register `0x20`) to the faceplate controller at `0x12`. This path goes over FPD-Link, through the DS90UH949-Q1/DS90UB948 serializer link (`video/display_subsystem.md`). |
 
 ### 4.4 Power
 

@@ -1,10 +1,10 @@
 # AVB Audio Transport
 
-Scope: radio-to-amplifier audio path: gPTP, IEEE 1722 AVTP AAF streams and the subtype-5 clock-reference
-stream on VLAN 2, AAOS usage-to-bus mapping, firmware audio stack (AVB StreamHandler, early AVB audio, local
+Scope: the radio-to-amplifier audio path. It covers gPTP, IEEE 1722 AVTP AAF streams and the subtype-5 clock-reference
+stream on VLAN 2, the AAOS usage-to-bus mapping, and the firmware audio stack (AVB StreamHandler, early AVB audio, local
 TDF8532 I2S path).
-Not here: VLAN 4/5 tables, switch config, physical bus map ([ethernet_networking.md](ethernet_networking.md)); panel,
-touch, serdes display chain ([hardware_specs.md](../hardware/specs.md), [pi_swap_feasibility.md](pi_swap_feasibility.md)).
+Not in this document: VLAN 4/5 tables, switch config and the physical bus map ([ethernet_networking.md](ethernet_networking.md)). Also not here: the panel,
+touch and serdes display chain ([hardware_specs.md](../hardware/specs.md), [pi_swap_feasibility.md](pi_swap_feasibility.md)).
 
 Related: [ethernet_networking.md](ethernet_networking.md), [vehicle_network.md](vehicle_network.md),
 [hardware_specs.md](../hardware/specs.md), [pi_swap_feasibility.md](pi_swap_feasibility.md),
@@ -22,9 +22,8 @@ Evidence pointer abbreviations:
 | `T1-IV` | in-vehicle T1 pcaps `in-vehicle/t1_2026-12-04T{21-21-33,22-29-42,22-44-52,22-55-52}Z.pcap`, `.../sps-tool/Driving/t1_2026-12-04T{23-09-04,23-15-36}Z.pcap` (10,485,397 frames total across the 6 pcaps). Tap = unused radio T1 port; different radio unit than the bench unit. |
 | `ALLDATA BBM` | `GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf`. All `ALLDATA BBM` page numbers are PDF pages. Data Communications: PDF p.171 |
 
-Bench T1 captures `t1c1`, `t1c11`, `t1c12` and the 2026-11-13 / 2026-11-15 bench captures are not retained on any
-evidence root. Measurements taken only from
-those captures are listed under [Unverified](#unverified).
+No evidence root retains the bench T1 captures `t1c1`, `t1c11`, `t1c12` and the 2026-11-13 / 2026-11-15 bench captures. The measurements that come only from
+those captures are in [Unverified](#unverified).
 
 ## 1. Summary and inventory
 
@@ -39,7 +38,7 @@ those captures are listed under [Unverified](#unverified).
 
 The T3 Audio Amplifier has eight speaker output pairs (`ALLDATA BBM` PDF p.733 and p.734, T3 Audio Amplifier X1
 and X2). The outputs are: left front door, right front door, left rear door, right rear door, left front midrange,
-right front midrange, front center, and subwoofer. The `csm_amp` stream has six positions. Thus, the map from
+right front midrange, front center and subwoofer. The `csm_amp` stream has six positions. Thus, the map from
 positions to speaker outputs is not one-to-one. The map from each AVTP position to each speaker output is unknown.
 
 ## 2. gPTP
@@ -54,7 +53,7 @@ positions to speaker outputs is not one-to-one. The map from each AVTP position 
 | Source MAC / clockIdentity | `02:00:00:00:00:03` / `02:00:00:ff:fe:00:00:03` port 4 | `T1-IV`; first frame `t1_2026-12-04T22-55-52Z.pcap` frame 9 |
 | `logMessageInterval` | -5 (matches `-INITSYNC -5`); measured 30.24 Sync/s | `T1-IV` files 2, 3 |
 
-The automotive gPTP profile (`persist.vendor.gptp.automotive_profile=y`) disables BMCA and gives the grandmaster
+The automotive gPTP profile (`persist.vendor.gptp.automotive_profile=y`) disables BMCA. It assigns the grandmaster
 role by static configuration. `T1-IV` contains 0 Announce frames, which is the on-wire signature of that profile.
 The radio I210 is the configured grandmaster (`daemon_cl ... -GM`, `daemon_cl.rc:9`). The backbone switch is a
 time-aware relay and is a slave of the radio I210.
@@ -99,7 +98,7 @@ streams because the tap was on the talker/uplink side.
 
 ## 3. Live AVTP player audio recovery
 
-Capture and audio artifacts are not retained; results are listed under [Unverified](#unverified).
+No evidence root retains the capture and audio artifacts. The results are in [Unverified](#unverified).
 
 Policy sample rate: `mixport_bus0`-`mixport_bus7` profiles are `AUDIO_FORMAT_PCM_16_BIT`, `samplingRates=48000`
 (`Y181B:vendor/etc/audio_policy_configuration.xml:106-144`). Location of any sample-rate conversion: unknown.
@@ -113,8 +112,8 @@ Amplifier maximum accepted rate: unknown.
 | Clock reference, subtype `0x05` (section 11.2) | 802.1Q VID 2, PCP 2, EtherType `0x22f0`, 60-byte frames | `T1-IV` |
 | gPTP | untagged, EtherType `0x88f7` | `T1-IV` |
 
-VLAN 2 audio is raw Ethernet AVTP (EtherType `0x22f0`), not IP/UDP/RTP. Size aliases below are local labels;
-classification uses subtype, stream ID and stream data length.
+VLAN 2 audio is raw Ethernet AVTP (EtherType `0x22f0`), not IP/UDP/RTP. The size aliases below are local labels.
+The classification uses subtype, stream ID and stream data length.
 
 | Alias | Stream (section 11.4) | AAF payload bytes | Channels | Packing | Evidence |
 |---|---|---:|---:|---|---|
@@ -157,8 +156,14 @@ A768 payload addressing: sample at `payload[2 * (6 * frame + position)]`, `frame
    P1     P2     P3     P4     P5     P6
 ```
 
-Decoding: strip Ethernet/VLAN/AVTP headers, concatenate payloads per stream ID, handle sequence gaps explicitly,
-exclude padding/FCS. This is a payload decoding procedure, not a talker implementation.
+To decode the payload:
+
+1. Strip the Ethernet/VLAN/AVTP headers.
+2. Concatenate the payloads for each stream ID.
+3. Handle the sequence gaps explicitly.
+4. Exclude the padding and the FCS.
+
+This procedure decodes the payload. It is not a talker implementation.
 
 ## 5. Public AAOS usage to AVTP mapping
 
@@ -177,30 +182,30 @@ Context-to-bus mapping (`Y181B:vendor/etc/car_audio_configuration.xml:30-62`):
 
 Output bus names (`Y181B:vendor/etc/audio_policy_configuration.xml`): `media`, `navigation`, `voice_command`,
 `call_ring`, `call`, `alarm`, `notification`, `system_sound`, `ecall_ring`, `mix_unduck`, `audio_cue`,
-`high_priority_mutex` (`busN_<name>_out`, N = 0-8, 11-13). Bus count is not zone count.
+`high_priority_mutex` (`busN_<name>_out`, N = 0-8, 11-13). The bus count is not the zone count.
 
-Usage-to-A768-position results and system-usage (`setSystemUsage`) results: probe logs not retained;
-listed under [Unverified](#unverified).
+No evidence root retains the probe logs for the usage-to-A768-position results and the system-usage (`setSystemUsage`) results.
+The results are in [Unverified](#unverified).
 
 ## 6. Diagnostic tone correlation follow-up
 
-Four speaker selectors requested 475 Hz for LF/RF/RR/LR (DIDs `41E2`/`440A`/`440B`/`440C`; `GMAudioManager.enableSineGenerator((short)0,475)`) per [diagnosticsd_protocol.md](../diagnostics/diagnosticsd_protocol.md) (§ routine `0x0475`). Correlation captures taken against those tones are not retained on any evidence root; listed under [Unverified](#unverified). The ACF "type 3, 1024-byte length" decode of subtype-5 frames is explained in section 11.2.
+Four speaker selectors requested 475 Hz for LF/RF/RR/LR (DIDs `41E2`/`440A`/`440B`/`440C`; `GMAudioManager.enableSineGenerator((short)0,475)`) per [diagnosticsd_protocol.md](../diagnostics/diagnosticsd_protocol.md) (§ routine `0x0475`). No evidence root retains the correlation captures that the team took against those tones. They are in [Unverified](#unverified). Section 11.2 explains the ACF "type 3, 1024-byte length" decode of subtype-5 frames.
 
 ## 7. Firmware audio stack (Y181B, kernel 4.19.305, Intel Apollo Lake "broxton", Android 12 under GHS)
 
-Evidence base: `Y181B:`. Kernel `4.19.305-240125T145315Z-gf1edde901aa7` (`Y181B:vendor/lib/modules/`);
+Evidence base: `Y181B:`. The kernel is `4.19.305-240125T145315Z-gf1edde901aa7` (`Y181B:vendor/lib/modules/`);
 `ro.build.version.release=12` (`Y181B:system/build.prop`).
 
 Two amplifier paths exist in firmware:
 
 - **Local path:** Intel SST to I2S/TDM to NXP TDF8532. Drivers `snd-soc-tdf8532.ko` (strings `sound/soc/codecs/tdf8532.c`,
-  `alias=i2c:tdf8532`) and `snd-soc-sst_bxt_tdf8532.ko` (`Y181B:vendor/lib/modules/`). `init.audio.rc:8-9` chowns
+  `alias=i2c:tdf8532`) and `snd-soc-sst_bxt_tdf8532.ko` (`Y181B:vendor/lib/modules/`). `init.audio.rc:8-9` changes the owner of
   `/dev/i2c-3` to `audioserver` (`Y181B:vendor/etc/init/hw/init.audio.rc`).
 - **AVB path:**
   - `Y181B:vendor/lib/modules/igb_avb.ko` (I210 driver with AVB extensions); `# CONFIG_IGB is not set`
     (`evidence/enumeration/Y181/jun2026/raw/kernel_config.txt:2049`).
-  - `init.audio.rc:35-45`: PulseAudio waits on `init.svc.vendor.avbstreamhandler=running` and
-    `vendor.avb.streamhandler.ready=true`; the audio HAL restarts after PulseAudio is running.
+  - `init.audio.rc:35-45`: PulseAudio waits for `init.svc.vendor.avbstreamhandler=running` and
+    `vendor.avb.streamhandler.ready=true`. The audio HAL restarts after PulseAudio is running.
   - `service vendor.earlyavbaudio /vendor/bin/early_audio_alsa_avb.sh`, started on `vendor.avb.streamhandler.ready=true`
     (`Y181B:vendor/etc/init/hw/init.bxtp_gm.rc:729,735`). The script body is
     `sleep 0.5 && alsa_aplay -vv -Dplug:avb:eavb_early_media -d5 /vendor/media/boot.wav`. The script plays the
@@ -209,14 +214,14 @@ Two amplifier paths exist in firmware:
   - Default `persist.vendor.audio.audioConf = AudioParameterFramework-tdf8532-no-eavb.xml`; alternates
     `...-eavb-master-raw.xml`, `...-eavb-master.xml`, `...-eavb-slave.xml` keyed on `persist.vendor.eavb.mode`
     (`init.bxtp_gm.rc:698-708`; files in `Y181B:vendor/etc/parameter-framework`).
-  - `persist.vendor.avb.profile.name` is set to `MRB_Master_Audio_Raw` (`eavb.mode=m`, `avb.clock.raw=y`),
-    `MRB_Master_Audio` (`m`, `n`) or `MRB_Slave_Audio` (`s`) (`init.bxtp_gm.rc:1131-1138`; build.prop default
-    `MRB_Master_Audio`, `Y181B:vendor/build.prop:149`). No rc file or binary found reading `avb.profile.name`;
-    the StreamHandler runs `-t GM3 -p CSM` (`avb_streamhandler_app.rc:10`).
+  - `init.bxtp_gm.rc` sets `persist.vendor.avb.profile.name` to `MRB_Master_Audio_Raw` (`eavb.mode=m`, `avb.clock.raw=y`),
+    `MRB_Master_Audio` (`m`, `n`) or `MRB_Slave_Audio` (`s`) (`init.bxtp_gm.rc:1131-1138`; the build.prop default
+    `MRB_Master_Audio`, `Y181B:vendor/build.prop:149`). No rc file or binary reads `avb.profile.name`.
+    The StreamHandler runs `-t GM3 -p CSM` (`avb_streamhandler_app.rc:10`).
   - `compatibility.audio=d6_1722a`: `avb_streamhandler_app.rc:17`; `init.bxtp_gm.rc:1126`.
 - **Physical path in this vehicle:** Ethernet bus 6 to T3 Audio Amplifier (`ALLDATA BBM` PDF p.171).
-- **Radio removal (user-observed):** with the A11 radio removed: no media audio, no turn-signal ticks, no door chimes.
-  Mechanism (radio as mixer/source vs. loss of the gPTP/AVB domain): not determined. Related firmware strings:
+- **Radio removal (user-observed):** with the A11 radio removed, the vehicle has no media audio, no turn-signal ticks and no door chimes.
+  The mechanism (radio as mixer/source or loss of the gPTP/AVB domain) is not determined. Related firmware strings:
   [vehicle_config.md §7](vehicle_config.md#7-removal-risk-behaviour-oem-radio-node).
 
 ## 8. What a replacement endpoint still needs
@@ -229,12 +234,12 @@ Not determined from available evidence:
 - Amplifier requirements beyond gPTP and the static streams (radio runs no SRP/MSRP: section 11.7).
 - Amplifier wake/power/mute and CAN sideband dependencies.
 
-Pi-based replacement and serdes/touch: [pi_swap_feasibility.md](pi_swap_feasibility.md),
+For the Pi-based replacement and the serdes/touch path, see [pi_swap_feasibility.md](pi_swap_feasibility.md),
 [hardware_specs.md](../hardware/specs.md).
 
 ## 9. Bus 6 rewire and live position-mapping confirmation
 
-Bus 6 captures are not retained; results are listed under [Unverified](#unverified).
+No evidence root retains the Bus 6 captures. The results are in [Unverified](#unverified).
 
 Capture interface layout (code):
 
@@ -245,13 +250,13 @@ Capture interface layout (code):
 
 ## 10. Emulator audio
 
-Real audio HAL: `vendor.hardware.audio@5.0-harman-custom-service`
-(`Y181B:vendor/etc/init/vendor.hardware.audio@5.0-harman-custom-service.rc`), with `daemon_cl`,
-`avb_streamhandler_app`, `eavbmgr` in `Y181B:vendor/bin/`. Emulator configuration: [emulator.md](emulator.md).
+The real audio HAL is `vendor.hardware.audio@5.0-harman-custom-service`
+(`Y181B:vendor/etc/init/vendor.hardware.audio@5.0-harman-custom-service.rc`). `Y181B:vendor/bin/` contains `daemon_cl`,
+`avb_streamhandler_app` and `eavbmgr`. Emulator configuration: [emulator.md](emulator.md).
 
 ## 11. Wire format, stream identity and transmit chain from firmware
 
-Positions in this section are 0-based (section 5 position N = position N-1 here). Pcap decoder:
+Positions in this section are 0-based (section 5 position N = position N-1 here). The pcap decoder is
 `pibench/core/coordinators/avb.py` (`avb.analyze`, `analyze_pcap` at :454).
 
 ### 11.1 AAF header is IEEE 1722a Draft 6, not IEEE 1722-2016
@@ -278,10 +283,10 @@ Wire bytes on all `T1-IV` `csm_rsi` frames (`04 00 05 10 02 00 00 04` at AVTP 16
 | 20 | 2 | stream data length | `03 00` | `02 00` |
 | 22 | 2 | channel count | `00 06` | `00 04` |
 
-AVTP offsets: add 18 for a tagged frame, 14 for an `end0.2` frame. A 1722-2016 dissector reads offsets 17-18
-(`00 05`) as `nsr | channels` and reports "user-specified rate, 5 channels" for every stream (reproduced with
-the Wireshark/TShark `ieee1722` AAF dissector on `T1-IV`: `Nominal Sample Rate: User specified (0x0)`,
-`Channels per Frame: 5`). CSM TX table
+For AVTP offsets, add 18 for a tagged frame and 14 for an `end0.2` frame. A 1722-2016 dissector reads offsets 17-18
+(`00 05`) as `nsr | channels` and reports "user-specified rate, 5 channels" for every stream. The Wireshark/TShark
+`ieee1722` AAF dissector reproduces this on `T1-IV`: `Nominal Sample Rate: User specified (0x0)`,
+`Channels per Frame: 5`. The CSM TX table
 `maxNumChannels` = 6 / 4 / 1 (`PLUGIN` 0x127a0 / 0x127c8 / 0x127f0); no field with value 5.
 
 ### 11.2 The subtype `0x05` stream is a Draft 6 clock reference, not TSCF
@@ -304,7 +309,7 @@ the Wireshark/TShark `ieee1722` AAF dissector on `T1-IV`: `Nominal Sample Rate: 
 
 Frame: 60 bytes on wire, last 6 bytes zero padding (`T1-IV`). `IasAvbClockReferenceStream::decodeNominalFreq(unsigned char)`
 at `ENGINE` 0x77ee0; table at 0x44590: codes 1-9 = 8000, 16000, 32000, 44100, 88200, 176400, 48000, 96000, 192000
-(code 7 = 48000). IEEE 1722-2016 assigns subtype `0x05` to TSCF; a current dissector parses bytes 24-25 (`07 00`)
+(code 7 = 48000). IEEE 1722-2016 assigns subtype `0x05` to TSCF. A current dissector parses bytes 24-25 (`07 00`)
 as ACF type 3, length 0x100 quadlets = 1024 bytes. CSM clock-reference TX entry (`PLUGIN` 0x12840) holds 64, 1 and
 48000.
 
@@ -403,8 +408,8 @@ Start order: `load_modules.sh` (igb_avb) -> gPTP (`vendor.gptpstate`) -> `vendor
 `wait_for_prop vendor.avb.streamhandler.ready true`) and `vendor.pulseaudio` (`init.audio.rc:40-45`) ->
 `vendor.audio-hal-2-0` (`init.audio.rc:35-38`, restart when PulseAudio running and `vendor.pulseaudio.status=true`).
 
-Evidence type for this table: init scripts, configuration text, ELF dependencies, exported symbols, strings. Call paths
-inside the HAL and crossbar not traced; `eavbmgr` calibration identifiers not decoded.
+Evidence type for this table: init scripts, configuration text, ELF dependencies, exported symbols and strings. The analysis did not trace the call paths
+inside the HAL and the crossbar. It did not decode the `eavbmgr` calibration identifiers.
 
 Java/APK references: `grep -rl -a` for `IasAvbControl`, `avb_streamhandler`, `vendor.harman.eavb`, `eavbmgr`,
 `EAVBBinderService` under `system/app`, `system/priv-app`, `system/framework`, `product/app`, `product/priv-app`,
@@ -426,11 +431,11 @@ Configured presentation offset: `tspec.presentation.time.offset.low` = 15,000,00
 - The backbone switch has a static stream-reservation table (switch package `msrpCfg.streamCfg`, byte offset 180453).
   The table has nine entries. The entries set the VLAN, the multicast DMAC and the egress port mask of each stream.
   The configuration also gives the SR-class bandwidth for each interface (`bwA.rate`). The configuration makes the
-  reservation. There are no MSRP messages at runtime.
+  reservation. The radio sends no MSRP messages at runtime.
 
 The bench Bus 6 tap showed the clock reference and `csm_amp`. The `T1-IV` tap showed the clock reference and
-`csm_rsi`. The cause of this difference is that the switch forwards each stream by its DMAC (section 2). A Bus 6
-tap is on port bit 1 (`csm_amp`), and the `T1-IV` tap is on port bit 0 (`csm_rsi`).
+`csm_rsi`. The switch forwards each stream by its DMAC (section 2), and this causes the difference. A Bus 6
+tap is on port bit 1 (`csm_amp`). The `T1-IV` tap is on port bit 0 (`csm_rsi`).
 
 ## Unverified
 

@@ -1,33 +1,35 @@
 # CANable Calibration Bench Trials
 
 The live calibration trials used a CANable clone with `gs_usb` on the A11 bench.
-GM DPS and Type4 appear as application and file-format references. Historical
-DPS application runs are documented in the [DPS logs](../../evidence/dps-logs/).
+GM DPS and Type4 appear here only as application and file-format references.
+The [DPS logs](../../evidence/dps-logs/) record historical DPS application runs.
 The [bench test history](../../hardware/bench/current_bench.md#test-history)
 records the change from MDI2/Python to CANable on 2026-11-15.
 
-Not here: seed/key, CMAC, signed-container RSA/SHA verification trace, SBA-ticket NVM-storage trace
-([`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`](GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md), "GSK");
-CAN session/profile mechanics and stock-rewrite campaign (`../../platform/can_network.md`,
-`../../platform/can_bench_experiments.md`); byte-level checksum/container-format mechanics
-([`CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md`](CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md), "CHS");
-404-entry slot04 glossary ([`calibration_glossary.md`](calibration_glossary.md)).
+This document does not describe these topics:
+- Seed and key exchange, CMAC, the signed-container RSA/SHA verification trace, and the SBA-ticket
+  NVM-storage trace. See [`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`](GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md) ("GSK").
+- CAN session and profile mechanics, and the stock-rewrite campaign. See `../../platform/can_network.md`
+  and `../../platform/can_bench_experiments.md`.
+- Byte-level checksum and container-format mechanics. See
+  [`CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md`](CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md) ("CHS").
+- The 404-entry slot04 glossary. See [`calibration_glossary.md`](calibration_glossary.md).
 
 ## Current installed state
 
-Slot 0C has `SXM_Enabled` disabled (true→false) via the CAN613/614 driver, reproducing the
-2026-11-16 edit; the other 13 slots are stock LTZ (restored 2026-11-17, confirmed by the 2026-11-17
-pre-test `F182` byte-for-byte readback). Owner confirmed SXM is absent from AAOS Radio. No dedicated
-cold-power-cycle test of this specific rewrite.
+Slot 0C has `SXM_Enabled` disabled (true→false) via the CAN613/614 driver. This reproduces the
+2026-11-16 edit. The other 13 slots are stock LTZ (restored 2026-11-17); the 2026-11-17 pre-test
+`F182` byte-for-byte readback confirmed this. Owner confirmed SXM is absent from AAOS Radio. No
+dedicated cold-power-cycle test of this specific rewrite exists.
 
 ## 1. Type4 workflow files and calibration data are different artifacts
 
 A Type4 application is a PE32 diagnostic-driving DLL plus a `.cfx` XML workflow. The `.cfx` carries
 action IDs and UI text, not the `SCREEN_RESOLUTION` value. Tool-catalog selection, diagnostic
 SecurityAccess, signed-container authenticity, inner integrity, and calibration application are
-distinct checks. Archive-format references `DPS_ARCHIVE_CREATOR_ANALYSIS.md`,
-`SPS_TO_DPS_TYPE4_CONVERSION.md` (external); reset application
-[CANBUS_RESET_ANALYSIS.txt](canbus_reset/CANBUS_RESET_ANALYSIS.txt).
+distinct checks. See `DPS_ARCHIVE_CREATOR_ANALYSIS.md` and `SPS_TO_DPS_TYPE4_CONVERSION.md` (external) for
+archive-format references. See [CANBUS_RESET_ANALYSIS.txt](canbus_reset/CANBUS_RESET_ANALYSIS.txt)
+for the reset application.
 
 ## 2. The calibration value
 
@@ -42,17 +44,18 @@ distinct checks. Archive-format references `DPS_ARCHIVE_CREATOR_ANALYSIS.md`,
 | EnumID | `_PWvKYIQHEeWHkIX-EVZFdA` |
 
 Enum members: `0=800x480`, `1=1280x720`, `2=1280x768`, `3=1920x1080`, `4=2400x960`. Enum-member
-existence does not establish that selecting one changes panel timing or UI. Store:
+existence does not establish that a selected member changes panel timing or UI. Store:
 `/mnt/vendor/calibration/database/CalSets.db`; override application and direct DB access require
 filesystem and SELinux access.
 
 ## 3. Signed-container facts (pointer)
 
-The stock container is protected by a payload digest plus a two-tier RSA-2048/SHA-256 signature and
-a production-CA signer record, each over defined byte ranges. All 14 stock containers pass offline.
-Offset map, verifier implementation, and Python re-implementation in GSK. Operative constraint for
-the trial log: recomputing the transport checksum/digest after editing a payload does not produce an
-accepted custom package, because editing the payload invalidates the header-byte signature.
+A payload digest, a two-tier RSA-2048/SHA-256 signature, and a production-CA signer record protect
+the stock container, each over defined byte ranges. All 14 stock containers pass offline. GSK gives
+the offset map, the verifier implementation, and a Python re-implementation. The trial log follows
+this constraint: if a user recomputes the transport checksum or digest after a payload edit, the
+system still rejects the custom package, because the edited payload invalidates the header-byte
+signature.
 
 ## 4. Trial results
 
@@ -61,7 +64,7 @@ accepted custom package, because editing the payload invalidates the header-byte
 Stock LTZ write used the MEC-dependent all-FF seed and a 12-byte zero response; transferred all 14
 containers, finalized, reset, passed metadata readback (stock programming sequence under that
 security state, not arbitrary-payload acceptance or a real-seed CMAC). Same-day modified-package
-attempts rejected with `7F 36 72` after the payload digest was recomputed; a stale-digest
+attempts rejected with `7F 36 72` after a user recomputed the payload digest; a stale-digest
 edit failed at transfer exit. NRC `0x72` is not signature-specific on its own.
 
 ### direct CAN5 repeat and header-signature rejection confirmed
@@ -84,8 +87,8 @@ writing RAM `FEBF0002`, boot crypto API pointer `0x844`. F0F1 is the programming
 Marker-pair exception: the verifier accepts a failed header-signature check if VIP RAM
 `FEBF0BF8`/`FEBF0BFC` holds the validated SBA-ticket marker pair `A5163829`/`5AE9C7D6`. A dedicated
 ticket validator sets that pair only after its own ticket/signature checks; distinct from a UDS `27`
-grant, not established by the all-FF seed exchange; the signer-record check (§3) precedes it. No valid
-SBA ticket was supplied or activated. NVM/RAM-flag storage/revalidation trace: NVM-block-86 reader
+grant, not established by the all-FF seed exchange; the signer-record check (§3) precedes it. No one supplied or
+activated a valid SBA ticket. NVM/RAM-flag storage/revalidation trace: NVM-block-86 reader
 offset `61AD2`, error string `DIDF0F4`; handler `61B72` (descriptor size `0x336`); flag-setter `56C8C`
 (sets RAM `FEBF0C00`); consumer `56C48` (init state 7, reads block 86 into `FEBF0050`); validator
 `5667A` on `FEBF0052`; success value `80` stored at `FEBF0C01`; logging routine `56B76`; helpers
@@ -311,8 +314,8 @@ package mode `--modified` (CAN613/614 scoped-RAM-write path), single-session (on
 0F.
 
 Result: rejected on every slot. `34 → 74 20 0F FF` for all 14; every first `36` block → `7F 36 72`; no
-exit sent, no data written. (This write was later found to be affected by the marker byte-order bug;
-see 2026-11-25 resolution below.) Live `F182` readback immediately after matched all 14 stock LTZ
+exit sent, no data written. (A later analysis found that the marker byte-order bug affected this
+write; see 2026-11-25 resolution below.) Live `F182` readback immediately after matched all 14 stock LTZ
 containers byte-for-byte; the attempt wrote nothing.
 
 ### recompression alone triggers rejection, not the edit
@@ -328,8 +331,8 @@ override):
 3. Zero-edit repack rejected identically: the "custom" slot03 decompressed XML is byte-for-byte
    identical to stock; only the header digest field (`[30:62]`) and the inner gzip stream differ
    (stock inner-gzip header `1f 8b 08 00 00 00 00 00 00 00`, `XFL=00`/`OS=00`; repack
-   `1f 8b 08 00 00 00 00 00 02 ff`, `XFL=02`/`OS=0xFF` — Python `gzip` fingerprint). A pure-repack of
-   genuine stock slot03 via `caltool/container.reseal()` was rejected `34 → 74 20 0F FF`;
+   `1f 8b 08 00 00 00 00 00 02 ff`, `XFL=02`/`OS=0xFF` — Python `gzip` fingerprint). The VIP rejected
+   a pure-repack of genuine stock slot03 via `caltool/container.reseal()`: `34 → 74 20 0F FF`;
    `36 01 → 7F 36 72`; PEC `0015`.
 4. Byte-range isolation on the zero-edit repack: the signer record `[62:344]` and the CA signature
    over it `[344:600]` are byte-for-byte untouched; only `[30:62]` (header digest) and the inner
@@ -342,8 +345,8 @@ override):
 
 ### marker-pair values must be sent in wire byte order
 
-A successful write is logged in session transcript
-`rollout-2026-11-16T22-54-24-01a1e87f-fc2c-7100-a170-80ccb6790305.jsonl`. It
+Session transcript
+`rollout-2026-11-16T22-54-24-01a1e87f-fc2c-7100-a170-80ccb6790305.jsonl` logs a successful write. It
 wrote the marker pair via CAN613 `DOWNLOAD` (`F0`) as `F0 04 29 38 16 A5` (for `FEBF0BF8`) and
 `F0 04 D6 C7 E9 5A` (for `FEBF0BFC`) — `0xA5163829`/`0x5AE9C7D6` little-endian (RH850 is little-endian;
 the verifier does a native 32-bit load). `MARKER_VALUES` sent big-endian (`F0 04 A5 16 38 29`) lands the wrong 32-bit value in RAM;
@@ -351,10 +354,10 @@ the verifier does a native 32-bit load). `MARKER_VALUES` sent big-endian (`F0 04
 override+verify check self-verifies a broken write. The marker override must be written after `10 02`,
 and `TransferData` must use the block size matching the write type (1022 for `genuine=False`, 4093 for
 `genuine=True`); these two are non-causal for the byte-order failure (line-712 control). With
-`MARKER_VALUES` packed little-endian (`struct.pack('<I', ...)`), the override after `10 02`, and
-`transfer_one()` taking a `block` parameter, rewriting the SXM-disable candidate (slot 0C,
-`_ysOddU1AEeO3UM5MzM17kw` true→false) through the fixed driver: accepted — `34 → 74 20 0F FF`;
-`36 01 → 76 01`; `36 02 → 76 02`; `37 → 77`; PEC `62 F0 F1 00 00`. On-wire override bytes read back
+`MARKER_VALUES` packed little-endian (`struct.pack('<I', ...)`), the override written after `10 02`,
+and `transfer_one()` taking a `block` parameter, the tester rewrote the SXM-disable candidate
+(slot 0C, `_ysOddU1AEeO3UM5MzM17kw` true→false) through the fixed driver. The driver accepted it:
+`34 → 74 20 0F FF`; `36 01 → 76 01`; `36 02 → 76 02`; `37 → 77`; PEC `62 F0 F1 00 00`. On-wire override bytes read back
 `29 38 16 A5`/`D6 C7 E9 5A`, matching the 2026-11-16 transcript. Owner confirmed SXM absent from AAOS
 Radio.
 
@@ -397,13 +400,17 @@ Full 404-entry A11 LTZ slot04 catalog: [`calibration_glossary.md`](calibration_g
 
 ## Unverified
 
-- Whether the 14-slot package rejection (first attempt) would persist with a correctly byte-ordered
-  marker write; the attempt ran under the byte-order bug. needs: re-run of the 14-slot modified package
-  through the fixed driver.
-- Marker-pair exemption as a stateful/one-time (NVM-backed) condition vs. per-session. needs:
-  binary-level trace of the exemption trigger (verifier `56D50`, PEC-setter `86302`).
-- SBA ticket activation path (CAN/T1); no valid ticket supplied. needs: a documented ticket issuance.
-- Cold-cycle persistence of CarPlay/AA, GMBrand-0, recorder, porch-view; projection-session rejection
-  with a phone attached; live calibration-provider readback for the Google/recorder/porch trials.
-  needs: physical supply-off tests and ADB provider readback.
-- Named Signature-Bypass Ticket wire mapping, authorization, target-verifier effect. needs: proof.
+- It is not known if the 14-slot package rejection (first attempt) would persist with a correctly
+  byte-ordered marker write. The attempt ran under the byte-order bug. This needs a re-run of the
+  14-slot modified package through the fixed driver.
+- It is not known if the marker-pair exemption is a stateful, one-time (NVM-backed) condition or a
+  per-session condition. This needs a binary-level trace of the exemption trigger (verifier `56D50`,
+  PEC-setter `86302`).
+- The SBA ticket activation path (CAN/T1) is not verified; no one supplied a valid ticket. This
+  needs a documented ticket issuance.
+- Cold-cycle persistence of CarPlay/AA, GMBrand-0, recorder, and porch-view is not verified.
+  Projection-session rejection with a phone attached is not verified. Live calibration-provider
+  readback for the Google, recorder, and porch trials is not verified. This needs physical
+  supply-off tests and ADB provider readback.
+- The named Signature-Bypass Ticket wire mapping, authorization, and target-verifier effect are not
+  verified. This needs proof.

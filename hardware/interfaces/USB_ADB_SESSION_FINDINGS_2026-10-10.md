@@ -44,7 +44,7 @@ These are connector/pinout facts, not firmware. Cited to the hardware references
 
 - The radio's rear USB is **X8**, a 12-way HSAL-2 (BK) header, OEM `13545174`; board silkscreen
   `USB2.0` [HW doc hardware/interfaces/usb.md §1 X8 Connector and Cable / teardown.md].
-- Only the bottom row (6 of 12 cavities) is wired in any known cable; of that, USB uses **4 pins —
+- Only the bottom row (6 of 12 cavities) is wired in any known cable. Of that, USB uses **4 pins —
   VBUS/D+/D−/GND**. **No CC and no OTG-ID conductor reaches the radio** [HW doc hardware/interfaces/usb.md §1 / §1.2]. Consequence used throughout: *the radio cannot electrically sense cable orientation,
   role, or a CC resistor.* The only cues reaching the radio over X8 are VBUS (5 V) and the D± pair.
 - Bench cable = GM Molex `87813526` (HSAutoLink → Male Mini-A) [HW doc connectors.md].
@@ -77,10 +77,10 @@ is owned by **`GHS_FILE_MAP_85098662.md`** — cited here, not restated.
 **It is mediated passthrough, not raw assignment.** The monitor (`.vmm1`) claims the real
 PCI functions (`cmp esi,0x5aa88086` xHCI / `cmp esi,0x5aaa8086` xDCI [DIS 85098662 @file 0xcf205b /
 0xcf2184]) and exposes an **emulated PCI function** to the guest (`usb_passthru_emul.c`: virtual config
-space + BAR0 + MSI); the guest's register accesses are trapped and forwarded as RPC verbs
-`UsbRdReg`/`UsbWrReg`/`UsbPoll`/`UsbIrq` which the monitor runs against the real controller
-(`system_usb_passthru.c`) [FW 85098662 .vmm1; CONFIRMED ×1, region D]. Net effect to Android is the
-same (it drives a real-backed xHCI/xDCI), but GHS sits in the register path.
+space + BAR0 + MSI). The monitor traps the guest's register accesses. It forwards them as RPC verbs
+`UsbRdReg`/`UsbWrReg`/`UsbPoll`/`UsbIrq`, then runs them against the real controller
+(`system_usb_passthru.c`) [FW 85098662 .vmm1; CONFIRMED ×1, region D]. The net effect on Android is the
+same — it drives a real-backed xHCI/xDCI — but GHS sits in the register path.
 
 - Whole-blob token sweep (ASCII+UTF-16): **0** hits for `dabridge`, `dabr_udc`, `bridgeport`,
   `usb_otg_switch`, `intel_xhci_usb_sw`, `role-switch`, `usb_role`, `cbc-signals`, `dwc3`,
@@ -96,7 +96,7 @@ same (it drives a real-backed xHCI/xDCI), but GHS sits in the register path.
 256 B RSA-2048-sized Android key (`current_android_key`, exposed to Guest1 via `AndroidKeyVMR`) + a
 512 B RSA-4096-sized signature [FW 85098662 @0xE3CCB0 / 0xE3CE20; region D]. Every other
 high-entropy region (chime audio, camera-overlay BMPs, co-processor firmware blobs — full list and
-addresses in GFM) is identified data, not opaque code; none of it touches the USB controllers.
+addresses in GFM) is identified data, not opaque code. None of it touches the USB controllers.
 *Note: absence of a decoded stream does not prove absence of unrecognized code. The TEE blocks
 once counted toward an "~13 KB opaque" figure are standard AES T-tables/SHA constants (2026-11-17),
 not opaque; the only genuinely unaccounted bytes are this 768 B key+signature tail.*
@@ -109,8 +109,8 @@ position in the overall accounting: see GFM.
 ---
 
 ## 4. Role-switch logic — software, reaching hardware via ACPI (no CC pin)
-The host↔device decision is made in software and applied through the XDCI's ACPI OpRegion — which is
-exactly why no CC conductor is needed on X8.
+Software makes the host↔device decision and applies it through the XDCI's ACPI OpRegion — which is
+exactly why X8 needs no CC conductor.
 
 1. Trigger is the property **`vendor.sys.usb.role`** [FW 86331650 init.bxtp_gm.rc:952-956]:
    ```
@@ -127,23 +127,23 @@ exactly why no CC conductor is needed on X8.
    ```
    - The 4-byte write to `/dev/cbc-signals` is a **CAN notification** (`01 3C 4E 01`=host /
      `01 3C 4E 00`=device). It informs other ECUs; it is **not** what flips the controller.
-   - The role flip is the write to **`intel_xhci_usb_sw-role-switch/role`**. The driver backing that
+   - The role flip is the write to **`intel_xhci_usb_sw-role-switch/role`**. The driver behind that
      node is built in: `intel-xhci-usb-role-switch.ko` + `roles.ko` [FW 86331650 modules.builtin:618-619].
 3. That role-switch driver reaches hardware through the XDCI ACPI OpRegion **`OTGD`** declared in the
    GHS-supplied `IGS_DSDT` (XDCI `_ADR 0x00150001` = PCI dev 0x15 fn 1 = the dual-role `dwc3.0.auto`;
    fields `DVID/XDCB/D0I3/PMEE/PMES`, `_DSM`) [FW decoded `dsdt_a.dsl:1290-1500`; CONFIRMED ×2].
    The `_DSM`'s **`SPPS`** ("set port power state") method maps the controller MMIO (`XDBA()`) and
    **software-commands port power + connect**: writes `PUPS` (port power up/down), `UXPE` (expose/enable),
-   reads `U2CP/U3CP` (USB2/USB3 connect state) with `Stall(0x64)` spin loops. **So the XDCI's VBUS
-   sourcing and role are a register/ACPI decision, not sensed from any pin** — which is exactly why the
-   4-wire X8 (no ID/CC) is sufficient.
+   reads `U2CP/U3CP` (USB2/USB3 connect state) with `Stall(0x64)` spin loops. **So a register/ACPI decision sets the XDCI's VBUS
+   sourcing and role — no pin senses them** — which is exactly why the
+   4-wire X8 (no ID/CC) is enough.
 4. Boot default is **host**: `on boot … setprop vendor.sys.usb.role host` [FW 86331650
    init.full_gminfo37_gb.rc:95-101] → the driver `SPPS`-powers the XDCI port → sources VBUS (this is
    what powers the in-vehicle receptacle hubs at boot).
 
 **What actually triggers ADB (RESOLVED, owner-confirmed 2026-10-10):** the **Developer-Options
 USB-debugging toggle**. Observed on the GM-brand bench: with ADB **off**, the Mac's VBUS is present
-and **nothing enumerates**; flipping the software toggle makes **ADB appear**. This (a) confirms the
+and **nothing enumerates**. When the software toggle flips, **ADB appears**. This (a) confirms the
 trigger is **software** (GM's ADB-enable path → role device → `SPPS` reconfigures to peripheral →
 gadget D+ pull-up), and (b) **RULES OUT** hardware VBUS-sense auto-role (VBUS alone did nothing). It
 is **not** the `brand=Android` GSI rule — that rule exists [FW init.full_gminfo37_gb.rc] but does not
@@ -158,28 +158,28 @@ reaches the radio (§1). The CC `Rd` resistor on a bench breakout only makes the
 and source VBUS; the radio's role/port-power is **software-commanded** via the path above. [HW doc + FW §4]
 
 **VBUS clash — benign (owner-confirmed + electrical).** At boot the radio (host) `SPPS`-sources VBUS
-and the Mac (host, via its CC `Rd`) also sources ~5 V. Two equal ~5 V rails with nothing enumerating/
-loading is **not a short** (a short is 5 V→GND) — it is a low-energy, current-limited coexistence, and
-the bench shows it does nothing. When the toggle flips the XDCI to **device**, `SPPS` removes the
-radio's port power → the radio stops sourcing, sinks the Mac's VBUS, asserts D+, and the Mac
+and the Mac (host, via its CC `Rd`) also sources ~5 V. Two equal ~5 V rails, with no enumeration and
+no load, are **not a short** (a short is 5 V→GND). This is a low-energy, current-limited coexistence,
+and the bench shows it does nothing. When the toggle flips the XDCI to **device**, `SPPS` removes the
+radio's port power. The radio then stops sourcing VBUS, sinks the Mac's VBUS, asserts D+, and the Mac
 enumerates it. So the dual-source window is momentary and harmless.
 
 ### 4.1 Bench ADB persistence inspection (2026-11-17)
-After manual Developer Options toggling, one authorized ADB connection reported
+After a manual Developer Options toggle, one authorized ADB connection reported
 `adb_enabled=1`, `development_settings_enabled=1`, `sys.usb.config=adb`,
 `sys.usb.state=adb`, `persist.sys.usb.config=adb`, `init.svc.adbd=running`,
 `ro.adb.secure=1` and `ro.debuggable=0`. `vendor.sys.usb.role` and both queried TCP-port
-properties were empty. The radio clock was corrected from the workstation. No debugging
-setting, USB property, or authorization store was changed during the inspection.
+properties were empty. The workstation corrected the radio clock. The inspection changed no
+debugging setting, USB property, or authorization store.
 
 The persistent USB configuration already requested ADB, so writing that value again is not an
-established boot-persistence fix. No connected ADB device was available before the manual
-toggle, so pre-toggle `adb_enabled`/property values were not captured. A cleared setting,
+established boot-persistence fix. No ADB device was connected before the manual
+toggle, so the inspection did not capture pre-toggle `adb_enabled`/property values. A cleared setting,
 vendor startup policy, or a USB-role/gadget startup failure remain alternative explanations,
-not a resolved cause. No calibration module for persistent ADB was identified, and the
-calibration header-verifier RAM words must not be described as ADB authorization — VIP
-authorization, Android ADB state, and USB exposure are three separate controls. Full
-power-cycle persistence was **not** established by this inspection; it stays open (§9).
+not a resolved cause. The inspection identified no calibration module for persistent ADB. Do
+not describe the calibration header-verifier RAM words as ADB authorization — VIP
+authorization, Android ADB state, and USB exposure are three separate controls. This inspection
+did **not** establish full power-cycle persistence; it stays open (§9).
 
 ---
 
@@ -187,10 +187,10 @@ power-cycle persistence was **not** established by this inspection; it stays ope
 Once the controller is in **device** role, Android brings up a USB gadget via configfs. This is the
 machinery that actually exposes ADB on the wire. All [FW 86331650 init.bxtp_gm.rc; CONFIRMED ×2]:
 
-- configfs is enabled and functions created [757-787]: `ffs.adb`, `ffs.mtp`, `ffs.ptp`; FunctionFS
-  for adb mounted at `/dev/usb-ffs/adb` [783-786]; default controller set:
+- Init enables configfs and creates functions [757-787]: `ffs.adb`, `ffs.mtp`, `ffs.ptp`. Init mounts
+  FunctionFS for adb at `/dev/usb-ffs/adb` [783-786], and sets the default controller:
   `setprop sys.usb.controller dwc3.0.auto` [787].
-- Per-config the gadget's identity + functions are written, then bound to a UDC
+- Per config, init writes the gadget's identity and functions, then binds them to a UDC with
   `write /config/usb_gadget/g1/UDC ${sys.usb.controller}` [867]. `adbd` starts on the adb configs
   [840-856].
 - **VID/PID table (line-verified):**
@@ -207,15 +207,15 @@ machinery that actually exposes ADB on the wire. All [FW 86331650 init.bxtp_gm.r
   | audio_source (+accessory/adb) | 879-892 | **`0x18d1`** | `0x2d02`–`0x2d05` |
 
   So **VID is `0x8087` (Intel) for the data/debug configs and `0x18d1` (Google) for the AOA/
-  audio_source configs** — not a single constant. ADB config = **`8087:09ef`**, matching the live
-  bench capture [HW doc platform/elk_recovery.md §4 / hardware/teardown.md:569; FW 86331650:841-842; CONFIRMED ×2].
+  audio_source configs** — not a single constant. ADB config = **`8087:09ef`**, which matches the
+  live bench capture [HW doc platform/elk_recovery.md §4 / hardware/teardown.md:569; FW 86331650:841-842; CONFIRMED ×2].
 
 ---
 
 ## 6. DABridge — the virtual UDC, and the two device-mode paths
-`dabridge` is a separate kernel driver that supplies a **virtual** UDC so a USB **host** port can keep
-running while a gadget (e.g. ADB/NCM) is exposed — this is what lets in-vehicle hubs/accessories stay
-live during ADB.
+`dabridge` is a separate kernel driver that supplies a **virtual** UDC, so a USB **host** port can
+continue to run while it exposes a gadget (e.g. ADB/NCM). This is what lets in-vehicle
+hubs/accessories stay live during ADB.
 
 - Driver compiled into the kernel: `.rodata` source paths `drivers/usb/gadget/udc/dabridge.c`
   [FW 86331652 vmlinux @0x1fe070a] and `dabr_udc.c` [@0x1fe02c8], symbols `dabridge_port_role_reverse`
@@ -245,7 +245,7 @@ Android-brand/GSI image and does NOT fire on the stock GM AAOS bench.** On the G
 device role is entered by the **Developer-Options USB-debugging toggle** (§4), not this rule. So
 Path B = the raw-dwc3 mechanism; the `brand=Android` rule is just *one* (non-bench) way to reach it.
 
-**Live override (both units):** the vendor configfs default is `dwc3.0.auto`, but running radios
+**Live override (both units):** the vendor configfs default is `dwc3.0.auto`, but live radios
 report the active controller as **`dabr_udc.0`** [LIVE Y175 all_properties.txt:482;
 LIVE Y181 all_properties.txt:510; CONFIRMED ×1]. The bridged ports differ by build:
 
@@ -263,35 +263,35 @@ Two independent facts: one is plain USB, the other is dabridge. They do not conf
 apply to different logical entities.
 
 **(a) The daisy chain is ordinary USB — the radio is the single host/root.**
-A single USB host port fans out through standard USB hubs; cascading a second hub onto a downstream
-port is textbook USB, not a GM invention. The firmware shows the host tree directly: the SoC USB host
+A single USB host port fans out through standard USB hubs. A second hub, cascaded onto a downstream
+port, is textbook USB, not a GM invention. The firmware shows the host tree directly: the SoC USB host
 root is `usb1` with an on-board hub at **`1-1`** and downstream ports `1-1.3`, `1-1.5`, … under PCI
 `0000:00:15.0` [FW sepolicy product_sepolicy.cil:4-8; CONFIRMED ×1]. The two receptacle assemblies are
 themselves USB hubs chained into that tree. Every accessory (USB stick, CarPlay/AA phone, charge port)
 enumerates as a **device below the radio**, because in this direction the radio is the **host**. One
-host port therefore "drives" an arbitrary hub/device tree by definition of USB — no special logic, no
-per-port controller.
+host port therefore "drives" an arbitrary hub/device tree by the definition of USB — no special logic,
+no per-port controller.
 
 **(b) ADB coexists because it is a VIRTUAL device overlaid on one port — the physical host never flips.**
 The problem ADB poses: to talk ADB to an external host, the radio must look like a *device*, yet the
-same physical link is already a *host* for the hub tree. GM resolves this with `dabridge`, not by
-flipping the port:
+same physical link is already a *host* for the hub tree. GM resolves this with `dabridge`, instead
+of a port flip:
 - `dabridge` registers a **virtual UDC `dabr_udc.0`** — a separate platform device from the physical
   `dwc3.0.auto` [FW 86331652 vmlinux `.rodata` dabr_udc.c @0x1fe02c8; FW 86331650 sepolicy genfscon
   `/devices/platform/dabr_udc.0/gadget/net`; CONFIRMED ×1]. It is also a USB **host-side driver** that
   binds to the H2H bridge device by VID/PID (id_table `2996:0100–0105`, see §6.1c) — so Path A needs
   that recognized device present; Path B (raw `dwc3.0.auto`) does not.
-- It bridges a chosen **host-side** port to a **device-side** port by writing
+- It bridges a chosen **host-side** port to a **device-side** port. It writes
   `host.portnum` then `dev.portnum` to `/sys/bus/usb/drivers/dabridge/bridgeport`
   [FW 86331650 init.full_gminfo37_gb.rc:106-110; FW sepolicy product_sepolicy.cil:10; CONFIRMED ×2].
   The init comment names it exactly: *"needs to perform rolereversal and gadget binding."*
 - Net effect: the **physical host controller stays in host mode** (so `1-1` and every other downstream
   port keep serving accessories), while on **one** bridged branch the radio presents a USB **gadget**
-  (ADB — and the same path carries CarPlay/AA) to whatever host is on that receptacle. Host tree and
-  device endpoint run simultaneously because they are different logical nodes, not two states of one
-  port.
+  (ADB — and the same path carries CarPlay/AA) to whatever host is on that receptacle. The host tree
+  and the device endpoint run at the same time, because they are different logical nodes, not two
+  states of one port.
 - The actual bridged ports, live: Y181 **`1-6.0`(host) → `1-6.3`(dev)**, Y175 **`1-12.0` → `1-12.3`**
-  [LIVE Y181/Y175 all_properties.txt]; the active gadget UDC on both running units is **`dabr_udc.0`**
+  [LIVE Y181/Y175 all_properties.txt]; the active gadget UDC on both live units is **`dabr_udc.0`**
   [LIVE Y181:510 / Y175:482; CONFIRMED ×1].
 
 **(c) "ADB over one of its ports" = the receptacle that contains the recognized H2H bridge device.**
@@ -307,11 +307,11 @@ flipping the port:
 | `0x2996` | `0x0104` | `0x825124e0` |
 | `0x2996` | `0x0105` | `0x82512500` |
 
-`dabridge_probe` [DIS @0xffffffff81a62e00] binds only to a device matching **VID `0x2996`, PID
-`0x0100–0x0105`**, reads its descriptors, and runs the bridge; if the configured `bridgeport` has no
-such device it logs **"No H2H Bridge device for '%s'"** [FW .rodata @0x1fe06a5]. **So the ADB-capable
-path is recognized by a device identity — an H2H bridge chip enumerating as `2996:010x` — not a slot
-or a CC strap.** This supersedes the earlier "host-side CC strap / receptacle model" framing as the
+`dabridge_probe` [DIS @0xffffffff81a62e00] binds only to a device that matches **VID `0x2996`, PID
+`0x0100–0x0105`**, then reads its descriptors and runs the bridge. If the configured `bridgeport` has no
+such device, it logs **"No H2H Bridge device for '%s'"** [FW .rodata @0x1fe06a5]. **So a device
+identity recognizes the ADB-capable path — an H2H bridge chip that enumerates as `2996:010x` — not a
+slot or a CC strap.** This supersedes the earlier "host-side CC strap / receptacle model" framing as the
 *in-vehicle* explanation (that owner-bench result was the direct-line Path B).
 
 **[CROSS-CONFIRMED] VID `0x2996` = Aptiv.** A live enumeration snapshot of the radio's internal USB
@@ -321,16 +321,16 @@ tree independently lists it [retired repo doc `GM_AAOS_SECURITY_RESEARCH_COMPEND
 - 2× Vendor DFU devices — `0x2996:0120`
 
 So the `dabridge` id_table (`0x0100–0x0105`) targets exactly the **Aptiv H2H bridge** (`0x0105`), not
-the Aptiv hub (`0x0132`) or DFU (`0x0120`) — two independent sources (kernel id_table + live enum)
+the Aptiv hub (`0x0132`) or DFU (`0x0120`). Two independent sources (kernel id_table + live enum)
 agree, and VID `0x2996` is Aptiv (the receptacle board vendor, "APTIV V10 E2 PD"). **Caveat:**
-the snapshot shows **2×** H2H bridges, so it confirms the *device* `dabridge` recognizes and
-names the vendor, but it does **not** by itself prove the non-ADB receptacle *lacks* an H2H bridge —
-so "why only one receptacle" is narrowed to device-identity but not fully closed. [UNVERIFIED: whether
+the snapshot shows **2×** H2H bridges. It confirms the *device* `dabridge` recognizes and
+names the vendor, but it does **not** by itself prove the non-ADB receptacle *lacks* an H2H bridge.
+So this narrows "why only one receptacle" to device-identity, but does not fully close it. [UNVERIFIED: whether
 the `13558185`/MCIP receptacle contains a `2996:0105` device or only a hub.]
 
 So: one USB-2.0 host link → standard hub cascade drives both receptacle hubs and all accessories;
 `dabridge` binds the `2996:010x` H2H bridge in one receptacle and overlays a virtual gadget on that
-bridged port, so ADB runs device-side there without ever taking the host tree down. In-vehicle this is
+bridged port, so ADB runs device-side there and never takes the host tree down. In-vehicle this is
 **Path A** (§6); the bench direct line is **Path B** (raw `dwc3.0.auto` gadget, no hub, no bridge).
 
 ## 6.2 Why the PC sees the SAME VID:PID in both paths — software-defined, UDC-independent identity
@@ -338,8 +338,8 @@ The identity the PC enumerates is **not** the controller's and **not** the bridg
 **configfs gadget `g1`** descriptor, set in software: `write /config/usb_gadget/g1/idVendor 0x8087` /
 `idProduct 0x09ef` [FW 86331650 init.bxtp_gm.rc:841-842], then bound with
 `write /config/usb_gadget/g1/UDC ${sys.usb.controller}` [:867]. Because idVendor/idProduct live on the
-**gadget**, not the UDC, the *same* `g1` descriptor is presented whether `g1` is bound to
-`dwc3.0.auto` (Path B) or `dabr_udc.0` (Path A). The H2H bridge is descriptor-**transparent** — it
+**gadget**, not the UDC, init presents the *same* `g1` descriptor whether it binds `g1` to
+`dwc3.0.auto` (Path B) or to `dabr_udc.0` (Path A). The H2H bridge is descriptor-**transparent** — it
 relays the gadget `g1` presents — so the PC sees `8087:09ef` (the gadget), **not** `2996:010x` (the
 bridge device, which exists only on the radio's internal bus as the thing `dabridge` binds to).
 
@@ -349,8 +349,8 @@ never conflate them:
 - **PC-facing** `8087:09ef` = the ADB gadget (software, configfs `g1`). Path-independent.
 - **Radio-internal** `2996:010x` = the H2H bridge device `dabridge` matches (Path A only).
 
-**[UNVERIFIED] caveats:** (1) no in-vehicle `lsusb -v` was captured to empirically confirm Path A
-shows `8087:09ef`; the configfs mechanism predicts it but it is not measured. (2) If the in-vehicle
+**[UNVERIFIED] caveats:** (1) no capture of an in-vehicle `lsusb -v` confirms empirically that Path A
+shows `8087:09ef`; the configfs mechanism predicts it, but no capture measures it. (2) If the in-vehicle
 active config is a composite (e.g. `ncm,adb`) rather than `adb`-only, the PID is that combo's
 configfs value — still software-defined, but not necessarily `0x09ef`. The *principle* (software
 identity, UDC-/path-independent) is firmware-supported; the exact in-vehicle PID is open.
@@ -358,41 +358,40 @@ identity, UDC-/path-independent) is firmware-supported; the exact in-vehicle PID
 ---
 
 ## 7. What actually exposes ADB on a connection — the full logical chain
-Combining §1–§6, ADB appears on a USB connection **only** when all of these hold:
+§1–§6 together show that ADB appears on a USB connection **only** when all of these hold:
 
-1. **The Developer-Options USB-debugging toggle is flipped** — this is the actual trigger
+1. **The owner flips the Developer-Options USB-debugging toggle** — this is the actual trigger
    (owner-confirmed 2026-10-10: ADB off + Mac VBUS present = nothing; flip toggle = ADB). GM's ADB-enable
    path sets the XDCI to **device** role in software (`vendor.sys.usb.role=device` → `usb_otg_switch.sh p`
    → `intel_xhci_usb_sw-role-switch/role=device` → XDCI `OTGD`/`SPPS` ACPI reconfigures port power/connect)
-   — §4. **No pin is sensed**; VBUS-sense auto-role is **ruled out**.
+   — §4. **No pin senses anything**; this rules out VBUS-sense auto-role.
 2. **A host is supplying VBUS.** The Mac (its CC `Rd` makes *it* host) — or the in-vehicle hub chain —
    provides 5 V. VBUS is a **prerequisite held ready**, not the trigger: with the toggle off it just
    sits there and nothing enumerates (step 1 is what asserts the gadget).
 3. **adb gadget bound.** configfs `g1` with `ffs.adb`, `idProduct 0x09ef`, UDC bound — §5.
-4. **`adb_enabled=1`.** Set by the Developer-options USB-debugging toggle; GM clears it to 0 every boot
+4. **`adb_enabled=1`.** The Developer-options USB-debugging toggle sets it; GM clears it to 0 every boot
    [repo-sourced connectors.md].
 5. **RSA auth** (`ro.adb.secure=1`) — the key-accept step [repo-sourced].
 6. **(for a shell, not just enumeration) EEPROM MEC bypass.** Without it `adbd` enumerates but returns
-   "Secure Client required" [HW doc / owner-bench connectors.md]. The mechanism (which byte, how the
-   bypass is written) is owned by `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` — pointer only, not restated
-   here.
+   "Secure Client required" [HW doc / owner-bench connectors.md]. `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`
+   owns the mechanism (which byte, how the write happens) — pointer only, not restated here.
 
-On the bench a Mac-side CC `Rd` strap (receptacle or breakout) makes the Mac source VBUS; the radio is
-put in device role by the software toggle. The receptacle "model that exposes ADB" is the
-direct-line (Path B) **host-side** property [HW doc connectors.md]; the in-vehicle (Path A) ADB-capable
-receptacle is instead recognized by the **Aptiv H2H bridge device** `2996:0105` (§6.1c).
+On the bench a Mac-side CC `Rd` strap (receptacle or breakout) makes the Mac source VBUS; the software
+toggle puts the radio in device role. The receptacle "model that exposes ADB" is the
+direct-line (Path B) **host-side** property [HW doc connectors.md]; the **Aptiv H2H bridge device**
+`2996:0105` instead identifies the in-vehicle (Path A) ADB-capable receptacle (§6.1c).
 
 ---
 
 ## 8. GHS high-entropy regions — all identified (closes the "opaque blob" question)
-No region hides USB logic [FW 85098662; CONFIRMED ×2, the chime region decomposed ×1 further]. The
-full region list and addresses (chime PCM `.chime_requester.rodata`, camera-overlay BMPs
-`.guidelines.rodata` — pixel dimension 124×142×32bpp — ISP/DSP/GPU co-processor firmware blobs)
-and the complete byte-accounting table are owned by **`GHS_FILE_MAP_85098662.md`** (0x0→EOF, 0
-gaps, 145 phdrs/180 shdrs) — see that doc, not restated further here. The one USB-adjacent fact worth keeping in this doc: the **768 B** key+signature
-tail is the single region genuinely unaccounted for by anything but its own identity (RSA-2048 Android
-key + RSA-4096 signature, §3); none of the other high-entropy regions have any code path to the USB
-controllers.
+No region hides USB logic [FW 85098662; CONFIRMED ×2, the chime region decomposed ×1 further].
+**`GHS_FILE_MAP_85098662.md`** owns the full region list and addresses (chime PCM
+`.chime_requester.rodata`, camera-overlay BMPs `.guidelines.rodata` — pixel dimension 124×142×32bpp —
+ISP/DSP/GPU co-processor firmware blobs) and the complete byte-accounting table (0x0→EOF, 0 gaps, 145
+phdrs/180 shdrs) — see that doc, not restated further here. The one USB-adjacent fact worth keeping in
+this doc: the **768 B** key+signature tail is the single region genuinely unaccounted for by anything
+but its own identity (RSA-2048 Android key + RSA-4096 signature, §3); none of the other high-entropy
+regions have any code path to the USB controllers.
 
 ---
 

@@ -1,12 +1,12 @@
 # Board Map & Photos
 
-Photo set of the GM Info 3.7 board (Harman carrier, Intel Atom A3960, Renesas RH850/F1K VIP).
-PNG chunks: `IHDR`/`IDAT`/`IEND` only (two close-ups add `iDOT`, one `cICP`); no `eXIf`/`tEXt`/`iTXt` chunks. Hardware markings and serial numbers retained.
-Cross-reference `../../module/identity_bom.md` (BOM) and `../../connectors.md`.
+This is a photo set of the GM Info 3.7 board (Harman carrier, Intel Atom A3960, Renesas RH850/F1K VIP).
+The PNG chunks are `IHDR`/`IDAT`/`IEND` only (two close-ups add `iDOT`, one `cICP`). The files have no `eXIf`/`tEXt`/`iTXt` chunks. The photos keep the hardware markings and serial numbers.
+For more data, see `../../module/identity_bom.md` (BOM) and `../../connectors.md`.
 
 ## Board map reference images
 
-`board_map.json` holds component overlay coordinates (`x`/`y`/`w`/`h` as % of image). `board_map_editor.html` loads:
+`board_map.json` holds the component overlay coordinates (`x`/`y`/`w`/`h` as % of the image). `board_map_editor.html` loads these files:
 
 | File | Shows |
 |---|---|
@@ -53,4 +53,4 @@ Cross-reference `../../module/identity_bom.md` (BOM) and `../../connectors.md`.
 
 ## Unverified
 
-- M24C64 is the VIP EEPROM / MEC store, read/written by the RH850 VIP only; Android requests EEPROM content from the VIP (owner-observed; VIP_APP I²C transfer functions `FUN_000db7ee`/`FUN_000db8e2`, device byte `0xA0` at file `0x4B706`). The physical I²C routing to the chip is not independently probed — needs: bench continuity check or `i2cdetect` / `0x50` probe.
+- M24C64 is the VIP EEPROM / MEC store. Only the RH850 VIP reads and writes it. Android requests the EEPROM content from the VIP (owner-observed; VIP_APP I²C transfer functions `FUN_000db7ee`/`FUN_000db8e2`, device byte `0xA0` at file `0x4B706`). No independent probe of the physical I²C routing to the chip exists — needs: bench continuity check or `i2cdetect` / `0x50` probe.

@@ -1,19 +1,19 @@
 # Hardware Specifications
 
 Component spec sheet for the gminfo37 head unit: SoC, GPU, RAM, storage, display panel, input, audio/codec hardware, USB, thermal, power, UART console map, I2C bus topology, and Intel A3960 datasheet facts.
-Excludes VIP/IPC/GHS (see [vip_ipc_ghs.md](../platform/vip_ipc_ghs.md)), boot flow, networking and native-Linux probe logs (pointers below).
+This document excludes VIP/IPC/GHS (see [vip_ipc_ghs.md](../platform/vip_ipc_ghs.md)), boot flow, networking and native-Linux probe logs (pointers below).
 
 **Device:** GM Info 3.7 (gminfo37) | **Platform:** Intel Apollo Lake (Broxton) | **Android:** 12 (API 32)
 
 **Evidence legend:** `[C]` / `[C live]` live-captured; `[read]` read from artifact; `[inferred]`; `[X]` external; `[UNVERIFIED]` no supporting artifact found; `[Intel 336256]` Intel Atom E3900/A3900 Datasheet Addendum 336256-004US (local copy: [`../hardware/datasheets/Intel_336256_Atom_E3900_A3900_datasheet_addendum_rev004.pdf`](../hardware/datasheets/Intel_336256_Atom_E3900_A3900_datasheet_addendum_rev004.pdf); full register map in the main E3900 datasheet 334819); "teardown-verified" / "owner-confirmed" as stated.
 
-**Related:** [vip_ipc_ghs.md](../platform/vip_ipc_ghs.md), [boot_chain.md](../platform/boot_chain.md), [partitions_storage.md](../platform/partitions_storage.md), [elk_recovery.md](../platform/elk_recovery.md), [firmware_versions.md](../platform/firmware_versions.md), [ethernet_networking.md](../platform/ethernet_networking.md), [avb_audio_transport.md](../platform/avb_audio_transport.md), [eeprom_i2c_security.md](../platform/eeprom_i2c_security.md), [vehicle_config.md](../platform/vehicle_config.md), [security.md](../platform/security.md), [external_references.md](../platform/external_references.md); [../hardware/teardown.md](../hardware/teardown.md), [../hardware/connectors.md](../hardware/connectors.md), [../video/display_subsystem.md](../video/display_subsystem.md).
+**Related:** [vip_ipc_ghs.md](../platform/vip_ipc_ghs.md), [boot_chain.md](../platform/boot_chain.md), [partitions_storage.md](../platform/partitions_storage.md), [elk_recovery.md](../platform/elk_recovery.md), [firmware_versions.md](../platform/firmware_versions.md), [ethernet_networking.md](../platform/ethernet_networking.md), [avb_audio_transport.md](../platform/avb_audio_transport.md), [vehicle_config.md](../platform/vehicle_config.md), [security.md](../platform/security.md), [external_references.md](../platform/external_references.md); [../hardware/teardown.md](../hardware/teardown.md), [../hardware/connectors.md](../hardware/connectors.md), [../video/display_subsystem.md](../video/display_subsystem.md).
 
 ---
 
 ## 1. Component summary
 
-Platform-wide values; Y177 = snapshot build W231E-Y177.6.1, Y181B = W231E-Y181.3.2 (see [firmware_versions.md](../platform/firmware_versions.md)).
+These values are platform-wide. Y177 is snapshot build W231E-Y177.6.1 and Y181B is W231E-Y181.3.2 (see [firmware_versions.md](../platform/firmware_versions.md)).
 
 | Component | Spec |
 |---|---|
@@ -42,17 +42,17 @@ Platform-wide values; Y177 = snapshot build W231E-Y177.6.1, Y181B = W231E-Y181.3
 | Audio HAL | HAL interface `android.hardware.audio@5.0` [`vintf/manifest.xml`], service instance `vendor.hardware.audio@5.0-harman-custom-service` [`evidence/enumeration/Y181/raw/processes.txt:159`]; Dirana3 amplifier plugin [`vendor/etc/ampcontrolplugin_config/ampcontrolplugin.json` Dirana3Plugin -> libhmdirana3layer.so]. speakerNum/micNum: see Unverified. |
 | Audio transport | Ethernet AVB to NXP TDF8532 codec -> external amplifier. "CSM" (Center Stack Module) is the name of the A11 Radio. The A11 Radio is this head unit, not the amplifier (ALLDATA `B1B79 - Cellular, Entertainment, and Navigation/README.md:39`). See [avb_audio_transport.md](../platform/avb_audio_transport.md). |
 | GPS | u-blox receiver, GPS+DR fusion, UART to GENIVI pipeline |
-| EEPROM | ST M24C64, 8 KB, I2C. See [eeprom_i2c_security.md](../platform/eeprom_i2c_security.md). |
+| EEPROM | ST M24C64, 8 KB, I2C. See [EEPROM layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md). |
 
 ---
 
 ## 2. CPU details
 
-Kernel identifies the processor as **"IoT CPU 1.0"** (cpu family 6, model 92, stepping 10). Hypervisor-visible clock **1881.6 MHz**, BogoMIPS **3763.20**. **1024 KB** L2 per core (guest view). **39-bit physical, 48-bit virtual** address space. DalvikVM ISA variant **silvermont** (x86_64, 64-bit only).
+The kernel identifies the processor as **"IoT CPU 1.0"** (cpu family 6, model 92, stepping 10). Hypervisor-visible clock **1881.6 MHz**, BogoMIPS **3763.20**. **1024 KB** L2 per core (guest view). **39-bit physical, 48-bit virtual** address space. DalvikVM ISA variant **silvermont** (x86_64, 64-bit only).
 
 ### Datasheet-confirmed SoC (A3960 column, [Intel 336256])
 
-A3900 = the **automotive**, AEC-Q100 Apollo Lake-I line (customer = automotive only). The gminfo37 SoC is the top SKU **A3960**.
+A3900 is the **automotive**, AEC-Q100 Apollo Lake-I line (customer = automotive only). The gminfo37 SoC is the top SKU **A3960**.
 
 | Spec | A3960 | Note |
 |---|---|---|
@@ -91,7 +91,7 @@ Native-Linux observation (different context): `intel_pstate` performance governo
 | Native Linux 7.3.5 Probe05 `MemTotal` | 5,963,784 KiB (~5,766,976 KiB available), no swap | native probe |
 | Swap / commit | Historical `SwapTotal=0`, `Committed_AS` ~76 GB virtual (`committed_oversubscription: 88800`, unexplained in source) | |
 
-The difference between the E820 total, the static grant, and the guest `MemTotal` across builds is unresolved (see Unverified). Measured map: [../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md#7a3-guest-memory](../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md#7a3-guest-memory).
+The difference between the E820 total, the static grant and the guest `MemTotal` is unresolved across builds (see Unverified). Measured map: [../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md#7a3-guest-memory](../research/boot-update-recovery/GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md#7a3-guest-memory).
 
 Y177 snapshot (MiB): `total: 5530` `available: 3584` `utilization: 56%` `ram_model: LPDDR4_shared` `swap: 0`.
 
@@ -101,7 +101,7 @@ Y177 snapshot (MiB): `total: 5530` `available: 3584` `utilization: 56%` `ram_mod
 
 - **eMMC:** 64 GB Samsung KLMCG4JEUD; boot device at PCI `00:1c.0` per guest cmdline. In native Linux the node name changes between `mmcblk2` and `mmcblk1` across boots, so identify the physical device before using a path. Native Probe05: 124,993,536 user sectors, 26 partitions, boot0/boot1 each 65,280 sectors and read-only. First-4096-byte SHA256 `f9285861c75b06d2d3838ef0638f4ab90eb3e85cadec25c3f68e67e7aedfe0ac` matched the verified saved dump (not a second whole-device verification). RPMB was not retried.
 - **SPI NOR:** see section 1 (IS25LP016D 2 MB switch firmware; IS25WP064A 8 MB IFWI/TXE boot flash).
-- **Boot Guard / IFWI:** Boot Guard + TXE/CSE (HECI) sit on the Intel compute-module side, the pre-GHS trust stage, stored in the module's ISSI SPI-NOR IFWI (separate from the carrier eMMC holding GHS + Android). See [boot_chain.md](../platform/boot_chain.md).
+- **Boot Guard / IFWI:** Boot Guard + TXE/CSE (HECI) sit on the Intel compute-module side, which is the pre-GHS trust stage. They are stored in the module's ISSI SPI-NOR IFWI (separate from the carrier eMMC that holds GHS + Android). See [boot_chain.md](../platform/boot_chain.md).
 - **Y177 snapshot partition usage (MiB):** total 65536, available 40960; data 39936 (used 4300, avail 35636); system 2969 (used 2785, avail 184); vendor 438 (used 428, avail 1; flagged `vendor_100_percent_full`); product 2458 (used 2274, avail 184). Partition map and Y175/Y181 reconciliation: [partitions_storage.md](../platform/partitions_storage.md).
 
 ---
@@ -141,7 +141,7 @@ Also decode flags: HEVC 8/10-bit, VP9, VC1 true. Gen9 HD505 has NO AV1 hardware 
 - **Timing:** VSYNC 16.666 ms (vsync_offset 2,500,000 ns); presentation deadline 14.666 ms (14,666,268 ns). Native HDMI-A-1 mode 2400x960@60. Pixel clock 153.98 MHz: see Unverified.
 - **Link:** the DS90UH949-Q1 serializer chain takes **HDMI** input; native Y175 probe04 uses forced HDMI-A-1 (see [display ownership and initialization](../video/display_subsystem.md#y175-panel-ownership-and-initialization--verified-2026-11-17-extended-2026-11-17)). The SELinux policy contains eDP/`intel_backlight` paths, but these are not active-connector proof.
 - **HDR:** none; no wide color gamut, no VRR (single 60 Hz mode). **Max luminance** 500 nits. **Backlight** min=0.035, max=1.0, default=0.398 (`brightness_default 0.39763778`).
-- **HWC:** composer HAL `android.hardware.graphics.composer` @2.1/@2.2/@2.3 declared (`evidence/enumeration/Y181/apr2026/raw/hal_list.txt:128-130`). HAL module selected by `ro.hardware.hwcomposer=broxton` (`hwcomposer.broxton`, §1 GPU driver row); `iahwcomposer` (Intel Automotive HWComposer) is the composer name reported in logcat (`VERIFICATION.md`; no raw capture in `evidence/`). These name different layers of the same composer, not alternatives. Explicit sync, high quality scaling, no DCI-P3. DEVICE + CLIENT composition, triple buffering. **SurfaceFlinger:** GLES backend, no blur support. **Flags:** FLAG_SECURE and FLAG_SUPPORTS_PROTECTED_BUFFERS supported.
+- **HWC:** composer HAL `android.hardware.graphics.composer` @2.1/@2.2/@2.3 declared (`evidence/enumeration/Y181/apr2026/raw/hal_list.txt:128-130`). HAL module selected by `ro.hardware.hwcomposer=broxton` (`hwcomposer.broxton`, §1 GPU driver row); `iahwcomposer` (Intel Automotive HWComposer) is the composer name reported in logcat (`VERIFICATION.md`; no raw capture in `evidence/`). These name different layers of the same composer, not alternatives. The composer has explicit sync and high-quality scaling. It has no DCI-P3. The composition is DEVICE + CLIENT with triple buffering. **SurfaceFlinger:** GLES backend, no blur support. **Flags:** FLAG_SECURE and FLAG_SUPPORTS_PROTECTED_BUFFERS supported.
 - **System UI geometry:** App Dock 189-190 px left, Status Bar 118 px top (`CardView_InitManager: cardViewHeight = 842, statusBarHeight = 118, heightPixels = 960`; see `analysis/platform_faq.md` CardView section), CardView 793 px right, windowed content 1416-1417x842 within 2400x960 full.
 - **GM CarPlay advertised screen:** 1416x842. The CarPlay service hard-codes the frame rate at 30 fps (`Cinemo.CARPLAY_DISPLAY_MAXFPS` in `CarPlayManager.registerScreen()`). `registerDisplay()` subtracts the status bar, the left bar and 636 dp from 2400×960 to get 1416×842. This number is the advertised screen size, not a measured session rate. Source: jadx of Y181B `os/system/priv-app/DelayedWKSApp/DelayedWKSApp.apk`; see [carplay_video_pipeline.md](../video/carplay_video_pipeline.md).
 - Y177 touch_dimensions [2400, 960].
@@ -154,7 +154,7 @@ Gating of display behaviour by SystemUI: [gmsystemui_app_gating.md](../platform/
 
 - The SoC capture engine is **Intel IPU4** (PCI 8086:5a88). The external camera deserializer documented on the teardown board is **TI DS90UB954** (FPD-Link III -> CSI-2); see [camera connector evidence](../hardware/connectors.md) and [TI documentation](https://www.ti.com/product/DS90UB954-Q1). Exact population and wiring on the running bench board remain separate from teardown evidence.
 - ACPI `ADV7481A/B` entries are unbound declarations, not proof those chips are populated.
-- IPU firmware `ipu4_cpd_b0.bin` missing in native Probe05 caused a -110 fallback failure (not proof of an absent camera); the IPU drives the RVC path. CSI D-PHY 1.1 camera inputs are datasheet-confirmed. Native results: [elk_recovery.md](../platform/elk_recovery.md).
+- The missing IPU firmware `ipu4_cpd_b0.bin` in native Probe05 caused a -110 fallback failure (not proof of an absent camera). The IPU drives the RVC path. CSI D-PHY 1.1 camera inputs are datasheet-confirmed. Native results: [elk_recovery.md](../platform/elk_recovery.md).
 
 ---
 
@@ -181,7 +181,7 @@ Gating of display behaviour by SystemUI: [gmsystemui_app_gating.md](../platform/
 | Outputs / inputs | speaker, bluetooth, usb, line_out / microphone, bluetooth, line_in |
 | Transport | Ethernet AVB -> NXP TDF8532 -> external amplifier (CSM) |
 
-Native Linux 7.3.5: HDA/SST-class 8086:5a98 enumerated without a bound PCI driver; ALSA reports no soundcards; codec/DSP/board routing unresolved. Kernel `HDA_CORE=m`. Audio path and AVB: [avb_audio_transport.md](../platform/avb_audio_transport.md).
+In native Linux 7.3.5, the HDA/SST-class 8086:5a98 enumerated without a bound PCI driver. ALSA reports no soundcards. The codec/DSP/board routing is unresolved. Kernel `HDA_CORE=m`. Audio path and AVB: [avb_audio_transport.md](../platform/avb_audio_transport.md).
 
 ---
 
@@ -198,9 +198,11 @@ Native Linux 7.3.5: HDA/SST-class 8086:5a98 enumerated without a bound PCI drive
 
 Values are as written in the Y177 snapshot (`10646:261` H2H, `10646:306` PD hub, `10646:288` DFU, `1240:223` MCP2200).
 
-**MCP2200 topology (owner-observed):** the only known externally connected radio USB port is wired to the host computer for ADB/USB shell. No user-attached peripheral accounts for MCP2200 04d8:00df, so its xHCI-side CDC-ACM/HID enumeration is an internal radio device; the DWC3 device/gadget connection to the host is a separate USB role/path. VID 1240 / PID 223 (04d8:00df) maps to AAOS ttyACM1; the mounted Y175 SXeDL APK contains `/dev/ttyACM1`, and live-AAOS evidence labels that node `sxm_device`, associating the internal bridge with the SXM serial path. Native Linux enumerates it as ttyACM0 (gadget ttyGS0 also available). No SXM protocol traffic was sent or captured to validate operation in native Linux.
+**MCP2200 topology (owner-observed):** the only known externally connected radio USB port is wired to the host computer for ADB/USB shell. No user-attached peripheral accounts for MCP2200 04d8:00df. Its xHCI-side CDC-ACM/HID enumeration is therefore an internal radio device. The DWC3 device/gadget connection to the host is a separate USB role/path.
 
-Bluetooth, GNSS, AM/FM, SXM, external amplifiers, camera feeds and VIP-side peripherals were not established as operational by the native Linux pass; their existence in the product does not imply a directly enumerated Linux device.
+VID 1240 / PID 223 (04d8:00df) maps to AAOS ttyACM1. The mounted Y175 SXeDL APK contains `/dev/ttyACM1`. Live-AAOS evidence labels that node `sxm_device`, which associates the internal bridge with the SXM serial path. Native Linux enumerates it as ttyACM0 (gadget ttyGS0 also available). No SXM protocol traffic was sent or captured to validate operation in native Linux.
+
+The native Linux pass did not establish these items as operational: Bluetooth, GNSS, AM/FM, SXM, external amplifiers, camera feeds and VIP-side peripherals. Their existence in the product does not imply a directly enumerated Linux device.
 
 ---
 
@@ -214,7 +216,7 @@ Datasheet ground truth [Intel 336256]: **4 HSUART (LPSS) controllers**, automoti
 | UART1 | Discrete GNSS | Repurposed by GM for the **VIP IPC** (HDLC) instead of GNSS |
 | UART2 | Host OS Debug | Guest `console=ttyS2` |
 
-Native Linux enumerated four 16550A UARTs with zero recorded TX/RX in the pass; VIP/other endpoint assignment not proven by enumeration. Physical UART tables: `hardware/teardown.md` and [ethernet_networking.md](../platform/ethernet_networking.md). VIP link details: [vip_ipc_ghs.md](../platform/vip_ipc_ghs.md).
+Native Linux enumerated four 16550A UARTs with zero recorded TX/RX in the pass. Enumeration did not prove the VIP/other endpoint assignment. Physical UART tables: `hardware/teardown.md` and [ethernet_networking.md](../platform/ethernet_networking.md). VIP link details: [vip_ipc_ghs.md](../platform/vip_ipc_ghs.md).
 
 ---
 
@@ -232,11 +234,11 @@ AAOS guest view:
 | i2c-7 | crw-rw---- | system | Atmel maXTouch (0x4B) touchscreen |
 | i2c-8 to i2c-10 | crw------- | root | Reserved |
 
-**Additional devices:** faceplate controller at 0x12 (bus 7). Security note (i2c-0/i2c-1 world-writable): [eeprom_i2c_security.md](../platform/eeprom_i2c_security.md).
+**Additional devices:** faceplate controller at 0x12 (bus 7). Security note (i2c-0/i2c-1 world-writable): [security.md](../platform/security.md).
 
-**M24C64 EEPROM master:** the M24C64 is accessed by the RH850 VIP over the VIP's own I²C; Android requests EEPROM content from the VIP rather than reaching the chip over a guest I²C bus (owner-observed). VIP_APP (SHA-256 `dbdbb9da…e0f87acc`) performs addressed M24C64 I²C transfers via `FUN_000db7ee`/`FUN_000db8e2`/`FUN_000de4f4`, with the device-address byte loaded from the descriptor at file `0x4B706` = `0xA0` (7-bit `0x50`). No positive evidence of the SoC reaching the M24C64 directly was found in firmware or enumeration.
+**M24C64 EEPROM master:** the M24C64 is accessed by the RH850 VIP over the VIP's own I²C; Android requests EEPROM content from the VIP and does not reach the chip over a guest I²C bus (owner-observed). VIP_APP (SHA-256 `dbdbb9da…e0f87acc`) performs addressed M24C64 I²C transfers via `FUN_000db7ee`/`FUN_000db8e2`/`FUN_000de4f4`. It loads the device-address byte from the descriptor at file `0x4B706` = `0xA0` (7-bit `0x50`). No positive evidence of the SoC reaching the M24C64 directly was found in firmware or enumeration.
 
-**Native Linux view (numbers differ by kernel):** eight DesignWare adapters, three i915 GMBUS adapters and an I801 SMBus; the active display controller is PCI `00:17.3`, reported as `native i2c-10` (AAOS numbers the touch bus 7). The native panel helper selects the physical controller via `/sys/bus/i2c/devices` and retains a GPIO-v2 request for line 33 of the verified 78-line `INT3452:00` bank; global GPIO467 is an older-kernel mapping, not a portable number (Probe05 showed reset GPIO467 high). Other physical slave population not determined by enumeration. Platform I2C (LPSS) is I2C0-7 per datasheet. The AAOS table above is the Android-guest numbering.
+**Native Linux view (numbers differ by kernel):** eight DesignWare adapters, three i915 GMBUS adapters and an I801 SMBus; the active display controller is PCI `00:17.3`, reported as `native i2c-10` (AAOS numbers the touch bus 7). The native panel helper selects the physical controller via `/sys/bus/i2c/devices` and retains a GPIO-v2 request for line 33 of the verified 78-line `INT3452:00` bank; global GPIO467 is an older-kernel mapping and not a portable number (Probe05 showed reset GPIO467 high). Enumeration did not determine the other physical slave population. Platform I2C (LPSS) is I2C0-7 per datasheet. The AAOS table above is the Android-guest numbering.
 
 **MFi diagnostic access** is statically traced to AAOS `/dev/i2c-2`, address 0x10. The candidate native bus 5 mapping did not acknowledge a targeted register selector. See [MFi trace](../video/carplay_video_pipeline.md#mfi-authentication-i2c-path--2026-11-17).
 
@@ -290,11 +292,11 @@ AAOS guest view:
 
 ### Y177 snapshot bench-state and config keys (not platform facts)
 
-Single-sample keys from the Y177 tech_specs snapshot, kept for completeness; they describe the state or configuration of the unit at sampling time, not fixed hardware properties:
+These single-sample keys from the Y177 tech_specs snapshot are kept for completeness. They describe the state or configuration of the unit at sampling time, not fixed hardware properties:
 - `bluetooth.active_hfp: true` - bench-state (an HFP link was active at sampling); the other sampled Bluetooth live values (rssi, ssid, paired device, MACs) are redacted/transient and not kept.
 - `usb.adb_enabled: true` - bench-state/config (ADB enabled at sampling); see the USB table above.
 - `thermal.extended_temp_range: true` - config flag (extended-temperature part); the datasheet range is the AEC-Q100 Tcase -40..+98 C in section 2.
-- `carlink_optimization.codec_preference: OMX.Intel.hw_vd.h264` and `carlink_optimization.buffer_config: adaptive_playback_disabled` - Carlink codec **configuration choices** recorded in the snapshot, not measured platform capabilities (the component is the H.264 row in section 5). The snapshot's other `carlink_optimization` / `performance_analysis` keys are interpretive flags (e.g. `hardware_sufficient`, `cpu_adequate`) with no measurement behind them and were deliberately not carried over; `target_resolution` (2400x960 @ 60) and the 50 ms audio latency target are in sections 6 and 9.
+- `carlink_optimization.codec_preference: OMX.Intel.hw_vd.h264` and `carlink_optimization.buffer_config: adaptive_playback_disabled` - Carlink codec **configuration choices** recorded in the snapshot, not measured platform capabilities (the component is the H.264 row in section 5). The snapshot's other `carlink_optimization` / `performance_analysis` keys are interpretive flags (e.g. `hardware_sufficient`, `cpu_adequate`) with no measurement behind them. This document deliberately omits them. `target_resolution` (2400x960 @ 60) and the 50 ms audio latency target are in sections 6 and 9.
 
 ---
 

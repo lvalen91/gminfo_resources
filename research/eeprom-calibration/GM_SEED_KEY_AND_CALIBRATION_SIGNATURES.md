@@ -94,9 +94,9 @@ only; other listed captures have no target diagnostics in these representations 
 ### Footnote — Type4-VCAP legacy 2-byte seed table (legacy, NOT this CSM's scheme)
 
 Absorbed from the retired `GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt` §15.9. Type4 VCAP
-is a *data-capture* tool, not a programming tool, and its XML capture format (`<Capture
+is a *data-capture* tool, not a programming tool. Its XML capture format (`<Capture
 … ><Dlc Protocol="gmlan" …><Device …><Service Id="27">…`) comes from an **older (2018)
-vehicle**, unrelated to the gminfo3.7 CSM covered by §1 above:
+vehicle**. This format is unrelated to the gminfo3.7 CSM covered by §1 above:
 
 | ECU ID | RxCanId | Seed (hex) |
 |---|---|---|
@@ -107,11 +107,11 @@ vehicle**, unrelated to the gminfo3.7 CSM covered by §1 above:
 | 0x7EA | HS-CAN | 52BB |
 
 These are legacy **2-byte** GMLAN seeds from a 2018-era vehicle/tool package
-(`CameraLoops_com_0..4`, `Type4_VCAP_*.tbl`) — they are **not** evidence about this
-CSM's seed length or algorithm and must not be cited for either. The compendium's own
-accompanying claim that "the CSM (gminfo3.7) uses 32-byte seeds (ECUID + Challenge)" is
-inconsistent with the verified 31-byte seed field (see the seed-length section below) — do not treat it
-as corroboration.
+(`CameraLoops_com_0..4`, `Type4_VCAP_*.tbl`). They are **not** evidence about this
+CSM's seed length or algorithm. Do not cite them for either. The compendium's own
+accompanying claim is that "the CSM (gminfo3.7) uses 32-byte seeds (ECUID + Challenge)."
+This claim is inconsistent with the verified 31-byte seed field (see the seed-length
+section below). Do not treat it as corroboration.
 
 ## 2. Algorithm and backend
 
@@ -119,9 +119,10 @@ as corroboration.
   arguments `(backend_value16, output12)`. It constructs sixteen `FF` message bytes and
   calls `generateMAC(backend_value16, FF16, 16, output12, 12)`. Local calculation:
   `response = AES-128-CMAC(key=backend_value16, message=FF16)[:12]`. x86 execution in
-  Unicorn (only CRT allocation/free and OS support emulated, crypto instructions not
-  replaced) matched independent CMAC cryptography for three synthetic keys (ascending
-  bytes, all-zero, all-FF). The wrapper does not directly MAC the ECU seed.
+  Unicorn emulated only CRT allocation/free and OS support; it did not replace crypto
+  instructions. This execution matched independent CMAC cryptography for three
+  synthetic keys (ascending bytes, all-zero, all-FF). The wrapper does not directly MAC
+  the ECU seed.
 - **S:** DPS `FUN_10041640` builds a 32-byte backend challenge as `01 || seed31` and
   calls `FUN_100c7d60`. The bridge supplies a vector of 16-byte output buffers to IECS,
   then passes each returned buffer to S84 with the final output buffer. Assembly @
@@ -132,46 +133,51 @@ as corroboration.
   secret. This proves the available DPS path, not runtime identity of the SPS process in
   the capture.
 - **M, rejected as a DPS-wrapper model:** a Python model of `response =
-  AES-128-CMAC(K, seed)[:12]`, directly MACing all 31B when supplied, does not reproduce
-  the traced S84 wrapper above. The header assumed 32/33B; the display parser omits the
-  31B challenge. No accepted radio vector with a known backend value has been verified.
-  One 16-byte candidate in the existing key map matched neither captured radio response
-  under the S84 transform nor the bounded direct/two-stage input hypotheses tested. No
-  seed, response, identifier, or candidate-key bytes were retained in this finding.
-- **?:** the master reference says ECUID is "not an algorithm input," yet also specifies
-  a full-seed/ECUID||challenge CMAC; packet stability alone cannot decide between them.
+  AES-128-CMAC(K, seed)[:12]` that MACs all 31B directly when supplied does not
+  reproduce the traced S84 wrapper above. The header assumed 32/33B; the display parser
+  omits the 31B challenge. No one verified an accepted radio vector with a known
+  backend value. One 16-byte candidate in the existing key map matched neither
+  captured radio response under the S84 transform. It also did not match the bounded
+  direct/two-stage input hypotheses tested. No seed, response, identifier, or
+  candidate-key bytes were retained in this finding.
+- **?:** the master reference says ECUID is "not an algorithm input." Yet it also
+  specifies a full-seed/ECUID||challenge CMAC. Packet stability alone cannot decide
+  between them.
 - **S client:** IECS `getFskaUnlockResponse` sends the prefixed challenge to an
-  authenticated backend and parses `cmacResponses/cmacValue`; WinHTTP client-cert
+  authenticated backend and parses `cmacResponses/cmacValue`. WinHTTP client-cert
   configuration supports certificate-authenticated transport. The returned 16B value
   keys the fixed-FF local CMAC stage above. **No proof of a reusable AES master-key
   download, or of the exact backend secret derivation.** A backend client-auth cert ≠
   an artifact-signing cert/private key.
 - **?:** no target AES key recovered or validated; a Frida hook was proposed, not
   successfully run to recovery. Suffix-matching ECUID groups do not prove shared
-  secrets: per-unit, per-module, per-domain, derived, or backend-provisioned sourcing
-  all remain hypotheses without a recovered-key comparison or cross-module test.
+  secrets. Per-unit, per-module, per-domain, derived, or backend-provisioned sourcing
+  all remain hypotheses. No recovered-key comparison or cross-module test confirms any
+  of them.
 - **S legacy:** `dllsecurity.dll`'s four-step table-driven VM over a 16-bit seed
-  exports a working seed/key routine; its dispatch/applicability to this target's
-  31B/12B exchange is still unproven. See the multi-OEM dispatch architecture below,
-  which independently confirms `dllsecurity.dll::CSecurity::SetSeedAndGetKey` as
-  `tisvcsv4.dll`'s default/GM-standard path.
+  exports a working seed/key routine. Its dispatch and its applicability to this
+  target's 31B/12B exchange are still unproven. See the multi-OEM dispatch
+  architecture below, which independently confirms
+  `dllsecurity.dll::CSecurity::SetSeedAndGetKey` as `tisvcsv4.dll`'s default/GM-standard
+  path.
 
 ### 2.1 `tisvcsv4.dll` — multi-OEM SecurityAccess dispatch architecture
 
 Source doc: retired `TISVCSV4_MULTI_OEM_KEYSERVER_AUG2026.md` (2026-08-25 analysis).
 Source evidence: a full-function Ghidra disassembly of `tisvcsv4.dll` (25,809
-functions total; DPS's UDS `$27` protocol engine), scoped to a 30-function
-security-relevant subset (keyword match + one-hop call-graph proximity to known
-SecurityAccess functions + hand-rolled-crypto signal detection), independently
-annotated by 6 parallel passes that converged on near-identical architecture. Full
+functions total; DPS's UDS `$27` protocol engine). The disassembly is scoped to a
+30-function security-relevant subset (keyword match + one-hop call-graph proximity to
+known SecurityAccess functions + hand-rolled-crypto signal detection). 6 parallel
+passes annotated it independently and converged on near-identical architecture. Full
 merged annotations: `gm_dps/disassembly/annotations/
 tisvcsv4.dll.SECURITY_CANDIDATES.annotations.md` (subdirectory link, not resolved per
 this reorg's rules).
 
-**Headline finding:** `tisvcsv4.dll` is **not GM-only** — it is a shared multi-brand
-diagnostic-protocol engine that dispatches UDS `$27` SecurityAccess key computation to
-one of several **externally-loaded, per-OEM key-server DLLs**, chosen upstream (by
-vehicle architecture / ECU config), not by a single visible switch statement.
+**Headline finding:** `tisvcsv4.dll` is **not GM-only**. It is a shared multi-brand
+diagnostic-protocol engine. It dispatches UDS `$27` SecurityAccess key computation to
+one of several **externally-loaded, per-OEM key-server DLLs**. Code upstream of this
+file chooses the DLL (by vehicle architecture / ECU config), not a single visible
+switch statement.
 
 **Layer 1 — GM-internal algorithm-class selector**, `FUN_10086bb0` (top-level
 dispatcher), keyed on a method byte (`param_4 & 0xff`) combined with a 16-bit algorithm
@@ -194,9 +200,9 @@ hand-rolled crypto, not library calls. IDs `0x3f6`/`0x4f6`/`0x4fe` escape to a d
 external DLL: `DllTzSale.dll::fnRequestOperation` (not yet analyzed).
 
 **Layer 3 — per-OEM external key-server DLLs**, each reached through its own dedicated
-leaf function (which function gets called — the "brand switch" — is decided by the
-caller above this file, most plausibly by vehicle architecture/`CVIT1` id, not
-confirmed from this candidate set alone):
+leaf function. The caller above this file decides which function to call (the
+"brand switch"), most plausibly by vehicle architecture/`CVIT1` id; this candidate set
+alone does not confirm that:
 
 | OEM / purpose | DLL | Export | Caller in `tisvcsv4.dll` | Entry |
 |---|---|---|---|---|
@@ -212,35 +218,36 @@ confirmed from this candidate set alone):
 
 Two of the loaders (`IVCS5B.dll`, `IECS.dll`) pull their actual module name from a
 runtime config/singleton object (`FUN_101bd974` → vtable+0xc) rather than a hardcoded
-string — a configurable plugin architecture, meaning the literal DLL name seen in this
+string. This is a configurable plugin architecture: the literal DLL name in this
 binary's import table may not be the only one ever loaded at that call site.
 
 **What this means for research scope:** `Seed2Key.dll`, `sesame_GM.dll`,
 `simsim_GM.dll`, `ivcspsa.dll`, `ivcssgm.dll`, `IVCS5B.dll`, and `DllTzSale.dll` are all
 real, load-bearing DLLs in the actual key-computation supply chain for one brand or
-another. Only `dllsecurity.dll`, `S84.dll`, and `IECS.dll` (already in the current
-13-binary disassembly scope) have been located and disassembled; the rest, including
-`IVCS5B.dll`, have not been located on disk and are outside the 64,105-function
-disassembly as of the 2026-08-25 session. `S84.dll`'s AES-CMAC (§2 above) is one option among several the platform
-supports, not necessarily the one used for this specific vehicle/ECU — this file alone
-does not resolve which path a 2024/2025 Chevrolet Silverado uses, only that it is almost
-certainly `dllsecurity.dll` or `S84.dll`, not the SAIC/PSA/Nissan branches.
+another. The current 13-binary disassembly scope locates and disassembles only
+`dllsecurity.dll`, `S84.dll`, and `IECS.dll`. The rest, including `IVCS5B.dll`, are not
+on disk and stay outside the 64,105-function disassembly as of the 2026-08-25 session.
+`S84.dll`'s AES-CMAC (§2 above) is one option among several the platform supports, not
+necessarily the one used for this specific vehicle/ECU. This file alone does not
+resolve which path a 2024/2025 Chevrolet Silverado uses; it shows only that the path is
+almost certainly `dllsecurity.dll` or `S84.dll`, not the SAIC/PSA/Nissan branches.
 `FUN_10001670`, `FUN_10002a90`, `FUN_100031c0` (called by algorithm IDs `0x206`/`0x207`/
 `0x20a` with embedded key constants) are flagged as follow-up candidates just outside
 the scoped 30 functions.
 
-This section is coarser than, and defers to, §2's resolved `S84.dll` CMAC detail for
-that specific DLL; it is kept because it is the only existing treatment of the other
-six OEM dispatch branches and the Layer-1/Layer-2 selector architecture around them.
+This section is coarser than §2's resolved `S84.dll` CMAC detail for that specific DLL,
+and it defers to that detail. This doc keeps the section because it is the only
+existing treatment of the other six OEM dispatch branches and the Layer-1/Layer-2
+selector architecture around them.
 
 ## 3. Direct T1 level-1 SecurityAccess
 
 Live Y175, using Y181B static address-check analysis: logical tester F4, target 0x0084,
 custom TCP framing, extended session `10 03`, then `27 01` yielded 31 all-FF bytes;
-`27 02` plus 12 zero bytes yielded `67 02`. Default session was restored. See the
-[validated T1 sequence](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).
+`27 02` plus 12 zero bytes yielded `67 02`. The test restored the default session. See
+the [validated T1 sequence](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).
 NRC `0x10` tests used invalid tester `0x0FA0`. This matches the degenerate MDI2
-exchange at the UDS level, but does not prove the exact OBD/gateway/A11 forwarding
+exchange at the UDS level. It does not prove the exact OBD/gateway/A11 forwarding
 chain, arbitrary keys, calibration-write authorization, signature bypass, or root. No
 programming write was attempted.
 
@@ -264,15 +271,16 @@ session). This is the headline finding of that doc and the canonical ProtoKey re
 for this corpus; the gate-independence table's ProtoKey row above points here rather
 than restating it.
 
-**Provenance:** the real raw `SOC_SYSTEM` (3.2GB, `firmware/update_packages/Y181/
-86331654`) and `SOC_VENDOR` (466MB, `.../86331650`) partition images were recovered and
-read directly with `debugfs` (no mount needed — confirmed real ext4 via superblock +
-`AVBf` AVB footer), closing a blocker that had left `gm_protokey` and `diagnosticsd`
-"permission denied" on every prior live-device attempt. `/vendor/bin/gm_protokey`
-(21,720B, x86-64 PIE ELF, stripped, 160 functions) and `/vendor/lib64/
-libpal_security.so` (135,600B, x86-64 ELF, source path embedded:
-`/gmplatform/gm/gmsecurity/vip/private/pal_security.cpp`, 509 functions) were both
-extracted from `SOC_VENDOR` and fully decompiled.
+**Provenance:** this analysis recovered the real raw `SOC_SYSTEM` (3.2GB,
+`firmware/update_packages/Y181/86331654`) and `SOC_VENDOR` (466MB,
+`.../86331650`) partition images, and read them directly with `debugfs` (no mount
+needed — confirmed real ext4 via superblock + `AVBf` AVB footer). This closed a
+blocker that had left `gm_protokey` and `diagnosticsd` "permission denied" on every
+prior live-device attempt. The analysis extracted `/vendor/bin/gm_protokey` (21,720B,
+x86-64 PIE ELF, stripped, 160 functions) and `/vendor/lib64/libpal_security.so`
+(135,600B, x86-64 ELF, source path embedded:
+`/gmplatform/gm/gmsecurity/vip/private/pal_security.cpp`, 509 functions) from
+`SOC_VENDOR` and fully decompiled both.
 
 **`gm_protokey`'s property-write call** (`FUN_001045c0 @ 001045c0`):
 
@@ -343,47 +351,47 @@ gm_protokey :: FUN_00103a50(key_ptr, key_len)   ["protokey_pal_set_key"]
     via a library not covered by the string search)
 ```
 
-**Headline finding: there is no cryptographic or content validation of the 16-byte key
-material anywhere in this chain**, on either the transport library
-(`libpal_security.so`) or the consuming daemon (`gm_protokey`). The three gates that
-exist are: (1) exact message length, (2) the VIP's own self-reported one-byte status
-code, (3) a non-null pointer/length check. None inspects the key bytes themselves — no
-entropy check, no known-bad-value check, no signature/MAC. **The entire trust boundary
-between the VIP and Android collapses to a single byte: the VIP's self-reported status
-code.** If the VIP reports `status = 1`, Android accepts whatever 16 bytes follow,
-unconditionally.
+**Headline finding: neither the transport library (`libpal_security.so`) nor the
+consuming daemon (`gm_protokey`) cryptographically validates the 16-byte key material,
+or checks its content, anywhere in this chain.** Three gates exist: (1) exact message
+length, (2) the VIP's own self-reported one-byte status code, (3) a non-null
+pointer/length check. None inspects the key bytes themselves — no entropy check, no
+known-bad-value check, no signature/MAC. **The entire trust boundary between the VIP
+and Android collapses to a single byte: the VIP's self-reported status code.** If the
+VIP reports `status = 1`, Android accepts whatever 16 bytes follow, unconditionally.
 
-This does not by itself prove the EEPROM/MEC bypass forces `status = 1` from the VIP
-(that mechanism is VIP-side, in the still-unresolved `FUN_ram_000b67d0` seed/key state
-machine — see `../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`), but it does prove
-that **if** the VIP can be made to report success for a degenerate/non-genuine key
+This does not by itself prove that the EEPROM/MEC bypass forces `status = 1` from the
+VIP (that mechanism is VIP-side, in the still-unresolved `FUN_ram_000b67d0` seed/key
+state machine — see
+`../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`). But it does prove one
+thing: **if** the VIP can be made to report success for a degenerate/non-genuine key
 (exactly what the MEC-driven CAN `$27` seed evidence in §3/§4 above already suggests),
-**there is no independent SoC-side check that would catch or reject it.** The Android
-side is a pure length/status gate with no cryptographic verification of its own.
+**then no independent SoC-side check would catch or reject it.** The Android side is a
+pure length/status gate with no cryptographic verification of its own.
 
 No state string in the binary encodes a bypass/permissive outcome; the four states are
 lifecycle-only (`initializing`/`data_locked`/`warm_reboot`/`stopped`). Nothing in this
 160-function binary, nor in `libpal_security.so`, flips SELinux enforcement.
 
-Supporting evidence from the same source doc: the ramdisk
-sepolicy grep that motivated this trace found `vendor.gm.security.state` read by four
-domains (`gm_authManager`, `gmConnectionService`, `platform_app`, `system_app`), backed
-by two on-disk paths — `/data/vendor/gm/security/` (labeled `gm_protokey_valid_file`)
-and `/data/gmprotokey/` (labeled `gm_protokey_system_file`). Separately (and
-unconnected to the ProtoKey chain itself), the same pull also recovered
-`/vendor/bin/diagnosticsd` (426,824 B, byte-size-matched to prior live enumeration) from
-`SOC_VENDOR`, closing a binary-availability gap for the DoS finding in
-`DIAGNOSTICSD_UDS_WORKER_STARVATION_DOS_AUG2026.md`; and separately again, the source
-doc's own ramdisk is named `ramdisk.cpio.gz` but is LZ4-compressed, not gzip (distinct
-from `GM_INFO37_BOOT_CHAIN_ANALYSIS.md`'s LZ4 note, which concerns the boot kernel image).
+Supporting evidence from the same source doc: the ramdisk sepolicy grep that motivated
+this trace found `vendor.gm.security.state` read by four domains (`gm_authManager`,
+`gmConnectionService`, `platform_app`, `system_app`). Two on-disk paths back this —
+`/data/vendor/gm/security/` (labeled `gm_protokey_valid_file`) and `/data/gmprotokey/`
+(labeled `gm_protokey_system_file`). Separately (and unconnected to the ProtoKey chain
+itself), the same pull also recovered `/vendor/bin/diagnosticsd` (426,824 B,
+byte-size-matched to prior live enumeration) from `SOC_VENDOR`. This closed a
+binary-availability gap for the DoS finding in
+`DIAGNOSTICSD_UDS_WORKER_STARVATION_DOS_AUG2026.md`. Separately again, the source doc's
+own ramdisk is named `ramdisk.cpio.gz` but is LZ4-compressed, not gzip (distinct from
+`GM_INFO37_BOOT_CHAIN_ANALYSIS.md`'s LZ4 note, which concerns the boot kernel image).
 
 The source doc's `GMAuthManagerService`/`GMAuthTokenService` decompile (dealer/Techline
 ADB-grant mechanism: AES-encrypted policy + VIN/CSM-ID match + X.509 chain + OCSP
 revocation; class names `GMAdbAuth.java`, `GMAdbPolicy.java`, `GMAdbAuthService.java`,
 `GMAdbSocketServer.java`, `GMUpdateCertificate.java`, `GMOcspCheckFrequencyHandler.java`,
-`ClientCertificateRevokedReceiver.java`) does not read `vendor.gm.security.state` and is
-ruled out as the bypass consumer. The three-way Y175/Y177/Y181 `VIP_APP` diff found a full
-~906-byte validator in all builds, no stub (`VIP_FIRMWARE_Y177_Y181_COMPARISON.md` §2).
+`ClientCertificateRevokedReceiver.java`) does not read `vendor.gm.security.state`. This
+rules it out as the bypass consumer. The three-way Y175/Y177/Y181 `VIP_APP` diff found a
+full ~906-byte validator in all builds, no stub (`VIP_FIRMWARE_Y177_Y181_COMPARISON.md` §2).
 
 ## 6. Original Y181 provenance [S/C]
 
@@ -470,26 +478,26 @@ Exact stock Y181:
 | `UpdatePackage.attach()` | Handles manifest/signature/module-part; `Envelop` → `false` |
 | Original attach bytecode | Packed-switch `Envelop` → default `false`, not merely a JADX decompile omission |
 
-Parsing/primitive byte order inspected. The Java `Envelop` route is still not shown
-accepting a live stream. `integrityonly=true` skips a Java verifier, but the inspected
-target call passes `false`: **no operational Java signature/root bypass established.**
-These Java observations are distinct from the confirmed VIP CAN header-verification
-path below.
+This analysis inspected parsing and primitive byte order. The Java `Envelop` route is
+still not shown accepting a live stream. `integrityonly=true` skips a Java verifier,
+but the inspected target call passes `false`. **No evidence establishes an operational
+Java signature/root bypass.** These Java observations are distinct from the confirmed
+VIP CAN header-verification path below.
 
 - **B:** stale-digest modified write → TransferExit NRC 72; digest-correct
   modified write → TransferData block 01 NRC 72; cal slots lost after failed attempts,
   restored with stock LTZ. NRC 72 = general programming failure, not signature-specific.
-  Competing explanations (stale per-chunk checksum vs RSA-header gate vs native
-  checksum/digest-only) were not isolated by these tests; neither format proof nor a
-  failed write identifies the rejecting method.
+  These tests did not isolate the competing explanations (stale per-chunk checksum vs
+  RSA-header gate vs native checksum/digest-only). Neither format proof nor a failed
+  write identifies the rejecting method.
 - **C/S/B, Nov 16:** direct CAN5/CANable stock LTZ and HC writes completed and passed
   restart/readback checks; the HC welcome video was visually confirmed. A stock slot 0C
   container with only one header-signature bit changed, leaving XML/digest/length/
-  signed fields intact, was rejected at block 01 with NRC 72; genuine data passed in the
+  signed fields intact, was rejected at block 01 with NRC 72. Genuine data passed in the
   same session. Repeating the original SXM-disable edit and reading F0F1 before recovery
   yielded **PEC0015**. The matching `VIP_APP` 85759599 reference's header parser at file
   offset 56D50 passes bytes [2:599], signature [600:855], and the signer key to the
-  crypto wrapper; its failed-verification branch sets PEC0015, returns zero, and caller
+  crypto wrapper. Its failed-verification branch sets PEC0015 and returns zero. Caller
   4F1D0 converts that failure to NRC 72 before SoC calibration init. This confirms the
   tested level-01 CAN5 rejection as a signed-header verification failure. Additional
   Nov 16 SXM-disable trials under session 03/05 reproduced NRC 72 with immediate PEC0015
@@ -515,7 +523,7 @@ path below.
   [projection record](CANABLE_CALIBRATION_BENCH_TRIALS.md#carplay-and-android-auto-custom-calibration-accepted).
 - **S, Nov 16:** the same parser has an exception for a validated SBA-ticket marker, set
   by signed-ticket validation; it is separate from UDS `27` grants. No valid ticket or
-  operational CAN/T1 activation has been demonstrated. Signer-record validation precedes
+  operational CAN/T1 activation was demonstrated. Signer-record validation precedes
   this header-signature exception.
 - **M, native integrity:** per-message additive checksum, XOR `0xA55A`,
   `(sum(body)&0xffff)^0xa55a`; finalization payload SHA-256. Recomputing lower layers ≠
@@ -528,7 +536,7 @@ path below.
   module/install policies. Modified payload + fixed digest breaks header RSA; the
   matching signer private key could re-sign **if this path enforced it**; an applicable
   exception could change the requirement. Neither the private key nor an applicable
-  custom-cal ticket has been demonstrated. Stock signed alternatives are proven; edited
+  custom-cal ticket was demonstrated. Stock signed alternatives are proven; edited
   acceptance is not.
 
 ## 9. APK/OTA signing and shared authority
@@ -581,13 +589,13 @@ pending; not a validated, observed RSA-2048 cal-signer recovery.
   backend secret boundary.
 - The tested Y175 CAN caller/header failure is now identified above (§8). Remaining:
   other transports/builds/profiles, full downstream/root enforcement, and the
-  validated-ticket activation path; no custom acceptance has been demonstrated there.
+  validated-ticket activation path; no custom acceptance was demonstrated there.
 - SBAT: establish target issuance/eligibility/binding/disabled checks.
 - A matching Y181B OTA leaf does not establish identical native cal code.
   Cross-platform package acceptance/trust policy is untested; these unknowns do not
   authorize new live actions.
 - Older compendia: physical secret storage remains a hypothesis; an encrypted-EEPROM
-  reset-payload interpretation is rejected (see `eeprom_i2c_security.md`); no
+  reset-payload interpretation is rejected (see `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`); no
   bridge-symbol forwarding attribution holds (see
   `../../diagnostics/ethernet_uds_diagnosticsd.md`); owner downgrade retests refine the
   observed rejection stage without proving the exact rollback-counter layout (see
@@ -597,44 +605,44 @@ pending; not a validated, observed RSA-2048 cal-signer recovery.
 ## SecurityAccess seed length = 31 bytes
 
 Seed field = 31 bytes (16B ECUID + 15B challenge); full seed PDU = 33 bytes (`67 01` + 31).
-Key field = 12 bytes; key PDU = 14 bytes (`27 02` + 12). Confirmed by ISO-TP reassembly of
+Key field = 12 bytes; key PDU = 14 bytes (`27 02` + 12). ISO-TP reassembly of
 the raw SPS CAN capture `can_2026-12-04T23-04-09Z.log`
-(pass2/E1/uds_from_raw_can.md): two independent `27 01`/`27 02` exchanges on radio ID
-`14DA80F1`, seed `67 01` PDU length `0x21` = 33, seed[0:16] byte-exact to the EEPROM ECUID
-at `0x03A1`, seed[16:31] a 15-byte per-request challenge differing between the two exchanges;
-key `27 02` PDU length `0x0e` = 14. The 32-byte figure (16B ECUID + 16B challenge)
+(pass2/E1/uds_from_raw_can.md) confirms this. It shows two independent `27 01`/`27 02` exchanges on radio ID
+`14DA80F1`. Seed `67 01` PDU length `0x21` = 33. Seed[0:16] is byte-exact to the EEPROM ECUID
+at `0x03A1`. Seed[16:31] is a 15-byte per-request challenge that differs between the two exchanges.
+Key `27 02` PDU length `0x0e` = 14. The 32-byte figure (16B ECUID + 16B challenge)
 in `MDI2_DPDU_API_PROTOCOL_AUG2026.md` §6 and `DPS_SECURITY_ANALYSIS.txt` §4.3.1 is a
-double-count of the same frames and does not match the reassembled capture.
+double-count of the same frames. It does not match the reassembled capture.
 
 ## Open conflicts
 
 1. **MEC value semantics — ADB gate settled; increment trigger open.** The ADB-gate
    condition is code-verified: any nonzero MEC in `[1,255]` makes `adbd` skip GM's ADB
-   client-cert check (bypass/shell granted); MEC 0, a query failure, or MEC ≥256 fail closed
-   (cert check enforced). Static evidence `../../eeprom/README.md:42-51`; code-verified
+   client-cert check (bypass/shell granted). MEC 0, a query failure, or MEC ≥256 fail closed
+   (cert check enforced). Static evidence is in `../../eeprom/README.md:42-51`; code verified it
    2026-08-26 in `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.7. This is a binary condition,
-   not graded, so the "244 = production/locked" label in retired `DPS_SECURITY_ANALYSIS.txt`,
+   not graded. So the "244 = production/locked" label in retired `DPS_SECURITY_ANALYSIS.txt`,
    `GM_AAOS_SECURITY_RESEARCH_COMPENDIUM.txt`, and `PROJECT_MASTER_CHECKLIST.txt` is wrong per
-   this evidence (`A11_CSM_x80.Txt` reads MEC 244 with ADB accessible) and is not a live
+   this evidence (`A11_CSM_x80.Txt` reads MEC 244 with ADB accessible). This is not a live
    contradiction. This doc's §4 ADB row and `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.6-7's
    per-unit table (207/227/241/244/0 across Y175/Y181/Y181B) are consistent with it. GM
    CalDef's separate `== 0` production check (0 = production; nonzero = not-production) is a
-   distinct consumer of the same byte and is not conflated with the ADB gate. The value's
-   rate of change is also code-identified (VIP_APP `FUN_0009ee42`, file 0x9EE42): when event
+   distinct consumer of the same byte. It is not conflated with the ADB gate. Code also
+   identifies the value's rate of change (VIP_APP `FUN_0009ee42`, file 0x9EE42). When event
    flag `DAT_febd373b == 2`, mirror `DAT_febd83d1 != 0`, and pending `DAT_febe715d != 0xff`,
-   it increments the pending counter (`DAT_febe715d++`, capped 0xff); the pending amount is
-   then applied as a decrement `min(mirror, pending)` to the persisted mirror `DAT_febd83d1`
-   via `FUN_0009ed2e` (NvM write state machine) → `FUN_0008c85c`. Reset path `FUN_0009ec2e`
-   (0x9ec2e) zeroes the pending/event state and mirror staging. The increment mechanism itself is
-   code-verified. The condition that sets `DAT_febd3725 = 2` (which `FUN_0009ee42` reads via
-   `FUN_0008ef88` to gate the increment) is traced to one writer function, `FUN_0008d99a`,
-   which has two call sites: `FUN_0009c5fc` always writes 0, never 2; the other is a `jarl`
-   call to `FUN_0008d99a` at VIP_APP `0x9c730` — byte-verified (raw bytes `bf ff 6a 12` carry
-   the `bf ff` first-halfword `jarl` signature shared by the three `jarl` calls in
-   `FUN_0009c5fc`, e.g. `bf ff 7a 13` → `jarl 0x0008d99a`; Ghidra also tags it
-   UNCONDITIONAL_CALL to `FUN_0008d99a`) — but which lies outside any defined function (gap
-   `0x9c658`-`0x9c7e7` between `FUN_0009c5fc` and `FUN_0009c7e8`) with zero verified inbound
-   references, so its reachability is unestablished in current analysis.
+   the function increments the pending counter (`DAT_febe715d++`, capped 0xff). It then
+   applies the pending amount as a decrement `min(mirror, pending)` to the persisted mirror
+   `DAT_febd83d1` via `FUN_0009ed2e` (NvM write state machine) → `FUN_0008c85c`. Reset path
+   `FUN_0009ec2e` (0x9ec2e) zeroes the pending/event state and mirror staging. Code verifies
+   the increment mechanism itself. One writer function, `FUN_0008d99a`, sets the condition
+   `DAT_febd3725 = 2` (`FUN_0009ee42` reads this via `FUN_0008ef88` to gate the increment).
+   This writer has two call sites: `FUN_0009c5fc` always writes 0, never 2; the other is a
+   `jarl` call to `FUN_0008d99a` at VIP_APP `0x9c730`. Raw bytes `bf ff 6a 12` byte-verify
+   this call. They carry the `bf ff` first-halfword `jarl` signature shared by the three
+   `jarl` calls in `FUN_0009c5fc` (e.g. `bf ff 7a 13` → `jarl 0x0008d99a`). Ghidra also
+   tags it UNCONDITIONAL_CALL to `FUN_0008d99a`. This call site lies outside any defined
+   function (gap `0x9c658`-`0x9c7e7` between `FUN_0009c5fc` and `FUN_0009c7e8`), with zero
+   verified inbound references. So its reachability is unestablished in current analysis.
    ## Unverified: whether the `0x9c730` call site (and thus the `DAT_febd3725 = 2` write) is reachable — the call-instruction identity (`jarl` → `FUN_0008d99a`) is byte-verified, but needs: Ghidra function definition and reachability analysis at VIP_APP 0x9c730 (no function boundary defined; zero inbound references in current analysis)
    Per-unit values (207/227/241/244) reflect each unit's accumulated increment-then-decrement
    count, not a graded lock level.
@@ -812,7 +820,7 @@ duplicate paths counted once. Remaining six unique/absence scope below.
 [S52]: <../../README.md>
 [S53]: <../../VERIFICATION.md>
 [S54]: <../../analysis/platform_faq.md>
-[S55]: <../../eeprom/RETIRED_EEPROM_FLAG_ANALYSIS.md>
+[S55]: <../../eeprom/Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md>
 [S56]: <../../eeprom/Y181_VIP_EEPROM_CALGROUP_ACCESS_AND_CANDIDATE_FLAGS.md>
 [S57]: <../../hardware/connectors.md>
 [S58]: <../../hardware/schematics/board_map/README.md> — `hardware/photos/README.md`, relocated; the photo archive README is now this file.

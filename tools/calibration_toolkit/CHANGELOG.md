@@ -1,7 +1,7 @@
 # Changelog
 
 Dated entries, oldest first. Commit hashes reference this repository's git history.
-Counts in an entry are as of that entry's date; current values are in `README.md`.
+Counts in an entry are correct as of the date of that entry. The current values are in `README.md`.
 
 ## 2026-11-22
 
@@ -19,9 +19,9 @@ Counts in an entry are as of that entry's date; current values are in `README.md
   - `NEVER_SHIPPED_SAFETY_GROUPS` renamed `SAFETY_RESTRICTED_GROUPS` (old name kept as alias,
     `caltool/caldef.py:51-69`). Stock slot 04 (`85045371`) contains 162 entries from these groups.
   - `caldef.lookup()` raises on names defined in two groups with different CalIDs (154 names).
-  - `container.parse_any()` does not raise; `digest_ok` field added.
-  - Decompression capped at 16 MiB (`container.py:61`); `export_zip` member names sanitized.
-  - argparse prefix abbreviation disabled (`allow_abbrev=False`, `cli.py:223-273`).
+  - `container.parse_any()` does not raise. The commit adds a `digest_ok` field.
+  - The decompression limit is 16 MiB (`container.py:61`). `export_zip` sanitizes member names.
+  - The commit disables argparse prefix abbreviation (`allow_abbrev=False`, `cli.py:223-273`).
   - Flask runs with `debug=False` (`web/app.py:221`).
 - `6477e3f` redesign: editor UI (grouped entry rows, Boolean toggle, enum number+select,
   structured-type panels, light/dark theme).
@@ -38,10 +38,10 @@ Counts in an entry are as of that entry's date; current values are in `README.md
 
 ## 2026-11-25
 
-- `8107269` CalDef database, linked docs, sample document, Flask and PyObjC bundled;
-  `sync_bundle.py` refreshes/checks copies. `CALTOOL_CALDEF_DIR` overrides the bundled
-  database; `GMINFO_REPO_ROOT` not read.
-- `8107269` `run.py`, `tests/`, AppKit desktop UI (`gui.py`); shared UI behaviour moved to
+- `8107269` The bundle includes the CalDef database, linked docs, a sample document, Flask and PyObjC.
+  `sync_bundle.py` refreshes and checks the copies. `CALTOOL_CALDEF_DIR` overrides the bundled
+  database. The toolkit does not read `GMINFO_REPO_ROOT`.
+- `8107269` The commit adds `run.py`, `tests/` and the AppKit desktop UI (`gui.py`). Shared UI behaviour moved to
   `caltool/service.py`. Web UI: scalar/String validation on export, zip member size cap,
   HTTP 400 for malformed export payloads, digest-mismatch badge, adding a name defined in two groups.
 - `8107269` fix:
@@ -57,8 +57,8 @@ Counts in an entry are as of that entry's date; current values are in `README.md
 
 ## 2026-11-28
 
-- `af1c4d4` `data/known_effects.json` added (snapshot of `research/calibration-map`
-  `map.json` + `rules.py`): 155 names, 84 rules; generator `build_known_effects.py`.
+- `af1c4d4` The commit adds `data/known_effects.json` (a snapshot of `research/calibration-map`
+  `map.json` + `rules.py`): 155 names, 84 rules. The generator is `build_known_effects.py`.
   `caldef.known_effect()`, `known_effect_summary()`, `known_effect_text()` added.
   `predicted_effects.json` added: 7 names labelled `predicted, untested` (`GPS_DATA_SOURCE`,
   `GNSS_DR_SRC`, `FM_RDS_Clocktime_enabled`, `BACK_OFFICE_SERVER_ENABLED`,
@@ -96,5 +96,5 @@ Counts in an entry are as of that entry's date; current values are in `README.md
 
 - `90d984b` 2,574 Y175B keys joined to the Y181B reader audit by CalID; CLI and inspectors
   show reader evidence and GHS acceptance. `predicted_effects.json`: 6 predictions (CarPlay
-  test-plan note removed). Bundle refresh leaves custom sets and the reader audit untouched.
+  test-plan note removed). A bundle refresh does not change custom sets or the reader audit.
 - `78f0fa3` docs/comments: CAN613/614 (VIP ASAM XCP) wording changed; no code behaviour change.

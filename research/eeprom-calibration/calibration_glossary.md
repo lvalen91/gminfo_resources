@@ -1,29 +1,37 @@
 # Calibration Key Catalog
 
-The 404-entry calibration-key catalog (key / description / type / value / CalID, 26 named
-groups, exactly 404 `OverrideValue` entries) for the A11 LTZ slot04 override, static RE from
-stock LTZ part `85045371`. Live RPO/`getprop`/`CalSets.db` facts: `platform/vehicle_config.md`.
+This catalog lists 404 calibration keys for the A11 LTZ slot04 override, in 26 named groups.
+Each entry gives the key, description, type, value, and CalID. Static reverse engineering of
+stock LTZ part `85045371` produced the catalog. For live RPO, `getprop`, and `CalSets.db` facts,
+see `platform/vehicle_config.md`.
 
 ---
 
 ## A11 LTZ slot 04 calibration glossary
 
-Scope: all 404 `OverrideValue` entries in stock LTZ part `85045371`, including GMTrim.
-Names, group names and enum labels come from the local Y177 `CalSets.db`; values and types come
-from the LTZ XML. All 404 IDs also matched the local 2023 GIS-646 CalDef files; 398 have a
-nonempty manufacturer description, reproduced below. Six use an explicitly labeled fallback.
-Only 133 CalDef versions equal the corresponding override version; a version difference is
-marked per entry and the description may not describe the exact installed revision. CalDef
-text is documentation, not a live behavior test. Complex values are summarized; inspect the
-original XML for their fields. String values are omitted. Do not infer undocumented units or
-semantics.
+This glossary covers all 404 `OverrideValue` entries in stock LTZ part `85045371`. This list
+includes GMTrim entries. The names, group names, and enum labels come from the local Y177
+`CalSets.db`. The values and types come from the LTZ XML. All 404 IDs also matched the local
+2023 GIS-646 CalDef files. 398 entries have a nonempty manufacturer description, reproduced
+below. Six entries use an explicitly labeled fallback.
 
-Calibration groups provide useful context: `GIS500_UI` is identity/trim; `GIS501_HOMESCREENUI`
-is application visibility and ordering; `GIS631_CONFIGCHIMEPROD` is chime configuration;
-`GIS621`/`GIS641` are diagnostic masks; `GIS619` is display/indicator brightness; `REQUESTACTIONMAP`,
-`SINKLEVELCONTROL`, `AOSP` and `ROOMMODE` concern audio routing and levels. Group names are
-labels, not proof of an individual setting's effects. Do not alter safety, diagnostics or audio
-alert settings based only on their names.
+Only 133 CalDef versions match the override version. A version difference is marked per
+entry. In that case, the description may not describe the exact installed revision. The
+CalDef text is documentation, not a live behavior test. The catalog summarizes complex values;
+inspect the original XML for their fields. The catalog omits string values.
+
+Do not infer undocumented units or semantics.
+
+Calibration groups give useful context:
+- `GIS500_UI`: identity and trim
+- `GIS501_HOMESCREENUI`: application visibility and ordering
+- `GIS631_CONFIGCHIMEPROD`: chime configuration
+- `GIS621` and `GIS641`: diagnostic masks
+- `GIS619`: display and indicator brightness
+- `REQUESTACTIONMAP`, `SINKLEVELCONTROL`, `AOSP`, and `ROOMMODE`: audio routing and levels
+
+Group names are labels. They are not proof of the effect of an individual setting. Do not
+change safety, diagnostics, or audio alert settings based only on their names.
 
 ### ADASIS (1)
 

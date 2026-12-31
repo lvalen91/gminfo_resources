@@ -11,10 +11,10 @@ files byte-identical. Commit `2bda96b` (set), `638c8ab`, `396763c` (slot 04), `e
   container (comparison of each BUILD file with its genuine source per group, below).
 - Container fields: digest `[0x1e:0x3e]` = SHA-256(`container[0x35A:]`); slot byte `0x03`;
   alpha `0x362`; part number BE u32 `0x364`; inner gzip CalOvride XML `0x368` (`caltool/container.py:46-48`).
-- Build script (`build_v2.py`): missing; absent from the repo, git history, GM_research,
-  Y175/Y177/Y181B/SilveradoEV cleanrooms, `/Users/zeno/Downloads/{VIP,in-vehicle,CAN-UDS,Intel-Apollo-Lake}`,
-  and all mounted `/Volumes` (no network volumes mounted) as of 2026-12-06; the set cannot be
-  rebuilt from the repo.
+- Build script (`build_v2.py`): missing. As of 2026-12-06, it is absent from the repo, git
+  history, GM_research, Y175/Y177/Y181B/SilveradoEV cleanrooms,
+  `/Users/zeno/Downloads/{VIP,in-vehicle,CAN-UDS,Intel-Apollo-Lake}`, and all mounted `/Volumes`
+  (no network volumes mounted). The set cannot be rebuilt from the repo.
 
 ## Slot table
 

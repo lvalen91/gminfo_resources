@@ -10,7 +10,11 @@
 
 GM service P/N `3765210`, Harman assembly P/N `91.UMAF2HG.GS6FAAG`, HWID `ZQ68GEC80317` and EC-Index 20 are legible on the module label in [`schematics/board_map/photos/Top_CPU-Side.png`](schematics/board_map/photos/Top_CPU-Side.png). Full identity fields: [`module/identity_bom.md`](module/identity_bom.md).
 
-Confidence key: **[C]** confirmed against schematic circuit names/numbers or teardown silicon · **[I]** inferred from FAKRA color convention / pin count / harness shape. Connector designators (`X1`…`X11`) and populated cavities differ by RPO/trim (ALLDATA connector end views list separate IOK/IOR articles, e.g. `A11 Radio X6 (IOK)` and `A11 Radio X6 (IOR)`).
+Confidence key:
+- **[C]** means confirmed against schematic circuit names/numbers or teardown silicon.
+- **[I]** means inferred from FAKRA color convention, pin count, or harness shape.
+
+Connector designators (`X1`…`X11`) and populated cavities differ by RPO and trim. The ALLDATA connector end views list separate IOK and IOR articles, for example `A11 Radio X6 (IOK)` and `A11 Radio X6 (IOR)`.
 
 ## Topic index
 

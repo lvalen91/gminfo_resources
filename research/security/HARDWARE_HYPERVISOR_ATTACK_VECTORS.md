@@ -3,16 +3,16 @@
 **Platform:** Intel Atom x7-A3960 (Apollo Lake/Goldmont), Android 12 AAOS, GHS INTEGRITY IoT
 2020.18.19, Linux 4.19.305. Renesas RH850/F1K (R7F7015873AFP) VIP MCU.
 
-Owner docs (not duplicated): EEPROM map / M24C64 security-flag / MEC bypass —
-`../eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`; VIP ELK-trigger mechanism and
-VIP-GHS IPC channels — `../boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`;
-Boot-Guard/FPF live-verification primary record — `../boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md`
-(SOC_ABL row); Y175/Y177/Y181 firmware diff — `../boot-update-recovery/VIP_FIRMWARE_Y177_Y181_COMPARISON.md`;
-hardware component identities — `hardware/teardown.md`.
+Owner docs (not duplicated):
+- EEPROM map / M24C64 security-flag / MEC bypass — `../eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`
+- VIP ELK-trigger mechanism and VIP-GHS IPC channels — `../boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`
+- Boot-Guard/FPF live-verification primary record — `../boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md` (SOC_ABL row)
+- Y175/Y177/Y181 firmware diff — `../boot-update-recovery/VIP_FIRMWARE_Y177_Y181_COMPARISON.md`
+- Hardware component identities — `hardware/teardown.md`
 
 ## ELK identity (verified)
 
-ELK is Intel Kernelflinger (`fastboot`-class), not a Linux shell. Strings from
+ELK is Intel Kernelflinger (`fastboot`-class). It is not a Linux shell. These strings come from
 `evidence/decompiled/elk_strings.txt`:
 | String | Line |
 |---|---|
@@ -21,28 +21,28 @@ ELK is Intel Kernelflinger (`fastboot`-class), not a Linux shell. Strings from
 | `efiwrapper-03.02` | 1502 |
 | `USB storage is unsupported` | 825 |
 | `hardware/intel/kernelflinger/kf4abl.c` | 733 |
-Implements `fastboot flash/erase` + `oem set-storage`; links standard libavb with AVB
-verification active; unlock is a device-state-gated code path (`Unlocking device not allowed` /
-`Enable OEM Unlock`). No external-USB-rootfs boot path (`USB storage is unsupported`). Evidence:
+ELK implements `fastboot flash/erase` + `oem set-storage`. It links the standard libavb with AVB
+verification active. The unlock is a device-state-gated code path (`Unlocking device not allowed` /
+`Enable OEM Unlock`). ELK has no external-USB-rootfs boot path (`USB storage is unsupported`). Evidence:
 `evidence/decompiled/elk_strings.txt` set-storage:808, `fastboot oem set-storage`:822-823,
 flashing:849, `activate 'Enable OEM Unlock'`:847, libavb paths:1316,1380, :825.
 
 ## IOMMU/VT-d (firmware facts)
 
 `CONFIG_INTEL_IOMMU=y` (kernel_config.txt:5054); `CONFIG_INTEL_IOMMU_DEFAULT_ON` not set
-(kernel_config.txt:5056). Guest boot cmdline carries `intel_iommu=off`
-(Y181B BOOT_MOUNT_CHAIN.md:62). That token governs the guest kernel's own IOMMU use, not
+(kernel_config.txt:5056). The guest boot cmdline carries `intel_iommu=off`
+(Y181B BOOT_MOUNT_CHAIN.md:62). That token governs the IOMMU use of the guest kernel. It does not govern
 GHS platform-level VT-d.
 
 ## /dev/ghs/* interface (observed)
 
-INTEGRITY Multivisor kernel module exposes `/dev/ghs/*` in the Android guest. Nodes
-(hardware/teardown.md:315): `textlog, audit, snapshot-dbg, ipc, cal, camera, chime, tee-att,
-emmc-health, ota-isys, gpu-dbg`; `ota-isys` owns the misc/vda9 rollback counter; plus
-`/dev/trusty-ipc-dev0` (Trusty TEE IPC). SELinux denies the shell domain on all GHS/Trusty
-nodes; DAC varies — `/dev/trusty-ipc-dev0` is `rw-rw-rw-`, `/dev/ghs/*` are `root:root` or
-`system:system` (tee-att) (evidence/enumeration/Y181/apr2026/ghs_attack_surface.txt:59-62;
-evidence/session-logs/security_assessment_20DEC25.txt:1922). GHS network partition at
+The INTEGRITY Multivisor kernel module exposes `/dev/ghs/*` in the Android guest. The nodes
+are (hardware/teardown.md:315): `textlog, audit, snapshot-dbg, ipc, cal, camera, chime,
+tee-att, emmc-health, ota-isys, gpu-dbg`, plus `/dev/trusty-ipc-dev0` (Trusty TEE IPC).
+`ota-isys` owns the misc/vda9 rollback counter. SELinux denies the shell domain on all
+GHS/Trusty nodes. DAC varies: `/dev/trusty-ipc-dev0` is `rw-rw-rw-`, and `/dev/ghs/*` are
+`root:root` or `system:system` (tee-att) (evidence/enumeration/Y181/apr2026/ghs_attack_surface.txt:59-62;
+evidence/session-logs/security_assessment_20DEC25.txt:1922). The GHS network partition at
 192.168.1.1 returns `No route to host` from the Android guest netns
 (ghs_attack_surface.txt:63-66).
 
@@ -70,9 +70,9 @@ evidence/session-logs/security_assessment_20DEC25.txt:1922). GHS network partiti
 
 ## Unverified
 
-Live device-side reads (no retained register/MSR/MEI state on disk; static IFWI dump holds none):
+These are live device-side reads. No retained register/MSR/MEI state is on disk, and the static IFWI dump holds none:
 - Boot Guard FPF fused: `HFSTS6` bit30 (`fpf_committed`)=1; MKHI `READ_FILE` `/fpf/intel/SocCfgLock` over `/dev/mei0`=1; `HFSTS1` bit4=0 (Manufacturing Mode closed) — needs: bench `/dev/mei0` + HECI capture.
-- MSR 0x13A (`IA32_BOOT_GUARD_SACM_INFO`) `#GP`/`-EIO` on all 4 CPUs (client/Skylake+ MSR, not present on Goldmont) — needs: bench MSR read.
+- MSR 0x13A (`IA32_BOOT_GUARD_SACM_INFO`) `#GP`/`-EIO` on all 4 CPUs (a client/Skylake+ MSR that Goldmont does not have) — needs: bench MSR read.
 - Raw SPI-NOR controller read: host access to 0x6FFFFF (7/8 MiB); top 1 MiB Flash-Descriptor-locked (`intel_spi_locked`/`_bios_locked`/`_protected`=1, `FCERR`) — needs: external SOIC-8 programmer read.
 - FIT table at `0xFFFFFFC0` all-0xFF post-boot (decode window closed) — needs: raw SPI-NOR read.
 - IFWI Key Manifest content (GM production OEM key hash; whether leaked `bxt_dbg_priv_key.pem` applies) — needs: IFWI Key Manifest examination.
@@ -83,5 +83,5 @@ Live device-side reads (no retained register/MSR/MEI state on disk; static IFWI 
 - DCI enable state on this unit (HDCIEN, IA32_DEBUG_INTERFACE lock) — needs: bench read.
 - RH850 OCD security-fuse / serial-programming-mode (`FLMD0`) ID-code gate state on R7F7015873AFP (TM52176 marking) — needs: datasheet + PCB probing.
 - External path (DoIP/MDI2 tester or uid-2000 guest) able to emit the Channel-7 ELK trigger — needs: RH850 JTAG live-signal observation during an ELK cycle.
-- Voltage-glitching an integrity/CRC comparison via transient core-rail undervoltage — hypothesis; no single-chip PMIC or DVS-over-I2C part verified on this board (board_map.json records only discrete LT bucks), no CRC32-comparison target located — needs: verified PMIC part and a located comparison.
-- Debug-UART electrical parameters: MMIO base `0x82531000`, 1.8 V, 115200 8N1 — unsourced (0 repo/datasheet hits; role UART2 Host OS Debug is confirmed, specs.md:209,215) — needs: UART BAR / iomem capture.
+- A voltage glitch on an integrity/CRC comparison, through transient core-rail undervoltage, is a hypothesis. No single-chip PMIC or DVS-over-I2C part is verified on this board (board_map.json records only discrete LT bucks). No CRC32-comparison target is located — needs: a verified PMIC part and a located comparison.
+- Debug-UART electrical parameters (MMIO base `0x82531000`, 1.8 V, 115200 8N1) are unsourced (0 repo/datasheet hits). The role UART2 Host OS Debug is confirmed (specs.md:209,215) — needs: UART BAR / iomem capture.

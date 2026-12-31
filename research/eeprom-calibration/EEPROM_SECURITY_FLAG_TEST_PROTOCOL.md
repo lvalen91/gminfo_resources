@@ -1,15 +1,14 @@
 # EEPROM Security-Flag Test Protocol
 
-**Scope:** this doc owns bench-test *methodology* for probing CSM (`0x80`) EEPROM
-security/config flags and UDS `$27` SecurityAccess gating — the T0→T3 cost/risk ladder,
-static/RAM-shadow/physical test procedures, backup/rollback/recovery, and the 5 live
+**Scope:** this doc owns the bench-test *methodology* for probing CSM (`0x80`) EEPROM
+security/config flags and UDS `$27` SecurityAccess gating. This covers the T0 to T3 cost/risk ladder,
+the static/RAM-shadow/physical test procedures, the backup/rollback/recovery steps, and the 5 live
 UDS/DID bench-test recipes (frame-level bytes).
 
 **Explicitly NOT here:** which EEPROM byte is the real `$27` gate, the EEPROM memory map,
-and the MEC/ADB-bypass mechanism — all owned by
-[`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`](EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md) (ELA), the
+and the MEC/ADB-bypass mechanism. [`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`](EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md) (ELA) owns all of these items, as the
 canonical source for flag identity. Do not re-derive or restate
-that debate here; this doc only supplies the *procedure* to test whatever byte ELA names.
+that debate here. This doc only supplies the *procedure* to test whatever byte ELA names.
 
 Evidence tags: `[C]` confirmed live, `[V]` verified, `[FW]`/`[S]` static firmware,
 `[inferred]`, `[U]` unverified, `[X]` external.
@@ -21,7 +20,7 @@ Evidence tags: `[C]` confirmed live, `[V]` verified, `[FW]`/`[S]` static firmwar
 and [`../../diagnostics/diagnosticsd_dids_and_dtc.md`](../../diagnostics/diagnosticsd_dids_and_dtc.md)
 (live T1 SecurityAccess/DID-sweep detail the UDS tests below defer to).
 
-Flag identity (which EEPROM byte is the `$27` gate) is owned by ELA; this doc supplies the
+ELA owns the flag identity (which EEPROM byte is the `$27` gate). This doc supplies the
 byte-agnostic test procedure. The candidates `0x04A0`/`0x04C0`/`0x0A40`/`0x0BE0` are not the
 gate (ELA §5.2/§5.4).
 
@@ -30,8 +29,8 @@ gate (ELA §5.2/§5.4).
 ## 0. Governing principle: do not desolder first
 
 Each physical reprogram cycle is expensive and adds bricking risk. The protocol is tiered
-so that **most of the answer is obtained with zero destructive actions**, and physical
-flips are ordered lowest-risk-first and stopped the moment the gate opens.
+so that **you get most of the answer with zero destructive actions**. The protocol orders physical
+flips lowest-risk-first. Stop the physical flips the moment the gate opens.
 
 **Cost/risk ladder (always climb from the top):**
 
@@ -42,16 +41,15 @@ flips are ordered lowest-risk-first and stopped the moment the gate opens.
 | T2 | In-circuit reprogram (I2C/SPI clip, no desolder) | medium | yes (rewrite) |
 | T3 | Desolder / socket / reprogram / resolder | high | yes but risky |
 
-Only escalate a given candidate byte to T2/T3 if T0–T1 are inconclusive **and** that byte
-is still a live hypothesis per ELA. In practice T0 often answers the gate question
+Escalate a candidate byte to T2/T3 only if T0 and T1 are inconclusive. The byte must
+also still be a live hypothesis per ELA. In practice, T0 often answers the gate question
 outright.
 
 ---
 
 ## 1. Flag identity
 
-Byte identity and the current gate candidate are tracked in
-[`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`](EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md), not here.
+[`EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`](EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md) tracks the byte identity and the current gate candidate, not this document.
 
 ---
 
@@ -60,7 +58,7 @@ Byte identity and the current gate candidate are tracked in
 For each candidate byte named by ELA, in the extracted firmware/bootloader image:
 
 1. **Find cross-references (xrefs)** to the EEPROM offset (or its RAM-shadow address).
-   - Locate the boot-time EEPROM read/copy routine; map EEPROM offset → RAM shadow
+   - Locate the boot-time EEPROM read/copy routine. Map the EEPROM offset to the RAM shadow
      address.
    - Search the disassembly for loads from that shadow address.
 2. **Classify each xref site:**
@@ -72,77 +70,77 @@ For each candidate byte named by ELA, in the extracted firmware/bootloader image
 3. **Record the tested polarity:** what value does the code branch on (`== 0`, `!= 0xFF`,
    bit mask)? This tells you *which way* to flip and avoids a wasted cycle.
 4. **Check for checksum coverage:** determine whether the address falls inside a
-   checksummed/CRC'd region. If yes, any flip must be followed by **recomputing and
-   rewriting the checksum**, or the module will reject the image at boot. This is the #1
+   checksummed/CRC'd region. If yes, **recompute and rewrite the checksum** after any flip,
+   or the module rejects the image at boot. This is the #1
    cause of self-inflicted bricks.
 
-**Exit criteria for T0:** if exactly one candidate byte is read inside the `$27` handler,
-you have your answer with high confidence — go straight to T1 to validate it, skip the
+**Exit criteria for T0:** if the `$27` handler reads exactly one candidate byte,
+you have your answer with high confidence. Go straight to T1 to validate it. Skip the
 rest of the physical ladder.
 
 ---
 
 ## 3. Tier 1 — Dynamic RAM-shadow patch (reversible, no reprogram)
 
-Most modules copy the EEPROM config block into RAM at boot and read from RAM thereafter.
-If so, you can test a candidate byte **without touching the EEPROM at all**:
+Most modules copy the EEPROM config block into RAM at boot and read from RAM after that.
+If a module does this, you can test a candidate byte **and never touch the EEPROM**:
 
 1. Attach debugger (JTAG/SWD/BDM). Confirm you have halt + memory-write.
-2. Dump the live RAM shadow; confirm it matches the EEPROM offsets (byte-for-byte).
-3. **Patch the shadow byte** for the candidate flag in RAM, resume, and exercise the gate
-   (§5 below).
+2. Dump the live RAM shadow. Confirm it matches the EEPROM offsets (byte-for-byte).
+3. **Patch the shadow byte** for the candidate flag in RAM. Resume the module. Then
+   exercise the gate (§5 below).
 4. If behavior changes → you have functional proof with a fully reversible action
-   (power-cycle restores the original EEPROM value). Only then consider making it
-   persistent via T2.
+   (power-cycle restores the original EEPROM value). Only then consider a persistent
+   change via T2.
 
 This tier lets you test **every remaining candidate and both polarities in one sitting**
 with zero destructive cost. **Do as much of the matrix here as the hardware allows.**
 
-> Note: RAM-shadow patching bypasses EEPROM checksums, so it validates *function* but not
-> *persistence*. A byte that works in RAM but is protected by a boot checksum in EEPROM
-> will need the checksum recomputed when made persistent — flag this now.
+> Note: a RAM-shadow patch bypasses EEPROM checksums. It validates *function* but not
+> *persistence*. If a byte works in RAM but a boot checksum in EEPROM protects it,
+> you must recompute the checksum when you make the change persistent. Flag this now.
 
 ---
 
 ## 4. Physical test order (T2/T3)
 
-Order candidates lowest-info-risk first; test late-region/checksum/lock-tail bytes last and
-only with a proven independent recovery path staged (per §6); never flip two bytes in the same
-reprogram cycle unless T0 proved they are a required pair. One variable per cycle — flip →
-observe (§5) → decide → revert-or-keep before the next.
+Order candidates lowest-info-risk first. Test late-region/checksum/lock-tail bytes last, and
+only after you stage a proven independent recovery path (per §6). Never flip two bytes in the same
+reprogram cycle unless T0 proved they are a required pair. Use one variable per cycle: flip,
+observe (§5), decide, then revert or keep before the next cycle.
 
 ---
 
 ## 5. What to observe after each flip
 
-Capture a **baseline** of all of these *before* the first change, so every observation is
+Capture a **baseline** of all of these *before* the first change. This way every observation is
 a diff.
 
 **A. Diagnostic / `$27` gate status (the primary signal):**
 - Send UDS `$10 03` (extended diagnostic session), then `$27 01` (requestSeed).
-- Baseline (secured): non-zero seed returned, or `$27` returns NRC `0x33`
-  (securityAccessDenied) / requires a valid key.
-- **Gate opened** = one of: seed returns all-zero (security effectively disabled), `$27 02`
-  (sendKey) accepted with a null/trivial key, session escalates without a key, or the
-  calibration service (`$2E`/`$3D`/routine `$31`) becomes accessible without prior unlock.
+- Baseline (secured): the ECU returns a non-zero seed, or `$27` returns NRC `0x33`
+  (securityAccessDenied), or `$27` requires a valid key.
+- **Gate opened** = one of: the seed returns all-zero (security effectively disabled); `$27 02`
+  (sendKey) is accepted with a null/trivial key; the session escalates without a key; or the
+  calibration service (`$2E`/`$3D`/routine `$31`) becomes accessible without a prior unlock.
 - Also probe cal-adjacent services: `$22`/`$2E` on protected DIDs, `$31` cal routines.
 
 **B. Boot / log output:**
 - Serial/UART boot log, debug console, or diagnostic trouble codes (`$19` readDTC).
-- Watch for: new "engineering mode"/"dealer mode"/"cal enabled" banners; **or**
-  checksum/config-error messages (means the flip landed inside a checksummed region and
-  the CRC wasn't fixed).
+- Watch for new "engineering mode"/"dealer mode"/"cal enabled" banners. **Or** watch for
+  checksum/config-error messages (this means the flip landed inside a checksummed region and
+  the CRC is not fixed).
 - Confirm the module still completes boot to normal operation (no boot loop).
 
 **C. Behavior / feature changes:**
 - New menu items, unlocked PIDs/DIDs, cal screens, RF/TX test modes, hidden UDS routines.
-- Regression check: verify **normal function is unimpaired** (the byte may enable a
+- Regression check: verify that **normal function is unimpaired** (the byte may enable a
   feature *and* break something else).
 
 **D. Interface health:**
-- Immediately re-verify debugger attach and EEPROM read-back still work after flipping any
+- Immediately re-verify that the debugger attach and the EEPROM read-back still work, after you flip any
   late-region/checksum-tail/lock-bit candidate. If the programming interface is gone,
-  execute rollback (§6) before anything else.
+  execute the rollback procedure (§6) before anything else.
 
 **Log every cycle** in a table: `byte | old→new value | checksum fixed? | seed result |
 boot log delta | features | interface OK?`.
@@ -153,32 +151,32 @@ boot log delta | features | interface OK?`.
 
 **Before the first physical change:**
 1. **Full-image golden backup:** read the *entire* EEPROM (not just the candidate bytes)
-   at least **twice**, and verify the two dumps are byte-identical. Store off-device with
-   a checksum (sha256) recorded. This is your ground truth.
+   at least **twice**. Verify that the two dumps are byte-identical. Store the backup off-device with
+   a recorded checksum (sha256). This is your ground truth.
 2. Photograph the board (component orientation, pin 1, decoupling caps) before any
-   desolder.
+   desolder step.
 3. Record the exact programmer settings (chip model, voltage, I2C/SPI address, page size)
-   that produced a verified read — you'll need identical settings to write back.
-4. If the chip is soldered and you must desolder, **install a socket** (or use an
-   in-circuit clip) so subsequent cycles don't require reflow.
+   that produced a verified read. You will need identical settings to write back.
+4. If the chip is soldered, desolder it and **install a socket**, or use an
+   in-circuit clip. This way, later cycles do not need reflow.
 
 **After each flip:**
-- Read back the whole chip and diff against the intended image (confirm *only* the target
-  byte(s) changed and the write didn't corrupt neighbors or the checksum).
+- Read back the whole chip and diff it against the intended image. Confirm that *only* the target
+  byte(s) changed and that the write did not corrupt neighbors or the checksum.
 
 **Rollback (revert a change):**
-1. Re-flash the **golden full-image backup** (not a byte patch — the whole image, so any
-   checksum/wear-leveling side effects are also reverted).
+1. Re-flash the **golden full-image backup**. Do not flash a byte patch. Re-flash the whole image instead, so the
+   checksum/wear-leveling side effects also revert.
 2. Verify read-back == golden sha256.
-3. Power-cycle; confirm boot log + normal function + `$27` back to baseline (secured)
+3. Power-cycle the module. Confirm the boot log, the normal function, and `$27` return to baseline (secured)
    behavior.
 
 **If the interface is bricked** (e.g., a lock/write-protect candidate disabled
 debug/write access):
-1. Desolder the chip and program it on a **standalone external programmer** with the
+1. Desolder the chip. Program it on a **standalone external programmer** with the
    golden image (this is why the golden image and a socket matter).
-2. If an OTP/permanent-lock bit was set and cannot be cleared, the chip is scrap — replace
-   with a blank flashed to the golden image. (This is the scenario the ordering in §4 is
+2. If someone set an OTP/permanent-lock bit and it cannot be cleared, the chip is scrap. Replace
+   it with a blank chip flashed to the golden image. (This is the scenario the ordering in §4 is
    designed to avoid.)
 
 ---
@@ -227,7 +225,7 @@ START
 
 ## 8. Methodology summary
 
-Which byte is the gate: see ELA. Method:
+See ELA for which byte is the gate. Method:
 - **Order:** T0 static → T1 RAM-shadow (all candidates, reversible) → physical,
   lowest-risk-first, late-region/lock-tail bytes last and gated on a proven recovery path.
 - **Observe:** `$27` seed/key response and cal-service access; boot/UART log deltas and
@@ -235,18 +233,18 @@ Which byte is the gate: see ELA. Method:
 - **Rollback:** verified full-image golden backup (×2, sha256), socket the chip, revert by
   re-flashing the whole golden image; external-programmer recovery if the interface is
   lost.
-- **Biggest self-brick risk:** flipping a byte inside a checksummed region without
-  recomputing the checksum — always resolve checksum coverage in T0.
+- **Biggest self-brick risk:** a byte flip inside a checksummed region when nobody
+  recomputes the checksum. Always resolve checksum coverage in T0.
 
 ---
 
 ## UDS FRAME LIST — the 5 MEC/`$27`/DID bench tests
 
-Target ECU = **`0x80`** (CSM). Portable part is the **UDS PDU**; the
+Target ECU = **`0x80`** (CSM). The portable part is the **UDS PDU**. The
 `gm_dps/misc/Aug24_session/ecu80_READ.Txt` on-wire form wraps it as `0E F5 0A 80 <UDS>`
-(request) / `25 80 0E F5 <UDS>` (response) — DPS/MDI2 GCI framing. Send the UDS PDU; the
-tool (DPS or `mdi2_client`) adds the wrapper. Keep `3E 80` (TesterPresent, suppressed)
-flowing every ~2 s or the session/unlock drops.
+(request) / `25 80 0E F5 <UDS>` (response) — DPS/MDI2 GCI framing. Send the UDS PDU. The
+tool (DPS or `mdi2_client`) adds the wrapper. Send `3E 80` (TesterPresent, suppressed)
+every ~2 s to keep the session alive, or the session/unlock drops.
 
 **Preamble**
 ```
@@ -262,16 +260,16 @@ flowing every ~2 s or the session/unlock drops.
 22 F1 90   → 62 F1 90 <17 ASCII VIN>   (sanity)
 NRC: 7F 22 31 requestOutOfRange · 7F 22 33 securityAccessDenied
 ```
-MEC is compared `== 0` per GM CalDef (0 = production/adb cert required; nonzero = bypass).
-`A11_CSM_x80` reads MEC 244 with ADB accessible, contradicting any "244 = locked" reading.
-The MEC increment/decrement mechanism is code-identified (VIP_APP `FUN_0009ee42`); only the
+The code compares MEC `== 0` per GM CalDef (0 = production/adb cert required; nonzero = bypass).
+`A11_CSM_x80` reads MEC 244 with ADB accessible. This contradicts any "244 = locked" reading.
+The code identifies the MEC increment/decrement mechanism (VIP_APP `FUN_0009ee42`). Only the
 triggering condition for the increment (the `0x9c730` call site's reachability) is open. See
 ELA Open conflicts item 1.
 
 ### Test 2 — level-1 response format
 
 The verified degenerate exchange has a **31-byte seed and a 12-byte submitted response**. On
-direct T1 use logical tester F4, target `0x0084`, and the exact custom framing in the
+direct T1, use logical tester F4, target `0x0084`, and the exact custom framing in the
 [owning diagnostic reference](../../diagnostics/diagnosticsd_security_access.md#live-t1-securityaccess).
 
 ```
@@ -281,7 +279,7 @@ direct T1 use logical tester F4, target `0x0084`, and the exact custom framing i
 10 01                 -> 50 01 ...       restore default session
 ```
 
-An invalid-tester NRC `0x10` does not establish MEC-inactive state. One accepted
+An invalid-tester NRC `0x10` does not establish a MEC-inactive state. One accepted
 zero response does not prove arbitrary-key acceptance, all-FF key acceptance, any other
 security level, programming writes, or root access. Do not send a fabricated key for a
 real/non-degenerate seed.
@@ -294,10 +292,10 @@ real/non-degenerate seed.
 ```
 Each supported level may return `67 <sf> <seed>`. An all-FF seed alone does not prove a
 grant or establish its key format. A 2026-11-14 T1 read sweep validated 09/0A and
-0B/0C using the 31-FF/12-zero format from Test 2; other higher levels remain untested. See
+0B/0C with the 31-FF/12-zero format from Test 2. Other higher levels remain untested. See
 the [read-sweep results](../../diagnostics/diagnosticsd_dids_and_dtc.md#bounded-read-only-sweep-and-uart-reset-follow-up).
-Do not extrapolate to every level or arbitrary key content. NRC `7F 27 12`
-subFunctionNotSupported = level absent.
+Do not extrapolate to every level or to arbitrary key content. NRC `7F 27 12`
+(subFunctionNotSupported) means the level is absent.
 
 ### Test 4 — `SECURE_UNLOCK_LEVEL` over DoIP (CAN↔Ethernet state-sharing) — with DID sweep
 Transport = **DoIP (ISO 13400) over T1 (100BASE-T1)**. DoIP header = `02 FD <ptype:2>
@@ -322,9 +320,9 @@ Vehicle Identification Request:  02 FD 00 01 00 00 00 00
    GM custom:   22 01 00 … 22 02 FF
    HIT = 62 <DID> <n> where n ∈ {0,1,3,5,9,11,13,17,19,21,95} (a SecurityLevel value).
 ```
-The DoIP-responder topology/ownership question (which side originates vs. echoes) is an
-open cross-tree conflict — see `AUG24_SESSION_FULL_PCAP_TIMELINE.md`'s Open Conflicts, not
-resolved here.
+The DoIP-responder topology/ownership question (which side originates versus which side echoes) is an
+open cross-tree conflict. See `AUG24_SESSION_FULL_PCAP_TIMELINE.md`'s Open Conflicts. This document does not
+resolve it.
 
 ### Test 5 — DID-18 Signature-Bypass Ticket (real DID unknown; "18" = service-manual, enum `mGBMessageId=2`)
 ```
@@ -339,6 +337,6 @@ resolved here.
 ```
 
 **Sweep note** (for `mdi2_client`, Python): iterate single DIDs (`for lo in range(0x100):
-send(bytes([0x22,0xF1,lo]))`, then `hi in (0x00,0x01,0x02)`); many ECUs reject multi-DID
-`$22`, so one DID per request, read response, compare MEC-set vs cleared. Space `$27`
-retries — attempt limit + lockout (`7F 27 37`).
+send(bytes([0x22,0xF1,lo]))`, then `hi in (0x00,0x01,0x02)`). Many ECUs reject multi-DID
+`$22`. Send one DID per request. Read the response. Compare MEC-set versus MEC-cleared. Space out `$27`
+retries: there is an attempt limit and a lockout (`7F 27 37`).

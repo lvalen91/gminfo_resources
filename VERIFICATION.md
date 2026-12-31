@@ -1,6 +1,6 @@
 # Cross-Verification Record
 
-Claims cross-checked against ground-truth sources: ADB/logcat/metrics corpus, Y181/Y177 update
+This record lists claims that were cross-checked against ground-truth sources: ADB/logcat/metrics corpus, Y181/Y177 update
 packages (partition manifests + decompiled ELK/GHS/VMM/VIP artifacts), EEPROM `.bin` dumps, DPS
 session logs, SELinux policy CIL, decompiled GMSystemUI, and ADB enumeration dumps (Y175, Y181
 Dec-2025 / Apr-2026 / Jun-2026 live).
@@ -34,11 +34,11 @@ Dec-2025 / Apr-2026 / Jun-2026 live).
 - Boot/firmware: GHS INTEGRITY IoT 2020.18.19 MY22-026; kernelflinger-07.02; libavb chain; A/B-CRC
   failure strings; security-patch levels (Y175 2024-05-05, Y181 2025-06-05); VIP RH850/F1K G3KH
   core; UDS $27 in DPS; identical VIP_BOOT/HOSTOS/ABL across Y177/Y181.
-- Security: Y181 Enforcing at runtime (user build ignores `selinux=permissive` cmdline);
+- Security: Y181 is Enforcing at runtime (the user build ignores the `selinux=permissive` cmdline);
   `untrusted_app` has usb_device ioctl/read/write/getattr but not open (plat_sepolicy.cil); AVB
   locked/green/sha256, oem_unlock=0; ports 6363/49156/9002/9016.
-- EEPROM: Y181 VIP reconstruction identifies the stored MEC and an independent diagnostic-state
-  record; images 8,192 bytes; redaction leaves stored CRC words intact.
+- EEPROM: The Y181 VIP reconstruction identifies the stored MEC and an independent diagnostic-state
+  record. Images are 8,192 bytes. Redaction leaves the stored CRC words intact.
 - Audio: 8 buses, 6 VolumeGroups, 48 kHz/8 ms period, FAST flag denied to 3P, ECNR HAL absent,
   HalAudioFocus unsupported (car_service.txt + logcat).
 - Video/display: OMX.Intel.hw_vd.h264 (HW path) coexists with c2.android.{avc,hevc,vp8,vp9}.decoder
@@ -74,10 +74,10 @@ Dec-2025 / Apr-2026 / Jun-2026 live).
 
 ## Unverified
 
-- 8 GiB physical / 7830 MiB guest grant vs ~5530 MiB Android-visible — cause of the grant-to-visible
-  gap unresolved; needs: GHS guest-memory map confirmation.
-- EEPROM I²C `0x50` raw read — `/dev/i2c-7` is `system:system 0660`, shell cannot open; needs: root
+- 8 GiB physical / 7830 MiB guest grant vs ~5530 MiB Android-visible — the cause of the grant-to-visible
+  gap is unresolved; needs: GHS guest-memory map confirmation.
+- EEPROM I²C `0x50` raw read — `/dev/i2c-7` is `system:system 0660`, and the shell cannot open it; needs: root
   or privileged read.
 - The physical root-port→console-Type-C mapping is open.
-- "Separate GHS rollback counter in misc" — the block is field-observed; the separate-counter model
-  is inference; needs: counter write/read confirmation.
+- "Separate GHS rollback counter in misc" — the block is field-observed. The separate-counter model
+  is an inference; needs: counter write/read confirmation.

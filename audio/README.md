@@ -50,7 +50,7 @@ CarAudioService buses (`car_audio_configuration.xml`; `car_service.txt:419-513`;
 | bus6_notification_out | Notifications | NOTIFICATION |
 | bus7_system_sound_out | System sounds | SONIFICATION |
 
-Additional `AUDIO_DEVICE_OUT_BUS` devicePorts with mixPorts and routes, open as AudioFlinger outputs 77/85/93/101 (patches 9-12), not assigned to any CarAudioService volume group or context (`audio_policy_configuration.xml:362-398`; `dumpsys_media_audio_policy.txt:2570-2649`; absent from `car_audio_configuration.xml`):
+Additional `AUDIO_DEVICE_OUT_BUS` devicePorts have mixPorts and routes. They open as AudioFlinger outputs 77/85/93/101 (patches 9-12). No CarAudioService volume group or context includes them (`audio_policy_configuration.xml:362-398`; `dumpsys_media_audio_policy.txt:2570-2649`; absent from `car_audio_configuration.xml`):
 
 | Bus | devicePort line |
 |-----|-----------------|
@@ -61,7 +61,7 @@ Additional `AUDIO_DEVICE_OUT_BUS` devicePorts with mixPorts and routes, open as 
 
 ### Audio Codec Support
 
-Source: `gm_enum_20260909_225158/raw/media_player.txt` (decoders lines 10-339, encoders 949-1135). Every audio codec: `software-only: 1`, `hw-accelerated: 0`. AAC profiles 2, 5, 29, 23, 39, 20, 42 (xHE-AAC) (`media_player.txt:196-203`).
+Source: `gm_enum_20260909_225158/raw/media_player.txt` (decoders lines 10-339, encoders 949-1135). For every audio codec, the values are `software-only: 1` and `hw-accelerated: 0`. The AAC profiles are 2, 5, 29, 23, 39, 20, 42 (xHE-AAC) (`media_player.txt:196-203`).
 
 | Category | Formats |
 |----------|---------|
@@ -97,9 +97,9 @@ Source: `Y181B_cleanroom/os/vendor/etc/audio_effects.xml` (15 effects).
 
 `/vendor/etc/scd/` also contains `SSE_HF_GM_INFO3_GoogleAutoTelWB.scd`, `SSE_HF_GM_INFO3_BTTelNBTuningSet.scd`, `SSE_HF_GM_INFO3_BTTelWB.scd`.
 
-Focus observed for uid 1010123 (`zeno.gmccpa.av.AacPlayer`): `USAGE_MEDIA`, `GAIN` (`dumpsys_audio.txt:16,26`).
+The observed focus for uid 1010123 (`zeno.gmccpa.av.AacPlayer`) is `USAGE_MEDIA`, `GAIN` (`dumpsys_audio.txt:16,26`).
 
-Android Auto audio (static code, jadx DelayedWKSApp.apk `com.google.android.projection.sink.audio.AudioPlayer`): AAC decoded with `MediaCodec.createDecoderByType("audio/mp4a-latm")`, PCM played with `new AudioTrack(AudioAttributes.setUsage(audioUsage), …)`; no CINEMO reference in GAL code ([../video/README.md](../video/README.md#android-auto-video-path-static-code)). Runtime AA session log: none in evidence roots.
+Android Auto audio (static code, jadx DelayedWKSApp.apk `com.google.android.projection.sink.audio.AudioPlayer`): `MediaCodec.createDecoderByType("audio/mp4a-latm")` decodes the AAC. `new AudioTrack(AudioAttributes.setUsage(audioUsage), …)` plays the PCM audio. The GAL code has no CINEMO reference ([../video/README.md](../video/README.md#android-auto-video-path-static-code)). No evidence root contains a runtime AA session log.
 
 Android Auto telephony (static config): the ECNR scenario `ECNR_SCENARIO_AA_BT_WB` (index 10) loads `SSE_HF_GM_INFO3_GoogleAutoTelWB.scd` at 16000 Hz in both directions (`Y181B_cleanroom/os/vendor/etc/sse.xml:124-135`). The Harman source `SOURCE_VOICE_CALL` (priority `BT_Call`, stream name `AA_VOICE_CALL`) is on the input bus `bus7_bt_dnlink_in` (`Y181B_cleanroom/os/vendor/etc/audioConfigurations.xml:180-195`).
 
@@ -143,14 +143,14 @@ init.svc.vehicleaudiocontrol=running
 | NME libraries (`libNmeAudio*.so`, `libNmeCarPlay.so`) | `/Volumes/Y181B_cleanroom/os/system/lib64/` |
 | In-repo enumeration | `evidence/enumeration/Y181/{apr2026,jun2026}/raw/` (`car_service.txt`, `all_properties.txt`; apr2026 `hal_list.txt`) |
 
-No `dumpsys media.audio_flinger` output exists on any evidence root.
+No evidence root contains `dumpsys media.audio_flinger` output.
 
 ## Unverified
 
-- NXP TDF8532 is a local I2S/TDM 4-ch class-D amplifier-codec used on the base-trim path — needs: board inspection or trim-specific config/firmware evidence.
+- NXP TDF8532 is a local I2S/TDM 4-ch class-D amplifier-codec. It is used on the base-trim path — needs: board inspection or trim-specific config/firmware evidence.
 - T3 amplifier map from the six `csm_amp` AVTP positions to the eight speaker output pairs, and the DSP part number (speaker-level outputs: [automotive_audio.md](automotive_audio.md#physical-amplifier--speaker-output-t3--uqa-bose); DSP presence and `TAS6584`/`TAS6424` driver strings: [automotive_audio.md](automotive_audio.md#t3-amplifier-firmware-sps-calibration-set)) — needs: amplifier teardown or T3 tuning-DB decode.
 - CarPlay and Android Auto share the same AudioFlinger bus routing and Harman preprocessing — needs: projection session audio_policy dump.
 - Focus types: Navigation and Voice Assistant `GAIN_TRANSIENT_MAY_DUCK`, Phone Call `GAIN_TRANSIENT` — needs: focus log for each source.
 - External DSP performs mixing and ducking — needs: HAL/DSP firmware analysis or runtime log.
-- Opus used for low-latency VoIP; G.711 used for telephony — needs: runtime codec selection log.
+- The system uses Opus for low-latency VoIP and G.711 for telephony — needs: runtime codec selection log.
 - gm_ccpa 2026-11-12 `main` log: 10 `requestAudioFocus` from uid 1010123 (7 `USAGE_ASSISTANT`, 2 `USAGE_VOICE_COMMUNICATION`, 1 `USAGE_MEDIA`); Siri sink `AudioTrack(usage=16)` AAC-ELD 16 kHz mono; mic `VOICE_COMMUNICATION` 16 kHz mono — needs: the 2026-11-12 gmlogger `main` log (not found in GM_research/, in-vehicle/, repo evidence/).

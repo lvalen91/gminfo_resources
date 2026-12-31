@@ -33,14 +33,14 @@ void FUN_ram_000c8db6(uint param_1)
 
 `param_1` is a 16-bit cell ID. The function reads a type/handler byte from a metadata table at
 `0x4fbae` (stride `0x18`) and jumps through a second table at `0xf0ae2` (stride 4) into a
-type-specific accessor. Call sites: **1,302**, across **170 distinct caller functions**, using
-**1,050 distinct literal cell-ID values** (`0x1e`–`0xe20`). `[C]`
+type-specific accessor. The call sites number **1,302**, across **170 distinct caller functions**.
+They use **1,050 distinct literal cell-ID values** (`0x1e`–`0xe20`). `[C]`
 
-`FUN_ram_000c8f10(uint calGroupId)` is called at the top of each caller: it checks
+Each caller calls `FUN_ram_000c8f10(uint calGroupId)` at its top: this checks
 `DAT_ram_febd3db8` (programming-session-active flag) and calls a non-returning trap if set. Each
 of the 170 callers is one CalGroup — a compile-time-unrolled sequence of `FUN_ram_000c8db6`
-calls packing/unpacking one CalGroup's EEPROM fields into/out of a local buffer. Corpus string
-`[CAL] EEPROM Write Failure for CalGroup-%d` (15 instances) present. `[C]`
+calls that packs and unpacks one CalGroup's EEPROM fields into and out of a local buffer. The
+corpus contains the string `[CAL] EEPROM Write Failure for CalGroup-%d` (15 instances). `[C]`
 
 Cell ID equals the EEPROM byte offset: the MEC block (§2) cell-ID range `0x43a`–`0x447`
 straddles EEPROM `0x0440`/`0x0441`. `[C]`
@@ -85,12 +85,12 @@ char FUN_ram_00091938(int param_1)
 - The function packs/unpacks; it does not branch on the MEC value. It returns a bit from status
   byte `DAT_ram_febd3b00 & 4`.
 
-`FUN_ram_00091938` is reached by a direct `jarl` from a 106-entry switch dispatcher
-(`ram:000b9c5e`, SBI dispatch ordinal `0x45`), in a region Ghidra's default analysis left as
-undefined bytes (`VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`). The resolved read path is
-read-only. Physical-record consumers outside this accessor path are identified via NvM handles in
-the [layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md). The code
-consuming the packed MEC buffer was not located by this static pass. `[O]`
+A direct `jarl` from a 106-entry switch dispatcher (`ram:000b9c5e`, SBI dispatch ordinal `0x45`)
+reaches `FUN_ram_00091938`, in a region that Ghidra's default analysis left as undefined bytes
+(`VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`). The resolved read path is read-only. The
+[layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md) identifies
+physical-record consumers outside this accessor path via NvM handles. This static pass did not
+locate the code that consumes the packed MEC buffer. `[O]`
 
 ---
 
@@ -124,7 +124,7 @@ char FUN_ram_00091f82(int param_1)
 ```
 
 `[C]`:
-- `0x04C0` is referenced by code, same 14-byte marker/data form and interleaved layout as the MEC
+- Code references `0x04C0`, with the same 14-byte marker/data form and interleaved layout as the MEC
   block, under a different CalGroup ID (`0x44` vs `0x3b`) and different status bytes
   (`DAT_ram_febd3b8d`/`DAT_ram_febd3b01` vs `DAT_ram_febd3b8b`/`DAT_ram_febd3b00`). Distinct
   CalGroup from the MEC.
@@ -183,11 +183,11 @@ char FUN_ram_00093e42(int param_1)
 }
 ```
 
-`[C]` negative: `0x0A40`, `0x0A80`, `0x0A81`, `0x0BE0` are not read or written through the
-confirmed EEPROM-cell mechanism and do not appear as literal addresses in either binary.
-Not established whether the diagnostic-state record is validated by a non-code-generated
-mechanism (bulk/page read with runtime-computed offset), by a component outside these binaries,
-or is unused in this build. `[O]`
+`[C]` negative: the confirmed EEPROM-cell mechanism does not read or write `0x0A40`, `0x0A80`,
+`0x0A81`, `0x0BE0`, and they do not appear as literal addresses in either binary.
+This analysis does not establish whether a non-code-generated mechanism (bulk/page read with
+runtime-computed offset) validates the diagnostic-state record, whether a component outside these
+binaries validates it, or whether this build leaves it unused. `[O]`
 
 ---
 
@@ -214,8 +214,8 @@ or is unused in this build. `[O]`
 [J6_CDD]  unknown security Access request received, hence not processed
 ```
 
-The `%d` seed-number parameter indicates the PROTOKEY GetSeed/seed-cache is parameterized by a
-numeric seed/slot ID (multi-slot cache). `[C]`
+The `%d` seed-number parameter indicates that a numeric seed/slot ID parameterizes the PROTOKEY
+GetSeed/seed-cache (multi-slot cache). `[C]`
 
 `getReferencesTo()` on each string address returns zero cross-references; an operand scan also
 finds zero. The traced function `FUN_ram_000ecb08`/`FUN_ram_000ecb30` (§7) shows the logger is
@@ -290,6 +290,9 @@ addresses, nor the seed/MEC logic, appear in `vip_boot.bin` via the instruction 
 | `0x0A81` (diag-state data) | none | Not established via this mechanism | `[C]` negative |
 | `0x0BE0` | none | Not established | `[C]` negative |
 
-The MEC storage is isolated at the CalGroup/accessor level: no other CalGroup shares cells
-`0x43a–0x447`, and no other code references cell `0x440`/`0x441`. The code consuming the MEC buffer
-was not reached by this static pass; a second consumer is neither confirmed nor ruled out. `[O]`
+The CalGroup/accessor level isolates the MEC storage: no other CalGroup shares cells
+`0x43a–0x447`, and no other code references cell `0x440`/`0x441`. This static pass did not reach the code that consumes the MEC buffer; this analysis neither confirms nor rules out a second
+consumer. `[O]`
+
+No code evidence supports a `0x0A00`/`0x0B00` base-address framing, a calibration-file mechanism,
+or a stub validator for cells `0x04A0`, `0x04C0`, `0x0A40`, or `0x0BE0`. `[C]` negative

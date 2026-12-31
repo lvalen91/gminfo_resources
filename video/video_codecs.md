@@ -14,7 +14,7 @@ Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.
 
 XML declarations and file hashes: [media_codecs.md](media_codecs.md).
 
-`measured-frame-rate` tables below are copied from `PERF` (identical values appear in `LIVE` details). They are vendor-declared values; the method that produced them is not recorded in the image.
+`measured-frame-rate` tables below are copied from `PERF` (identical values appear in `LIVE` details). They are vendor-declared values. The image does not record the method that produced them.
 
 Arithmetic on declared limits: all Intel HW entries declare blocks-per-second 1-972000 and `performance-point-3840x2160` 60. 3840x2160 = 32400 blocks of 16x16; 972000 / 32400 = 30 frames/s.
 
@@ -33,7 +33,7 @@ Common to all (`LIVE`, `VXML:79-153`): owner `default`, rank 256, attributes `0x
 | High | 5.1 |
 | ConstrainedHigh | 5.1 |
 
-`.secure`: same profile/levels; adds `feature-secure-playback = 1`.
+The `.secure` variant has the same profiles and levels. It adds `feature-secure-playback = 1`.
 
 | Resolution | fps (`PERF:87-90`) |
 |---|---|
@@ -62,7 +62,7 @@ Common to all (`LIVE`, `VXML:79-153`): owner `default`, rank 256, attributes `0x
 
 Profile/level: Main / V0.
 
-Rendering: maximum 2400x960 at 60 FPS (user-observed; panel mode `width=2400, height=960, fps=60.001434`, `evidence/enumeration/Y181/jun2026/raw/display_info.txt:26`); lower resolutions assumed supported (owner statement, not tested).
+Rendering: the maximum is 2400x960 at 60 FPS (user-observed; panel mode `width=2400, height=960, fps=60.001434`, `evidence/enumeration/Y181/jun2026/raw/display_info.txt:26`). The owner assumes that lower resolutions are supported (owner statement, not tested).
 
 ### VP9 — `OMX.Intel.hw_vd.vp9` (`LIVE:854`)
 
@@ -82,7 +82,7 @@ Profile/level: 0 / 5.2.
 
 ### MPEG-2
 
-No HW entry in `VXML`. `c2.android.mpeg2.decoder` is declared in `APEX:194-203` with `domain="tv"`; the `tv` domain is disabled in the `APEX` Settings block. Absent from `LIVE`.
+No HW entry in `VXML`. `c2.android.mpeg2.decoder` is declared in `APEX:194-203` with `domain="tv"`. The `tv` domain is disabled in the `APEX` Settings block. Absent from `LIVE`.
 
 ## Intel HW encoders
 
@@ -171,7 +171,7 @@ Owner `default`, rank 528, color formats 0x7f420888, 0x13 (decoders); encoders a
 | 512 | `codec2::software` | `c2.android.avc.decoder` |
 | 528 | `default` (OMX.google) | `OMX.google.h264.decoder` |
 
-Lower rank value is preferred by `MediaCodecList` ordering.
+`MediaCodecList` ordering prefers the lower rank value.
 
 ## Media profile encoder caps (`PROF:497-513`)
 

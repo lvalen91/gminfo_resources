@@ -2,21 +2,21 @@
 
 Platform: ICE, Intel Apollo Lake (gminfo3.7), AAOS 12 (API 32); VIP RH850 application firmware. EV (470, Qualcomm) not covered.
 
-Timing datasets cited here (February 2026 logcat corpus; 2026-11-10..12 Y181B gmlogger/`ghs.log` rotation set; 2026-11-13/14 Ethernet and UART captures) are not present in the evidence roots (searched GM_research, in-vehicle, repo `evidence/` for `ghs.log*`, `all_events*`, `bootup.log*`, `*inVehicle_Cal_Success*`, `radio-en12*`). All timing figures are therefore listed under [Unverified](#unverified).
+This document cites these timing datasets: the February 2026 logcat corpus, the 2026-11-10..12 Y181B gmlogger/`ghs.log` rotation set, and the 2026-11-13/14 Ethernet and UART captures. The evidence roots do not contain them. The search covered GM_research, in-vehicle, and repo `evidence/` for `ghs.log*`, `all_events*`, `bootup.log*`, `*inVehicle_Cal_Success*`, `radio-en12*`. Therefore, this document lists all timing figures under [Unverified](#unverified).
 
 ## Synchronized RH850 UART and Ethernet power-on measurement (2026-11-14)
 
-No raw UART or packet capture was written for this observation; values are under [Unverified](#unverified).
+No raw UART or packet capture exists for this observation. The values are under [Unverified](#unverified).
 
 ## Y175 Ethernet-capture boot timing (2026-11-13)
 
-No capture file located; values are under [Unverified](#unverified).
+No capture file was located. The values are under [Unverified](#unverified).
 
 ## Mute-hold reset and adb reboot boundaries (2026-11-15)
 
 ### VIP firmware (static)
 
-Image: VIP application `85759599`, `/Volumes/stuff/misc/research/GM_research/aaos/gm_aaos/2024_Silverado_ICE/firmware/update_packages/Y175/USB_Files/85759599`, SHA-256 `d729fa4b59095b03b05ee26e09e3eb31dda36678055f77be11f24416dd1ad239`. Payload SHA-256 `c6b214a75b2139e344e796da46fb6a6ca23f2ca91a8a6b2ee9cf33fda389be55`; payload begins at file offset 0x586; RH850 little-endian, base 0x28000; runtime address = file offset + 0x27A7A.
+The image is VIP application `85759599`, `/Volumes/stuff/misc/research/GM_research/aaos/gm_aaos/2024_Silverado_ICE/firmware/update_packages/Y175/USB_Files/85759599`, SHA-256 `d729fa4b59095b03b05ee26e09e3eb31dda36678055f77be11f24416dd1ad239`. Payload SHA-256 `c6b214a75b2139e344e796da46fb6a6ca23f2ca91a8a6b2ee9cf33fda389be55`; the payload begins at file offset 0x586. RH850 is little-endian with base 0x28000. The runtime address equals file offset + 0x27A7A.
 
 | String | File offset | Runtime address |
 |---|---|---|
@@ -31,7 +31,7 @@ Image: VIP application `85759599`, `/Volumes/stuff/misc/research/GM_research/aao
 | 0x7861E | decrements active countdowns; expiry clears active state and calls the timer callback |
 | 0x785AA (index 3) | logs `SWC Reset Button Press detected`, calls 0xB1558(2) |
 
-Initializer/calibration source of the countdown value and the tick period: not recovered.
+The analysis did not recover the initializer/calibration source of the countdown value and the tick period.
 
 ### Android `adb reboot` path (static)
 
@@ -40,7 +40,7 @@ Initializer/calibration source of the countdown value and the tick period: not r
 | `/Volumes/Y175_cleanroom/os/apex/com.android.adbd/bin/adbd` | `6bfa2ba86ab2fe2a0ca0e2eb588139bc6402f687822b72b9c6d2efecda0de713` |
 | `/Volumes/Y175_cleanroom/os/system/bin/reboot` | `d5f442bb26432f4c9abb1a5072131e81b8fde23ee25efe3ade9f02d422b8375c` |
 
-adbd `daemon_service_to_fd` matches `reboot:` at VA 0xB5334, builds `/system/bin/reboot` + suffix at 0xB54DC, calls `StartSubprocess` at 0xB555A. `reboot` `main` (0x17D0) selects default reason `shell` (0x1895) and calls `property_set("sys.powerctl", ...)` at 0x18B7-0x18C3. Which reset domains (Android, GHS, VIP) restart after `sys.powerctl=reboot,shell`: not measured.
+adbd `daemon_service_to_fd` matches `reboot:` at VA 0xB5334. It builds `/system/bin/reboot` + suffix at 0xB54DC. It calls `StartSubprocess` at 0xB555A. `reboot` `main` (0x17D0) selects default reason `shell` (0x1895). It calls `property_set("sys.powerctl", ...)` at 0x18B7-0x18C3. The test did not measure the reset domains (Android, GHS, VIP) that restart after `sys.powerctl=reboot,shell`.
 
 ## Unverified
 
@@ -50,7 +50,7 @@ adbd `daemon_service_to_fd` matches `reboot:` at VA 0xB5334, builds `/system/bin
 - Y181B 29-boot sample (2026-11-10..12): boot_progress_start 4417-4700 (median ~4490), pms_ready 12147-13143 (n=28), ams_ready 15464-16799 (n=28), enable_screen 22088-25142 (26 steady-state boots; median 23510), first post-flash boot enable_screen 59795 ms; BOOT_COMPLETED latency min 19.7 s / median 20.5 s / max 56.8 s — needs: `events`/`bootup.log` rotation set.
 - `lowmemorykiller` PSI `threshold_ms=100` for levels 1 and 2 starts before `system_server` — needs: boot logcat.
 - `watchdogd: Failed to open /dev/watchdog: No such file or directory` every boot; `/dev/watchdog*` absent live; `carwatchdogd` running — needs: kernel log / `ls /dev` capture.
-- `ghs.log` `Lifecycle: ShutdownReason` counts (0x00 ×22, 0x23 ×10, 0x37 ×24 lines) and their relation to the previous boot's ending; meaning of 0x23 / 0x37 unknown — needs: `ghs.log`.
+- `ghs.log` `Lifecycle: ShutdownReason` counts (0x00 ×22, 0x23 ×10, 0x37 ×24 lines) and their relation to the previous boot's ending. The meaning of 0x23 / 0x37 is unknown — needs: `ghs.log`.
 - No `FATAL EXCEPTION`, kernel panic or `ANR in` in retained Y181B logs; 8 collector files 0 bytes; `tombstones/` empty — needs: retained log set.
 - Dirana DSP firmware load: `Failed DSP Firmware Prepare` ×57 vs 28 `DSP Firmware loading successful` — needs: `ghs.log`.
 - Homescreen removal: `ActivityManager: Force stopping com.gm.homescreen appid=1000 user=10: deletePackageX` at 13:04:07 and 13:04:48; `CarPackageManagerService: com.gm.homescreen not installed! User Id: 0`; `WindowManager: No home screen found for Intent`; caller unlogged — needs: 2026-11-12 `system`/`main` logs.

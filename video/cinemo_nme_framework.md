@@ -4,7 +4,7 @@ Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.
 
 Source: `/Volumes/Y181B_cleanroom/os/system/lib64/libNme*.so`; sizes from `ls -l`, strings from `strings -a` of the library named in each row. KiB = 1024 B, MiB = 1024 KiB.
 
-`NvdecSW`, `Cinemo/nvdec/H264DEC`, `NmeCreateCodecNvdecSW`, `NvdecError_*` are symbol/module names of the CINEMO software H.264 decoder (`libNmeVideoSW.so`, SONAME `libNmeVideoSW.so`, SHA-256 `8eae7a8905a5855f3b7bca3b9bed41b2d7e509e4c5e1e557d144bc68a74224da`). The unit's GPU is `Intel(R) HD Graphics 505 (APL 3)` (`vendor/lib64/hw/vulkan.broxton.so` strings).
+`NvdecSW`, `Cinemo/nvdec/H264DEC`, `NmeCreateCodecNvdecSW`, `NvdecError_*` are symbol/module names of the CINEMO software H.264 decoder. The decoder is `libNmeVideoSW.so` (SONAME `libNmeVideoSW.so`, SHA-256 `8eae7a8905a5855f3b7bca3b9bed41b2d7e509e4c5e1e557d144bc68a74224da`). The unit's GPU is `Intel(R) HD Graphics 505 (APL 3)` (`vendor/lib64/hw/vulkan.broxton.so` strings).
 
 ## Library inventory (27 files)
 
@@ -125,7 +125,7 @@ AirPlay session ended: Dur=%u seconds Reason=%#m
 
 `video_hardware_decode`, `video_software_decode`, `video_max_h264_level`, `video_extra_surfaces`, `video_frame_drop_threshold`, `video_codec_parameters` (imported `INmeOptions::<name>() const` accessors).
 
-Values set by the stock CarPlay service (`DelayedWKSApp.apk`, `GMCinemoManager` / `PlayerManager.startPlayer()`): `Cinemo.OPTION_VIDEO_HARDWARE_DECODE` `TRUE` (when `persist.hw.decoder.cp` is true, the default), `Cinemo.OPTION_VIDEO_FRAME_DROP_THRESHOLD` `0`, `Cinemo.OPTION_VIDEO_CODEC_PARAMETERS` `?is_zero_display_delay=1`. The code reads the Java constants through JNI getters (`getDynamic_CINEMO_OPTION_VIDEO_*`); their correspondence to the accessors above is by name.
+Values set by the stock CarPlay service (`DelayedWKSApp.apk`, `GMCinemoManager` / `PlayerManager.startPlayer()`): `Cinemo.OPTION_VIDEO_HARDWARE_DECODE` `TRUE` (when `persist.hw.decoder.cp` is true, the default), `Cinemo.OPTION_VIDEO_FRAME_DROP_THRESHOLD` `0`, `Cinemo.OPTION_VIDEO_CODEC_PARAMETERS` `?is_zero_display_delay=1`. The code reads the Java constants through JNI getters (`getDynamic_CINEMO_OPTION_VIDEO_*`). They correspond to the accessors above by name.
 
 ## Error strings
 
@@ -173,7 +173,7 @@ WarmUpResampler() resampler delay %d frames
 | `../../NmeCarPlay/r14/src/NmeCarPlayVideo.cpp` | `libNmeCarPlay.so` |
 | `../../NmeCarPlay/r14/src/NmeCarPlayAudioDecoder*` | `libNmeCarPlay.so` |
 
-`libNmeVideoGAVD.so`: NEEDED `libmediandk.so`, imports `AMediaCodec_*` (NDK MediaCodec wrapper). The file name occurs in no other file of the image (`grep -rl -a libNmeVideoGAVD` over `/Volumes/Y181B_cleanroom/os`). The `libNmeBaseClasses.so` class registry entry `NmeCodecGAVD` → `create_dll NmeVideoGAVD` loads it, and `libNmeVideo.so` requests class `NmeCodecGAVD` (`objdump -p`, `strings -a`). Android Auto video does not use it: [README.md](README.md#android-auto-video-path-static-code).
+`libNmeVideoGAVD.so` has NEEDED `libmediandk.so` and imports `AMediaCodec_*` (NDK MediaCodec wrapper). The file name occurs in no other file of the image (`grep -rl -a libNmeVideoGAVD` over `/Volumes/Y181B_cleanroom/os`). The `libNmeBaseClasses.so` class registry entry `NmeCodecGAVD` → `create_dll NmeVideoGAVD` loads it, and `libNmeVideo.so` requests class `NmeCodecGAVD` (`objdump -p`, `strings -a`). Android Auto video does not use it. See [README.md](README.md#android-auto-video-path-static-code).
 
 ## Unverified
 

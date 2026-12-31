@@ -1,10 +1,10 @@
 # Provenance / QA Audit
 
-Cross-cutting claim-verification ledger: claims made elsewhere in this corpus checked against
-on-disk ground-truth artifacts (EEPROM `.bin` dumps, Y181/apr2026 enumeration raw dumps,
-firmware extract, `CalSets.db`, external `GM_research` VIP binary + `delivery_manifest.csv`).
-A row is VERIFIED only when an artifact backs it. This doc does not own any subsystem's facts;
-each cluster points to the doc that owns the underlying claim.
+This document is a cross-cutting ledger of claim verification. It checks claims made elsewhere in
+this corpus against on-disk ground-truth artifacts. The artifacts are EEPROM `.bin` dumps, Y181/apr2026
+enumeration raw dumps, the firmware extract, `CalSets.db`, and the external `GM_research` VIP binary
+with `delivery_manifest.csv`. A row is VERIFIED only when an artifact backs it. This document does
+not own the facts of any subsystem. Each cluster points to the document that owns the underlying claim.
 
 Verdict key: **VERIFIED** (artifact shows it) / **INFERRED** (derived or partial evidence) /
 **UNSUPPORTED** (asserted, no artifact) / **CONTRADICTED** (an artifact refutes it) /
@@ -21,8 +21,8 @@ name/section only, never restated).
 
 ## CLUSTER 1 — EEPROM offset→function mappings
 
-> Owner of the underlying claims: `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` (ELA). This cluster
-> audits ELA/UNDOC-tier claims against artifacts; it does not restate ELA's memory map.
+> The owner of the underlying claims is `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` (ELA). This cluster
+> audits ELA/UNDOC-tier claims against artifacts. It does not restate the memory map of ELA.
 
 | # | claim (short) | doc:location | verdict | ground-truth evidence | note |
 |---|---|---|---|---|---|
@@ -39,9 +39,9 @@ name/section only, never restated).
 
 ## CLUSTER 2 — Security / lockdown verdicts
 
-> Owner of the underlying claims: `platform/security.md`. This cluster audits lockdown/AVB/
-> SELinux/ADB claims against artifacts; it does not restate `security.md`'s own mechanism
-> tables.
+> The owner of the underlying claims is `platform/security.md`. This cluster audits lockdown, AVB,
+> SELinux, and ADB claims against artifacts. It does not restate the mechanism tables of
+> `security.md`.
 
 | # | claim | doc:location | verdict | evidence | note |
 |---|---|---|---|---|---|
@@ -57,11 +57,11 @@ name/section only, never restated).
 |20| DSU/GSI present but dead (sepolicy-blocked) | QUICK_REF:185-193 | Split: present VERIFIED / dead INFERRED | `service_list.txt`: `dynamic_system` service present; sepolicy-block claim not confirmable (cil not in provided set) | |
 |21| No adb→root path | security corpus | VERIFIED (as configured) | ro.debuggable=0 + ro.adb.secure=1 (preconditions) | |
 
-> **ADB key-authorization scope:** see an external Bus 2 source note, §9.4 (ADB per-key authorization not enforced), for the same-radio authorization finding; the root/SELinux conclusions here remain separately scoped.
+> **ADB key-authorization scope:** for the same-radio authorization finding, see an external Bus 2 source note, §9.4 (ADB per-key authorization not enforced). The root and SELinux conclusions here have a separate scope.
 
 ## CLUSTER 3 — Network topology + listeners
 
-> Owner of the underlying claims: `platform/ethernet_networking.md`.
+> The owner of the underlying claims is `platform/ethernet_networking.md`.
 
 | # | claim | doc:location | verdict | evidence | note |
 |---|---|---|---|---|---|
@@ -80,8 +80,8 @@ name/section only, never restated).
 
 ## CLUSTER 4 — Calibration / $27
 
-> Owner of the underlying claims: `CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md` (CHS) for
-> `CalSets.db`/container facts; `platform/vehicle_config.md` for live RPO/props facts.
+> The owner of the underlying claims is `CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md` (CHS) for
+> `CalSets.db` and container facts. The owner for live RPO and property facts is `platform/vehicle_config.md`.
 
 | # | claim | doc:location | verdict | evidence | note |
 |---|---|---|---|---|---|
@@ -96,7 +96,7 @@ name/section only, never restated).
 
 ## CLUSTER 5 — Module ID / signing table
 
-> Owner of the underlying claims: `platform/ota_programming_roles.md`.
+> The owner of the underlying claims is `platform/ota_programming_roles.md`.
 
 | # | claim | doc:location | verdict | evidence | note |
 |---|---|---|---|---|---|
@@ -105,7 +105,7 @@ name/section only, never restated).
 
 ## CLUSTER 6 — Platform spec table
 
-> Owner of the underlying claims: `hardware/specs.md`.
+> The owner of the underlying claims is `hardware/specs.md`.
 
 | # | claim | doc:location | verdict | evidence | note |
 |---|---|---|---|---|---|
@@ -123,37 +123,36 @@ name/section only, never restated).
 
 ## Claims not supported by evidence
 
-1. **`intel_iommu=off` `[C]` (T1 §3a).** Not captured live — `/proc/cmdline` was
-   permission-denied; `kernel_config` shows IOMMU compiled IN. `BOOT_MOUNT_CHAIN.md:62` (extracted
-   firmware boot image) does show `intel_iommu=off` in the guest kernel's own cmdline; see
-   `HARDWARE_HYPERVISOR_ATTACK_VECTORS.md`. That settles the guest-kernel-cmdline sub-claim
-   but *not* the GHS hypervisor's platform-level VT-d state, which the "crafted-frame/DMA →
-   hypervisor" wire→host vector actually depends on and which remains UNSUPPORTED.
-2. **"Guest drives eth0 with `e1000e`" `[C]` (T1 §3a).** CONTRADICTED — driver is `igb_avb`
-   (network_interfaces + kernel_modules), and it even contradicts T1's own §1.
+1. **`intel_iommu=off` `[C]` (T1 §3a).** The live capture failed because `/proc/cmdline` was
+   permission-denied. `kernel_config` shows IOMMU compiled IN. `BOOT_MOUNT_CHAIN.md:62` (extracted
+   firmware boot image) shows `intel_iommu=off` in the guest kernel's own cmdline. See
+   `HARDWARE_HYPERVISOR_ATTACK_VECTORS.md`. That settles the guest-kernel-cmdline sub-claim.
+   It does *not* settle the platform-level VT-d state of the GHS hypervisor. The "crafted-frame/DMA →
+   hypervisor" wire→host vector depends on that state, and it remains UNSUPPORTED.
+2. **"Guest drives eth0 with `e1000e`" `[C]` (T1 §3a).** CONTRADICTED — the driver is `igb_avb`
+   (network_interfaces + kernel_modules). The claim also contradicts T1's own §1.
 3. **"Zero literal marker patterns in the VIP binary" (UNDOC §13.4).** CONTRADICTED —
-   `69 00 69`×3, `C3 00 C3`×4 are present. The marker-runtime-generation conclusion survives
-   on other evidence, but this specific supporting statement is false.
+   `69 00 69`×3 and `C3 00 C3`×4 are present. Other evidence supports the marker-runtime-generation
+   conclusion. This specific supporting statement is false.
 4. **EEPROM "firmware refs" counts (§2/§5) and the 0xb67d0 asm quotes (§8/§10).**
-   UNSUPPORTED / non-reproducible — the doc itself admits this. the
-   `0xb67d0` "Y177 stub" asm quote is REFUTED (not merely unresolved) by the three-way
-   VIP_APP diff; see cluster 1 row #8 and `VIP_FIRMWARE_Y177_Y181_COMPARISON.md` §2. The
-   EEPROM ref counts remain un-reproduced; don't build a flag-testing plan on the exact
-   counts.
-5. **VIP PN 86331656 hash `c381ed1c…` (§13.1).** Does not match the shipped file's md5
-   (`e47928d9…`).
-6. **90xx "No route to host even locally" (T1 §6).** open_ports shows the guest holding
-   ESTABLISHED connections to .1:9005/9010/9012/9018 — reachable in the client direction.
-7. **Y181→Y177 "tested FAILED" downgrade block.** Mechanism plausible; the empirical result
-   was asserted without a capture artifact; corroborated by
-   owner bench re-test (see "Current status of audited items" below).
+   UNSUPPORTED / non-reproducible — the document itself admits this. The three-way VIP_APP diff
+   REFUTES the `0xb67d0` "Y177 stub" asm quote (it is not merely unresolved). See cluster 1 row #8
+   and `VIP_FIRMWARE_Y177_Y181_COMPARISON.md` §2. The EEPROM ref counts remain un-reproduced.
+   Do not build a flag-testing plan on the exact counts.
+5. **VIP PN 86331656 hash `c381ed1c…` (§13.1).** The hash does not match the md5 of the shipped
+   file (`e47928d9…`).
+6. **90xx "No route to host even locally" (T1 §6).** open_ports shows that the guest holds
+   ESTABLISHED connections to .1:9005/9010/9012/9018. The ports are reachable in the client direction.
+7. **Y181→Y177 "tested FAILED" downgrade block.** The mechanism is plausible. The source asserted
+   the empirical result without a capture artifact. An owner bench re-test corroborates it (see
+   "Current status of audited items" below).
 
 ## Core claims that ARE solidly ground-truth-verified
 
 - **SCREEN_RESOLUTION** CalType/value/enum/CalDef file — exact match in CalSets.db (#39).
 - **Calibration containers are signed:** all 14 examined stock CSM containers independently
-  verify; the negative-string inference (#34) does not establish an unsigned format. The
-  active UDS signature-enforcement path remains unresolved (#35). 
+  verify. The negative-string inference (#34) does not establish an unsigned format. The
+  active UDS signature-enforcement path remains unresolved (#35).
   See `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`.
 - **`*.calovride` OVERRIDE_BACKDOOR** string + "DISABLE BEFORE RELEASE" — present verbatim in
   bin__calserviced (#37); override→inotify→CalSets.db path real (#36); vendor_cald/770
@@ -173,7 +172,7 @@ name/section only, never restated).
 
 ## Current status of audited items
 
-- #16 `intel_iommu`: IOMMU built in (`INTEL_IOMMU=y`), runtime enable state unverified. #18 driver is `igb_avb`. #28 `.1` is guest-client-reachable, not on-wire. Owner: `../../platform/ethernet_networking.md`.
+- #16 `intel_iommu`: the kernel has IOMMU built in (`INTEL_IOMMU=y`). The runtime enable state is unverified. #18 the driver is `igb_avb`. #28 the guest client can reach `.1`, but it is not on-wire. Owner: `../../platform/ethernet_networking.md`.
 - #7 zero-marker-patterns, #9 VIP PN hash: content in `EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` §13.1.
-- #19 downgrade block: OWNER-VERIFIED by bench re-test (`GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt` §2.4). Observed pattern: same-build reapply succeeds; older build does nothing on normal boot and fails "update not supported/invalid" in recovery — a version/rollback-index rejection.
-- #5 ref-counts, #8 asm quotes: self-flagged by the source doc's own provenance note.
+- #19 downgrade block: OWNER-VERIFIED by bench re-test (`GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt` §2.4). Observed pattern: a same-build reapply succeeds. An older build does nothing on normal boot. In recovery, an older build fails with "update not supported/invalid". This is a version/rollback-index rejection.
+- #5 ref-counts, #8 asm quotes: the provenance note of the source document flags both.

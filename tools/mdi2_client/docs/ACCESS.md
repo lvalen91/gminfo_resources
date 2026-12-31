@@ -1,16 +1,16 @@
 # MDI2 access and troubleshooting
 
-Operator flow for the native macOS client in this checkout. Placeholders: `<MDI2_SERIAL>`,
-`<MDI2_IP>`, `<USB_IF>`, `<MAC_USB_IP>`, `<EXPECTED_VIN>`. No real values, keys, or raw logs in
+This is the operator flow for the native macOS client in this checkout. The placeholders are `<MDI2_SERIAL>`,
+`<MDI2_IP>`, `<USB_IF>`, `<MAC_USB_IP>`, and `<EXPECTED_VIN>`. Do not put real values, keys, or raw logs in
 durable text.
 
 ## 1. Bench topology and requirements
 
-- MDI2 powered, on a direct USB RNDIS link to the host, reaching radio ECU `0x80` over its D-PDU
-  CAN tunnel. Not on a vehicle OBD2 port.
-- Radio connected and powered for `identify`/`write`.
-- Use `./.venv/bin/python` from the checkout root; `-B` avoids bytecode-cache writes.
-- One diagnostic client at a time.
+- Power the MDI2 and connect it on a direct USB RNDIS link to the host. It reaches radio ECU `0x80` over its D-PDU
+  CAN tunnel. Do not connect it to a vehicle OBD2 port.
+- Connect and power the radio for `identify`/`write`.
+- Use `./.venv/bin/python` from the checkout root. The `-B` option prevents bytecode-cache writes.
+- Use only one diagnostic client at a time.
 
 ## 2. Discovery and 9052 health check
 
@@ -18,10 +18,10 @@ durable text.
 ./.venv/bin/python -B -m mdi2.cli scan
 ```
 
-Discovery listens for the multicast beacon (UDP/8194) and derives the adapter IP and serial; the
-IP changes across reconnects.
+Discovery listens for the multicast beacon (UDP/8194) and derives the adapter IP and serial. The
+IP changes after each reconnect.
 
-Check TCP/9052 for a protocol reply (not just an accepted connection):
+Check TCP/9052 for a protocol reply. An accepted connection is not enough:
 
 ```
 ./.venv/bin/python -B - <<'PYCODE'
@@ -35,8 +35,8 @@ with Session(derive_key(d.serial), d.ip).connect(ports=[9052]) as s:
 PYCODE
 ```
 
-`_ctrl_reply` is internal, not public API. `NONE` → see section 6. `connect` proves only that
-sockets opened (its generic path opens 9011 before `session_open`; `rearm` opens 9011 after).
+`_ctrl_reply` is internal. It is not public API. If the output is `NONE`, see section 6. `connect` proves only that
+sockets opened. Its generic path opens 9011 before `session_open`. `rearm` opens 9011 after `session_open`.
 
 With a healthy 9052 and a radio attached:
 
@@ -46,22 +46,22 @@ With a healthy 9052 and a radio attached:
 ./.venv/bin/python -B -m mdi2.cli identify <MDI2_SERIAL> --host <MDI2_IP>   # both values required
 ```
 
-`identify` auto-rearms if needed and prints a masked VIN plus summary fields; diagnostic reads and
-cyclic TesterPresent only, no programming.
+`identify` automatically does a rearm if necessary. It prints a masked VIN and summary fields. It sends diagnostic reads and
+cyclic TesterPresent only. It does no programming.
 
 ## 3. Session hygiene
 
-The MDI2 session table is finite; each `session_open` not followed by `session_close` leaks an entry.
+The MDI2 session table is finite. Each `session_open` without a `session_close` leaks an entry.
 
-- Use the `with Session(...)` context manager; `pull_logs` sends `session_close` when it holds a
+- Use the `with Session(...)` context manager. `pull_logs` sends `session_close` when it holds a
   session id.
-- Serialize requests; no parallel clients or `connect` loops.
-- Use the isolated 9052 check, not `connect`, as a health check.
-- After a failure, let the table drain before retrying (section 6).
+- Send requests in series. Do not use parallel clients or `connect` loops.
+- Use the isolated 9052 check as a health check. Do not use `connect`.
+- After a failure, let the table drain before you try again (section 6).
 
 ## 4. USB netmask and routing
 
-macOS may configure the RNDIS interface as `/32`, and a VPN can capture the route
+macOS can configure the RNDIS interface as `/32`. A VPN can capture the route
 (`OSError(65, 'No route to host')`). Identify the current interface:
 
 ```
@@ -69,38 +69,39 @@ ifconfig -a
 route -n get <MDI2_IP>     # must resolve via <USB_IF>, not a utun interface
 ```
 
-Fix, changing only the mask:
+To fix this, change only the mask:
 
 ```
 sudo ifconfig <USB_IF> inet <MAC_USB_IP> netmask 255.255.255.0
 ```
 
-`<MAC_USB_IP>` is the host address on that link, not the adapter's. Recurs after every replug.
+`<MAC_USB_IP>` is the host address on that link. It is not the address of the adapter. The problem occurs again after each replug.
 
 ## 5. Privileged vs unprivileged
 
 If discovery or sockets fail, compare the same command under `sudo -n ./.venv/bin/python -B -m
-mdi2.cli scan`. Authenticate with `sudo -v` in your own terminal; never put a password in a command,
-script, or log. Use one execution identity for all later commands. Compare cwd, interpreter,
-interface, and route first.
+mdi2.cli scan`. Authenticate with `sudo -v` in your own terminal. Never put a password in a command,
+script, or log. Use one execution identity for all later commands. First compare the cwd, interpreter,
+interface, and route.
 
 ## 6. 9052 unresponsive
 
 Symptoms: TCP/9052 opens but gives no control reply; "no session id"; log streams = 0;
 `re-arm FAILED (session service wedged - USB power-cycle the MDI2)`.
 
-Observed cause: session-table exhaustion from sessions opened without `session_close`. Order:
+Observed cause: session-table exhaustion from sessions that opened without `session_close`. Do these steps in order:
 
-1. Stop connect/retry loops; close diagnostic apps and sockets.
-2. Let the session table drain; run the isolated 9052 check at intervals, not in a loop.
+1. Stop the connect/retry loops. Close the diagnostic apps and sockets.
+2. Let the session table drain. Run the isolated 9052 check at intervals. Do not run it in a loop.
 3. Retry `rearm` once after 9052 returns a control reply.
-4. USB power-cycle the MDI2, with no programming active; then rediscover and re-run the 9052 check.
+4. Do a USB power-cycle of the MDI2. Make sure no programming is active.
+5. Rediscover the device and run the 9052 check again.
 
-Do not reset the radio to fix the adapter's management service.
+Do not reset the radio to fix the management service of the adapter.
 
 ## 7. Adapter log pull
 
-Reads the MDI2's own logs over 9052. Pass the real local socket address as `dialer_ip`.
+This procedure reads the own logs of the MDI2 over 9052. Pass the real local socket address as `dialer_ip`.
 
 ```
 ./.venv/bin/python -B - <<'PYCODE'
@@ -120,7 +121,7 @@ with Session(derive_key(d.serial), d.ip).connect(ports=[9052]) as s:
 PYCODE
 ```
 
-Logs contain addresses, serials, hostnames; keep content in memory.
+The logs contain addresses, serials, and hostnames. Keep the content in memory.
 
 ## 8. Symptom -> check
 
@@ -154,11 +155,11 @@ Source: `mdi2/const.py` (ledger MDI-07, pass1).
 ## 10. Notes for terminal agents
 
 Use the same directory, venv interpreter, interface, and privileges as a working terminal. Report
-the actual exception and layer; TCP connect alone is not success. If adb is also used against the
-radio, sync the radio clock from the host when drift exceeds ~90 s.
+the actual exception and layer. A TCP connect alone is not a success. If you also use adb against the
+radio, sync the radio clock from the host when the drift is more than ~90 s.
 
 ## Unverified
 
-- Running the client as root is required for recovery — bench runs showed
-  privileged and unprivileged behaving identically in one session and a beacon seen only under
-  `sudo -n` in another. needs: controlled repeat isolating privilege from interface/route state.
+- Root is required to run the client for recovery. In one session, bench runs showed
+  identical behavior for privileged and unprivileged runs. In another session, a beacon appeared only under
+  `sudo -n`. needs: controlled repeat isolating privilege from interface/route state.

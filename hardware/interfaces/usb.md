@@ -39,7 +39,7 @@ Source: ALLDATA `Diagrams/Connector Views/Component Connector End Views/X83B Aud
 | X92IP USB 2-Port Receptacle | UBJ | Instrument-panel lower | Yes (2× Mini-B, power) | Secondary |
 | X92CD Dual Charge-Only Receptacle | UBI | Floor console rear | No (retained accessory power, dimming, ground only) | Charge only |
 
-Electrically X83B is downstream of X92IP on the daisy chain (§3). No ALLDATA connector view for X92CF exists in `GM_research/AllData`.
+Electrically, X83B is downstream of X92IP on the daisy chain (§3). No ALLDATA connector view for X92CF exists in `GM_research/AllData`.
 
 ### 2.1 Receptacle connectors
 
@@ -82,7 +82,7 @@ POWER (parallel from fuse, not from the radio):
 - The ALLDATA sheet shows one radio USB link (A11 X8) for the chain.
 - X92IP X2 = IN (from radio), X3 = OUT (to X83B).
 - Inline X226 is a real 5-way Mini-B connector (OEM 13699757 / VP000109). X227 (cavity 6) and X210
-  (cavity 59) carry the 2640 power feed, not USB data.
+  (cavity 59) carry the 2640 power feed. They do not carry USB data.
 - X83B X3 destination: not shown.
 
 ## 4. On-Board USB-UART
@@ -105,9 +105,9 @@ See [`../module/identity_bom.md`](../module/identity_bom.md) §4.2.
 
 - 6 populated X8 pins in every known cable (bench cable and in-vehicle harness); 4 of them are VBUS, D+, D−, GND — needs: meter continuity of the 6-pin cable.
 - Service cable PN 23103558 "USB Data Cable HMI to Center" — needs: GM parts catalog citation.
-- Bench: X8 wired to Micro-B/Type-A breakouts on the OPU emulator harness gives VBUS ~5 V but no device enumerates (mis-pinned D+/D− suspected) — needs: bench log/measurement record.
-- Unpopulated X8 cavities form a second USB interface mapped to an xHCI host port (SoC has one device controller `dwc3.0.auto`; guest DSDT has no port objects) — needs: continuity probe with a device attached while watching `/sys/bus/usb/devices`.
+- Bench: X8 is wired to Micro-B/Type-A breakouts on the OPU emulator harness. This gives VBUS ~5 V, but no device enumerates (mis-pinned D+/D− suspected) — needs: bench log/measurement record.
+- Unpopulated X8 cavities form a second USB interface mapped to an xHCI host port (the SoC has one device controller `dwc3.0.auto`; the guest DSDT has no port objects) — needs: continuity probe with a device attached while watching `/sys/bus/usb/devices`.
 - X92CF (USB 2-Port, floor console front, RPO UBD) is not installed, and the vehicle RPOs are UBC/UBI/UBJ only — needs: vehicle RPO list citation. The BBM puts X92CF on fuse F32DR, 15 A (p. 215).
-- Each data receptacle is an active hub with internal `A90 Logic` controller; an unpowered hub passes no data; A90 fans IN to its Type-A/Type-C ports and forwards OUT — needs: ALLDATA D07 page citation of A90 or receptacle teardown. The BBM uses the label "A90 Logic" for the logic block inside A22 Radio Control (pp. 120-121). The label is not specific to a USB hub.
+- Each data receptacle is an active hub with an internal `A90 Logic` controller. An unpowered hub passes no data. A90 sends the IN signal to its Type-A/Type-C ports and forwards the OUT signal — needs: ALLDATA D07 page citation of A90 or receptacle teardown. The BBM uses the label "A90 Logic" for the logic block inside A22 Radio Control (pp. 120-121). The label is not specific to a USB hub.
 - Circuit 2640 uses cavity 6 of inline X227. The ALLDATA *Auxiliary Inputs (D07)* sheet shows cavity 29 at X227. The BBM shows circuit 2640 in cavity 6 and shows cavities 28 and 29 as not occupied (pp. 824, 825, 827). The ALLDATA X227 end views agree with the BBM (`Diagrams/Connector Views/Inline Harness Connector End Views/X227 Front Floor Console Wiring Harness to Body Wiring Harness (D07)/README.md:54,70`) — needs: a continuity test at inline X227.
 - Native Linux node for MCP2200 is `/dev/ttyACM0` — needs: native-kernel log.

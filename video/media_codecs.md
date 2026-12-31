@@ -1,8 +1,8 @@
 # Media Codec Declarations (XML)
 
-Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.3`. EV (470, Qualcomm) not covered.
+Platform: ICE, Intel Apollo Lake (gminfo3.7), build `W231E-Y181.3.2-SIHM22B-499.3`. This document does not cover the EV (470, Qualcomm).
 
-Scope: what the codec XML files in the Y181B image declare. Codecs registered at runtime (profile/level, rank, owner) are in [video_codecs.md](video_codecs.md). Audio codec detail is canonical in [audio/audio_codecs.md](../audio/audio_codecs.md).
+Scope: the codec declarations in the XML files of the Y181B image. [video_codecs.md](video_codecs.md) lists the codecs that register at runtime (profile/level, rank, owner). Audio codec detail is canonical in [audio/audio_codecs.md](../audio/audio_codecs.md).
 
 ## Source files
 
@@ -16,7 +16,7 @@ Image root `/Volumes/Y181B_cleanroom/os`.
 | `vendor/etc/media_profiles_1080p.xml` | `fd24c3d7f690353a4e0548eb1743d5eef44b33875486304dcabe7be52ec7c910` |
 | `apex/com.android.media.swcodec/etc/media_codecs.xml` | `8bf34f4300ebf9b4f405f77255e275cbba65b62be2864fe498c203e561690d37` |
 
-`vendor/etc/media_codecs.xml:178-179` includes `media_codecs_google_video.xml` and `media_codecs_google_audio.xml`. No `media_codecs*.xml` under `system/etc/`.
+`vendor/etc/media_codecs.xml:178-179` includes `media_codecs_google_video.xml` and `media_codecs_google_audio.xml`. No `media_codecs*.xml` file exists under `system/etc/`.
 
 ## Intel HW decoders (`vendor/etc/media_codecs.xml:79-153`)
 
@@ -32,7 +32,7 @@ Image root `/Volumes/Y181B_cleanroom/os`.
 
 Limits common to all seven entries: alignment 2x2, block-size 16x16, blocks-per-second 1-972000, bitrate 1-40000000, `performance-point-3840x2160` value 60, Feature `adaptive-playback`. `.secure` entries add Feature `secure-playback required="true"`.
 
-Arithmetic on these limits: 3840x2160 = 32400 16x16 blocks; 972000 / 32400 = 30 frames/s. The declared `performance-point-3840x2160` of 60 exceeds the declared blocks-per-second ceiling.
+Arithmetic on these limits: 3840x2160 = 32400 16x16 blocks, and 972000 / 32400 = 30 frames/s. The declared `performance-point-3840x2160` of 60 is more than the declared blocks-per-second ceiling allows.
 
 `OMX.Intel.hw_vd.vc1` is declared but absent from the runtime codec list (see [video_codecs.md](video_codecs.md#vc-1)).
 
@@ -43,7 +43,7 @@ Arithmetic on these limits: 3840x2160 = 32400 16x16 blocks; 972000 / 32400 = 30 
 | `OMX.Intel.hw_ve.h264` | video/avc | 176x144-3840x2160 | 1-40000000 |
 | `OMX.Intel.hw_ve.h265` | video/hevc | 64x64-3840x2160 | 1-40000000 |
 
-Both: block-size 16x16, blocks-per-second 1-972000, `performance-point-3840x2160` 60.
+Both encoders have block-size 16x16, blocks-per-second 1-972000, and `performance-point-3840x2160` 60.
 
 ## OMX.google video (`vendor/etc/media_codecs_google_video.xml`)
 
@@ -63,7 +63,7 @@ Both: block-size 16x16, blocks-per-second 1-972000, `performance-point-3840x2160
 
 ## Codec2 video (`apex/com.android.media.swcodec/etc/media_codecs.xml`)
 
-Settings block: Domain `telephony` disabled, Domain `tv` disabled, Variant `slow-cpu` disabled; the `!slow-cpu` variant limits apply.
+The settings block disables Domain `telephony`, Domain `tv`, and Variant `slow-cpu`. The `!slow-cpu` variant limits apply.
 
 | Codec | Size (`!slow-cpu`) | Bitrate (`!slow-cpu`) | Line |
 |---|---|---|---|
@@ -82,7 +82,7 @@ Settings block: Domain `telephony` disabled, Domain `tv` disabled, Variant `slow
 | `c2.android.hevc.encoder` (`variant="!slow-cpu"`) | 2x2-512x512 | 1-10000000 | 300-312 |
 | `c2.android.vp9.encoder` (`variant="!slow-cpu"`) | 2x2-2048x2048, block-count 1-3600 | 1-40000000 | 313-323 |
 
-No MPEG-2 entry exists in `vendor/etc/media_codecs.xml`. `c2.android.mpeg2.decoder` is in the disabled `tv` domain and is absent from the runtime list.
+No MPEG-2 entry exists in `vendor/etc/media_codecs.xml`. `c2.android.mpeg2.decoder` is in the disabled `tv` domain. It is not in the runtime list.
 
 ## Audio (OMX.google, `vendor/etc/media_codecs_google_audio.xml`; Codec2 encoders from apex XML)
 
@@ -104,7 +104,7 @@ No MPEG-2 entry exists in `vendor/etc/media_codecs.xml`. `c2.android.mpeg2.decod
 | `OMX.google.flac.encoder` | 2 | 1-655350 | 1-21000000, CQ, complexity 0-8 default 5 |
 | `c2.android.opus.encoder` | 2 | 8000,12000,16000,24000,48000 | 500-512000, CBR/VBR, complexity 0-10 default 5 |
 
-Runtime: `c2.android.g711.alaw.decoder` / `.mlaw.decoder` max-channel-count 6; `OMX.google.g711.*` max-channel-count 1 (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gmccpa_probe_20260909_225421/codecs.txt` entries at :119, :154).
+At runtime, `c2.android.g711.alaw.decoder` and `.mlaw.decoder` have max-channel-count 6. `OMX.google.g711.*` has max-channel-count 1 (`GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gmccpa_probe_20260909_225421/codecs.txt` entries at :119, :154).
 
 ## Settings
 
@@ -116,7 +116,7 @@ Runtime: `c2.android.g711.alaw.decoder` / `.mlaw.decoder` max-channel-count 6; `
 
 ## Measured-frame-rate tables
 
-`vendor/etc/media_codecs_performance.xml` carries `measured-frame-rate-WxH` ranges for every video codec. The values are listed per codec in [video_codecs.md](video_codecs.md) and [software_rendering.md](software_rendering.md). The XML does not record how the ranges were produced.
+`vendor/etc/media_codecs_performance.xml` contains `measured-frame-rate-WxH` ranges for every video codec. [video_codecs.md](video_codecs.md) and [software_rendering.md](software_rendering.md) list the values for each codec. The XML does not record how the ranges were produced.
 
 ## Unverified
 

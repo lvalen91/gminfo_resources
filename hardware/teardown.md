@@ -1,6 +1,6 @@
 # CSM Module Hardware Teardown
 
-Hardware reference content is split into the topic-specific documents below. The Security Architecture section onward (VIP firmware analysis, SecurityAccess, IFWI/TXE, GHS hypervisor, SBAT, ProtoKey) is in this file.
+The topic-specific documents below contain the hardware reference content. This file contains the Security Architecture section onward (VIP firmware analysis, SecurityAccess, IFWI/TXE, GHS hypervisor, SBAT, ProtoKey).
 
 | Topic | Now at | Covers |
 |---|---|---|
@@ -31,7 +31,7 @@ Build strings, kernel versions, patch levels and bootloader 2344 are owned and b
 
 ### Partition Layout (26 physical + 6 logical, virtio /dev/vda)
 
-Classic A/B (NOT virtual A/B — no COW snapshots). `ro.build.ab_update=true`, `ro.boot.dynamic_partitions=true`.
+The partitions use classic A/B, not virtual A/B. There are no COW snapshots. `ro.build.ab_update=true`, `ro.boot.dynamic_partitions=true`.
 
 **Physical A/B** (7 pairs):
 
@@ -55,7 +55,7 @@ Classic A/B (NOT virtual A/B — no COW snapshots). `ro.build.ab_update=true`, `
 
 **Single** (12): misc (vda9), data (vda26, ~39GB f2fs encrypted), metadata (vda12), config (vda22), calibration (vda23), persistent (vda20), teedata (vda21), update_cache (vda25), ghs_storage (vda3), ghs_log (vda24), ghs_abl_update (vda4), super (vda13, container)
 
-**GHS is the A/B decision maker.** VMM reads AB0 metadata from misc, selects slot, loads boot, verifies vbmeta. If both Android slots fail, GHS still runs and can enter ELK/see-dealer/recovery. As long as ghs_isys boots (own A/B), the entire radio is recoverable. There is no recovery partition — GHS IS the recovery mechanism.
+**GHS is the A/B decision maker.** The VMM reads the AB0 metadata from misc. It selects the slot, loads boot and verifies vbmeta. If both Android slots fail, GHS still runs. GHS can then enter ELK, see-dealer or recovery. While ghs_isys boots (it has its own A/B), the radio is recoverable. There is no recovery partition. GHS is the recovery mechanism.
 
 ---
 
@@ -63,7 +63,7 @@ Classic A/B (NOT virtual A/B — no COW snapshots). `ro.build.ab_update=true`, `
 
 ### VIP firmware analysis (VIP_APP 86331656; Y177 86283151)
 
-Binary: 1.9MB, Renesas RH850 — disassemble with the **RH850:LE:32** SLEIGH module. RH850 function counts run ~10,350–12,939 across passes (see `research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`).
+Binary: 1.9MB, Renesas RH850. Disassemble it with the **RH850:LE:32** SLEIGH module. RH850 function counts run ~10,350–12,939 across passes (see `research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`).
 
 **Cryptographic primitives in VIP_APP:**
 
@@ -107,38 +107,38 @@ ECUID (constant): $004B41DC0000160006104145610114AC
 | Outcome | "Security validation facility failed" | GCI read completed |
 | MEC | 0 | varies across captures: 207 (undated bench read), 241 (2026-09-09), 227 (2026-11-12 gmlogger main.log RegistrationService MEC_counter / `getMECValue`). Cause of variation unknown (owner question Q3). |
 
-All 4 DPS read sessions for Y181 returned identical results in bench/BSOB mode. The all-0xFF seed maps to VIP function FUN_000b021e which fills the seed buffer at 0xfebe7220 with 0xFF when the SoC is not available.
+All 4 DPS read sessions for Y181 returned identical results in bench/BSOB mode. The all-0xFF seed maps to VIP function FUN_000b021e. This function fills the seed buffer at 0xfebe7220 with 0xFF. It does this when the SoC is not available.
 
 ### EEPROM MEC and diagnostic-state records
 
 The Y181 VIP APP stores the Manufacturer Enable Counter at `0x0441` (NvM block `0x18`).
-Offset `0x0A81` is a separate diagnostic-state record in NvM block `0x15`. Reported marker values: `F0` (MEC record), `C3` (diagnostic-state record); markers vary across dumps. [EEPROM layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
+Offset `0x0A81` is a separate diagnostic-state record in NvM block `0x15`. The reported marker values are `F0` (MEC record) and `C3` (diagnostic-state record). The markers vary across dumps. [EEPROM layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting)
 
 #### 0x0B41 — CalGroup byte
 
-`0x0B41` written at `0x00`, `0x01`, and `0xFF` produced no observed change in ADB availability, SELinux mode, UI, or logging [`../platform/eeprom_i2c_security.md`]. It is a CalGroup byte, not a debug-mode or MEC-mirror control.
+A write of `0x00`, `0x01` and `0xFF` to `0x0B41` produced no observed change in ADB availability, SELinux mode, UI or logs [`../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md`]. It is a CalGroup byte, not a debug-mode or MEC-mirror control.
 
 ### IFWI/TXE Boot Flash (IS25WP064A-JHLA3)
 
-The board inventory identifies an 8MB ISSI IS25WP064A-JHLA3 SPI NOR, consistent with the Apollo Lake early-firmware architecture. The live firmware-window readback below establishes mapped IFWI contents; it does not by itself verify the chip wiring, package adapter requirements, or complete physical flash layout.
+The board inventory identifies an 8MB ISSI IS25WP064A-JHLA3 SPI NOR. This agrees with the Apollo Lake early-firmware architecture. The live firmware-window readback below establishes the mapped IFWI contents. By itself, it does not verify the chip wiring, the package adapter requirements, or the complete physical flash layout.
 
 #### Live firmware-window readback — 2026-11-17
 
-Probe08 successfully read the fixed physical window `0xFF800000–0xFFFFFFFF`
+Probe08 read the fixed physical window `0xFF800000–0xFFFFFFFF`
 through a temporary kernel misc device. The module used `ioremap` and
-`memcpy_fromio`, exposed only read/seek operations with mode `0400`, and was
-unloaded after verification. No flash programming, erase, controller-command,
-or flash-status-register write was issued. The running kernel lacks both
-`CONFIG_MTD` and `CONFIG_DEVMEM`; the existing `intel-spi` platform device
+`memcpy_fromio`. It exposed only read/seek operations with mode `0400`. The team unloaded it
+after verification. The probe issued no flash programming, erase, controller-command
+or flash-status-register write. The running kernel lacks both
+`CONFIG_MTD` and `CONFIG_DEVMEM`. The existing `intel-spi` platform device
 advertises controller resources at `0xFED01000–0xFED01FFF`.
 
 The readback is **8,388,608 bytes**, SHA-256
 `9eaeaf92fa6e747d6887af0e4fc00d3faf5ab9e798d4801b2df8e0d7a8c12221`.
 A second complete read hashed on the radio matched the transferred file.
-The backup is `ifwi_mapped_ff800000_8MiB.bin` alongside the Y175 bench eMMC
-backup. This is a **CPU-visible firmware-window backup**, not yet a certified
-whole-chip SPI backup. No Intel flash-descriptor signature was found; the
-first 4 KiB reads as `FF`, while later regions contain structured firmware.
+The backup is `ifwi_mapped_ff800000_8MiB.bin`, next to the Y175 bench eMMC
+backup. This is a **CPU-visible firmware-window backup**. It is not yet a certified
+whole-chip SPI backup. The team found no Intel flash-descriptor signature. The
+first 4 KiB reads as `FF`. Later regions contain structured firmware.
 
 | Component | Readback file offset | Physical address | Verification |
 |---|---:|---:|---|
@@ -154,22 +154,22 @@ The comparison source is the 8 MiB `ghs_abl_update` eMMC staging partition,
 SHA-256 `43e73da0adf8a08c3d1f7af6cea096e9baeedee06ec23c64469c1d2720276c88`.
 ELK ELF SHA-256:
 `3acbf174207a2c621d24ba5a1278c3b214b11c88e580228599057b4ad3a8951c`.
-This establishes ELK in the live firmware mapping as well as in the eMMC
+This establishes ELK in the live firmware mapping and in the eMMC
 update package. It does not prove that ELK can be selected from cold power
-with blank eMMC, or that all its initialization paths tolerate missing media.
+with blank eMMC. It also does not prove that all its initialization paths tolerate missing media.
 
-Physical SPI readback is still required to establish regions not exposed by the CPU mapping. See the [expanded audit](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#expanded-readback-audit-and-coverage--2026-11-17).
+A physical SPI readback is still necessary to establish the regions that the CPU mapping does not expose. See the [expanded audit](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#expanded-readback-audit-and-coverage--2026-11-17).
 
 #### Readback findings
 
 1. ELK lock state and early image authentication are separate records (probe reports inherited `ABL.secureboot=1`; ELK reported `secure=no`).
 2. Both stock GHS eMMC slots carry valid RSA-2048 signatures matching the firmware's OS Kernel key usage. IBB contains a policy-gated rejection path for unsigned/unauthenticated images.
 3. IBBL, IBB and ELK hashes match the signed boot-policy manifest; CSE partitions and key manifests validate cryptographically.
-4. The readback establishes accessible firmware contents, not physical fuse state, a blanket EEPROM security bypass, automatic recovery after flash changes, or recovery of private keys/hardware secrets.
+4. The readback establishes the accessible firmware contents. It does not establish the physical fuse state, a blanket EEPROM security bypass, automatic recovery after flash changes, or recovery of private keys/hardware secrets.
 
 #### Device lock-state store (SOC_ABL 85738845, binary-derived)
 
-SOC_ABL is kernelflinger ("ELK"). It reads device lock state from the UEFI NV variable `OEMLock` (GUID `1ac80a82-4f0c-456b-9a99-debeb431fcc1`) via `read_device_state_efi()`; the ordinary successful read derives state from `OEMLock` bit 0 (gated missing-state/provisioning fallbacks exist in the same getter, see `research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.2). `USE_TPM` is not compiled in (not fTPM/TPM2, not RPMB). Boot Guard Boot Policy (`BPM.met`) hashes cover IBBL/IBB/OBB code only, not the UEFI NVRAM varstore, so the `OEMLock` bit is outside the Boot Guard hash chain. Whether the varstore is SPI-NOR-backed or RPMB-backed is unverified (see Unverified). IS25WP064A-JHLA3 is a 1.8 V part (program/read at 1.8 V).
+SOC_ABL is kernelflinger ("ELK"). It reads device lock state from the UEFI NV variable `OEMLock` (GUID `1ac80a82-4f0c-456b-9a99-debeb431fcc1`) via `read_device_state_efi()`. The ordinary successful read derives state from `OEMLock` bit 0. Gated missing-state/provisioning fallbacks exist in the same getter (see `research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.2). `USE_TPM` is not compiled in (not fTPM/TPM2, not RPMB). Boot Guard Boot Policy (`BPM.met`) hashes cover IBBL/IBB/OBB code only, not the UEFI NVRAM varstore. Thus the `OEMLock` bit is outside the Boot Guard hash chain. Whether the varstore is SPI-NOR-backed or RPMB-backed is unverified (see Unverified). IS25WP064A-JHLA3 is a 1.8 V part (program/read at 1.8 V).
 
 #### Boot Guard chain (Intel design, CDI 336256 / TXE FW Bring-Up Guide)
 
@@ -178,11 +178,11 @@ A3960 OTP Fuses → TXE ROM (mask ROM in die) → TXE FW (SPI flash IS25WP064A)
     → IFWI/BIOS (OEM RSA signature) → GHS Hypervisor → Android Verified Boot (vbmeta) → Android OS
 ```
 
-Each link is signature/hash-bound to the one above. This describes Intel Boot Guard as documented; whether this unit's FPF/OTP fuses are blown into the enforcing profile (hash mismatch rejected vs only measured) is unverified (see Unverified). The package's BPM digests match the boot blocks (verified-capable).
+A signature or hash binds each link to the link above it. This text describes Intel Boot Guard as documented. This document does not verify whether this unit's FPF/OTP fuses are blown into the enforcing profile (hash mismatch rejected vs only measured; see Unverified). The package's BPM digests match the boot blocks (verified-capable).
 
 #### TXE integrity (binary-derived)
 
-CSE modules were extracted as uncompressed, LZMA, or Huffman-coded content; recorded hashes validated. Eight partition manifest signatures and both key-manifest signatures validate. No modified IFWI was flashed.
+The team extracted the CSE modules as uncompressed, LZMA or Huffman-coded content. The recorded hashes validated. Eight partition manifest signatures and both key-manifest signatures validate. The team did not flash a modified IFWI.
 
 #### Observed access methods
 
@@ -210,7 +210,7 @@ EEPROM (M24C64)          VIP (RH850)              SoC (Android)
     |                        |                        |-- ADB auth disabled (runtime config)
 ```
 
-The VIP reads EEPROM at boot and forwards state to the SoC over HDLC IPC (protocol v4.1.0, API 0404); the SoC acts on the MEC state as a runtime setting. VIP IPC to the SoC is established after TXE → IFWI → GHS → Android verification completes, so the MEC flag affects an Android runtime setting, not a boot-time check.
+The VIP reads the EEPROM at boot and forwards the state to the SoC over HDLC IPC (protocol v4.1.0, API 0404). The SoC acts on the MEC state as a runtime setting. The VIP IPC to the SoC starts after the TXE → IFWI → GHS → Android verification completes. Thus the MEC flag affects an Android runtime setting, not a boot-time check.
 
 `ghs_abl_update` partition: firmware-reflash capsule, not a runtime boot stage. Its 6 MiB IPK payload is byte-identical to the top 6 MiB of the IFWI/SPI flash (`0x200000..0x800000`), the `$CPD`/FTPR/ABL-ELF updatable firmware block; the capsule is CRC-wrapped only. See [`../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md`](../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md) §3.
 
@@ -218,7 +218,7 @@ The VIP reads EEPROM at boot and forwards state to the SoC over HDLC IPC (protoc
 
 ## Y177 vs Y181 Security Difference
 
-A ~906-byte VIP validation function exists in all builds — Y175 @0xb6708, Y177 @0xb67d4, Y181 @0xb67d0 (byte-level confirmed, VIP_APP three-way diff). It gates ADB/seed authentication only; it does not set SELinux mode or AVB. The ADB/seed bypass gate is SoC-side (MEC / `is_secure_mode`, `gm_adb_auth_init`). SELinux mode is OS-side (ramdisk/init).
+A ~906-byte VIP validation function exists in all builds — Y175 @0xb6708, Y177 @0xb67d4, Y181 @0xb67d0 (byte-level confirmed, VIP_APP three-way diff). It gates ADB/seed authentication only. It does not set SELinux mode or AVB. The ADB/seed bypass gate is SoC-side (MEC / `is_secure_mode`, `gm_adb_auth_init`). SELinux mode is OS-side (ramdisk/init).
 
 | | Y177 (86283151) | Y181 (86331656) |
 |---|---|---|
@@ -246,7 +246,7 @@ VMM1, Camera, Audio, GPU, Chimes, Dirana, DisplayI2C, VIP, Lifecycle, OTA, Lines
 
 ### GHS HOSTOS is IDENTICAL Between Y177 and Y181
 
-Same SHA-256 (`317ae85c...`). The hypervisor, VMM, kernel, all RTOS modules — **unchanged**. Every difference between Y177 and Y181 is in the Android guest partitions only. The `AB0` metadata format and rollback enforcement logic are the same binary for both.
+Same SHA-256 (`317ae85c...`). The hypervisor, VMM, kernel and all RTOS modules are **unchanged**. Every difference between Y177 and Y181 is in the Android guest partitions only. Both builds use the same binary for the `AB0` metadata format. Both builds also use the same binary for the rollback enforcement logic.
 
 ### A/B Metadata Format (Decoded from GHS VMM1 Binary)
 
@@ -289,7 +289,7 @@ Same SHA-256 (`317ae85c...`). The hypervisor, VMM, kernel, all RTOS modules — 
 - **ELK**: `GHS: [LIFECYCLE] Got request to boot to ELK` — the Intel Kernelflinger fastboot environment (ELK entry in the bootloader package, AVB active), reached on catastrophic boot failure. It is **not** a Linux kernel or shell — it exposes fastboot commands (`flash`/`erase`/`getvar`, `oem set-storage`) and reports `USB storage unsupported`. Triggered via `ConnToOTA_BootELK` or `ConnToLifecycle_BootELK` IPC. State machine: `BootELKWaitForRespSent` → `BootELKSendAblUserCommand` (sends HECI command to ABL).
 - **Diagnostic**: `Diagnostic channel active`
 
-**There is NO recovery partition.** GHS itself is the recovery mechanism — it's always running as the hypervisor, has direct display access (camera overlays, error screens), and can rewrite any Android partition via its OTA module. As long as `ghs_isys` boots (which has its own A/B redundancy), the entire radio is recoverable.
+**There is NO recovery partition.** GHS itself is the recovery mechanism. It always runs as the hypervisor. It has direct display access (camera overlays, error screens). It can rewrite any Android partition through its OTA module. While `ghs_isys` boots (it has its own A/B redundancy), the radio is recoverable.
 
 ### GHS as Recovery Architecture
 
@@ -306,10 +306,10 @@ GHS INTEGRITY Hypervisor (always running, bare metal on A3960)
          └── ... (everything else)
 ```
 
-GHS selects the boot/recovery flow using BCB state. Y181B Android recovery recognizes `boot-see-dealer` and selects its dealer-screen path.
+GHS uses the BCB state to select the boot/recovery flow. Y181B Android recovery recognizes `boot-see-dealer` and selects its dealer-screen path.
 
 ### 3x failure handling
-Two distinct mechanisms: VIP logs three startup/SoC-only reset failures and suppresses reset timers. GHS lifecycle separately increments its Android failed-boot counter and compares it with 3 at task address `0x200E2D`; >=3 takes the see-dealer branch (verified against Y181B SPS bytes; see [code and provenance](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#221-y181b-failed-boot-threshold-verified-2026-11-12)).
+Two distinct mechanisms apply here. The VIP logs three startup/SoC-only reset failures and suppresses reset timers. GHS lifecycle separately increments its Android failed-boot counter and compares it with 3 at task address `0x200E2D`. A count of 3 or more takes the see-dealer branch (verified against Y181B SPS bytes; see [code and provenance](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#221-y181b-failed-boot-threshold-verified-2026-11-12)).
 
 ### GHS Device Interfaces (from ADB)
 `/dev/ghs/{textlog, audit, snapshot-dbg, ipc, cal, camera, chime, tee-att, emmc-health, ota-isys, gpu-dbg}`
@@ -324,7 +324,7 @@ Two distinct mechanisms: VIP logs three startup/SoC-only reset failures and supp
 Binary: 288KB ELF x86-64, **Y177 and Y181 versions are byte-identical** (same MD5: `ba7c73ca8c50206604af9c0be9317c7b`)
 HARMAN PAL SWUpdate SysState v22 (2018-05-29), HIDL service: `vendor.gm.powermode@1.0::IPowerModing`
 
-**plmanager is NOT an Android boot_control HAL.** It contains zero references to `IBootControl`, `markBootSuccessful`, `getCurrentSlot`, `setActiveBootSlot`, or any standard A/B slot API. It is a **P**ower **L**ifecycle **Manager**.
+**plmanager is NOT an Android boot_control HAL.** It has zero references to `IBootControl`, `markBootSuccessful`, `getCurrentSlot`, `setActiveBootSlot`, or any standard A/B slot API. It is a **P**ower **L**ifecycle **Manager**.
 
 | Capability | Detail |
 |---|---|
@@ -382,7 +382,7 @@ Active Slot _a:                    Active Slot _b:
   vda2 = ghs_isys_b (inactive)      vda2 = ghs_isys_a (inactive)
 ```
 
-GHS manages its own A/B slot independent of Android's boot_control HAL. The slot metadata in misc controls which ghs_isys partition boots.
+GHS manages its own A/B slot. This is independent of the Android boot_control HAL. The slot metadata in misc controls which ghs_isys partition boots.
 
 ### AVB Rollback Index
 
@@ -390,7 +390,7 @@ GHS manages its own A/B slot independent of Android's boot_control HAL. The slot
 
 ### SELinux Boot Parameter Anomaly
 
-`ro.boot.selinux = permissive` appears in boot parameters, but runtime state is Enforcing on both Y177 and Y181. The boot parameter is overridden; Enforcing is set OS-side (ramdisk/init) and is not controlled by the VIP validation function.
+`ro.boot.selinux = permissive` appears in boot parameters, but runtime state is Enforcing on both Y177 and Y181. The boot parameter is overridden. Enforcing is set OS-side (ramdisk/init). The VIP validation function does not control it.
 
 ### SELinux: Shell CANNOT Access misc (Confirmed)
 
@@ -432,7 +432,7 @@ First 10 bytes of SBAT = 00 00 00 00 00 00 00 00 00 00
 SbaTicketValidation validation failed: 0x0
 ```
 
-**SBAT ticket is all-zeros. Validation FAILED but boot continues normally.** SBAT failure is non-blocking — firmware replacement is not gated by SBA verification on this unit.
+**The SBAT ticket is all zeros. Validation FAILED, but boot continues normally.** The SBAT failure does not block boot. SBA verification does not gate firmware replacement on this unit.
 
 ---
 
@@ -463,7 +463,7 @@ SbaTicketValidation validation failed: 0x0
 ### Boot Reason Record (BRR)
 `RstRsn=0x33, SoCReqType=0, RetRsn=0, UnqBtCnt=4066, RstFctr=0x201`
 
-`SoCReqType` is recorded by reset/shutdown handlers and reported as boot-reason metadata; zero observed during normal boot. No consumer has been traced that uses this field to select recovery or ELK. See the [cold-entry selector trace](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#cold-entry-selector-trace--2026-11-17).
+The reset/shutdown handlers record `SoCReqType`. They report it as boot-reason metadata. The observed value is zero during normal boot. The team traced no consumer that uses this field to select recovery or ELK. See the [cold-entry selector trace](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#cold-entry-selector-trace--2026-11-17).
 
 ---
 
@@ -478,8 +478,7 @@ Three-phase sequence during boot:
 
 ## MEC Counter Variation Across Units
 
-Reading contexts, source distinctions and counter/registration limits are
-maintained in
+The consolidated MEC source has the reading contexts, the source distinctions and the counter/registration limits:
 [the consolidated MEC source](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#237-mec-adb-certificate-authentication-root-and-registration).
 
 
@@ -504,7 +503,7 @@ maintained in
 
 ### gm_update_engine — GM Proprietary OTA Engine
 
-667KB ELF x86-64, runs as root, HIDL HAL at `/vendor/bin/hw/gm_update_engine`. No standard AOSP update_engine binary is present on this platform; gm_update_engine is the sole OTA engine. Source: `gmplatform/system/update_engine/impl/`. Y177/Y181 are slightly different builds (48-byte difference).
+667KB ELF x86-64, runs as root, HIDL HAL at `/vendor/bin/hw/gm_update_engine`. No standard AOSP update_engine binary is present on this platform. gm_update_engine is the sole OTA engine. Source: `gmplatform/system/update_engine/impl/`. Y177/Y181 are slightly different builds (48-byte difference).
 
 **HIDL services:**
 - Provides: `vendor.gm.swupdate@1.0::IECUUpdate`, `IECUInformation`
@@ -559,20 +558,20 @@ misc partition layout (conceptual):
 └─────────────────────────────────────────────┘
 ```
 
-**The AB0 rollback counter is GHS-managed.** No Android process writes to it. The only way to modify it from Android would be to raw-write to the correct offset in misc using a process with write access (plmanager, hal_bootctl_default, or the phantom AOSP update_engine type).
+**GHS manages the AB0 rollback counter.** No Android process writes to it. To modify it from Android, a process with write access (plmanager, hal_bootctl_default or the phantom AOSP update_engine type) must write the correct offset in misc directly, byte for byte.
 
 ### ELK
 
-**What it is:** GHS boot mode for catastrophic Android failure. It is the **Intel Kernelflinger fastboot** environment (ELK entry in the bootloader package), **not a Linux kernel or shell** — it exposes fastboot commands (`flash`/`erase`/`getvar`, `oem set-storage`), reports `USB storage unsupported`, and keeps **AVB active**. It boots via a completely different path than normal Android, bypassing the misc/BCB boot chain entirely.
+**What it is:** GHS boot mode for catastrophic Android failure. It is the **Intel Kernelflinger fastboot** environment (ELK entry in the bootloader package). It is **not a Linux kernel or shell**. It exposes fastboot commands (`flash`/`erase`/`getvar`, `oem set-storage`). It reports `USB storage unsupported` and keeps **AVB active**. It boots through a different path than normal Android. This path bypasses the misc/BCB boot chain entirely.
 
-**Boot path:** SoC software can select ELK through HECI/CSE and reset (reproduced by native probe). Entry after complete eMMC corruption/erasure without any working SoC OS is unverified. `OBBP` and `ELK` are adjacent CPD directory names, not a decoded literal boot-target identifier.
+**Boot path:** SoC software can select ELK through HECI/CSE and reset (a native probe reproduced this). This document does not verify entry after complete eMMC corruption/erasure without a working SoC OS. `OBBP` and `ELK` are adjacent CPD directory names, not a decoded literal boot-target identifier.
 
 **Three trigger paths:**
 1. **CAN diagnostic** — VIP J6_CDD module: `"[J6_CDD] Control Chan: Diag Elk Reboot Req"` → VIP forwards to GHS lifecycle → HECI/CSE selection → ELK. **Confirmed live 2026-11-17:** a CAN routine-ID F000 / selector-8180 RAM-assisted request produced UART `Elk Reboot Response 0` and a controlled reset into ELK; USB identified `titan_gm_my22` at `8087:09EF` and the bootloader responded `kernelflinger-07.02-userdebug`. Candidate frame `31 01 F0 00 81 80 03`; callback chain `57BC8`→`4E08A`→`5C0C0`→`757D4`→`75794`→`7F642`. See [the owning ELK analysis](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#vip-elk-control-selector-and-gwm-comparison-2026-11-15).
 2. **GHS lifecycle state machine** — Last resort after shutdown fails. State progression: `BootELKWaitForRespSent` → `BootELKSendAblUserCommand`. Triggers after repeated boot failure escalation.
 3. **OTA IPC** — `ConnToOTA_BootELK` / `ConnToLifecycle_BootELK` IPC within GHS task architecture.
 
-**ELK image location:** The Y175 SoC bootloader update blob contains CPD partition `OBBP`, entry `ELK`, at file `0x30105C`, length `0x114104`. Its executing storage location and complete cold-boot dependencies are unverified; see the owning recovery analysis.
+**ELK image location:** The Y175 SoC bootloader update blob contains CPD partition `OBBP`, entry `ELK`, at file `0x30105C`, length `0x114104`. This document does not verify the executing storage location and the complete cold-boot dependencies. See the owning recovery analysis.
 
 | Property | Known | Evidence |
 |---|---|---|
@@ -583,9 +582,9 @@ misc partition layout (conceptual):
 | Boot mechanism | HECI → CSE → ABL (NOT BCB/misc) | Bypasses normal boot chain |
 | Packaged image location | Y175 SoC bootloader blob, CPD `OBBP` / `ELK` | Entry at `0x30105C`, length `0x114104`; executing copy unverified |
 
-ELK is the Intel Kernelflinger fastboot environment (`flash`/`erase`/`getvar` + `oem set-storage`; strings `"USB storage is unsupported"`; libavb-linked with AVB active; unlock device-state-gated), not a general-purpose Linux shell. ELK's RAM `download`/`boot` command can load a custom kernel+initramfs into RAM and boot it; native Linux `7.3.5-probe-stable02` was executed this way with a USB ACM shell and T1 root SSH. The RAM-booted image is not signed storage and does not establish persistent flash-write permission or disable GHS AVB checks.
+ELK is the Intel Kernelflinger fastboot environment (`flash`/`erase`/`getvar` + `oem set-storage`; strings `"USB storage is unsupported"`; libavb-linked with AVB active; unlock device-state-gated), not a general-purpose Linux shell. The ELK RAM `download`/`boot` command can load a custom kernel+initramfs into RAM and boot it. The team executed native Linux `7.3.5-probe-stable02` this way with a USB ACM shell and T1 root SSH. The RAM-booted image is not signed storage. It does not establish persistent flash-write permission and does not disable GHS AVB checks.
 
-**Package-disable boot failure [user-observed]:** `pm disable --user` of `com.gm.homescreen` for users 0 and 10 from ADB shell caused boot failure; after three failed boot attempts, automatic dealer/recovery entry occurred. Recovery used a datawipe update package via USB (resets `/data/`), triggered via the encoded recovery trigger-file marker. ADB/USB exposure during that state not checked. `pm disable --user 0 <critical-package>` persists in `/data/system/users/0/package-restrictions.xml` across reboot. See [`platform/elk_recovery.md`](../platform/elk_recovery.md) §5.
+**Package-disable boot failure [user-observed]:** `pm disable --user` of `com.gm.homescreen` for users 0 and 10 from ADB shell caused boot failure. After three failed boot attempts, the radio entered dealer/recovery automatically. Recovery used a datawipe update package through USB (resets `/data/`). The encoded recovery trigger-file marker triggered the wipe. The team did not check the ADB/USB exposure during that state. The setting from `pm disable --user 0 <critical-package>` persists across reboot, in `/data/system/users/0/package-restrictions.xml`. See [`platform/elk_recovery.md`](../platform/elk_recovery.md) §5.
 
 ### /dev/ghs/ota-isys — GHS Hypervisor Interface
 

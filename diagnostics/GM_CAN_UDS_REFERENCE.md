@@ -10,7 +10,7 @@
 > **Coverage:** A11 infotainment (Y175/Y181B) Ethernet UDS endpoint + Global A powertrain/chassis CAN buses.  
 > Values confirmed live on the T1 endpoint are marked **[live]**; spec-only entries **[spec]**; CAN-capture only **[CAN]**.
 >
-> **Source documents:** diagnosticsd content (§1, §3, §4, §6, §8, §9, §11, and diagnosticsd-related parts of §2, §5, §10) is a condensed restatement of `diagnostics/{ethernet_uds_diagnosticsd,diagnosticsd_protocol,diagnosticsd_security_access,diagnosticsd_dids_and_dtc,diagnosticsd_routines_and_recovery,diagnosticsd_network_topology,diagnosticsd_dos}.md`; those are authoritative on any discrepancy. §13 (raw-CAN5/ECU-`0x80` transport) has no `diagnostics/` source document; see `platform/can_bench_experiments.md`.
+> **Source documents:** this section condenses diagnosticsd content (§1, §3, §4, §6, §8, §9, §11, and diagnosticsd-related parts of §2, §5, §10) from `diagnostics/{ethernet_uds_diagnosticsd,diagnosticsd_protocol,diagnosticsd_security_access,diagnosticsd_dids_and_dtc,diagnosticsd_routines_and_recovery,diagnosticsd_network_topology,diagnosticsd_dos}.md`. Those source documents stay authoritative on any discrepancy. §13 (raw-CAN5/ECU-`0x80` transport) has no `diagnostics/` source document; see `platform/can_bench_experiments.md`.
 
 ---
 
@@ -464,7 +464,7 @@ see [`../platform/can_network.md`](../platform/can_network.md#in-vehicle-capture
 `0x31`, `0x58`, `0x59`, `0x6D`, `0xBF`; `142AF3{ecu}` for `0x11`, `0x18`, `0x1A`, `0x28`, `0x40`, `0x41`, `0xBD`;
 `144AF3{ecu}` for `0x75`, `0xA4`, `0xA8`, `0xB9`, `0xBA`. The `141A`/`142A`/`144A` families match this table.
 `ecu_map.json` `0xBF` = `141AF1BF` (141A family, matches wire family; differs only in tester byte F1 vs wire F3) — not a family exception.
-No `145A…` ID occurs on the wire; the `145AF1xx` `ecu_map.json` entries for `0x60`, `0x68`, `0x80`, `0x81`, `0x97`, `0xBE` do not match wire traffic (all respond on `14DAF{tester}{ecu}`). Module names not re-verified by this capture. Evidence: `repo_audit/claims_verification/pass2/E3/bf_response.md`.
+No `145A…` ID occurs on the wire. The `145AF1xx` `ecu_map.json` entries for `0x60`, `0x68`, `0x80`, `0x81`, `0x97`, `0xBE` do not match wire traffic (all respond on `14DAF{tester}{ecu}`). Module names not re-verified by this capture. Evidence: `repo_audit/claims_verification/pass2/E3/bf_response.md`.
 
 ---
 
@@ -609,7 +609,7 @@ Note: `C00E`/`C00F` are positive reads (see §4); `4838` returns NRC 31 (see §1
 
 **All other RIDs → NRC 31 (requestOutOfRange)** at this endpoint.
 
-**Results sub-function caveat:** `AbstractRIDHandler.handleRequestResultRoutine` throws an exception by default; only `0249` (native, clears overrides) and `03D8` (Java, returns state bits) have implemented results handlers. `0475` has a results handler in the ELF but level-05 results returns NRC 22 — it is not functional.
+**Results sub-function caveat:** `AbstractRIDHandler.handleRequestResultRoutine` throws an exception by default. Only `0249` (native, clears overrides) and `03D8` (Java, returns state bits) implement results handlers. `0475` has a results handler in the ELF but level-05 results returns NRC 22 — it is not functional.
 
 ### 11e. I/O control (`0x2F`) — avoiding NRC 31/33
 
@@ -639,7 +639,7 @@ Request: `2F <IOCID-hi> <IOCID-lo> <control> [params]`
 ### 11f. Programming session (`0x10 0x02`) — conditions required
 
 The gate is `BackupSystemPowerModeProtectedRemoteProgrammingActive` VHAL signal (`0x2120105C`) = true.  
-This signal is not injectable from the bench without the vehicle harness in a specific power state.  
+The bench cannot inject this signal without the vehicle harness in a specific power state.  
 Levels 01/03/05 all required (level 09 granted `021E` rejected with NRC 33).
 
 ---

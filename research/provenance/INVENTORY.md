@@ -1,18 +1,18 @@
 # Research Artifacts Inventory
 
-**Scope:** directory manifest of derived/extracted artifacts from the gminfo37 (2024 Silverado
-ICE) reverse-engineering project (replaces volatile `/tmp` storage), plus the external-tooling
-clone/PDF appendix. **Not here:** trust-chain/boot-chain analysis (→ GM_INFO37_BOOT_CHAIN_ANALYSIS.md,
-`../../platform/vip_ipc_ghs.md`), key-offset/EEPROM detail (→ EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md),
-bypass-technique analysis (→ `../../platform/security.md`), or the VIP/ELK trigger finding
-(→ GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) — those sections restated other docs and are pointers
-only, see "Analytical sections" below.
+**Scope:** this document is a directory manifest of the derived and extracted artifacts from the
+gminfo37 (2024 Silverado ICE) reverse-engineering project. It replaces volatile `/tmp` storage.
+It also has an appendix for the external-tooling clones and PDFs. **Not here:** trust-chain/boot-chain
+analysis (→ GM_INFO37_BOOT_CHAIN_ANALYSIS.md, `../../platform/vip_ipc_ghs.md`), key-offset/EEPROM
+detail (→ EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md), bypass-technique analysis (→ `../../platform/security.md`),
+or the VIP/ELK trigger finding (→ GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md). Those sections restated
+other docs, so they are pointers only. See "Analytical sections" below.
 
-**Total size at last count: 6.3GB**, of which 211MB is `ct5_extracted/` (2026 Cadillac CT5 /
-Qualcomm SA8195AU — different platform, not gminfo37; omitted from this manifest).
+**Total size at last count: 6.3GB**. Of this, 211MB is `ct5_extracted/` (2026 Cadillac CT5 /
+Qualcomm SA8195AU). This is a different platform, not gminfo37, and this manifest omits it.
 
 ## firmware_carved/ — 5.7GB
-Carved/decompressed firmware from OTA modules
+These are carved and decompressed firmware files from OTA modules.
 
 | File | Source | Description |
 |------|--------|-------------|
@@ -28,7 +28,7 @@ Carved/decompressed firmware from OTA modules
 | `SOC_SYSTEM_extracted/` | Y181/86331654 | Android system partition (ext4) — 3.2GB raw image |
 
 ## keys_extracted/ — 52KB
-All cryptographic keys extracted from various artifacts
+These are all cryptographic keys that were extracted from various artifacts.
 
 | File | Origin | Type | Notes |
 |------|--------|------|-------|
@@ -40,7 +40,7 @@ All cryptographic keys extracted from various artifacts
 | `KEY1.pem`, `KEY2.pem`, `.der` | Same as above (alt extraction) | RSA-1024 | Same keys, alternate format |
 
 ## ../../evidence/decompiled/ — 17MB
-Ghidra/r2 decompilation outputs
+These are Ghidra and r2 decompilation outputs.
 
 | File | Description |
 |------|-------------|
@@ -55,7 +55,7 @@ Ghidra/r2 decompilation outputs
 | `elk.asm` | Full objdump -d -M intel of elk_inner.elf (287k lines) |
 
 ## ghidra_projects/ — 120MB
-All Ghidra reverse-engineering projects
+These are all Ghidra reverse-engineering projects.
 
 | Project | Target |
 |---------|--------|
@@ -72,7 +72,7 @@ All Ghidra reverse-engineering projects
 | `ghidra_logs/` | Headless analysis logs |
 
 ## dps_unpacked/ — 220MB
-Complete extraction of GM DPS v4.56.0000 installer
+This is the complete extraction of the GM DPS v4.56.0000 installer.
 
 | Subfolder | Contents |
 |-----------|----------|
@@ -83,7 +83,7 @@ Complete extraction of GM DPS v4.56.0000 installer
 | `dps_rar/` | RAR variant of installer |
 
 ## ../../tools/analysis-scripts/ — 72KB
-Custom analysis scripts created during research
+These are custom analysis scripts that were created during the research.
 
 | Script | Purpose |
 |--------|---------|
@@ -98,7 +98,7 @@ Custom analysis scripts created during research
 | `crypto_scan.py` | Crypto material discovery |
 
 ## ../../evidence/reports/ — 576KB
-All analysis reports and logs
+These are all analysis reports and logs.
 
 | File | Description |
 |------|--------------|
@@ -111,7 +111,7 @@ All analysis reports and logs
 
 ## Analytical sections (moved out — pointers only)
 
-Four analytical sections that restated findings owned elsewhere were replaced with pointers
+Four analytical sections restated findings that other docs own. Pointers replace these sections
 (corpus rule: contested topics get a pointer, not a copy):
 
 - **Trust chain** (immutable software-only boot/signing chain, Intel CSE → rot.key → oem.key →
@@ -128,18 +128,18 @@ Four analytical sections that restated findings owned elsewhere were replaced wi
 
 ## Trust-replacement blockers (facts)
 - `current_android_key` is embedded in the GHS IPK payload (ghs_isys_a name @`0xe3ca7c`, modulus
-  @`0xe3ca90`), byte-identical to the active vbmeta key; see
+  @`0xe3ca90`). It is byte-identical to the active vbmeta key. See
   [BOOT_TRUST_ANCHOR_AND_KEYS.md §6](../boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md#6-current_android_key--the-trust-anchor-embedded-in-the-ghs-image).
   An ISSI SPI replacement does not bypass AVB.
 - The GHS IPK carries an appended RSA-2048/SHA-256 signature (sig @`0xe3cc00`) over
-  `image[0:0xe3cb98]`; the signing OEM "OS Kernel" key is rooted in the Boot-Guard-covered SPI OBB/ELK
-  (@`0x114000`) + CSE Key Manifest (@`0x60354`), not in mutable eMMC. A `ghs_isys` write passing the
-  recomputable Gate-1 self-integrity (§9) still fails this OBB-rooted signature.
-- Enforcement empirically demonstrated: a one-byte signature-corrupt A/B boot test boots AAOS from
-  stock but is rejected to fastboot when a signature byte is flipped
+  `image[0:0xe3cb98]`. The root of the signing OEM "OS Kernel" key is the Boot-Guard-covered SPI OBB/ELK
+  (@`0x114000`) + CSE Key Manifest (@`0x60354`). The root is not in mutable eMMC. A `ghs_isys` write
+  that passes the recomputable Gate-1 self-integrity (§9) still fails this OBB-rooted signature.
+- A test demonstrated the enforcement empirically. A one-byte signature-corrupt A/B boot test boots
+  AAOS from stock. The unit rejects the image to fastboot when a signature byte is flipped
   (`evidence/session-logs/RESEARCH_STATE_MAP_JUN2026.md`).
-- Trust roots sit in Boot-Guard-locked binaries (Harman/Intel/GM HSM keys required). Modifying any
-  partition triggers a downstream signature/hash check.
+- Trust roots are in Boot-Guard-locked binaries (Harman/Intel/GM HSM keys are necessary). A
+  modification of any partition causes a downstream signature/hash check.
 
 ---
 
@@ -164,8 +164,8 @@ Location: ~/Downloads/github/
 ---
 
 ## Unverified
-- Location of the OBB-rooted GHS signature-verify instruction — needs: CSE/Boot-Guard-OBB trace
-  (upstream/uncaptured).
+- The location of the OBB-rooted GHS signature-verify instruction is unverified. A CSE/Boot-Guard-OBB
+  trace is necessary to find it (upstream/uncaptured).
 
 **Related:** GM_INFO37_BOOT_CHAIN_ANALYSIS.md, `../../platform/vip_ipc_ghs.md`,
 EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md, `../../platform/security.md`,

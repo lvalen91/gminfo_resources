@@ -7,7 +7,7 @@ Sources:
 - `OMX` = `/Volumes/Y181B_cleanroom/os/vendor/etc/media_codecs_google_audio.xml` (legacy OMX entries)
 - `MP` = `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/media_player.txt`
 
-All audio codecs: owner `codec2::software`, `software-only: 1`, `hw-accelerated: 0` (`MP`). Implemented as Codec2 (C2) with legacy OMX aliases (`SW` `<Alias>` entries).
+All audio codecs have owner `codec2::software`, `software-only: 1`, and `hw-accelerated: 0` (`MP`). Each codec is a Codec2 (C2) implementation with legacy OMX aliases (`SW` `<Alias>` entries).
 
 ## Audio Decoders
 
@@ -69,7 +69,7 @@ Source: `SW`; `OMX`.
 | Sample Rates | 8000, 12000, 16000, 24000, 48000 Hz |
 | Bitrate Range | 6 - 510 Kbps |
 
-**Layer note:** the limits above are the Codec2 entry (`/apex/com.android.media.swcodec/etc/media_codecs.xml`, Y181B system image). The separate legacy `OMX.google.opus.decoder` entry in `/vendor/etc/media_codecs_google_audio.xml` declares `sample-rate ranges="48000"` only.
+**Layer note:** the limits above come from the Codec2 entry (`/apex/com.android.media.swcodec/etc/media_codecs.xml`, Y181B system image). The separate legacy `OMX.google.opus.decoder` entry in `/vendor/etc/media_codecs_google_audio.xml` declares `sample-rate ranges="48000"` only.
 
 ---
 
@@ -151,7 +151,7 @@ Source: `SW`.
 | Sample Rates | 8000 - 48000 Hz |
 | Bitrate | 64 Kbps (per channel) |
 
-Legacy OMX G.711 entries (A-law and μ-law): 1 channel (`OMX`).
+The legacy OMX G.711 entries (A-law and μ-law) support 1 channel (`OMX`).
 
 ---
 
@@ -185,7 +185,7 @@ Source: `SW`.
 | Sample Rates | 8000 - 96000 Hz |
 | Bitrate Range | 1 - 10,000 Kbps |
 
-**Layer note:** the limits above are the Codec2 entry (`/apex/com.android.media.swcodec/etc/media_codecs.xml`, Y181B system image). The separate legacy `OMX.google.raw.decoder` entry in `/vendor/etc/media_codecs_google_audio.xml` declares `sample-rate ranges="8000-192000"`.
+**Layer note:** the limits above come from the Codec2 entry (`/apex/com.android.media.swcodec/etc/media_codecs.xml`, Y181B system image). The separate legacy `OMX.google.raw.decoder` entry in `/vendor/etc/media_codecs_google_audio.xml` declares `sample-rate ranges="8000-192000"`.
 
 ---
 
@@ -306,7 +306,7 @@ Source: `SW`.
 
 ## Legacy OMX Aliases
 
-Source: `SW` `<Alias>` entries. `SW` also aliases `c2.android.gsm.decoder`, which is absent from the runtime dump (`MP`).
+Source: `SW` `<Alias>` entries. `SW` also contains an alias for `c2.android.gsm.decoder`. The runtime dump (`MP`) does not contain this codec.
 
 | C2 Codec | OMX Alias |
 |----------|-----------|

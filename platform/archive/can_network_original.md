@@ -4,31 +4,32 @@
 >
 > This file preserves the original research document verbatim, including its dated/sequential wording. It is a historical record and is not held to the live technical-only documentation convention; the current, de-narrativized facts (with evidence pointers and `## Unverified`/`## Open conflicts` sections) live in the two superseding docs.
 
-Initial inventory 2026-11-15; signal dictionary updated 2026-11-16.
+The team made the initial inventory on 2026-11-15. The team updated the signal
+dictionary on 2026-11-16.
 The original A11/OPU bench baseline contains **72 standard
 11-bit data IDs**: **32 confirmed harness IDs** and **40 confirmed radio IDs**.
-Radio-only RX observation subsequently established the latter senders. Later
+Radio-only RX observation later established the radio IDs as senders. Later
 firmware-guided probes validated additional receive IDs (`53B`, `4BE`,
-`4DA`, `526`), documented separately below. Five public GM Global A definitions match both
-ID and length; none is yet a validated A11 signal definition. The initial
-`0x1F1` power-control hypothesis was not established by isolated-frame tests:
-its external field reads Run, but it was neither sufficient alone nor required
-to sustain the observed state after full-loop activation.
-A fresh physical-cycle test reached normal startup with only `145` and `529`,
-then cleared the ProtoKey access gate using repeated `145 529 457 458`.
-`529` has a verified ready bit; `457` and `458` map byte-for-byte to two seed
+`4DA`, `526`). The separate sections below document these IDs. Five public GM Global A definitions match both
+ID and length. None of these is yet a validated A11 signal definition.
+Isolated-frame tests did not establish the initial `0x1F1` power-control
+hypothesis. Its external field reads Run. The field was neither sufficient
+alone nor required to sustain the observed state after full-loop activation.
+A fresh physical-cycle test reached normal startup with only `145` and `529`.
+The test then cleared the ProtoKey access gate with a repeated `145 529 457 458` sequence.
+`529` has a verified ready bit. `457` and `458` map byte-for-byte to two seed
 caches. This is the smallest demonstrated working set, not a proven minimum.
 Periodic original `529` alone sustained post-boot operation for almost 12 hours.
-Firmware-guided probes have additionally verified activation-request, key-present,
-valet-response, folding-top and animation-status fields; minimum frequency and
-the remaining configured fields are unresolved.
+Firmware-guided probes have also verified these fields: activation-request,
+key-present, valet-response, folding-top and animation-status. The minimum
+frequency and the remaining configured fields are unresolved.
 
 This document owns the message dictionary and public-source comparison.
-[Vehicle network](../vehicle_network.md) owns topology and diagnostic transport;
+[Vehicle network](../vehicle_network.md) owns topology and diagnostic transport.
 [bench setup](../../hardware/bench/bench_setup.md) owns wiring and adapter configuration.
 The fixed bench loop is not a complete vehicle CAN model. In-vehicle research
 can describe signals the emulator never exercises. Absence from this bench does
-not disprove those findings or validate their application here.
+not disprove those findings. It also does not validate their application here.
 
 ## Current working recipes and limits
 
@@ -189,11 +190,11 @@ logged `evPowerModeOff` and LocalInfotainment; programming entry still returned
 the tested infotainment power-mode change alone does not satisfy programming
 entry, and the radio F085 read cannot substitute for an actual BCM response.
 
-Direct T1 access was restored using a separate VLAN-4 interface on en12;
-the existing VLAN-5 interface was retained. No private endpoint values are
-included here. Packet capture was stopped before authentication; CAN/UART
+A separate VLAN-4 interface on en12 restored direct T1 access;
+the test kept the existing VLAN-5 interface. This document excludes private
+endpoint values. Packet capture stopped before authentication; CAN/UART
 payloads were redacted during the private exchange while ACK operation
-continued. The diagnostic session was kept active during each probe.
+continued. The diagnostic session stayed active during each probe.
 
 | Same-operation transport comparison | CAN5 / tester F2 | Direct T1 / tester F4 |
 |---|---|---|
@@ -212,7 +213,7 @@ package remains unchanged and custom-package testing has not begun.
 
 #### Programming-session security-profile matrix
 
-The priority is a genuine LTZ write using CAN5 and/or T1 without MDI2 and
+The priority is a genuine LTZ write with CAN5 and/or T1, without MDI2 and
 without a preliminary calibration wipe. All nine previously confirmed T1
 seed subfunctions were granted on **both transports**, in separate default →
 extended-session exchanges; this is not every possible OEM security level.
@@ -481,7 +482,7 @@ The smallest **demonstrated home-screen set** has four distinct IDs:
 
 On the validated physical power cycle, send original `145` then original `529`
 once, roughly 0.5 seconds apart after fresh RH850 UART output. After the
-30-second startup observation window, repeat all four for 10 seconds using the
+30-second startup observation window, repeat all four for 10 seconds with the
 captured 320.270-ms cycle and original relative offsets:
 `145=0`, `529=40.001`, `457=160.120`, `458=170.139` milliseconds.
 Normal HmiInit occurred at +7.892 seconds, HMIReady at +21.199 and Propulsion
@@ -820,9 +821,9 @@ This is documented in the [GM Silverado body-builder manual](https://www.gmupfit
 section 7-972. It is behavioral corroboration, not a CAN layout for this image.
 
 **Wake layers were tested separately with 12 V continuously applied.** From
-observed Sleep, repeating `529` with animation status 2 did not wake the radio:
+observed Sleep, a repeated `529` with animation status 2 did not wake the radio:
 5 frames queued, 3 admission echoes, zero radio RX and no UART change before
-the 1.596-second transport abort. Pending frames were drained using silent
+the 1.596-second transport abort. The test drained pending frames with silent
 internal loopback; its extra echo is not an external wake response. This is a
 non-acknowledgement result, not a validated application-level rejection.
 
@@ -844,7 +845,7 @@ file `F9916`. The three other selectors use signals `14C` (`4DB`, bit 56),
 `8B7` (`4D9`, bit 59), and `B05` (`4D8`, bit 6); their individual door positions
 have not been assigned or live-tested.
 
-The continuous test woke using `145`, repeated `145/529` with animation status
+The continuous test woke with `145`, then repeated `145/529` with animation status
 1, then added the original seed pair at +30 seconds. The owner observed display
 on, the Chevy logo, a Focus Your Attention on Driving prompt, and homescreen
 after pressing OK. Those observations establish display/UI wake under the
@@ -1000,7 +1001,7 @@ skips its property overrides when `persist.sys.anim.flavor` is absent/default
 -1, leaving calibration-based configuration. No animation property or calibration
 was modified during these tests.
 
-A visual replay of **request 2** using the previously recovered vehicle-Off
+A visual replay of **request 2** with the previously recovered vehicle-Off
 and early door-close path **did play the moving animation**, as observed by
 the owner, followed by the Chevy logo when the test asserted On after eight
 seconds. The owner noted that the animation might have been cut short. This
@@ -1244,9 +1245,9 @@ Temporal coincidence alone does not decode the state.
 
 ### Radio-output candidates for the access transition
 
-Six successful gate-transition windows and four failed single-ID/count windows
-were compared using stable bits in the eight seconds before a probe and seconds
-8–16 after it. These are candidate feedback fields, not named OEM signals:
+The comparison of six successful gate-transition windows and four failed
+single-ID/count windows used stable bits in the eight seconds before a probe
+and seconds 8–16 after it. These are candidate feedback fields, not named OEM signals:
 
 | Radio ID | Observed stable-bit change | Successful windows | Negative windows with same bit change |
 |---|---|---:|---:|
@@ -1611,7 +1612,7 @@ ADB-enabled starting state for testing which traffic disables it.
 The exact prompt is present in the external GMSystemUI resources as
 `userprofile_5_4_engineCommand_csm` and
 `userprofile_5_4_engineDescription_csm`, referenced by
-`keyguard_proto_key_view.xml` using `GMKeyguardProtoKeyView`. Decompiled
+`keyguard_proto_key_view.xml` with `GMKeyguardProtoKeyView`. Decompiled
 `KeyguardProtoKeyViewController` resumes through the view's `k(true)` and calls
 `k(false)` on detachment. The GM subclass routes these to its local ADB-handler
 path. The reference security model tests `persist.sys.gm.encryption` and
@@ -1630,7 +1631,7 @@ but `vendor.gm.security.state` read empty, further limiting a direct application
 of the unmatched static model.
 
 The controlled physical power cycle after that manual enable reproduced the
-restriction **and authorized ADB** using only eight frames once. HmiInit occurred
+restriction **and authorized ADB** with only eight frames once. HmiInit occurred
 at +7.772 seconds, HMIReady at +21.328 and Propulsion at +21.355; no startup-fault
 timeout occurred. Eight TX echoes and 38 radio IDs were observed. The USB watcher
 again detected `8087:09ef`, FF/42/01. Live reads verified a cold, boot-complete
@@ -1789,7 +1790,7 @@ that next power cut, with application TX stopped.
 
 A fresh eight-frame startup reproduced the restriction with ADB enabled.
 Exactly **one `457 → 458` pair** was then queued, with a measured **11.733 ms
-host-queue gap**, using the captured original relative scheduling. Both frames
+host-queue gap**, with the captured original relative scheduling. Both frames
 received matching adapter TX echoes. After 18 seconds ADB remained enabled and
 the restriction was physically confirmed still visible. The roughly one-second
 ProtoKey-to-SoC reports continued; they are not an unlock-success indicator.
@@ -1825,7 +1826,7 @@ The exact-count phases send only the selected pairs after the initial startup,
 whereas the successful repeated controls also refresh the original eight-frame
 base. Pair count alone is therefore not yet isolated. A same-boot base-only repeat
 after receipt of both IDs can test whether refreshed companion traffic completes
-the transition using retained pair values. A stricter count test must maintain
+the transition with retained pair values. A stricter count test must maintain
 the same base traffic throughout and vary only the added pair count.
 
 ### UART correlation with the access gate — 2026-11-15
@@ -2016,7 +2017,7 @@ period can be bypassed with the candidate `0x1F1` value.
 
 ### Candidate Accessory and ordered mode transitions — 2026-11-15
 
-With Propulsion restored using the first 12 original frames, the same controlled
+With Propulsion restored with the first 12 original frames, the same controlled
 test set both candidate `0x1F1` power fields to **1 (Accessory)**: one frame,
 then 12 seconds later a five-second repeat (16 more frames). No immediate UART
 power-state transition followed. PowerModeOff and LocalInfotainment appeared
@@ -2075,9 +2076,9 @@ gateway-route `145A` response pattern. An initial host response filter expected
 routine trials. That host-filter miss is not a radio nonresponse.
 
 The reported ADB-enable candidate is UDS
-`31 01 03 32 DD 42 10 01`, with unknown domain `DD`. Its eight-byte UDS payload
-was transported using ISO-TP first/consecutive frames and actual radio flow
-control, rather than placed into a single invalid classic-CAN frame.
+`31 01 03 32 DD 42 10 01`, with unknown domain `DD`. ISO-TP first/consecutive
+frames and actual radio flow control transported its eight-byte UDS payload,
+rather than a single invalid classic-CAN frame.
 
 | Direct F2/CAN5 test | Observed response |
 |---|---|
