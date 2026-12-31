@@ -1929,7 +1929,7 @@ that finding was not substantiated.
 #### Selector 0/1 reboot trials — 2026-11-17
 
 Technicians sent selector 0 from stable04 Probe with raw CRC32C
-`0AE2FC74`; CSE replied `20 87 00 00`. After `sync; /bin/reboot -f`,
+`0AE2FC74`. CSE replied `20 87 00 00`. After `sync; /bin/reboot -f`,
 the owner confirmed the AAOS home screen. ADB did not enumerate, so the
 active Android slot and exact GHS candidate were not independently
 read. This establishes AAOS startup after selector 0, not a measured
@@ -1961,21 +1961,25 @@ After the confirmed selector-1 AAOS boot, the established CAN routine
 returned `71 01 F0 00 81 80 03`, and technicians restored the VIP
 application gate. ELK enumerated as FF/42/03 and returned
 `OKAYkernelflinger-07.02-userdebug`. Technicians RAM-booted stable04
-again; the USB console confirmed its kernel version, and they
+again. The USB console confirmed its kernel version, and they
 re-established T1 SSH. Selector 3 (CRC32C `E0CC3C07`) returned
 `20 87 00 00`, after which the command chain issued
-`sync; /bin/reboot -f`. The owner reported a black display. Subsequent
+`sync; /bin/reboot -f`.
+
+The owner reported a black display. Subsequent
 checks found no Intel USB enumeration and no ICMP reply from the Probe
 endpoint (3 packets sent, 100% loss), despite an active T1 link. A
-20-second VIP UART observation received 1,080 bytes, repeatedly
-reporting `[J6_CDD] Unable to Transmit RTE Date/Time` once per second.
+20-second VIP UART observation received 1,080 bytes. It repeatedly
+reported `[J6_CDD] Unable to Transmit RTE Date/Time` once per second.
 VIP timestamps advanced monotonically from approximately 158 to 177
 seconds. CAN radio reception increased by 1,230 frames per 30 seconds
 (about 41/s), with error count stable at 146 across the observed
-samples. Thus VIP/CAN remained alive, while its time-message IPC send
+samples.
+
+Thus VIP/CAN remained alive, while its time-message IPC send
 path was unavailable. That bounded UART window showed no VIP restart
 loop. This does not identify the exact SoC execution point, and it does
-not distinguish halted code from a loader that has not initialized
+not distinguish halted code from a loader that did not initialize
 IPC/USB/networking. In particular, link LEDs and CAN activity do not
 establish AAOS startup or execution of the proposed bootloader-offset
 candidate. CAN replay remained enabled.
@@ -1987,13 +1991,17 @@ mute-hold pattern (`526`, eight bytes, byte 5 bit 7) while they retained
 the harness replay. VIP logged `Mute buttons pressed`, then
 `SWC Reset Button Press detected` after 10.01 seconds. The input was
 released with zero payloads. VIP then logged `evResetRequestCSM` and
-`SetShutdownAndResetCSM`. The following 25-second window showed no
+`SetShutdownAndResetCSM`.
+
+The following 25-second window showed no
 shutdown-completion, new-boot or HMI-ready marker. A subsequent
 five-second UART observation captured a new VIP uptime sequence
 (approximately 1-5 seconds) and `evSoC_StartupComplete` at 5.591
 seconds, with `isResetPending = false` and `isShutdownPending = false`.
-Thus the reset subsequently completed and VIP reported SoC startup; the
-initial 25-second observation had been too short. The owner then
+Thus the reset subsequently completed and VIP reported SoC startup. The
+initial 25-second observation was too short.
+
+The owner then
 confirmed AAOS booted. This was a coordinated reset, not a VIP-only
 operation. Normal CAN replay was resumed. No calibration/flash writes
 or new boot-selector command were issued between the selector-3
@@ -2004,7 +2012,7 @@ actually executed.
 
 #### Selector 4 reboot trial — 2026-11-17
 
-Following AAOS recovery, the established CAN ELK entry succeeded and
+After AAOS recovery, the established CAN ELK entry succeeded and
 restored the temporary VIP application gate. Technicians verified ELK's
 FF/42/03 interface and RAM-booted the unchanged stable04 image. The USB
 shell reported `7.3.5-probe-stable04`, and T1 SSH was established.
@@ -2018,7 +2026,9 @@ This establishes post-selector-4 application-ready signaling. It does
 not identify the exact boot partition, and it does not establish that
 alternate tag `0x60` was present or used. Static fallback to ordinary
 boot remains a possible explanation. The owner subsequently confirmed
-AAOS loaded. CAN replay remained active. No storage-image write was
+AAOS loaded.
+
+CAN replay remained active. No storage-image write was
 performed. Technicians subsequently tested selector 5 in the separate
 trial below.
 
@@ -2026,7 +2036,7 @@ trial below.
 
 At the owner's explicit request, after the halt-case discussion,
 technicians returned from AAOS through the established CAN ELK
-procedure, verified the FF/42/03 USB interface, and RAM-booted
+procedure. They verified the FF/42/03 USB interface and RAM-booted
 unchanged stable04. The USB shell confirmed the kernel version, and T1
 SSH worked. The temporary client's allowlist was extended to selector
 5, and its build and on-device CRC self-test passed. The local review
@@ -2042,13 +2052,15 @@ started before the restart received 2,925 bytes: `evStartupTimeout`,
 `Unable to Transmit RTE Date/Time`. No `evSoC_StartupComplete` or
 `evHMIReady` marker was observed. No Intel USB interface appeared in a
 30-second check. CAN reception continued with stable error count after
-the adapter recovery associated with entering Probe.
+the adapter recovery associated with the entry into Probe.
 
-The startup-timeout timestamp was VIP uptime around 60 seconds, and the
-observer had started around 55 seconds while Probe was still running.
-The timeout may include that preceding Probe interval, which lacks full
+The startup-timeout timestamp was VIP uptime around 60 seconds. The
+observer started around 55 seconds, while Probe still ran.
+The timeout may include that earlier Probe interval, which lacks full
 stock lifecycle processing. It is not independently proof of
-selector-5 execution at the static infinite loop. The observed absence
+selector-5 execution at the static infinite loop.
+
+The observed absence
 of application startup is consistent with that halt case, but the
 exact execution point and display state were initially unverified. A
 subsequent owner-requested coordinated reset recovered the boot
@@ -2070,7 +2082,7 @@ booting.
 This confirms coordinated-reset recovery from the post-selector-5
 state without a new HECI selector command or storage-image write. It
 does not identify the selector-consumption/clearing mechanism, and it
-does not prove that the CPU had executed the static halt loop. CAN
+does not prove that the CPU executed the static halt loop. CAN
 harness replay remains active.
 
 #### Automatic selection and ELK startup — 2026-11-17
@@ -2082,21 +2094,25 @@ fallback with both GHS images absent. Recovery with the entire eMMC
 erased remains untested.
 
 **Live confirmation, 2026-11-17:** technicians checked both 64 MiB GHS
-partitions against the saved eMMC backup, then zero-filled them without
-changing the GPT or other partitions. Full-partition readback SHA-256
+partitions against the saved eMMC backup, then zero-filled them, with
+no change to the GPT or other partitions. Full-partition readback SHA-256
 for each erased partition:
 `3b6a07d0d404fab4e23b6d34bc6696a6a312dd92821332385e5af7c01c421351`.
 Intel selector 0 was acknowledged with `20870000`, followed by a Probe
 reboot. USB fastboot enumerated and returned
-`OKAYkernelflinger-07.02-userdebug`. This confirms automatic ELK
+`OKAYkernelflinger-07.02-userdebug`.
+
+This confirms automatic ELK
 recovery with both GHS images missing, rather than an explicit
 selector-2 ELK request. The first trial also successfully RAM-booted
 stable04 Probe and restored both partitions to the backup SHA-256
 `13e168dd9ff073f2c40ef1fb42ed44627474554dbf9d4a2f23879a8c77f525a0`. A
 second requested trial repeated the verified zero-fill and selector-0
-reboot, then left ELK running without downloading or booting Probe.
-Both GHS images remain erased after that second trial; CAN keepalive
-remains active. This was a warm reboot with the GPT, other eMMC
+reboot, then left ELK active, with no download or boot of Probe.
+Both GHS images remain erased after that second trial. CAN keepalive
+remains active.
+
+This was a warm reboot with the GPT, other eMMC
 partitions, boot areas and SPI preserved. It does not demonstrate
 blank-eMMC or cold-power recovery. Raw USB here carries the normal
 fastboot protocol. It exposes exact replies, not a separate privileged
@@ -2106,16 +2122,20 @@ debug interface.
 returned to RAM-booted stable04, they wrote the verified 30,306,304-byte
 Probe Android `boot.img` directly at offset zero of `ghs_isys_a`, at the
 owner's request. The original GHS backup was hash-verified before
-writing. Full 64 MiB readback matched the Probe image followed by
+the write. Full 64 MiB readback matched the Probe image followed by
 zeros, SHA-256
 `30ad12e2cf1ad6dd7aa71c56b8f6f1bc1a3ccb6a509da9455cab576ab0487b84`.
 `ghs_isys_b` remained verified zero-filled, and the GPT was unchanged. A
 subsequent test set HECI selector 0 (CSE acknowledgment `20870000`),
-then issued `sync; /bin/reboot -f` from Probe. The Linux USB gadget
+then issued `sync; /bin/reboot -f` from Probe.
+
+The Linux USB gadget
 disappeared. Approximately seven seconds later, USB fastboot answered
 `OKAYkernelflinger-07.02-userdebug`. No image was downloaded after that
-reboot. The raw Probe placement did not produce an observed Linux boot;
-the radio returned to ELK. This is consistent with rejection of the
+reboot. The raw Probe placement did not produce an observed Linux boot.
+The radio returned to ELK.
+
+This is consistent with rejection of the
 unsupported Android boot-image container in an IPK slot. No early IBB
 error was captured, so this test does not distinguish header/format
 rejection from authentication failure or another loader failure, and
@@ -2126,20 +2146,22 @@ an IPK wrapper; GHS B empty.
 **Wrapped entry-probe experiment, 2026-11-17:**
 `tools/bench/build_ipk_entry_probe.py` builds an unsigned IPK from the
 hash-pinned archived ELK container. It preserves the four IPK components,
-recomputes the raw CRC32C header/body checksums, strips the signature trailer,
-and redirects the ELF32 entry to a new stub within verified zero file padding.
+recomputes the raw CRC32C header/body checksums, and strips the signature
+trailer. It also redirects the ELF32 entry to a new stub within verified
+zero file padding.
 The extended first load segment contains a zero-initialized marker location
 at `0x12901C50`. The stub writes `IPK_ENTRY_PROBE_V1_EXECUTED_OK!!` there and
-jumps to the original `0x12800000` ELK entry without changing registers, flags
-or stack. This is an execution test and does not bypass authentication.
+jumps to the original `0x12800000` ELK entry without a change to registers,
+flags or stack. This is an execution test and does not bypass authentication.
 
 The output ELF segments were loaded in Unicorn. Execution of the actual
 stub reached the original entry with all tested registers/flags
 unchanged and the expected marker present. Output size: 1,130,124
 bytes; image SHA-256:
 `9bed567d121c1d93935306ce5af4abfbe5a9ecad8c07ae7b7b3436ee047209f3`.
-Local model review produced an unsubstantiated slice-overflow finding;
-analysts checked the bounds manually. An independent FABLE review timed
+Local model review produced an unsubstantiated slice-overflow finding.
+
+Analysts checked the bounds manually. An independent FABLE review timed
 out after 240 seconds without a verdict. Emulator success does not
 validate the entire IBB handoff, and it does not prove that stock ELK
 will preserve the marker indefinitely.
@@ -2149,9 +2171,11 @@ to 64 MiB. Full readback SHA-256:
 `38290db2d2638051411586d24026015cd2d5846f296006a7d3abf3c4c3e88784`.
 GHS B remained zero-filled, and GPT bytes were unchanged. Selector 0
 returned `20870000`, then Probe rebooted. ELK fastboot returned
-`kernelflinger-07.02-userdebug`. Its built-in crashmode ADB memory
+`kernelflinger-07.02-userdebug`.
+
+Its built-in crashmode ADB memory
 reader showed neither the stub nor the marker at the expected
-addresses; marker bytes were
+addresses. Marker bytes were
 `4c39cc89d9acdc389e29fd28ad38fe08c5945695e69f453a46805438c3945706`.
 Policy bytes at `0xC0200` were `01 20 F9 FE` (authentication bit still
 set). No custom entry execution was demonstrated. The result is
@@ -2160,10 +2184,11 @@ rejection gate. No early IBB error was captured to distinguish every
 possible rejection stage.
 
 Technicians checked a subsequent owner-reported full power cycle before
-downloading any RAM image. USB identified ELK fastboot. Switching to
-its in-process crashmode ADB reader again found no marker or stub. The
-32 bytes at `0x12901C50` were
+any RAM image download. USB identified ELK fastboot. Technicians
+switched to its in-process crashmode ADB reader and again found no
+marker or stub. The 32 bytes at `0x12901C50` were
 `181789869d9299178b06b816f916b926cecd5dddede64e725cc84e41d9dc4c5c`.
+
 Policy at `0xC0200` remained `0xFEF92001`. This adds a cold-power
 observation consistent with fallback, but it does not prove the
 precise IBB rejection stage, and it does not exclude a marker-lifetime
@@ -2173,14 +2198,16 @@ observation.
 Storage immediately after the experiment contained the unsigned
 entry-probe IPK in GHS A and zeros in GHS B. **Restored after testing,
 2026-11-17:** technicians restored both GHS partitions from the
-original eMMC backup while running RAM-booted stable04. Each complete
+original eMMC backup while RAM-booted stable04 ran. Each complete
 64 MiB partition readback matched SHA-256
 `13e168dd9ff073f2c40ef1fb42ed44627474554dbf9d4a2f23879a8c77f525a0`.
-The live GPT header and entries were verified before writing and
-remained byte-identical afterward. Current storage has both original
-GHS images. No reboot was performed after restoration. Probe remained
-running in RAM. The next successful milestone must distinguish
-authenticated container acceptance from merely well-formed headers; a
+The live GPT header and entries were verified before the write, and
+remained byte-identical afterward.
+
+Current storage has both original
+GHS images. No reboot was performed after restoration. Probe stayed
+active in RAM. The next successful milestone must distinguish
+authenticated container acceptance from merely well-formed headers. A
 pass in an ELF emulator is insufficient.
 
 **Separate Android boot-partition placement test, 2026-11-17:** after
@@ -2188,31 +2215,36 @@ GHS was restored and technicians successfully reached the stock HMI,
 ADB reported `ro.boot.slot_suffix=_a`, `ro.build.type=user`, and
 `sys.boot_completed=1`. The radio clock was synchronized from the host
 before subsequent work. The documented CAN ELK-entry routine succeeded
-and its temporary VIP gate was restored; stable04 Probe was then
+and its temporary VIP gate was restored. Stable04 Probe was then
 RAM-booted for the storage operation.
 
 The live GPT identified `boot_a` at LBA 436224 (byte offset
-`0x0D500000`), size 64 MiB. Before writing, the full live partition
+`0x0D500000`), size 64 MiB. Before the write, the full live partition
 matched the saved eMMC backup SHA-256
 `610ffec9c52ca0658d4c13663015e3496854d66c9be380b6161b563b765dbaf3`.
 The complete partition was zero-filled, and its zero readback hash was
 verified. The 30,306,304-byte stable04 Probe boot image was written at
-partition offset zero, leaving a zero tail. Full 64 MiB readback then
+partition offset zero. This left a zero tail. Full 64 MiB readback then
 matched SHA-256
 `30ad12e2cf1ad6dd7aa71c56b8f6f1bc1a3ccb6a509da9455cab576ab0487b84`.
+
 Independent before/after hashes confirmed `boot_b`, `ghs_isys_a`, and
-`ghs_isys_b` unchanged; the GPT was also byte-identical. No reboot was
+`ghs_isys_b` unchanged. The GPT was also byte-identical. No reboot was
 issued after this write. Current state: Probe running in RAM; stock
 GHS A/B and stock boot B retained; boot A contains Probe. The
 storage-only operation did not establish a successful guest boot, or
-recovery from a rejected Android boot image. A subsequent reboot
+recovery from a rejected Android boot image.
+
+A subsequent reboot
 reached VIP `evSoC_StartupComplete`, `HmiInit`, and `evHMIReady`,
 without a Probe USB gadget. After ADB was enabled, AAOS reported
 `ro.boot.slot_suffix=_b`, `ro.build.type=user`, `sys.boot_completed=1`,
 and kernel `4.19.283-PKT-230612T042614Z-ga53d763f5b0d`. Thus the
 observed result was a stock slot-B boot after active boot A was
 replaced with Probe, not execution of Probe. No manual slot switch was
-issued. This establishes recovery to the intact B slot in this trial.
+issued.
+
+This establishes recovery to the intact B slot in this trial.
 It does not identify the precise image rejection stage, nor establish
 ELK recovery if both Android boot slots fail. At that checkpoint,
 runtime was stock AAOS on B and boot A contained Probe. The clock was
@@ -2220,15 +2252,17 @@ resynchronized from the host during the ADB check.
 
 **Restoration after the slot-B observation:** the documented CAN ELK
 entry succeeded, its temporary VIP gate was restored, and stable04 was
-RAM-booted. Only boot A was restored from the backup; the full 64 MiB
+RAM-booted. Only boot A was restored from the backup. The full 64 MiB
 readback matched
 `610ffec9c52ca0658d4c13663015e3496854d66c9be380b6161b563b765dbaf3`.
 Before/after hashes confirmed boot B, both GHS partitions, and misc
-unchanged; GPT bytes also remained unchanged. HECI selector 0 was
+unchanged. GPT bytes also remained unchanged.
+
+HECI selector 0 was
 acknowledged with `20870000`. No reboot followed this restoration.
 Current runtime is Probe in RAM; boot A/B and GHS A/B contain stock
 images. Selector 0 requests the normal firmware path. It does not
-itself establish that Android slot A has been reactivated. Technicians
+itself establish that Android slot A was reactivated. Technicians
 deliberately left slot metadata untouched.
 
 IBB main `0xE03E4` reaches the automatic selector `0xEC325`. Its
@@ -2254,19 +2288,23 @@ entry point `0x12800000`. Embedded strings identify
 parameters and USB/TCP fastboot. This identifies a Kernelflinger OS-loader
 component, not the Android kernel or GHS image. `bootloader_b + 0x7D0000`
 (absolute `0x0BED0000`) has the same first 512 bytes and matching sampled
-identifying strings. This record does not claim full-image equality. The first-512-byte
+identifying strings.
+
+This record does not claim full-image equality. The first-512-byte
 SHA-256 for both is
 `43bed592674ae8b86e81492f19ca7b0403f4174ac9f8f3ede2359062ccfa2938`.
 The loader code's `osloader.bin` lookup and raw-offset fallback corroborate
-the component role. Sharing Kernelflinger lineage and entry address with
-SPI ELK does not establish binary identity or equivalent standalone startup.
+the component role. Shared Kernelflinger lineage and entry address with
+SPI ELK do not establish binary identity or equivalent standalone startup.
 The selector-3 black-screen trial does not prove this component's entry
-point was reached; its authentication/handoff result was not captured.
+point was reached. Its authentication/handoff result was not captured.
 
-The callback skips candidates preceding the requested boot index. When
-a loader returns, including a returned authentication error, the
-callback returns zero. This lets the walker try the next candidate. A
-successful handoff need not return. The ordinary raw-image path still
+The callback skips candidates that come before the requested boot
+index. When a loader returns, even one with a returned authentication
+error, the callback returns zero. This lets the walker try the next
+candidate. A successful handoff need not return.
+
+The ordinary raw-image path still
 requires a valid IPK header/CRC, and, with the observed authentication
 policy enabled, an authorized signature. A raw Android Probe `boot.img`
 is not a direct replacement for these candidates. SMIP tag `0x5A` has
@@ -2277,26 +2315,28 @@ A/B-metadata selector for these explicit partition records.
 discovery `0x128AB2B0`, slot initialization `0x128B3970`, RPMB
 initialization, and misc/slot handling `0x128B4470`. Failed boot-device
 discovery returns an error before fastboot. The slot code checks for
-`boot` slots and can reinitialize corrupt A/B metadata. Merely reaching
-ELK is not proof that an erased storage layout is safe. RPMB
+`boot` slots and can reinitialize corrupt A/B metadata. ELK alone does
+not prove that an erased storage layout is safe. RPMB
 initialization failure is logged, and the main path continues.
 
 After those steps, target 4 enters crash-mode ADB. The other traced
 targets enter fastboot at `0x12801400`. The downloaded-image branch
 checks the unlocked predicate before it calls the Android/bzImage
 loader `0x1289FB70`. This startup path shows no automatic
-storage-kernel load. Thus automatic entry into SPI ELK and autonomous
+storage-kernel load.
+
+Thus automatic entry into SPI ELK and autonomous
 boot of a custom kernel from eMMC are separate outcomes. The former has
 static code/configuration evidence. The latter remains unproven.
 This trace tested neither a failed-GHS cold boot nor blank-GPT
 operation, and it changed no flash contents.
 
 **Root filesystem boundary:** a trusted bootloader may permit a custom kernel,
-or a trusted kernel may permit a modified root filesystem, depending on later
-verification. This radio's observed ELK RAM-boot behavior establishes neither
+or a trusted kernel may permit a modified root filesystem. This depends on
+later verification. This radio's observed ELK RAM-boot behavior establishes neither
 permission for unsigned normal GHS images nor acceptance of a modified stock
 AAOS root filesystem. GHS guest-image checks, AVB/dm-verity enforcement, and
-mount policy must be assessed separately before claiming that route works.
+mount policy must be assessed separately before anyone claims that route works.
 
 #### Expanded readback audit and coverage — 2026-11-17
 
@@ -2306,7 +2346,7 @@ There are no unclassified non-`FF` bytes outside declared regions or
 BPDT headers. This is file-layout coverage, not proof of complete
 physical SPI coverage or complete semantic analysis. The 8 KiB
 DEBUG_TOKENS allocation is all zero. IFP_OVERRIDE (16 bytes) and UEP
-(264 bytes) contain data whose full policy semantics have not been
+(264 bytes) contain data whose full policy semantics were not
 assigned.
 
 [ME Analyzer](https://github.com/platomav/MEAnalyzer), commit
@@ -2315,10 +2355,12 @@ CSE material. Its checks reported eight valid RSA partition signatures
 (SMIP, RBEP, PMCP, FTPR, IBBP, ISHC, NFTP, IUNP), two valid RSA
 key-manifest signatures (`rot.key`, `oem.key`), and 90 valid
 module/metadata hashes. None of these checks reported INVALID. No
-firmware was uploaded to that project. The original invocation failed
+firmware was uploaded to that project.
+
+The original invocation failed
 with `AttributeError: 'NoneType' object has no attribute 'set_title'`.
-Rerunning with terminal-color initialization disabled completed the
-analysis.
+Analysts reran it with terminal-color initialization disabled. This
+completed the analysis.
 
 **Boot-policy binding:** IBBP's authenticated `BPM.met` (extension
 `0x13`) contains SHA-256 digests matching the complete extracted IBBL,

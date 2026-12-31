@@ -11,17 +11,21 @@ calibration-signature/SBA-ticket bypass mechanism itself (`CANABLE_CALIBRATION_B
 (`../../hardware/module/vip_mcu.md`). Instead it cites them by address.
 
 ## Evidence legend
-`[C]` a live Ghidra REST query against the pre-analyzed program database confirms this · `[D]`
-decompilation/disassembly of the function body confirms this · `[U]` unverified / open question.
-Unless noted, every address/size below is `[C]`, from
+- `[C]`: a live Ghidra REST query against the pre-analyzed program database confirms this.
+- `[D]`: decompilation/disassembly of the function body confirms this.
+- `[U]`: unverified / open question.
+
+Unless noted, every address/size below is `[C]`. The source is
 `evidence/ghidra-projects/85759599_rh850` (program `VIP_APP_85759599`).
 
 ## Related
-`CANABLE_CALIBRATION_BENCH_TRIALS.md` (the SBA-ticket RAM-exception finding this doc's
-CAN613/614 section supports), `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md` (SBA ticket, signature
-verifier, ProtoKey chain — central reference), `VIP_BOOT_FILE_MAP_85056831.md` (the bootloader
-that hands off to this image), `../../hardware/module/vip_mcu.md` (RH850 silicon memory map),
-`../../platform/vip_ipc_ghs.md` (VIP role in the dual-processor architecture).
+- `CANABLE_CALIBRATION_BENCH_TRIALS.md`: the SBA-ticket RAM-exception finding this doc's
+  CAN613/614 section supports.
+- `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`: SBA ticket, signature verifier, ProtoKey
+  chain — central reference.
+- `VIP_BOOT_FILE_MAP_85056831.md`: the bootloader that hands off to this image.
+- `../../hardware/module/vip_mcu.md`: RH850 silicon memory map.
+- `../../platform/vip_ipc_ghs.md`: VIP role in the dual-processor architecture.
 
 ## Module identity
 The USB delivery-package file `85759599` (`…/Y175/USB_Files/85759599`) is a 1,934,214 B
@@ -116,21 +120,22 @@ cross-referenced against Vector's open-source XCPlite header, not as Ghidra rena
 ### Can CAN613/614 produce a *persistent* (reboot-surviving) calibration change?
 
 **Single-command persistent write: no.** `[D]` Zero call sites inside the CAN613/614 module
-(`0xe3800`–`0xe6300`) target any write-path trigger (the per-CalGroup wrappers at `0x558ba+`,
-`FUN_0005540c`, `FUN_00096900`, or `FUN_00072d00`). The module's outbound calls go only to
-generic helpers. 613/614 is an XCP-style arbitrary-RAM read/write (`DOWNLOAD`/`UPLOAD`,
-the byte-copy loop at `0xe53c8`–`0xe53fc`), so it cannot persist a calibration by one command.
-A callback registry populates the `cmd<0xC0` handler table at `0xFEBD5CF0` at runtime, so no
-one can statically enumerate the handler set. 613/614 handlers take a raw CAN buffer
-(`param_2 = byte*`), whereas every write-path function takes a CalGroup-ID/struct wired to the
+(`0xe3800`–`0xe6300`) target any write-path trigger. The write-path triggers are the
+per-CalGroup wrappers at `0x558ba+`, `FUN_0005540c`, `FUN_00096900`, and `FUN_00072d00`. The
+module's outbound calls go only to generic helpers. 613/614 is an XCP-style arbitrary-RAM
+read/write (`DOWNLOAD`/`UPLOAD`, the byte-copy loop at `0xe53c8`–`0xe53fc`). It cannot persist a
+calibration by one command.
+A callback registry populates the `cmd<0xC0` handler table at `0xFEBD5CF0` at runtime.
+No one can statically enumerate the handler set. 613/614 handlers take a raw CAN buffer
+(`param_2 = byte*`). Every write-path function instead takes a CalGroup-ID/struct wired to the
 calibration subsystem.
 
-**The real per-CalGroup EEPROM writer, located.** `[D]` `"[CAL] EEPROM Write Failure for
-CalGroup-%d"` (15 copies) → 15 near-identical wrappers at `0x558ba`–`0x55e60` (+ a 16th at
-`0x55fba`) → `FUN_0005540c` (retry ≤3, emits the failure log) → `FUN_0005bf68` →
-`FUN_00072d00`. The writer does not bit-bang I2C. Instead, it writes a 2-byte job record
-(`DAT_febe196c = 0x10` opcode, `DAT_febe196d = group`) and polls an NvM-engine-ready
-event-flag (`FUN_00076272(8)`).
+**The real per-CalGroup EEPROM writer, located.** `[D]` The chain is:
+`"[CAL] EEPROM Write Failure for CalGroup-%d"` (15 copies) → 15 near-identical wrappers at
+`0x558ba`–`0x55e60` (+ a 16th at `0x55fba`) → `FUN_0005540c` (retry ≤3, emits the failure log)
+→ `FUN_0005bf68` → `FUN_00072d00`. The writer does not bit-bang I2C. Instead, it writes a
+2-byte job record (`DAT_febe196c = 0x10` opcode, `DAT_febe196d = group`). It then polls an
+NvM-engine-ready event-flag (`FUN_00076272(8)`).
 
 Physical persistence is asynchronous. The writer queues the job to the NvM/MemIf engine. A
 background task then performs the medium access. No `0x50`/`0xA0` slave-address constant or
@@ -159,7 +164,7 @@ by raw numeric opcode, not descriptive strings.
 
 This firmware loads log/format strings indirectly (pointer-table driven). Of 1,731 defined
 strings, only 21 carry a Ghidra-resolved `/xrefs_to` reference. Almost none of the security
-strings below bind to a consuming function automatically.
+strings below bind to a function that consumes them automatically.
 
 | Subsystem (log tag) | Representative string address(es) | Resolved function | Purpose |
 |---|---|---|---|
@@ -556,5 +561,5 @@ CAN transmission or the diagnostic command dispatcher.
 Live Ghidra REST queries (`/functions`, `/function`, `/decompile_function`,
 `/disassemble_function`, `/strings`, `/xrefs_to`, `/segments`, `/read_memory`) against a
 headless-loaded `evidence/ghidra-projects/85759599_rh850` project (program `VIP_APP_85759599`).
-The Ghidra project is the source of truth for the full function listing (12,932 rows) and the
+The Ghidra project is the source of truth for the full function list (12,932 rows) and the
 named/largest-function dumps. Re-run the same REST queries for a fresh export.
