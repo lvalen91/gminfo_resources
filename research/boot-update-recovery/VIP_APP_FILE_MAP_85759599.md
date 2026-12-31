@@ -130,9 +130,11 @@ CalGroup-%d"` (15 copies) → 15 near-identical wrappers at `0x558ba`–`0x55e60
 `0x55fba`) → `FUN_0005540c` (retry ≤3, emits the failure log) → `FUN_0005bf68` →
 `FUN_00072d00`. The writer does not bit-bang I2C. Instead, it writes a 2-byte job record
 (`DAT_febe196c = 0x10` opcode, `DAT_febe196d = group`) and polls an NvM-engine-ready
-event-flag (`FUN_00076272(8)`). Physical persistence is asynchronous. The writer queues the
-job to the NvM/MemIf engine. A background task then performs the medium access. No
-`0x50`/`0xA0` slave-address constant or RIIC register write appears in this writer's call tree.
+event-flag (`FUN_00076272(8)`).
+
+Physical persistence is asynchronous. The writer queues the job to the NvM/MemIf engine. A
+background task then performs the medium access. No `0x50`/`0xA0` slave-address constant or
+RIIC register write appears in this writer's call tree.
 
 **Background commit task.** `[D]` A periodic scheduler task (`FUN_000a32ec` MainFunction →
 `FUN_000d218e` → `FUN_00096900`) scans a per-CalGroup dirty/pending table (indices `0x49fb2`/
@@ -357,7 +359,7 @@ discrete storage chip.
   `FUN_000558ba` → `FUN_000e13b2`. The cal read path is `FUN_0004f6ba` → `FUN_000555b0`. Both
   are RAM-shadow-only. The M24C64 I2C EEPROM backs that RAM shadow (per
   `hardware/module/eeprom.md`'s physically-confirmed byte-offset map), not this SPI driver.
-- CSIH is not I2C and cannot address the M24C64: CSIH is clocked SPI (WREN/RDSR/WRSR/erase/program/
+- CSIH is not I2C and cannot address the M24C64. CSIH is clocked SPI (WREN/RDSR/WRSR/erase/program/
   read is a SPI-NOR command set, electrically incompatible with an I2C part). The on-chip RIIC
   (I2C) peripheral (`0xFFCA0000`) is disabled: one reset-only write at init, its register table
   otherwise unreferenced.

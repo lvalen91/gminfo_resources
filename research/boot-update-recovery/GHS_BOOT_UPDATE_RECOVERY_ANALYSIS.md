@@ -1538,9 +1538,11 @@ recovery path that is independent of installed SoC software.
 Compact Probe08 remained USB-present for the first five minutes of
 passive observation after application CAN replay was disabled. A USB
 shell read showed monotonically advancing uptime. No native VIP
-lifecycle/HDLC helper was running, and native UART transmit/receive
+lifecycle/HDLC helper ran, and native UART transmit/receive
 counters remained zero. The CAN controller's transmit-echo counter
-stayed unchanged while radio-originated reception continued. The
+stayed unchanged while radio-originated reception continued.
+
+The
 adapter remained ACK-enabled: this tests the absence of tester
 application replay, not an electrically absent CAN bus. The external
 diagnostic UART observer reported no new shutdown/power-mode events
@@ -1556,11 +1558,12 @@ historical configuration evidence, not a fresh read of this boot's
 active calibration. Their activation conditions remain relevant. Elapsed
 time alone does not prove each timer was armed.
 
-Stock-system tests already show VIP participating in shutdown policy.
-After replay stopped, PowerModeOff/LocalInfotainment occurred. A
+Stock-system tests already show that VIP participates in shutdown
+policy. After replay stopped, PowerModeOff/LocalInfotainment occurred. A
 subsequent driver-door CAN event led to Requesting Shutdown, animation
 failsafe, Sleep, and finally SoC power level 0. See the
 [door/shutdown evidence](../../platform/can_bench_experiments.md#door-wake-and-explicit-shutdown-paths--2026-11-16).
+
 Those observations do not assign every step solely to VIP or AAOS. The
 survival of native Probe without the stock lifecycle handshake suggests
 a different active policy/state after ELK entry. That mechanism is not
@@ -1579,7 +1582,9 @@ Native Probe starts after VIP's earliest initialization. The external
 receive-only diagnostic UART can observe that early interval. A complete
 bidirectional wire capture from power-on would require an independent
 tap or a sufficiently early receiver. Probe can then observe or
-reproduce later startup negotiation and verified SoC replies. Changes
+reproduce later startup negotiation and verified SoC replies.
+
+Changes
 must distinguish RAM state from persistent calibration/EEPROM effects.
 The repeated channel-3 `E1` packets remain undecoded. No startup-policy
 or calibration setter was identified. The direct ELK selector uses SoC
@@ -1606,7 +1611,7 @@ binary's help. These establish host-interface differences. They do not
 establish support for those operations by this GM ELK build, nor
 Intel-exclusive origins for those commands.
 
-After confirming no other Fastboot process was running, the Intel
+After it confirmed no other Fastboot process was running, the Intel
 binary with `-i 0x8087` enumerated one device. Separate read-only
 queries for `version-bootloader`, `unlocked`, `secure` and
 `flashing get_unlock_ability` each exceeded an 8-second timeout. The
@@ -1627,18 +1632,18 @@ diagnostic leads, not a byte-match to the installed Harman firmware:
   default Android command table restricts erase to UNLOCKED. GM's
   compiled table still requires verification.
 - AOSP's [macOS USB implementation at 4997e024e](https://android.googlesource.com/platform/system/core/+/4997e024e/fastboot/usb_osx.cpp)
-  clears both bulk endpoint stalls on opening, citing observed bad
+  clears both bulk endpoint stalls on opening. It cites observed bad
   endpoint state on Mac. That revision leaves USB reset unsupported
   because of device ownership conflicts, and it can use a blocking read
   when no timeout is set. Installed binaries were not matched to this
   revision. Host reopening and endpoint state are candidates that need
-  transport traces; they are not established causes.
+  transport traces. They are not established causes.
 - Google's [Platform Tools release notes](https://developer.android.com/tools/releases/platform-tools)
   document historical Mac Fastboot hang fixes and an increase to a
   30-second command timeout. The bounded 8-20-second host terminations
   used here cannot prove that a slow erase or unlock failed. Identity
-  reads that also time out suggest testing general transport health
-  first.
+  reads that also time out suggest a need to test general transport
+  health first.
 - Intel's [transport implementation](https://github.com/intel/kernelflinger/blob/master/libfastboot/fastboot_transport.c)
   includes Fastboot TCP port 5554 with FB01 handshake. This is an
   alternative transport lead only. GM build enablement, address and
@@ -1646,16 +1651,18 @@ diagnostic leads, not a byte-match to the installed Harman firmware:
 
 Tests that could discriminate the cause, for next steps: after a fresh
 ELK entry, repeat a read-only identity query on one retained USB
-connection, compare it with separate process opens, and compare a
+connection. Compare it with separate process opens. Compare a
 different host USB stack. Trace whether the command write completes and
-whether any response bytes arrive. A physical USB reconnect may
+whether any response bytes arrive.
+
+A physical USB reconnect may
 distinguish endpoint/reopen state from a hung device loop. It does not
 itself prove command support. Do not use another erase as a transport
 test. This online investigation issued no new device command or reset.
 
 **USB transport isolation and live state, 2026-11-17:** a direct libusb
-client claimed interface 0 (FF/42/03), using bulk OUT 02 and IN 81,
-packet size 512, without setting configuration or clearing endpoint
+client claimed interface 0 (FF/42/03). It used bulk OUT 02 and IN 81,
+packet size 512. It did not set configuration or clear endpoint
 stalls. In the stalled state its 25-byte version command write
 completed immediately, but the read returned
 `[Errno 60] Operation timed out` after 5 seconds.
@@ -1667,14 +1674,17 @@ ELK entry was repeated (with the temporary application-security word
 restored), the waiting raw client obtained three version replies on one
 retained connection in 7-8 ms each. Two additional separate raw-client
 process opens also succeeded. A standard Mac Fastboot identity query
-then timed out after 8 seconds. A subsequent raw read timed out as
+then timed out after 8 seconds.
+
+A subsequent raw read timed out as
 well. A libusb USB-device reset completed. Three retained-connection
 queries then again succeeded, in about 7 ms each. This recovery needed
 no radio power cycle or flash operation.
 
 This bounds the fault to behavior associated with the standard client's
-USB access in this test sequence, rather than to an inherent one-command
-ELK limit or interface reopening alone. Endpoint-clear/data-toggle
+USB access in this test sequence. It does not bound the fault to an
+inherent one-command ELK limit or interface reopening alone.
+Endpoint-clear/data-toggle
 handling remains a hypothesis. No USB trace yet identifies the precise
 failing operation.
 
@@ -1695,7 +1705,7 @@ the prior response. Interpret the value before the first NUL, not the
 full padded buffer. These observations establish ELK's current reported
 unlocked state, not its origin: no successful pre-attempt lock-state
 read exists, so nobody can credit the earlier timed-out unlock with
-changing it. Userdata erase completion, state persistence and effects on
+that change. Userdata erase completion, state persistence and effects on
 normal Android/GHS verified boot remain unverified. This
 transport-isolation test sent no erase, flash or unlock command.
 
@@ -1703,13 +1713,15 @@ transport-isolation test sent no erase, flash or unlock command.
 
 Analysis of the 8 MiB mapped-address readback identified an
 authentication barrier **before ELK's downloaded-image policy**. This is
-not a certification that reverse engineering has covered every byte or
+not a certification that reverse engineering covered every byte or
 security-engine module, nor evidence that the physical SPI's protected
 final 1 MiB was acquired. The live readback's IBB container is identical
 to its staged counterpart. Its first compressed stage starts at
 container offset `0xEC`: a four-byte output-size field (`0x1D440`), raw
 LZ4 data at `0xF0` through `0x15930`, and a four-byte trailer whose
-semantics remain unverified. Both a bounded LZ4 decoder and liblz4
+semantics remain unverified.
+
+Both a bounded LZ4 decoder and liblz4
 produced 119,872 bytes, SHA-256
 `06e4c0a30bc8c4ccd838149360f816dd3b02490da6600f693bdb7df23ea93345`.
 Analysis at base `0xE0000` resolves absolute string pointers and code
@@ -1734,15 +1746,17 @@ subsequent read-only check of the running Probe command line returned
 from its policy word: bit 0 selects authentication, and the low two
 bits are included in ABL.status. This supports enabled image
 authentication for the observed boot, but it is inherited software
-reporting, not a direct fuse measurement. References in the decoded
-stage read the policy rather than directly initializing it. No runtime
+reporting, not a direct fuse measurement.
+
+References in the decoded
+stage read the policy. They do not directly initialize it. No runtime
 policy bytes or flash contents were modified.
 
 **ELK storage handoff resolved further:** `0xEC001` initializes SPI
 access, looks up the named component (default `ELK`, fallback `OBBX`),
 copies it with SPI reader `0xE53BB`, logs `copy %s from SPI`, and calls
 `0xED792`. This is actual SPI component-loading code. It corroborates
-the mapped OBBP/ELK readback, rather than merely identifying an eMMC
+the mapped OBBP/ELK readback. It does not merely identify an eMMC
 update-staging copy.
 
 **Consequence:** an unsigned eMMC image can be rejected before ELK,
@@ -1750,7 +1764,9 @@ even while ELK reports `secure=no` and permits RAM-booted Probe. If
 policy bit 0 is clear, this particular authentication call is skipped.
 That alone does not remove image-format, boot-selection, later-stage, or
 hardware-rooted checks. The expanded audit below unpacks the CSE modules
-and all three IBB payloads. Complete CSE control-flow analysis, hardware
+and all three IBB payloads.
+
+Complete CSE control-flow analysis, hardware
 fuses, and the ROM-side policy origin remain outside a completed
 end-to-end audit. Do not infer that arbitrary unsigned eMMC replacements
 will boot. Do not erase the original boot path based on ELK RAM-boot
@@ -1758,13 +1774,15 @@ success.
 
 #### IBB-stage1 reconstruction and handoff revalidation — 2026-11-18
 
-Analysts have now round-tripped the mapped IFWI's stage-1 LZ4 record at
+Analysts round-tripped the mapped IFWI's stage-1 LZ4 record at
 its actual file location. The little-endian decoded-size field at
 `0x29052C` is `0x1D440`. The raw LZ4 stream is `0x15841` bytes at
-`0x290530` through `0x2A5D70` inclusive. Replacing precisely that range
-in a copy of the mapped 8 MiB image with the extracted original stream
-produced a byte-for-byte equal IFWI (both SHA-256
-`9eaeaf92fa6e747d6887af0e4fc00d3faf5ab9e798d4801b2df8e0d7a8c12221`). The
+`0x290530` through `0x2A5D70` inclusive. Analysts replaced precisely
+that range in a copy of the mapped 8 MiB image with the extracted
+original stream. This produced a byte-for-byte equal IFWI (both SHA-256
+`9eaeaf92fa6e747d6887af0e4fc00d3faf5ab9e798d4801b2df8e0d7a8c12221`).
+
+The
 reconstructed image independently decompresses to the same 119,872-byte
 stage-1 payload and SHA-256
 `06e4c0a30bc8c4ccd838149360f816dd3b02490da6600f693bdb7df23ea93345`. This
@@ -1774,10 +1792,12 @@ replacement stream.
 Forward and backward tracing agree when that decoded payload is mapped
 at `0xE0000`. The image-loader function begins at `0xED792`. Its
 candidate-entry local is `[ebp-0x234]`: candidate/helper paths populate
-it, including the default metadata-derived path. `0xEE3ED`
+it. These paths include the default metadata-derived path. `0xEE3ED`
 validates/prepares the chosen image before it writes its entry pointer
 through the address supplied for that local. `0xEE03B` rejects a zero
-value. On the successful path, `0xEE0A1` logs the entry/setup pair,
+value.
+
+On the successful path, `0xEE0A1` logs the entry/setup pair,
 `0xEE0C7`--`0xEE0D9` restore preserved registers, `0xEE0DF` executes
 `cli`, and `0xEE0E0` performs `jmp dword [ebp-0x234]`. Thus the final
 transfer target is readable decoded IBB logic and selected image
@@ -1801,7 +1821,9 @@ FWSTS6 `0x40000000`. The hardware-source MCA read of
 `/fpf/intel/SocCfgLock` succeeded with result zero, one data byte, value
 1. This corroborates committed fuse configuration and completed
 successful IBB verification. It does not decode every OEM security
-fuse, and it does not establish host flash-write permissions. The exact
+fuse, and it does not establish host flash-write permissions.
+
+The exact
 eight-byte `pread` of MSR `0x13A` returned
 `pread MSR 0x13a on cpu0: n=-1 errno=I/O error`. No usable value was
 obtained. An earlier exploratory `dd` used a different offset and does
@@ -1809,10 +1831,10 @@ not count as the `0x13A` test.
 
 The saved GPT and live first 512 bytes agree for `ghs_isys_a`,
 `ghs_isys_b`, `ghs_abl_update`, `bootloader_a` and `bootloader_b`. Both
-GHS headers start with `ipk.` and have byte 5 = `0x03`, including the
-signed-image flag. This is a header comparison, not a new
+GHS headers start with `ipk.` and have byte 5 = `0x03`, which includes
+the signed-image flag. This is a header comparison, not a new
 full-partition integrity check. The initial attempt used absent
-`mmcblk0p1` and generated empty-stream hashes; analysts discarded those.
+`mmcblk0p1` and generated empty-stream hashes. Analysts discarded those.
 Successful reads used this boot's discovered `mmcblk1p*` devices, with
 pipeline failure checking.
 
@@ -1821,13 +1843,13 @@ of decoded IBB-stage1 (SHA-256
 `06e4c0a30bc8c4ccd838149360f816dd3b02490da6600f693bdb7df23ea93345`,
 x86 little-endian 32-bit, loaded code region at `0xE0000`) confirms:
 
-* `0xED837` reads the policy byte; `0xED83D` tests bit 0.
+* `0xED837` reads the policy byte. `0xED83D` tests bit 0.
 * With bit 0 set, `0xED84B` calls `0xF3F04` with purpose `0x27`.
 * A false result reaches `0xED854`/`0xED859`, then the error-reporting
   path at `0xEE072` and function exit via `0xEE0E9`. It does not reach
   the image-entry transfer at `0xEE0E0`.
 * `0xEC0EA` permits the next configured candidate after a loader returns.
-  Thus rejection can lead to another GHS slot or SPI ELK; continued boot
+  Thus rejection can lead to another GHS slot or SPI ELK. Continued boot
   activity is not execution of the rejected image.
 
 Consequently, the observed policy rejects a structurally valid but
@@ -1844,10 +1866,10 @@ verification before FIT publication, or the enforcing loader would need
 a change. The last option is not self-authorizing: IBB is itself
 authenticated upstream. A change to `0xC0200` after Linux starts would
 only alter old handoff RAM, not the policy used to authenticate the
-next normal boot. No test has demonstrated a persistent, authorized
-policy-setting interface or an accepted custom signing key. Clearing
-this gate alone would not settle later GHS, Android AVB, image-format
-or boot-selection requirements.
+next normal boot. No test demonstrated a persistent, authorized
+policy-setting interface or an accepted custom signing key. Even if
+this gate were cleared, that alone would not settle later GHS, Android
+AVB, image-format or boot-selection requirements.
 
 **VIP/RH850 influence:** VIP manages SoC power/reset and forwards the
 known ELK request through channel 12. The traced `0x75794` sender
@@ -1855,7 +1877,9 @@ requires peer channel availability and sends `E0`. SoC-side
 lifecycle/OTA code performs HECI/CSE selection before reset. This is a
 boot-target request, not a verified CSE authentication-policy write. The
 temporary VIP diagnostic RAM gate is separate from the Intel IBB policy
-byte. No traced VIP CAN/UART operation writes CSE `SbPolicies`, installs
+byte.
+
+No traced VIP CAN/UART operation writes CSE `SbPolicies`, installs
 an accepted unlock token, or changes committed Intel fuses. VIP-driven
 power/reset events could affect CSE transition context, so its indirect
 influence remains relevant. However, no tested VIP sequence produces the
@@ -1869,8 +1893,8 @@ flash, eMMC, boot-selector, policy-memory or reset changes were made.
 #### HECI selector acceptance test — 2026-11-17
 
 From stable04 Probe, technicians sent the established 133-byte MKHI
-user-command frame with its selector byte changed from 2 to 3, then 4,
-and recalculated the raw CRC32C each time. CSE returned exactly
+user-command frame with its selector byte changed from 2 to 3, then 4.
+They recalculated the raw CRC32C each time. CSE returned exactly
 `20 87 00 00` for both. A cleanup command restored selector 2 and
 received the same acknowledgment. No reset was performed, and neither
 alternate selection was boot-tested. The next-boot selection was
@@ -1885,9 +1909,11 @@ deliberately left at the previously demonstrated ELK value 2.
 The bounded test stopped before 5. Static IBB function `0xEC325` tests
 `0xC0218 & 0x1F`: when configuration tag `0x5A` is present, value 5
 enters an infinite loop. Value 4 selects an alternate tag `0x60` if
-present; otherwise it clears the low five selector bits and uses
+present. Otherwise it clears the low five selector bits and uses
 ordinary tag `0x4B`. This is a boot-index consumer, not a confirmed
-list of named HECI modes. The complete connection from the stored
+list of named HECI modes.
+
+The complete connection from the stored
 command payload to this byte still needs explicit tracing before
 analysts assign every selector a boot-mode name. The live test reached
 no rejection boundary. You must not treat a zero-status CSE reply as

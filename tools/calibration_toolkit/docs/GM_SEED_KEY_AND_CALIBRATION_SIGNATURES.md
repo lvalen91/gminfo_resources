@@ -1,11 +1,12 @@
 # Seed-Key and Calibration Signatures
 
 **Scope:** the canonical seed-key/SecurityAccess doc for gminfo/Silverado Y17X.xx and
-Y181/B: the UDS `27`/`67` exchange, the S84.dll/DPS CMAC algorithm (including
-`tisvcsv4.dll`'s multi-OEM dispatch architecture), the ProtoKey VIP↔SoC IPC chain, the
-EEPROM/ADB/ProtoKey/SBAT gate-independence table, the CSM calibration-container
-signature format + Python verifier, and the APK/OTA signing trust chain. New exact
-static proof in this doc is **Y181**, not automatically Y175/Y177/Y181B/all revisions.
+Y181/B. It covers the UDS `27`/`67` exchange and the S84.dll/DPS CMAC algorithm. This
+algorithm covers `tisvcsv4.dll`'s multi-OEM dispatch architecture. It also covers the
+ProtoKey VIP↔SoC IPC chain and the EEPROM/ADB/ProtoKey/SBAT gate-independence table. It
+also covers the CSM calibration-container signature format, a Python verifier, and the
+APK/OTA signing trust chain. New exact static proof in this doc is **Y181**, not
+automatically Y175/Y177/Y181B/all revisions.
 
 **Does NOT live here** (pointer only, never restated):
 
@@ -215,12 +216,12 @@ algorithm ID (`uVar6`, built from a config byte and the request param):
   bridge; only one call site to the real method exists in the whole 25,809-function
   file, with no definition in-module)
 
-**Layer 2 — hand-rolled algorithm table**, `FUN_10002c50`, keyed on a 16-bit algorithm
-ID read from `*(ushort*)(in_ECX+2)` (sourced from the `CVIT1` seed table): IDs
-`0x201`–`0x305` are bespoke inline transforms (LFSR bit-permutation, iterated
-LCG multiply-add loops, S-box/table lookups, embedded key constants) — genuinely
-hand-rolled crypto, not library calls. IDs `0x3f6`/`0x4f6`/`0x4fe` escape to a different
-external DLL: `DllTzSale.dll::fnRequestOperation` (not yet analyzed).
+**Layer 2 — hand-rolled algorithm table**, `FUN_10002c50`, is keyed on a 16-bit
+algorithm ID read from `*(ushort*)(in_ECX+2)` (sourced from the `CVIT1` seed table).
+IDs `0x201`–`0x305` are bespoke inline transforms: LFSR bit-permutation, iterated LCG
+multiply-add loops, S-box/table lookups, and embedded key constants. This crypto is
+genuinely hand-rolled, not library calls. IDs `0x3f6`/`0x4f6`/`0x4fe` escape to a
+different external DLL: `DllTzSale.dll::fnRequestOperation` (not yet analyzed).
 
 **Layer 3 — per-OEM external key-server DLLs**, each reached through its own dedicated
 leaf function. The caller above this file decides which function to call (the
@@ -241,25 +242,25 @@ set alone does not confirm that:
 
 Two of the loaders (`IVCS5B.dll`, `IECS.dll`) pull their actual module name from a
 runtime config/singleton object (`FUN_101bd974` → vtable+0xc) rather than a hardcoded
-string. This is a configurable plugin architecture: the literal DLL name in this
+string. This is a configurable plugin architecture. The literal DLL name in this
 binary's import table may not be the only one ever loaded at that call site.
 
 **What this means for research scope:** `Seed2Key.dll`, `sesame_GM.dll`,
 `simsim_GM.dll`, `ivcspsa.dll`, `ivcssgm.dll`, `IVCS5B.dll`, and `DllTzSale.dll` are all
-real, load-bearing DLLs in the actual key-computation supply chain for one brand or
-another. The current 13-binary disassembly scope locates and disassembles only
-`dllsecurity.dll`, `S84.dll`, and `IECS.dll`. The rest, including `IVCS5B.dll`, are not
-on disk and stay outside the 64,105-function disassembly as of the 2026-08-25 session.
-`S84.dll`'s AES-CMAC (§2 above) is one option among several the platform supports, not
-necessarily the one used for this specific vehicle/ECU. This file alone does not
-resolve which path a 2024/2025 Chevrolet Silverado uses. It shows only that the path is
-almost certainly `dllsecurity.dll` or `S84.dll`, not the SAIC/PSA/Nissan branches.
-`FUN_10001670`, `FUN_10002a90`, `FUN_100031c0` (called by algorithm IDs `0x206`/`0x207`/
-`0x20a` with embedded key constants) are flagged as follow-up candidates just outside
-the scoped 30 functions.
+real, load-bearing DLLs. Each sits in the actual key-computation supply chain for one
+brand or another. The current 13-binary disassembly scope locates and disassembles only
+`dllsecurity.dll`, `S84.dll`, and `IECS.dll`. The rest, which includes `IVCS5B.dll`, are
+not on disk. They stay outside the 64,105-function disassembly as of the 2026-08-25
+session. `S84.dll`'s AES-CMAC (§2 above) is one option among several the platform
+supports, not necessarily the one used for this specific vehicle/ECU. This file alone
+does not resolve which path a 2024/2025 Chevrolet Silverado uses. It shows only that
+the path is almost certainly `dllsecurity.dll` or `S84.dll`, not the SAIC/PSA/Nissan
+branches. `FUN_10001670`, `FUN_10002a90`, `FUN_100031c0` (called by algorithm IDs
+`0x206`/`0x207`/`0x20a` with embedded key constants) are flagged as follow-up
+candidates just outside the scoped 30 functions.
 
 This section is coarser than §2's resolved `S84.dll` CMAC detail for that specific DLL,
-and it defers to that detail. This doc keeps the section because it is the only
+and it defers to that detail. This doc keeps the section for one reason. It is the only
 existing treatment of the other six OEM dispatch branches and the Layer-1/Layer-2
 selector architecture around them.
 
@@ -376,22 +377,23 @@ gm_protokey :: FUN_00103a50(key_ptr, key_len)   ["protokey_pal_set_key"]
 ```
 
 **Headline finding: neither the transport library (`libpal_security.so`) nor the
-consuming daemon (`gm_protokey`) cryptographically validates the 16-byte key material,
-or checks its content, anywhere in this chain.** Three gates exist: (1) exact message
-length, (2) the VIP's own self-reported one-byte status code, (3) a non-null
-pointer/length check. None inspects the key bytes themselves — no entropy check, no
-known-bad-value check, no signature/MAC. **The entire trust boundary between the VIP
-and Android collapses to a single byte: the VIP's self-reported status code.** If the
-VIP reports `status = 1`, Android accepts whatever 16 bytes follow, unconditionally.
+consuming daemon (`gm_protokey`) cryptographically validates the 16-byte key
+material.** Neither checks its content, anywhere in this chain. Three gates exist: (1)
+exact message length, (2) the VIP's own self-reported one-byte status code, (3) a
+non-null pointer/length check. None inspects the key bytes themselves — no entropy
+check, no known-bad-value check, no signature/MAC. **The entire trust boundary between
+the VIP and Android collapses to a single byte: the VIP's self-reported status code.**
+If the VIP reports `status = 1`, Android accepts whatever 16 bytes follow,
+unconditionally.
 
 This does not by itself prove that the EEPROM/MEC bypass forces `status = 1` from the
-VIP (that mechanism is VIP-side, in the still-unresolved `FUN_ram_000b67d0` seed/key
-state machine — see
-`../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`). But it does prove one
-thing. **If** the VIP can be made to report success for a degenerate/non-genuine key
-(exactly what the MEC-driven CAN `$27` seed evidence in §3/§4 above already suggests),
-**then no independent SoC-side check would catch or reject it.** The Android side is a
-pure length/status gate with no cryptographic verification of its own.
+VIP. That mechanism is VIP-side. See the still-unresolved `FUN_ram_000b67d0` seed/key
+state machine in
+`../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`. But it does prove one
+thing. The MEC-driven CAN `$27` seed evidence in §3/§4 above already suggests the VIP
+can be made to report success for a degenerate/non-genuine key. **If so, then no
+independent SoC-side check would catch or reject it.** The Android side is a pure
+length/status gate with no cryptographic verification of its own.
 
 No state string in the binary encodes a bypass/permissive outcome. The four states are
 lifecycle-only (`initializing`/`data_locked`/`warm_reboot`/`stopped`). Nothing in this
@@ -406,15 +408,17 @@ itself), the same pull also recovered `/vendor/bin/diagnosticsd` (426,824 B,
 byte-size-matched to prior live enumeration) from `SOC_VENDOR`. This closed a
 binary-availability gap for the DoS finding in
 `DIAGNOSTICSD_UDS_WORKER_STARVATION_DOS_AUG2026.md`. Separately again, the source doc's
-own ramdisk is named `ramdisk.cpio.gz` but is LZ4-compressed, not gzip (distinct from
-`GM_INFO37_BOOT_CHAIN_ANALYSIS.md`'s LZ4 note, which concerns the boot kernel image).
+own ramdisk is named `ramdisk.cpio.gz` but is LZ4-compressed, not gzip. This differs
+from `GM_INFO37_BOOT_CHAIN_ANALYSIS.md`'s LZ4 note, which concerns the boot kernel
+image.
 
-The source doc's `GMAuthManagerService`/`GMAuthTokenService` decompile (dealer/Techline
-ADB-grant mechanism: AES-encrypted policy + VIN/CSM-ID match + X.509 chain + OCSP
-revocation; class names `GMAdbAuth.java`, `GMAdbPolicy.java`, `GMAdbAuthService.java`,
-`GMAdbSocketServer.java`, `GMUpdateCertificate.java`, `GMOcspCheckFrequencyHandler.java`,
-`ClientCertificateRevokedReceiver.java`) does not read `vendor.gm.security.state`. This
-rules it out as the bypass consumer. The three-way Y175/Y177/Y181 `VIP_APP` diff found a
+The source doc decompiled `GMAuthManagerService`/`GMAuthTokenService`, the dealer/
+Techline ADB-grant mechanism. This mechanism uses AES-encrypted policy, a VIN/CSM-ID
+match, an X.509 chain, and OCSP revocation. Its class names are `GMAdbAuth.java`,
+`GMAdbPolicy.java`, `GMAdbAuthService.java`, `GMAdbSocketServer.java`,
+`GMUpdateCertificate.java`, `GMOcspCheckFrequencyHandler.java`, and
+`ClientCertificateRevokedReceiver.java`. It does not read `vendor.gm.security.state`.
+This rules it out as the bypass consumer. The three-way Y175/Y177/Y181 `VIP_APP` diff found a
 full ~906-byte validator in all builds, no stub (`VIP_FIRMWARE_Y177_Y181_COMPARISON.md` §2).
 
 ## 6. Original Y181 provenance [S/C]
