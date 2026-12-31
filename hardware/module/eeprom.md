@@ -6,7 +6,7 @@ record analysis (§5).
 
 Related: [`identity_bom.md`](identity_bom.md) (BOM entry, board architecture),
 [`vip_mcu.md`](vip_mcu.md) (RH850 VIP MCU that owns the I2C bus to this chip),
-[`../../platform/eeprom_i2c_security.md`](../../platform/eeprom_i2c_security.md) (MEC storage, NvM blocks), [`../../platform/security.md`](../../platform/security.md)
+[`../../platform/security.md`](../../platform/security.md)
 (ProtoKey/ADB authentication, MEC consumption), [`../teardown.md`](../teardown.md) (index entry
 for this doc).
 
@@ -118,7 +118,6 @@ The Y181 APP reads the stored MEC at `0x0441` through NvM block `0x18` and the s
 state byte at `0x0A81` through block `0x15`. The Ea/NvM map establishes the offset of the
 counter. The Ea table (Y181 APP) resolves the PLC boot counter at `0x0B60`.
 See the [EEPROM layout audit](../../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md#2-y181-mec-storage-and-reporting),
-[`../../platform/eeprom_i2c_security.md`](../../platform/eeprom_i2c_security.md),
 [`../../platform/security.md`](../../platform/security.md) (ProtoKey / ADB authentication, MEC).
 
 ## Sources
@@ -126,7 +125,6 @@ See the [EEPROM layout audit](../../research/eeprom-calibration/EEPROM_LAYOUT_CO
 - `gm_csm_stock.bin`, `ADB_enabled.bin` — source dumps for the §3 structured-region table.
 - `../../evidence/decompiled/vip_y181_eeprom_layout.tsv` — Y181 physical slot boundaries.
 - `../teardown.md` — index entry for this doc.
-- `../../platform/eeprom_i2c_security.md` — MEC storage (NvM blocks); cross-referenced, not duplicated.
 - `../../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md` — primary EEPROM layout research.
 
 ## Unverified

@@ -317,7 +317,7 @@ These single-sample keys from the Y177 tech_specs snapshot are kept for complete
 1. **Visible RAM:** Y177-era guest `MemTotal` 5530 MiB vs Y181B recovery E820 5743.55859375 MiB vs native probe05 `MemTotal` 5,963,784 KiB. Different builds/contexts; relationship to the 7830 MiB static grant not established.
 2. **CPU frequency contexts:** datasheet 800 MHz LFM / 1.9 GHz HFM / 2.4 GHz burst [Intel 336256] vs 1881.6 MHz hypervisor-visible [`cpuinfo.txt`] vs native `intel_pstate` 800-2400 MHz driver-reported limits. Not reconciled.
 3. **I2C numbering:** AAOS touch on i2c-7 @ 0x4B vs native display controller "i2c-10"; MFi AAOS `/dev/i2c-2` vs native bus 5. Numbering differs by kernel; no per-bus mapping established.
-4. **Camera hardware:** ACPI ADV7481A/B unbound declarations vs TI DS90UB954 deserializer on the teardown board. Not reconciled. The vehicle harness gives the radio one coax video input, X9, from the K157 Video Processing Module (`GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf` p. 121).
+4. **Camera hardware:** reconciled. The platform DSDT declares `ADV7481A/B` nodes. The GHS-synthesized guest DSDT contains no camera or ADV device. The GHS camera-capture server targets the TI DS90UB954, and every captured kernel config sets `CONFIG_INTEL_IPU4_DS90UB954=y` with `CONFIG_INTEL_IPU4_ADV7481` not set. So the TI DS90UB954 is the deserializer, and the `ADV7481A/B` ACPI entries are inert reference-platform declarations the guest never reaches. The vehicle harness gives the radio one coax video input, X9, from the K157 Video Processing Module (`GM_research/AllData/24_Silverado_2500-3500HD_Body_Builder_Manual_2023May11.pdf` p. 121).
 
 ---
 

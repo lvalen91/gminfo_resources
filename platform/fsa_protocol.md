@@ -131,8 +131,8 @@ The system domain server (`com.gm.domain.server.delayed`,
 each partition FSA service. Partition FSA servers enforce a single-client limit.
 This is why a partition FSA server accepts an ADB-shell connection to it, then
 immediately closes it. The Android guest's **own** FSA servers (192.168.1.100) keep
-additional connections open. The shell can query them within an established session,
-but availability depends on the session (see OPEN_QUESTIONS_2026-11-23.md item 5).
+additional connections open. The shell can query them within one established session. A concurrent
+second-client case is untested.
 Evidence: the jun2026 logcat shows `FSANetCommsService` on port 9016. Ports
 9002, 9010, and 9016 are LISTENING in `jun2026/raw/open_ports.txt`.
 
@@ -261,9 +261,10 @@ accepts only its vlan4 source IP (172.16.4.112).
 
 > **TCP dual-homed on vlan4 (2026-07-01).** With the telematics module's
 > cellular antenna connected, `172.16.4.1` now also answers on 9010
-> (`DeviceInformation`) and 9012 (`RemoteReflash`). Its MAC address is
-> identical to `192.168.1.102`. This confirms it is the same physical module.
-> The bench did not observe this response.
+> (`DeviceInformation`) and 9012 (`RemoteReflash`). A derived network scan gives
+> it the same MAC address as `192.168.1.102`. This indicates the same physical
+> module `[I]`. A raw ARP table holds no `172.16.4.1` row, so the identity is
+> inferred, not confirmed. The bench did not observe this response.
 > See [`ethernet_networking.md`](ethernet_networking.md).
 > This is the same accept-then-close single-client behavior as the vlan5 face. A raw
 > `rmIdentification`/RemoteModuleHMI frame (wrong serviceId for this port) got

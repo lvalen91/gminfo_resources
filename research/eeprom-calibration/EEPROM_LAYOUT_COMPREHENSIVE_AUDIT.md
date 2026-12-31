@@ -30,7 +30,7 @@ across builds). Sample ECUID `004B41DC0000160006104145610114AC`.
 - VIP IPC channel catalog, PLC messages, the VIP-feature context of the ADB bypass, CRC-protection boundary table (as a VIP-control topic), DPS capabilities/limits → `VIP_CONTROL_ANALYSIS.txt`. (This document absorbs the EEPROM-specific §2/§3/§8/Appendix A content of that document. VCA keeps the rest. It should point back here for the address map, CRC map, and I2C table it used to carry.)
 - Step-by-step bench test tiers/procedure (Tier 0-3), backup/rollback, the 5 live UDS/DID test
   recipes → `EEPROM_SECURITY_FLAG_TEST_PROTOCOL.md` (methodology only). This document answers "which byte." That document answers "how to test it."
-- Deep RE/attack-surface content for the EEPROM is owned here. `../../platform/eeprom_i2c_security.md` holds a pointer plus its own live `[C]` device-node capture citations.
+- Deep RE/attack-surface content for the EEPROM is owned here.
 
 ## Evidence legend
 - `[C]` confirmed (disassembly + CAN/empirical corroboration, or byte-exact match to an external log/firmware constant)
@@ -43,7 +43,7 @@ Tags follow each claim.
 
 **Related:** `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`, `GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`,
 `VIP_CONTROL_ANALYSIS.txt`, `CALDEF_VIP_CALIBRATION_ANALYSIS.txt`, `EEPROM_SECURITY_FLAG_TEST_PROTOCOL.md`,
-`HARDWARE_HYPERVISOR_ATTACK_VECTORS.md`, `../../platform/eeprom_i2c_security.md`,
+`HARDWARE_HYPERVISOR_ATTACK_VECTORS.md`,
 `../../diagnostics/diagnosticsd_security_access.md`.
 
 ---

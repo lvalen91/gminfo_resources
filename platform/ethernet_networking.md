@@ -135,7 +135,7 @@ audio table does not give labels for port bits 2 and 4.
 - The VLAN 2 tagged member mask 43 (bits 0, 1, 3, 5) is equal to the union of the stream egress masks in
   [section 2.2](#22-switch-port-labels) (`csm_rsi` 1 | `csm_amp` 2 | `csm_tcp` 8 | clock reference 11 | RX 32 = 43).
   The union is the three audio-sink leaves and the I210 uplink. The VLAN 2 mask and the port-to-stream map agree.
-- The VLAN IDs observed in `T1-IV` are untagged, 2, 4, and 5. VLAN 6 and VLAN 9 are not observed. Their function is unknown.
+- The VLAN IDs observed in `T1-IV` are untagged, 2, 4, and 5. VLAN 6 and VLAN 9 are configured in the switch but not observed. The switch masks give VLAN 6 ports {0,2,3} and VLAN 9 ports {1,3}. Neither mask includes the I210 uplink, so the radio SoC cannot receive them. Their function is unknown.
 - VLAN 2: [avb_audio_transport.md](avb_audio_transport.md). Physical bus map:
   [Physical Automotive-Ethernet bus map](#physical-automotive-ethernet-bus-map); connector detail `../hardware/connectors.md`.
 
@@ -407,7 +407,7 @@ and Operation). The VIP reads the power mode from CAN ([can_network.md](can_netw
 - SPI NOR IS25LP016D (16 Mbit, SOIC8, week 43/2022) holds the switch firmware on the MY22/DV teardown unit — needs: teardown photo / NOR dump pointer.
 - Marvell 88Q5050: 8 ports, 4 fixed 100BASE-T1 PHYs, configurable set (1x 100BASE-T1, 1x 100BASE-TX, 2x MII/RMII/RGMII, 1x GMII, 1x SGMII), no 1000BASE-T1 PHY, AEC-Q100, Cortex-M7 250 MHz, 128-pin LQFP 14x20 mm — needs: Marvell datasheet (document, page).
 - `intf 5` (1000) is the SGMII/GMII uplink to the I210 — needs: Marvell register map or board schematic.
-- `172.16.4.14` = ACP (Application Control Processor); FSA catalog `Device.ACP` = `172.16.4.14` (`VehicleDataHubACPFunctions` 9001) — needs: FSA catalog file pointer (firmware label is HDLM).
+- `172.16.4.14` = ACP (Application Control Processor); FSA catalog `Device.ACP` = `172.16.4.14` (`VehicleDataHubACPFunctions` 9001), see [`fsa_protocol.md`](fsa_protocol.md); firmware label HDLM.
 - `172.16.4.112` TTL 64, Bosch JuP1 Linux — needs: capture frame pointer.
 - `172.16.4.1` (2026-07-01, cellular antenna connected) accepts TCP 9010 (DeviceInformation) and 9012 (RemoteReflash); other ports silently dropped; accept-then-close single-client behaviour — needs: retained scan log.
 - Code-referenced VCU-variant subnets `192.168.118.1` = VCU_AGVM, `192.168.118.2` = IPC, `172.16.5.x` — needs: code file:line.

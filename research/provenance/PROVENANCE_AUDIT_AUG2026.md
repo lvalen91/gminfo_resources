@@ -54,7 +54,7 @@ name/section only, never restated).
 |17| No virtio-net in guest | T1:65 | VERIFIED | `kernel_modules.txt`: only `trusty_virtio`, no `virtio_net` | |
 |18| **Guest drives eth0 with `e1000e`** `[C]` | T1:65 | **CONTRADICTED** | `network_interfaces.txt`: `eth0 Driver igb_avb`; `kernel_modules.txt` loads `igb_avb`, no e1000e. Also contradicts T1's own §1 | |
 |19| Y181→Y177 downgrade blocked by GHS rollback counter (misc/vda9, "tested FAILED") | QUICK_REF:64-65,278; T1:106 | OWNER-VERIFIED (behavior) / mechanism INFERRED | rb_ua.conf + A/B fstab + TSS/AVB manifest support a rollback mechanism; owner bench re-test shows the behavior | see "Current status of audited items" below. |
-|20| DSU/GSI present but dead (sepolicy-blocked) | QUICK_REF:185-193 | Split: present VERIFIED / dead INFERRED | `service_list.txt`: `dynamic_system` service present; sepolicy-block claim not confirmable (cil not in provided set) | |
+|20| DSU/GSI present but dead (sepolicy-blocked) | QUICK_REF:185-193 | Split: present VERIFIED / sepolicy-block CONTRADICTED | `service_list.txt`: `dynamic_system` service present. The vendor sepolicy cil carries stock `gsid` rules and lets shell set `dynamic_system_prop`; no GM rule blocks the path | functional state on this build stays open |
 |21| No adb→root path | security corpus | VERIFIED (as configured) | ro.debuggable=0 + ro.adb.secure=1 (preconditions) | |
 
 > **ADB key-authorization scope:** for the same-radio authorization finding, see an external Bus 2 source note, §9.4 (ADB per-key authorization not enforced). The root and SELinux conclusions here have a separate scope.
@@ -75,7 +75,7 @@ name/section only, never restated).
 |29| Gateway .102 runs dnsmasq-2.78 + SOME/IP-SD UDP 30490 | T1:32-34 | VERIFIED (derived) | `network_scan.txt`: .102 TCP53 dnsmasq-2.78, UDP30490 SOME/IP-SD | from derived scan file, not raw pcap |
 |30| ".102 (= 172.16.4.1)" gateway equivalence | T1:33 | INFERRED | raw `arp_table.txt` has 192.168.1.102 (02:04:00:00:02:00) but **no 172.16.4.1 row**; equivalence asserted only in derived `network_scan.txt` via shared MAC | |
 |31| DoIP 13400 not present on IVI | T1:47 | VERIFIED | absent from `open_ports.txt` | |
-|32| No perimeter firewall in vendor init | T1:49-51 | INFERRED | referenced rc absence-of-DROP not confirmed from provided set | |
+|32| No perimeter firewall in vendor init | T1:49-51 | CONTRADICTED | a captured iptables ruleset shows a default-deny `:INPUT DROP` policy with a per-service allowlist; a perimeter firewall exists | |
 |33| diagnosticsd = the 49156 UDS-over-TCP server | T1:42,§6 | INFERRED (well-supported) | `open_ports.txt` PID col = `-` (not captured); binary has `TCPServer`,`UDSTransferData`,`CalibrationProgrammer`; rc has "stop diagnosticsd for cts-on-gsi tcp port testcases" | doc honestly flags attribution caveat + gives live command to settle |
 
 ## CLUSTER 4 — Calibration / $27
@@ -116,9 +116,9 @@ name/section only, never restated).
 ## Summary counts
 
 - VERIFIED: 24  (incl. #27, and split rows counted on the verified side)
-- INFERRED: 12
+- INFERRED: 11
 - UNSUPPORTED: 3  (#5 ref-counts, #9 VIP hash, #16 platform VT-d)
-- CONTRADICTED: 3  (#7 zero-marker-patterns, #18 e1000e, #34 unsigned cal blob)
+- CONTRADICTED: 4  (#7 zero-marker-patterns, #18 e1000e, #32 no-perimeter-firewall, #34 unsigned cal blob)
 - Split/partial: #3, #20, #28, #41 (verified core + inferred tail)
 
 ## Claims not supported by evidence

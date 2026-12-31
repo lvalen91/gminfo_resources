@@ -10,8 +10,7 @@ automatically Y175/Y177/Y181B/all revisions.
 
 **Does NOT live here** (pointer only, never restated):
 
-- EEPROM byte-level map and MEC/marker-byte mechanism → `../../eeprom/` /
-  `eeprom_i2c_security.md`
+- EEPROM byte-level map and MEC/marker-byte mechanism → `../../eeprom/`
 - VIP control-scope, CRC boundaries, I2C-access table → `VIP_CONTROL_ANALYSIS.txt`
 - CalDef record structure and VIP calibration-index tables →
   `CALDEF_VIP_CALIBRATION_ANALYSIS.txt`
@@ -681,13 +680,16 @@ double-count of the same frames. It does not match the reassembled capture.
    always writes 0, never 2. The other call site is a `jarl` call to `FUN_0008d99a` at
    VIP_APP `0x9c730`. Raw bytes `bf ff 6a 12` byte-verify this call. They carry the `bf ff`
    `jarl` signature. Ghidra also tags it UNCONDITIONAL_CALL to `FUN_0008d99a`. This call site
-   lies outside any defined function (gap `0x9c658`-`0x9c7e7`). It has zero verified inbound
-   references. So its reachability is unestablished in current analysis.
-   ## Unverified: whether the `0x9c730` call site is reachable (and thus whether the
-   `DAT_febd3725 = 2` write executes). The call-instruction identity (`jarl` →
-   `FUN_0008d99a`) is byte-verified. This needs Ghidra function definition and
-   reachability analysis at VIP_APP `0x9c730`. No function boundary is defined there,
-   and it has zero verified inbound references in current analysis.
+   is reachable. The region `0x9c658`-`0x9c7e7` is a complete function, not a gap. It has an RH850
+   `prepare` prologue at `0x9c658` and a `dispose` epilogue. It gates on an event flag before the
+   `jarl`. A direct `jarl` reaches this function from a bit-flag dispatch routine. That dispatch
+   routine is itself a registered scheduler task in the task table. The earlier "zero inbound
+   references" count was a Ghidra auto-analysis artifact. Ghidra did not resolve the task-table
+   pointers and did not propagate the direct call, so it left the region undefined. The evidence is
+   static (byte-level RH850 decode of the flat image).
+   One narrow gap stays open. The specific increment site inside `FUN_0009ee42` that reads
+   `DAT_febd3725` is not matched byte-for-byte, because that address decodes mid-instruction. This
+   does not affect the writer-call-site reachability result above.
    Per-unit values (207/227/241/244) reflect each unit's accumulated increment-then-decrement
    count, not a graded lock level.
 
@@ -696,7 +698,6 @@ double-count of the same frames. It does not match the reassembled capture.
 - `../../eeprom/README.md`, `../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`,
   `../../eeprom/VIP_SECURITYACCESS_SEED_KEY_STATE_MACHINE.md` — EEPROM MEC mechanism (byte-level map
   owner).
-- `eeprom_i2c_security.md` (`../../platform/`) — EEPROM map/I2C permission owner.
 - `VIP_CONTROL_ANALYSIS.txt` — VIP control-scope/CRC/I2C-access owner.
 - `CALDEF_VIP_CALIBRATION_ANALYSIS.txt` — CalDef/VIP calibration-index table owner.
 - `CANABLE_CALIBRATION_BENCH_TRIALS.md` — live CAN613/614 custom-write bench-record

@@ -4,34 +4,41 @@ Unresolved items across the repo, by area. Each item: question — `file:line` �
 would resolve it.
 
 ## 1. Network topology (platform/)
-- Some Ethernet addresses have the firmware labels `CGM_ETH` and `CGM Host Processor`. No capture
-  shows that CAN `0x45` and these addresses are all the K56 Serial Data Gateway Module. The
-  telematics module is K73, a different module. `platform/ota_programming_roles.md:331,341`, `platform/vehicle_network.md:168-176,185-186`.
-- `.107` vs `.112`: the two addresses have CGM firmware labels. It is not known if they are one dual-homed node. `vehicle_network.md:192-194`,
+- The `.112` address on vlan4 is the K56 Serial Data Gateway Module. Its MAC equals the DoIP
+  gateway logical address `0x0C45`, and CAN device `0x45` and DoIP entity `0x0C45` return the same
+  identity bytes. The separate node with MAC `02:05:00:00:02:00` (vlan4 `.107`, vlan5 `.112`) answers
+  no diagnostic identity request. Its membership in K56 is open. `platform/vehicle_network.md:168-176,185-186`.
+- `.107` and vlan5 `.112` are one dual-homed node (a shared MAC). The firmware label is
+  `CGM Host Processor`. A direct identity read of this node does not exist. `vehicle_network.md:192-194`,
   `ethernet_networking.md:166-167`.
-- `.102` has the firmware label `TCP_ETH` (telematics, K73). Its router role is not proven. `vehicle_network.md:206`.
-- VLAN 9 is configured but never observed on the wire. `ethernet_networking.md:125,130`.
+- `.102` has the firmware label `TCP_ETH` (telematics, K73). The node is dual-homed. No capture
+  shows a frame forwarded between vlan4 and vlan5, so the router role is unproven. `vehicle_network.md:206`.
+- VLAN 6 and VLAN 9 are configured in the switch. VLAN 9 uses ports {1,3} and VLAN 6 uses ports
+  {0,2,3}. Neither mask includes the I210 uplink, so the radio SoC cannot receive them. No capture
+  shows either VLAN, and no file names their function. `ethernet_networking.md:125,130`.
+
 ## 2. Boot / partition / trust chain (platform/, hardware/, evidence/)
 - The size of the Y181B `super` partition is not measured. The doc cites an unsourced 8.6GB. The
   measured size for Y175 is 18000 MiB. `platform/partitions_storage.md:184`.
-- It is not known if Y181B mounts through SSDT or through a plain-text fstab on real hardware. QEMU
-  and Y175 contradict the SSDT path. `partitions_storage.md:20,185`.
+- Two sources disagree on the Y181B first-stage mount. The extracted Y181B package is static A/B and
+  mounts through a populated ACPI SSDT. The live update-engine logs name a dynamic `super`
+  partition. `partitions_storage.md:20,185`.
 - Boot Guard enforcement depends on the FPF/OTP fuse state. No available package confirms this state.
-  `platform/boot_chain.md:261`; same gap independently flagged in `hardware/teardown.md:181,659`.
-- The `OEMLock` UEFI variable is either SPI-NOR-backed (offline-settable) or RPMB-backed
-  (replay-protected). The document calls this "the open question" for the whole unlock-feasibility
-  assessment. `hardware/teardown.md:172,660`.
+  A bench read of the SACM MSR faulted and retained no capture. `platform/boot_chain.md:261`; same gap
+  independently flagged in `hardware/teardown.md:181,659`.
+- The `OEMLock` UEFI variable uses the plain EFI-variable branch, not the TPM or RPMB branch. The
+  physical store behind that variable (SPI-NOR or RPMB) is not dumped, so offline-settable versus
+  replay-protected is open. `hardware/teardown.md:172,660`.
 - The bootloader lock states disagree. ELK says unlocked, AAOS says locked, and fastbootd says
   unlocked:no. No test shows if the state persists across a cold power-cycle. `platform/elk_recovery.md:47-50,189`.
 - The cmdline for the SELinux mode has both `permissive` and `enforcing` tokens. The rule "later
   wins" is inferred. No live read confirms it. `boot_chain.md:442`.
-- It is not known if the CSE `$MN2` / RBE SHA-256 hash list applies to `ghs_isys` or only to the
-  IBB/OBB/CSE stages. `evidence/decompiled/bootloader_a/ANALYSIS.md`.
-- The purpose of the 4 embedded RSA-1024 public keys in `ghs_integrity.elf` is not known. The keys
-  were never matched against known certificate or key material.
-  `evidence/reports/forensic_out.txt:96-146`.
-- The storage location of the rollback/downgrade-protection counter (misc partition or vda9) is a
-  hypothesis only. Nobody disassembled the compare routine.
+- The downgrade-protection compare is the libavb `avb_slot_verify` rollback-index check. It rejects
+  an image when its rollback index is below the stored index. The stored index reads with the A/B
+  metadata from the `misc` partition (vda9); this is inferred, not disassembled. The routine address
+  is not recoverable from the packaged `hostos.elf`, because the string-to-code binding materializes
+  only at the GHS `.boottable` fixup. A post-fixup image, a live VMM RAM capture, or the decoded
+  `.boottable` relocation entries would locate the routine.
   `research/boot-update-recovery/GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt:226-288,599-679`.
 - No test verifies the blank-eMMC emergency recovery entry and the full restore end to end.
   `hardware/teardown.md:159,662`.
@@ -41,79 +48,74 @@ would resolve it.
   are **static-analysis-only**. Nobody fully traced the dispatch and consumer code paths.
   `hardware/module/eeprom.md#5-security-adjacent-fields--pointer-only`.
 - The security/CMAC and D-PDU wire-format code of `tools/mdi2_client` has `# GUESS:` comments
-  throughout. No captured seed/response pair or live D-PDU trace validates it. The KAT test is
-  skipped because its fixture does not exist.
+  throughout. One real `$27` seed/response pair is captured, but the bytes are redacted and no
+  known-answer test exists, so the implementation is not validated end to end.
   `tools/mdi2_client/mdi2/security_cmac.py:19-30`, `tools/mdi2_client/mdi2/dpdu.py` (multiple lines),
   `tools/mdi2_client/tests/test_security_cmac.py:165-176`.
-- `open_live_programming_transport` is a permanent stub that always raises. The
-  response-attribution and teardown-cleanup questions are open. `tools/mdi2_client/mdi2/programming_transport.py:23,307`.
-- Modified calibration packages fail with NRC `7F 36 72`. Nobody isolated the root cause
-  (signature/hash/size). `tools/mdi2_client/docs/CALIBRATION_WRITE.md`, `tools/mdi2_client/README.md:19-22`.
+- `open_live_programming_transport` is a permanent stub that always raises. It acts as an interlock.
+  The response-attribution and teardown-cleanup questions are open. `tools/mdi2_client/mdi2/programming_transport.py:23,307`.
 - `sweep_security_access.py` — nobody ran the 19-level unlock-bitmask sweep against real
   hardware. Its own docstring says so. `tools/mdi2_client/scripts/sweep_security_access.py:19-20`.
-- Some `diagnosticsd_*.md` documents keep their own lists of open items. The items are the
-  vndbinder probes, the concurrent-handler capacity, the map of audio DID/IOCID subclasses and the
-  safety prerequisites for the tone sweep. See `diagnostics/ethernet_uds_diagnosticsd.md:70-110` and
-  `diagnostics/diagnosticsd_protocol.md:150,175-195,268`.
-- The function of these EEPROM offsets is unresolved: `0x0B60`, `0x0C01`, `0x0BA0`, `0x0C00`, `0x15C0`,
-  `0x1AC0`. The CRC algorithm over `0x16E0`/`0x19E0`/`0x1B40` is explicitly unknown. The
-  doc warns not to attempt forging against it. `hardware/module/eeprom.md#3-structured-regions-full-8kb-map-non-mec`,
+- Some `diagnosticsd_*.md` documents keep their own lists of open items. The vndbinder call grant to
+  `gm_diagnosticsd` is confirmed in the vendor sepolicy. The concurrent-handler capacity, the map of
+  audio DID/IOCID subclasses and the safety prerequisites for the tone sweep stay open. See
+  `diagnostics/ethernet_uds_diagnosticsd.md:70-110` and `diagnostics/diagnosticsd_protocol.md:150,175-195,268`.
+- The function of these EEPROM offsets is unresolved: `0x0C01`, `0x0C00`, `0x15C0`, `0x1AC0`. The
+  CRC algorithm over `0x16E0`/`0x19E0`/`0x1B40` is explicitly unknown. The doc warns not to attempt
+  forging against it. `hardware/module/eeprom.md#3-structured-regions-full-8kb-map-non-mec`,
   `eeprom/GM_IOK_EEPROM_DUMP_AND_CALIBRATION_TABLES.md#checksums-and-data-integrity`.
 
 ## 4. CAN / audio / video / display
-- The bench drove or observed only 17 of 277 application-slot CAN IDs. About 260 are untested.
-  The in-vehicle capture observed 200 of 277 live on the radio segment (presence/format only; 77 never seen).
+- The firmware VHAL signal-descriptor table and an emulator frame readback name 125 of the 277
+  application-slot CAN IDs at the signal level. The evidence is firmware-static and
+  emulator-readback, not in-vehicle-observed. The bench drove or observed 17 of 277 on the wire, and
+  the in-vehicle capture saw 200 of 277 live (presence/format only; 77 never seen). An in-vehicle
+  capture with a decoder would confirm the layout of the remaining IDs.
   `platform/can_network.md` (§Complete RX catalog, §In-vehicle capture).
-- Audio: three items are open. They are the A128/A512 on-wire packing, the location of the
-  44.1→48kHz conversion, and the AVTP-position→speaker map. `platform/avb_audio_transport.md`.
+- Audio: two items are open. They are the A128 on-wire packing (no retained capture holds the
+  stream) and the AVTP-position→speaker map (the map lives in the Bose amplifier firmware).
+  `platform/avb_audio_transport.md`.
 - Native Linux probe display findings (probe04 framebuffer paint, panel link-init, Probe06/Probe07
   graphics runtime) have no retained session log. A single boot or emulation validated them.
   `video/display_subsystem.md` (§Unverified), `video/hardware_rendering.md` (§Unverified).
 
 ## 5. Process / documentation integrity gaps
-- `PROVENANCE_AUDIT_AUG2026.md` leaves 10 claims UNSUPPORTED/INFERRED.
+- `PROVENANCE_AUDIT_AUG2026.md` leaves several claims INFERRED or open. The outside-air-temp count
+  is inherently approximate and not reproducible byte-for-byte. The `0x0E13` value `900` is
+  byte-verified, but its "display width" label is inferred. The `02:04:00:00:02:00` to `172.16.4.1`
+  identity is capture-dependent and unresolved: the raw ARP table ties that MAC to `.107`, not `.1`.
   `research/provenance/PROVENANCE_AUDIT_AUG2026.md` (per `research/MATURITY_RATINGS.md:46`).
-- The "fully queryable" text in `fsa_protocol.md` depends on the session. `platform/fsa_protocol.md`.
-- Several evidence-review scripts/tools never ran to completion:
-  - `reports/avb_audit.out` (the Ghidra PyGhidra invocation failed and nobody re-ran it).
-  - `bench/ghs_probe/ghs_probe.c` (compiled nowhere; the ioctl magics are admitted guesses).
-  - `analysis-scripts/ghidra_rh850/step12_groups.py` (the loop body is a stub).
+- The DSU/`gsid` dynamic-system-update path is present. The claim that sepolicy blocks it is not
+  supported: `gsid` carries stock rules and shell may set `dynamic_system_prop`. Whether the path is
+  functional on this build is open. `research/provenance/PROVENANCE_AUDIT_AUG2026.md`.
+- The platform VT-d/IOMMU state is confirmed only from an emulator cmdline echo, not a hardware
+  register read. `research/provenance/PROVENANCE_AUDIT_AUG2026.md`.
+- The "fully queryable" text in `fsa_protocol.md` holds for one client within a session. A
+  concurrent second-client case is untested. `platform/fsa_protocol.md`.
+- Two evidence-review tools never ran to completion:
+  - `bench/ghs_probe/ghs_probe.c` (compiled, never run on hardware; the ioctl magics are admitted
+    guesses).
+  - `analysis-scripts/ghidra_rh850/step12_groups.py` (the loop body is a stub; the group scan was
+    never computed).
 
 ## 6. Smaller/misc unresolved items
-- Camera deserializer: ACPI reports ADV7481, and the board shows TI DS90UB954. The vehicle harness
-  gives the radio one coax video input (X9, from K157).
-  `elk_recovery.md:222`.
 - Three values disagree: E820 total RAM, the GHS static guest grant, and the "normal AAOS" memory
-  map. The discrepancy is unresolved and unsourced. `hardware/specs.md:94`.
-- Manufacturer Enable Counter (MEC): the code identifies the increment and reset mechanisms in
-  VIP_APP `FUN_0009ee42` (file 0x9EE42).
-  - The code increments a pending counter (`DAT_febe715d++`, capped 0xff) when event flag
-    `DAT_febd373b == 2`. The code then applies a decrement `min(mirror, pending)` to the persisted
-    mirror `DAT_febd83d1` through `FUN_0009ed2e` → `FUN_0008c85c`.
-  - The reset goes through `FUN_0009ec2e` (0x9ec2e).
-  - The code verifies the increment mechanism itself.
-  - The trace of the condition that sets `DAT_febd3725 = 2` ends at one writer, `FUN_0008d99a`.
-    `FUN_0009ee42` reads `DAT_febd3725` through `FUN_0008ef88` to gate the increment.
-  - `FUN_0008d99a` has two call sites. `FUN_0009c5fc` always writes 0, never 2.
-  - The other call site is a `jarl` call to `FUN_0008d99a` at VIP_APP `0x9c730`. A byte check
-    verified it. The raw bytes `bf ff 6a 12` carry the `bf ff` `jarl` signature. Ghidra tags it
-    UNCONDITIONAL_CALL to `FUN_0008d99a`.
-  - This call site lies outside any defined function (gap `0x9c658`-`0x9c7e7`). It has zero
-    verified inbound references.
-  - Unverified: it is not known if the `0x9c730` call site (and thus the `DAT_febd3725 = 2` write)
-    is reachable. A byte check verifies the call-instruction identity. The check needs a Ghidra
-    function definition and a reachability analysis at VIP_APP 0x9c730. No function boundary is
-    defined there, and the current analysis shows zero inbound references.
-  - `hardware/teardown.md#eeprom-mec-and-diagnostic-state-records`; DPS-log reading at
-    `evidence/dps-logs/A11_CSM_x80.Txt:52`.
-- FPD-Link part markings: `hardware/module/identity_bom.md` §4.3 gives legible markings from the
-  top of the DS90UH949-Q1 / DS90UB954-Q1 chips. §5 says that the DS90UB954 lid text is not legible
-  in any photo. A clear photo of the center-right QFP is necessary.
-- Two board_map.json components have only the entries `"QFP (unknown)"` / `"Unknown storage."`.
-  `hardware/schematics/board_map/board_map.json:268,646`.
-- DPS captures: module slots 29/51/53/54 read `Module ID 00000000` in two sessions. For slots 29
-  (GPS) and 51 (digital tuner), the variant flags show that the options are not installed. The module
-  identity of slots 53 and 54 is not known. `evidence/dps-logs/A11_CSM_x80.Txt:46-50`.
-- `crypto_findings.json` has 1716 raw crypto-constant hits and essentially no narrative
-  cross-reference analysis. It is unclear how many hits are real implementations and how many are
-  coincidental byte matches. `evidence/reports/crypto_findings.json`.
+  map. The live `MemTotal` is a stable ~5530 MiB across captures. The MR-table record schema that
+  would decode the 7830 MiB grant is not documented, so the three-way reconciliation is open.
+  `hardware/specs.md:94`.
+- Manufacturer Enable Counter (MEC): the increment-gate consumer is `FUN_0009ee42` (file 0x9EE42).
+  It reads `DAT_febd3725` through `FUN_0008ef88` to gate the increment. The writer of
+  `DAT_febd3725 = 2` is `FUN_0008d99a`, and its `jarl` call site at VIP_APP `0x9c730` is reachable
+  (see `hardware/teardown.md#eeprom-mec-and-diagnostic-state-records`). The remaining gap: the
+  specific increment site inside `FUN_0009ee42` that reads `0x3725` is not matched byte-for-byte,
+  because that address decodes mid-instruction. DPS-log reading at `evidence/dps-logs/A11_CSM_x80.Txt:52`.
+- The center-right QFP marked `"QFP (unknown)"` has a blank, abraded lid. No legible marking exists
+  under magnification on the highest-resolution photo, so the identity rests on teardown and firmware
+  inference, not a photo. `hardware/schematics/board_map/board_map.json:268`.
+- `crypto_findings.json` has 1716 raw crypto-constant hits and no narrative cross-reference analysis.
+  No triaged version exists in any archive. It is unclear how many hits are real implementations and
+  how many are coincidental byte matches. `evidence/reports/crypto_findings.json`.
+- The RF module (`7685H.G05` / `40488847`) identity needs a schematic, a firmware/driver match, or a
+  legible photo. None exists. `hardware/module/identity_bom.md:150`.
+- The GPU "Intel iHD 2.0.0" VAAPI driver string appears nowhere. The runtime renderer is Mesa
+  21.1.5 GLES. `hardware/specs.md:321`.

@@ -227,4 +227,3 @@ Source: `evidence/enumeration/Y181/apr2026/raw/all_properties.txt` (`init.svc.*`
 - Duck levels: bus8 active mutes all; bus4 ducks bus0 -24 dB; bus1 -12 dB; bus2 -12 dB; bus6 -6 dB — needs: DSP config or measurement.
 - Audio on bus11_mix_unduck_out is never ducked — needs: DSP config or runtime measurement.
 - CarPlay/Android Auto source to usage mapping (media→USAGE_MEDIA, navigation→NAVIGATION_GUIDANCE, voice assistant→ASSISTANT, call→VOICE_COMMUNICATION, notification→NOTIFICATION) — needs: projection session audio_policy dump.
-- gPTP grandmaster is the IHU — needs: capture citation (see `platform/avb_audio_transport.md` §2).

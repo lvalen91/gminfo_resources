@@ -101,7 +101,11 @@ streams because the tap was on the talker/uplink side.
 No evidence root retains the capture and audio artifacts. The results are in [Unverified](#unverified).
 
 Policy sample rate: `mixport_bus0`-`mixport_bus7` profiles are `AUDIO_FORMAT_PCM_16_BIT`, `samplingRates=48000`
-(`Y181B:vendor/etc/audio_policy_configuration.xml:106-144`). Location of any sample-rate conversion: unknown.
+(`Y181B:vendor/etc/audio_policy_configuration.xml:106-144`). The sample-rate conversion runs in the
+AOSP AudioFlinger mixer inside the AAOS guest, before the HAL. The media bus is a non-direct mix
+port with a 48000-only profile, so a 44.1 kHz track resamples at the mixer. A runtime dump shows a
+44.1 kHz track on a 48 kHz output. PulseAudio (`resample-method = copy`, all sinks 48000), ALSA (the
+playback PCMs are `type pulse`) and the AVB ASRC (a clock-drift controller only) do not perform it.
 Amplifier maximum accepted rate: unknown.
 
 ## 4. VLAN, stream inventory and packet layout

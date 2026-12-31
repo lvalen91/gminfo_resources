@@ -124,7 +124,14 @@ GHS binary offset 0x00cf85ac (`.vmm1.rodata`):
     VMM: ERROR: rollback index is too old: %lu in image, but stored is %lu
 [S] string-level (ledger D2a-044, VERIFIED). GHS reads a rollback index from the
 vbmeta image, compares against a stored index, rejects when image < stored. The
-compare routine is not disassembled (Open Conflict #2).
+compare is the libavb `avb_slot_verify` rollback-index check (reject iff image
+rollback index < stored index, strict `<`, per location). The compare routine is
+not disassembled, and its address is not recoverable from the packaged
+`hostos.elf` (Open Conflict #2). The AVB error-string block in `.vmm1.rodata` is
+referenced by nothing in the image, because GHS materializes the string-to-code
+binding only at the `.boottable` fixup (ELF paddr `0x10a09e4` / runtime
+`0xf6a3000`). A post-fixup VMM image, a live `.vmm1` RAM capture, or the decoded
+`.boottable` relocation entries would locate the routine. [inferred]
 
 4.2 ROLLBACK INDEX STORAGE (misc partition — [inferred])
 -------------------------------------------------------------------------------

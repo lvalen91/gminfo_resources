@@ -4,7 +4,7 @@ Evidence-backed facts bearing on booting a custom AOSP/AAOS build on gminfo3.7.
 Roadmap, goals, phased plans and TODO checklists removed per documentation policy.
 Pointers (owners, not restated here): partition map -> platform/partitions_storage.md;
 GHS architecture -> GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md (GIC); EEPROM mechanism ->
-EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (ELA) / platform/eeprom_i2c_security.md; VIP ->
+EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md (ELA); VIP ->
 VIP_CONTROL_ANALYSIS.txt / platform/vip_ipc_ghs.md; boot chain/ELK/OEMLock ->
 platform/boot_chain.md, platform/elk_recovery.md; downgrade -> GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt (GDP).
 
@@ -75,7 +75,7 @@ vehicle settings); live RPO/props/CalSets.db facts owned by platform/vehicle_con
 
 EEPROM / ADB bypass ceiling: the EEPROM MEC/ADB bypass tops out at Android-guest uid 2000; no known
 EEPROM path to root. ADB gating is SoC-side MEC/`is_secure_mode`, not
-seed-consuming. Owner: ELA / platform/eeprom_i2c_security.md. [C]
+seed-consuming. Owner: ELA. [C]
 
 FILE LOCATIONS
 

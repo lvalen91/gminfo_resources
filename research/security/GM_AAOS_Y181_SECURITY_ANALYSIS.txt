@@ -6,7 +6,7 @@ Build: W231E-Y181.3.2-SIHM22B-499.3, Android 12 (API 32)
 Platform: Intel Atom x7-A3960 (Broxton) + Renesas RH850/F1K VIP (Harman)
 
 Owner docs (not duplicated here):
- EEPROM layout / ADB-bypass flags: platform/eeprom_i2c_security.md;
+ EEPROM layout / ADB-bypass flags:
    research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md
  Boot chain / GHS rollback / downgrade: research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md;
    GHS_DOWNGRADE_PROTECTION_ANALYSIS.txt

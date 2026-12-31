@@ -175,7 +175,10 @@ FSA wire format: [fsa_protocol.md](fsa_protocol.md). `diagnosticsd` protocol:
 
 - **Radio** — CAN `0x80` is via the VIP MCU. Ethernet `.100` is on vlan5/vlan4. VIP↔SoC HDLC IPC is
   the CAN↔Android path ([vip_ipc_ghs.md](vip_ipc_ghs.md), [emulator.md](emulator.md)).
-- **Gateway `0x45`** — DPS wake-up and gateway reads route through `0x45` (DPS:95–107, 153).
+- **Gateway `0x45`** — DPS wake-up and gateway reads route through `0x45` (DPS:95–107, 153). The
+  vlan4 `.112` Ethernet node is K56. Its MAC equals the DoIP gateway logical address `0x0C45`. CAN
+  device `0x45` and DoIP entity `0x0C45` return the same identity bytes. ALLDATA places only K56 on
+  the DLC Ethernet and CAN. `[C]`
 - **Module names**
   - The fuse label `CGM` identifies the K56 Serial Data Gateway Module.
   - The fuse label `TCP` identifies the K73 Telematic Control Module (`ALLDATA BBM` p.215, fuse F12).
@@ -196,8 +199,9 @@ FSA wire format: [fsa_protocol.md](fsa_protocol.md). `diagnosticsd` protocol:
 
 1. Per-pair capture of Ethernet buses 4 and 6 ↔ IP segment.
 2. CAN address → function map for the ECUs in the DPS scan other than `0x45` and `0x80`.
-3. Proof on the wire that CAN `0x45` and the Ethernet addresses with the firmware labels `CGM_ETH` and
-   `CGM Host Processor` are all K56.
+3. Proof that the `02:05:00:00:02:00` node (firmware label `CGM Host Processor`, vlan4 `.107` /
+   vlan5 `.112`) is part of K56. It answers no diagnostic identity request. The vlan4 `.112` node is
+   already identified as K56 (see Join points).
 4. SecOC on this vehicle: CMAC construction, data IDs, keys, and whether the VIP verifies any MAC.
 5. VLAN-502 CAN-over-Ethernet mirror on the vehicle side.
 
@@ -206,24 +210,27 @@ FSA wire format: [fsa_protocol.md](fsa_protocol.md). `diagnosticsd` protocol:
 1. vlan5 `.112` and vlan4 `.107` share MAC `02:05:00:00:02:00` (ARP). vlan4 `.112` has a
    different, universally administered MAC. Node labels for these addresses differ between
    repository documents:
-   - `.107`: CGM host vs RTOS/GHS partition.
+   - `.107`: CGM host (CGM_OTA) `[I]`. The RTOS/GHS label is not supported. It rests on one
+     unretained TTL=255 note, and the service catalog's RTOS device is `.101`.
    - `.112`: CGM.
 
 ## Unverified
 
-- ECU census of 27 from a live MDI2 DoIP read (`dps_readx80`, F1B0 broadcast). The read adds `0x6B` `0x84` `0x96` as Ethernet/DoIP nodes — needs: the `dps_readx80` log (not found on any evidence root).
-- `0x45` = CGM (Central Gateway Module) per GIS763 CalDef `GIS763_Gateway = 69` — needs: CalDef file and offset.
+- ECU census of 27 from a live MDI2 DoIP read (F1B0 broadcast). The read adds `0x6B` `0x84` `0x96` as Ethernet/DoIP nodes. An archive DoIP capture holds the 27 F1B0 replies. The named `dps_readx80` log is not in this repo.
+- `0x45` = CGM (Central Gateway Module). The DPS scan and the EcuID table confirm it. The GIS763 CalDef `GIS763_Gateway = 69` (= `0x45`) agrees, but that CalDef entry is a default.
 - Ethernet diagnostic address `0x0084`, 8-byte header and validated tester `0x00F4`. Tester F4 + extended session yields a 31-byte `0xFF` seed and `67 02` — needs: retained TCP capture.
 - Radio SecurityAccess: 31-byte seed (16-byte fixed + 15-byte variable), 12-byte key, `67 02`. MEC `F1A0=FF` bypasses the SoC ADB client-certificate requirement — needs: retained UDS capture / firmware pointer.
 - SecOC claims — needs: validation on this vehicle (source [S2] only):
   - SecOC freshness is a 64-bit BE counter.
   - Central Gateway forwards selectively and sometimes checks the MAC.
   - SecOC keys are provisioned by RoutineControl with the SHE KDF (M1/M2/M3).
-- Switch IC — needs: log file pointer:
+- Switch IC:
   - Broadcom BCM89551 (MY22/DV) vs Marvell 88Q5050 (MY23+).
   - `persist.vendor.harman.hardwareid` selects the IC.
-  - Bench hardwareid: `MY23DV1`.
-  - Y181 bench: `ethmvlctrlmgr: Marvell firmware version: 02_09_1003, config version: 234702AB`, part 85759612.
+  - The switch blob carries `MVL88Q5050_globalB_234702AB_02_09_1003`, and live adb shows
+    `ethmvlctrlmgr` running. The Y181 bench reports `Marvell firmware version: 02_09_1003, config
+    version: 234702AB`, part 85759612.
+  - Bench hardwareid `MY23DV1` — needs: a source (not in the property dump).
 - Bench SOME/IP-SD is silent. IGMP joins mDNS `224.0.0.251`/`ff02::fb` and `224.0.0.1`, but not `239.192.0.1`. The 25 s / 20 s listens returned 0 packets (2026-10-06) — needs: retained `/proc/net/igmp` output and listener log.
 - SOME/IP-SD multicast `239.192.0.1` UDP 30490 — needs: capture or config pointer.
 - vlan5 labels — needs: FSA DeviceInformation / config file pointer:
@@ -243,7 +250,7 @@ FSA wire format: [fsa_protocol.md](fsa_protocol.md). `diagnosticsd` protocol:
   - `.107` RTOS/GHS partition (TTL 255)
   - `.112` external CGM (TTL 64)
   - The code references other subnets `192.168.118.x` and `172.16.5.x`.
-- OUI `10:66:50` = Robert Bosch — needs: IEEE/nmap OUI registry copy on an evidence root (`../evidence/enumeration/Y181/apr2026/network_scan.txt`:32 says "possibly Harman/Samsung", :42 "OUI unknown").
+- OUI `10:66:50` = Robert Bosch. The raw `../evidence/enumeration/Y181/apr2026/network_scan.txt` guesses (`possibly Harman/Samsung` at :32, `OUI unknown` at :42) are stale.
 - Bus 2 traffic — needs: retained T1 pcap (tap notes `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` (external archive, not in repo) are not raw captures):
   - Bus 2 carries VLAN 2 (PCP 2, AVTP ~2,900 pps, 3 AAF + 1 TSCF/ACF streams).
   - Bus 2 carries VLAN 5 (PCP 1) and VLAN 4 (PCP 1).

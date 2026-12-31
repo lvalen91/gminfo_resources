@@ -152,9 +152,10 @@ written 2026-11-12 13:10 AKST), directly read [V].
   the same across variants. Module identity is the updater's report, not a chip read. Live
   `init.svc.ethmvlctrlmgr=running` / `ethctrlmgr=stopped` (adb) agrees.
 - **Not in the 15-row package table:** 53 `SOC_ANDROID_ODM` (part 0, DLS AA), 54
-  `SOC_ANDROID_ACPI` (part 0, AA), 81 `FIDM` (84961617, AA, version `6`). Whether these ship as
-  separate package parts or ride inside others is **not established**. No package data
-  establishes names/signing tiers for them.
+  `SOC_ANDROID_ACPI` (part 0, AA), 81 `FIDM` (84961617, AA, version `6`). The delivery manifest of
+  every observed package (Y177, Y181, Y181B) omits module IDs 53 and 54. They ride inside another
+  module's image, which agrees with their `part 0` runtime report. Module 81 reports a real part
+  number. No package data establishes names/signing tiers for these three.
 - **Naming:** the radio calls module 72 (85738845, DLS AB, version `2344`) `SOC_BOOT` and module
   23 (86331652) `SOC_ANDROID_BOOT`. Module 24 is `SOC_ANDROID_BOOTLOADER_UTILS`. The package-table
   labels `SOC_BOOT` (23) / `SOC_ABL` (72) / `SOC_UTILS` (24) are the package-side names.

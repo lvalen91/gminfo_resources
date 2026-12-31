@@ -81,7 +81,7 @@ No ID has more than one DLC in any log. F3 starts at F2's last record.
 | `023`, b4 bits 0–7 + b5 bits 1–7 | Steering wheel angle, signed 15-bit, 1/16° (= signed big-endian b4–b5 ÷ 32). VHAL signals `SWIP_StrgWhlAngAuth`, `SWIP_StrgWhlAngCalStsAuth` (FRAMEMAP:1); external name `SteeringAng` [SA] | VALIDATED (layout, scale, continuity): F1–F3 range −607.5…+645.1°. Sign convention UNDETERMINED |
 | `40B`, b4 bits 3–4 (FW181 signal `0xDC8`) | 2-bit rolling counter | CONFIRMED: +1 mod 4 between consecutive frames in 0.995 of frames (F1–F3) |
 | `284`, b4 bits 3–5 | VHAL signal `SPMP_SysPwrModeAuth` (FRAMEMAP:19); external name matches [SA] | Raw values in F1–F3: 0 (2,139), 1 (17), 2 (2), 3 (11), 4 (10,885). Value meanings: see [§Unverified](#unverified) |
-| `40C`, b4–b7 >> 3 | VHAL signal `VODVP_VehOdoDispValAuth` (FRAMEMAP:27) | F2: within ±2 counts of `437` (b4–b7 >> 4) in 676 of 742 comparisons. Scale INFERRED 1/64 km |
+| `40C`, b4–b7 >> 3 | VHAL signal `VODVP_VehOdoDispValAuth` (FRAMEMAP:27) | F2: within ±2 counts of `437` (b4–b7 >> 4) in 676 of 742 comparisons. The FW181 signal descriptor gives start bit 38, width 28, scale 1/64. Scale CONFIRMED (firmware) 1/64 km |
 | `560`, `45A`, `459` | VIN characters (VHAL signals `VehIdNmDig1` FRAMEMAP:135, `VehIdNmDig2_9` FRAMEMAP:34, `VehIdNmDig10_17` FRAMEMAP:33) | One payload per ID in F1–F3; bytes in `0`–`9`/`A`–`Z` (or `00`); `560` = one character + five zero bytes. Values not reproduced |
 
 ### In-vehicle signal candidates
@@ -214,6 +214,12 @@ A Ghidra string search did not locate the code that builds the `54E`/`54F` trail
 MAC/freshness handling, in FW181 (no byte search).
 
 ### Signal-descriptor table decode
+
+The FW181 VHAL signal-descriptor table holds 1,765 records. Each record gives a name, a type, a
+Motorola start bit, a width, a scale and limits. An emulator frame readback maps 152 frame IDs to
+signal names. Together they name at least one signal on 125 of the 277 slot-3 IDs. This evidence is
+firmware-static and emulator-readback. It is not in-vehicle-observed, and it does not confirm the
+on-wire layout of an ID that no capture decodes.
 
 For the descriptor layout and per-signal fields, see [§Verified A11 signal translations](#verified-a11-signal-translations).
 These are the FW181 gear-related descriptors (base file `0x2812A`):
