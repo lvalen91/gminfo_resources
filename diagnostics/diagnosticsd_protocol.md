@@ -231,8 +231,8 @@ log appears every time, even after a matching event. This review needs actual UI
 observation or paired event logs to establish an effect.
 
 **41DB simulates steering-wheel keys.** Its selector map is 01 favorite-up
-(key137), 02 favorite-down (138), 03 volume-up (24), 04 volume-down (25),
-05 speech (231), and 06 mute (164). It uses SOURCE_SWC and the same fixed
+(key137), 02 favorite-down (138), and 03 volume-up (24). It also maps
+04 volume-down (25), 05 speech (231), and 06 mute (164). It uses SOURCE_SWC and the same fixed
 300 ms down/up simulation, and it does not implement a held key. Candidate
 `2F 41 DB 03 06` requests a mute tap, **not live tested**. It cannot reproduce
 a ten-second mute hold by itself.
@@ -586,7 +586,7 @@ conversion.
 labels are not independent evidence that every listed SID is enabled over T1.)
 
 **Invalid-tester identity (negative control):** the following requests used an
-invalid tester identity (a logical one), and they are negative controls, not
+invalid tester identity (a logical one). They are negative controls, not
 evidence that all unprivileged clients are rejected. The validated T1
 sequence uses tester `0x00F4`. See
 [T1 SecurityAccess](diagnosticsd_security_access.md#live-t1-securityaccess).

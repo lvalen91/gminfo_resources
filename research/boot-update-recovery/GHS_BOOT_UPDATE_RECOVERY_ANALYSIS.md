@@ -1437,19 +1437,19 @@ cold-entry/ELK selector and the gear-status reporter. Cross-ref:
 
 **Boot Reason Record, fully traced.** Field layout: `0xFEBF0BC0` =
 `RstRsn`/companion byte, **`0xFEBF0BC1` = `SoCReqType`**,
-`0xFEBF0BC2` = record-valid flag, `0xFEBF0BC4` = Unique Boot Counter. Reader/logger
-`FUN_000741a4`; clear routine `FUN_0005ceba` (`0x5CEBA`) writes 0.
+`0xFEBF0BC2` = record-valid flag, `0xFEBF0BC4` = Unique Boot Counter. The
+reader/logger is `FUN_000741a4`. Clear routine `FUN_0005ceba` (`0x5CEBA`) writes 0.
 
 The literal value-5 write (`0x744a8`, inside the dispatcher case commonly surfaced as
 `FUN_00074452`) is the **only** site in the image that writes 5. It is a direct,
 unconditional translation of an inbound IPC command's fields — **not** gated by any
 counter, EEPROM flag, or fault/retry threshold:
-- Case entry requires `param2 == 5`; then `msg[1] (mode) == 0` and `msg[2] (subtype) == 2`
+- Case entry requires `param2 == 5`. Then `msg[1] (mode) == 0` and `msg[2] (subtype) == 2`
   selects the write. (`subtype==0`→4, `subtype==1`→3, `mode>=2`→6/over-temp.)
 - The BOLO branch uniquely also writes `0xFEBF0000 = 0xBB` via `FUN_000862ee` — a
-  cross-core "boot to BOLO" handshake word (a sibling path writes `0xAC` there for a
-  different, non-BOLO target, confirming this is a multi-valued boot-target register, not
-  a flag).
+  cross-core "boot to BOLO" handshake word. (A sibling path writes `0xAC` there for a
+  different, non-BOLO target. This confirms that the word is a multi-valued
+  boot-target register, not a flag.)
 
 **"BOLO" label — NOT an SoC boot image.**
 This is resolved at the code level, not just from string naming:
@@ -1462,36 +1462,37 @@ This is resolved at the code level, not just from string naming:
   The embedded bootloader copy inside the VIP_BOOT image has its *own* identical version
   block at the same offset, and prints it at startup as `"BOLO: Bootloader Version
   %02X.%02X.%02X.%02X"` — the exact same four bytes VIP_APP's string reports. This is not a
-  coincidence of naming; it is the same data read from the same place.
+  coincidence of naming. It is the same data read from the same place.
 - **The `0xFEBF0000` handshake word is VIP_BOOT's own boot-target latch**, not a
   cross-core/SoC-facing register. VIP_BOOT itself checks this word
-  at startup: `0xAA`/`0xAB` → jump into the app; **anything else (including `0xBB`, `0xAC`)
+  at startup: `0xAA`/`0xAB` → jump into the app. **Anything else (including `0xBB`, `0xAC`)
   → stay in the bootloader.** So "reboot to BOLO" means **VIP resets and re-enters its own
-  bootloader instead of booting its application** — it is not selecting what the Atom/SoC
+  bootloader instead of starting its application** — it does not select what the Atom/SoC
   boots into.
 - `0xBB` (written by the J6_CDD handler and by `SPEC_USE_CHANNEL` sub-ID `0xFD`, both on
   IPC **channel 13** — this is what `SPEC_USE_CHANNEL` actually is, a UDS-style
   programming/identification channel shared by VIP_BOOT and VIP_APP) simply keeps VIP in
   its bootloader across the reset. `0xAC` (written by `AME_DIAG`'s "Reboot to BOLO for
   OCDID update") additionally stages a 32-byte payload at `0xFEBF0006` that the bootloader
-  feeds into a Renesas Code-Flash-Library dispatcher — consistent with **OCDID being the
+  feeds into a Renesas Code-Flash-Library dispatcher — consistent with **OCDID as the
   RH850 On-Chip Debug ID**, a 32-byte debugger/programmer authentication code needed to
   perform a privileged self-reflash of VIP's own flash. (`OCDID` is not textually expanded
   anywhere in the image — this is a strong code-shape inference, not a confirmed string
-  expansion; flagged accordingly.) `AME` itself is never expanded in any string either — it
-  names a private ~16-bit-ID diagnostic command set (dispatch table, file `0x6c86`–`0x74b6`)
-  distinct from standard UDS DID/RoutineControl/IOControl, not a known acronym.
+  expansion. It is flagged accordingly.) `AME` itself is never expanded in any string
+  either. It names a private ~16-bit-ID diagnostic command set (dispatch table, file
+  `0x6c86`–`0x74b6`), distinct from standard UDS DID/RoutineControl/IOControl, not a
+  known acronym.
 - **`SoCReqType` semantics:** values 3/4/5/6 are a **reset-reason record for VIP's
   own next reset cycle** (shutdown / controlled-reset / re-enter-bootloader / over-temp),
   written and later read back over channel 13 (sub-ID `0xF1` returns the Bolo/bootloader
   version block to whoever asks — the SoC can read it, but does not set VIP's boot target by
   writing this field). The SoC's role in triggering value 5 is as the **requester** of the
   AME_DIAG/J6_CDD command that leads to it, not as the recipient of a boot-mode selection.
-  SoCReqType selects VIP's own next boot stage, not a SoC boot-target selector —
-  it selects VIP's own next boot stage, which happens to ride along with a full-system
-  reset the SoC also sees, but it is not analogous to the ELK trigger.
+  SoCReqType selects VIP's own next boot stage, not a SoC boot-target selector. It
+  selects VIP's own next boot stage, which happens to ride along with a full-system
+  reset the SoC also sees. But it is not analogous to the ELK trigger.
 - Not resolved: the exact sender/caller of the opcode that reaches `0x744a8` (logging here
-  is index/descriptor-based, defeating string-xref tracing to a single named caller) —
+  is index/descriptor-based, which defeats string-xref tracing to a single named caller) —
   the module-string vocabulary (`[AME_DIAG]`, `[J6_CDD]`) identifies the trigger class, not
   a decoded call edge. Also unconfirmed: whether the SoC actively participates in the
   channel-13 handshake beyond requesting/reading it (inferred, not bench-tested).
@@ -1507,14 +1508,18 @@ file read). A prior carve of 1,122,304 bytes, SHA-256
 `3acbf174207a2c621d24ba5a1278c3b214b11c88e580228599057b4ad3a8951c`, is a
 different carve boundary (§0.1 notes multiple ELK ELF carves of slightly
 differing size). That exact carve is not a file currently held. Both are
-x86 32-bit little-endian, load/entry base `0x12800000`. Its `ioc_uart`
+x86 32-bit little-endian, load/entry base `0x12800000`.
+
+Its `ioc_uart`
 driver record is at `0x1290F1CC`. Initializer `0x128D0F20` installs reset
 callback `0x128D1320`. The callback distinguishes
 `bootloader`/`fastboot`/`recovery` from ordinary resets and emits
 different SLCAN-formatted strings through UART, then chains the
 previous reset callback. Helper `0x128D1620` locates PCI `8086:5ABE` and
 programs the UART. Separately, `0x128D1210` emits the logged
-IOC-bootloader request before IOC firmware-transfer handling. These are
+IOC-bootloader request before IOC firmware-transfer handling.
+
+These are
 SoC-originated IOC commands. They are not evidence of an external CAN
 listener that boots the SoC into ELK. The companion MCU's
 interpretation, its applicability to this VIP, and any cold-power

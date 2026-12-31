@@ -705,7 +705,9 @@ The table-building code exists, but runtime enforcement is unverified.
 >
 > - **APLI-10 erratum** (Intel E3900 Spec Update Addendum, Doc# 612204): "VT-d domain-specific context cache invalidation requests may not complete." There is no silicon fix. A BIOS/firmware update may contain a workaround. This is the same root issue as CVE-2020-24489. Source: [Intel Doc 612204](https://cdrdv2-public.intel.com/612204/612204-002-APL-I%20Spec%20Update%20Addendum.pdf).
 >
-> **Relevance:** GHS relies on host-side VT-d isolation (the six DMA domains above) to confine passthrough devices. If the microcode on this unit is below rev 0x46, the VT-d context cache invalidation path may have a window. A local attacker with control of a passthrough device or DMA operation could escalate through that window. The work has **not read** the microcode revision of the actual unit. The read needs the `/proc/cpuinfo` microcode field or a low-level tool. The locked user shell captures do not provide it. This is a **microcode-patchable hardware errata**, not a GHS software bug. It qualifies the host-side IOMMU isolation claim until the microcode revision is confirmed at ≥ 0x46.
+> **Relevance:** GHS relies on host-side VT-d isolation (the six DMA domains above) to confine passthrough devices. If the microcode on this unit is below rev 0x46, the VT-d context cache invalidation path may have a window. A local attacker with control of a passthrough device or DMA operation could escalate through that window.
+>
+> The work has **not read** the microcode revision of the actual unit. The read needs the `/proc/cpuinfo` microcode field or a low-level tool. The locked user shell captures do not provide it. This is a **microcode-patchable hardware errata**, not a GHS software bug. It qualifies the host-side IOMMU isolation claim until the microcode revision is confirmed at ≥ 0x46.
 
 **GVT-g:** the GPU server (`gvtg_server`, AS15) mediates the Gen9 GPU (GuC/HuC firmware in the server) and maps the
 whole of guest RAM. The guest sees a GVT-g vGPU (`ro.hardware.gralloc/hwcomposer=broxton`).

@@ -330,14 +330,23 @@ interface of an EC/BMC-class supervisor with access to a host's BIOS flash.
 
 ### `[SFLASH]` — VIP's own serial-NOR
 
-`[D]` A complete generic SPI-NOR driver sits on CSIH channel 6 (file `0x6d490`–`0x6d930`; this
+`[D]` A complete generic SPI-NOR driver sits on CSIH channel 6 (file `0x6d490`–`0x6d930`). This
 review independently re-derived the string base-delta `K=0x27A7A`, because Ghidra's
-auto-analysis of this region is wrong and `/xrefs_to` was non-functional for it): WREN `0x06`,
-RDSR `0x05`, WRSR `0x01`, 4 KB sub-sector erase `0x20`, 256 B page program `0x02`, 256 B page
-read `0x03`, 24-bit addressing (≤16 MB), 5000-retry busy-poll. This is a generic SPI-NOR command
-set, not a proprietary device. The shared CSIH bus's other channels are the Marvell/Leo
-Ethernet switch (CS4/5), not another storage device (16-bit register-swap traffic, no NOR
-command set).
+auto-analysis of this region is wrong. `/xrefs_to` was non-functional for it.
+
+The driver's command set:
+- WREN `0x06`
+- RDSR `0x05`
+- WRSR `0x01`
+- 4 KB sub-sector erase `0x20`
+- 256 B page program `0x02`
+- 256 B page read `0x03`
+- 24-bit addressing (≤16 MB)
+- 5000-retry busy-poll
+
+This is a generic command set for SPI-NOR, not a proprietary device. The shared CSIH bus's
+other channels are the Marvell/Leo Ethernet switch (CS4/5), not another storage device (16-bit
+register-swap traffic, no NOR command set).
 
 Physical ground truth: the owner confirmed only one TSSOP-8 storage IC on the board, beside the
 VIP: the ST M24C64 I2C EEPROM mapped in `../../hardware/module/eeprom.md`. There is no second
@@ -345,46 +354,56 @@ discrete storage chip.
 
 - `FUN_000e1258`/`FUN_000e13b2`/`FUN_000e040e` manipulate RAM block-status tables only. They
   never call into the SPI-NOR driver's transfer functions. The cal write path is
-  `FUN_000558ba` → `FUN_000e13b2`; the cal read path is `FUN_0004f6ba` → `FUN_000555b0`. Both
-  are RAM-shadow-only. That RAM shadow is backed by the M24C64 I2C EEPROM (per
-  `hardware/module/eeprom.md`'s physically-confirmed byte-offset map), not by this SPI driver.
+  `FUN_000558ba` → `FUN_000e13b2`. The cal read path is `FUN_0004f6ba` → `FUN_000555b0`. Both
+  are RAM-shadow-only. The M24C64 I2C EEPROM backs that RAM shadow (per
+  `hardware/module/eeprom.md`'s physically-confirmed byte-offset map), not this SPI driver.
 - CSIH is not I2C and cannot address the M24C64: CSIH is clocked SPI (WREN/RDSR/WRSR/erase/program/
   read is a SPI-NOR command set, electrically incompatible with an I2C part). The on-chip RIIC
   (I2C) peripheral (`0xFFCA0000`) is disabled: one reset-only write at init, its register table
   otherwise unreferenced.
-- The SPI-NOR driver is real compiled-in code (its handler sits in a live, populated dispatch
-  table alongside other live NvM/SWC handlers, and CSIH is brought up and used for the Marvell/Leo
-  Ethernet switch), but on this board variant it has no populated storage chip. The best
-  explanation is a generic MemStack backend, compiled in for a hardware configuration this board
-  doesn't use.
+- The SPI-NOR driver is real compiled-in code. Its handler sits in a live, populated dispatch
+  table alongside other live NvM/SWC handlers. CSIH is brought up and used for the Marvell/Leo
+  Ethernet switch. But on this board variant, the driver has no populated storage chip. The
+  best explanation is a generic MemStack backend, compiled in for a hardware configuration
+  this board does not use.
 
 Calibrations/SBAT/BootCounter/PIM live on the M24C64 (consistent with
 `hardware/module/eeprom.md`'s offset map), reached through the RAM-shadow CalGroup/NvM layer
 above — not through this `[SFLASH]` SPI-NOR driver.
 
-Unresolved: how the RAM shadow reaches the physical M24C64 (the last-mile bus). No bit-banged I2C
-transaction to the EEPROM's slave address was found (the one confirmed bit-banged I2C in this
-image targets an unrelated `[ELMOS_IC]` sensor/lighting device). There are two candidates,
-neither confirmed: a GPIO-bit-banged I2C path in an undisassembled region, or the calibration
-data proxied through the SoC over the VIP↔SoC IPC link (`TrySendCalUpdateData`/`CalUpdateStatus
-from J6` strings confirm calibration updates arrive this way), with the SoC acting as the I2C
-master.
+Unresolved: how the RAM shadow reaches the physical M24C64 (the last-mile bus). This review
+found no bit-banged I2C transaction to the EEPROM's slave address. The one confirmed
+bit-banged I2C in this image targets an unrelated `[ELMOS_IC]` sensor/lighting device.
+
+There are two candidates for this last-mile bus. Neither is confirmed:
+- A GPIO-bit-banged I2C path in an undisassembled region
+- Calibration data proxied through the SoC over the VIP↔SoC IPC link, with the SoC as the I2C
+  master
+
+The `TrySendCalUpdateData`/`CalUpdateStatus from J6` strings confirm that calibration updates
+arrive this way.
 
 ## Idle/sleep timer system
 
-Network Management was tested as the source of an idle-to-sleep timer and ruled out.
+This review tested Network Management as the source of an idle-to-sleep timer, and ruled it
+out.
 
 | Claim | Status | Evidence |
 |---|---|---|
 | NM module (`FUN_0009b03a`, `FUN_000c2a06`–`FUN_000c37f2`, 38 functions) has no timer | `[D]` | Fully decompiled; only decrement found is an unrelated loop index; globals `_DAT_febd56a0/a4/a8` hold only state codes 0–5 |
 
-The mechanism is a generic timer service: 16 numbered slots in three parallel RAM
-arrays — deadline `u32 @ 0xFEBDD978[id*4]`, configured duration `u32 @ 0xFEBD0A88[id*4]`
-(an NvM/cal RAM mirror: no instruction in the static image writes it; a runtime block copy
-populates it, and live values cannot be read from this image), active flag
-`u8 @ 0xFEBDD9B4[id]`. Primitives: `FUN_000514ba` Start, `FUN_000514a4` Stop, `FUN_000514de`
-Restart (Stop then Start). Restart has exactly 5 call sites in the whole image: slots
-**2, 3, 11, 12, 13** only. Slot 5 (below) uses Start only, no Restart.
+The mechanism is a generic timer service. It has 16 numbered slots across three parallel RAM
+arrays:
+- Deadline: `u32 @ 0xFEBDD978[id*4]`
+- Configured duration: `u32 @ 0xFEBD0A88[id*4]`
+- Active flag: `u8 @ 0xFEBDD9B4[id]`
+
+The duration array is an NvM/cal RAM mirror. No instruction in the static image writes it. A
+runtime block copy populates it instead, and live values cannot be read from this image.
+
+Primitives: `FUN_000514ba` Start, `FUN_000514a4` Stop, `FUN_000514de` Restart (Stop then
+Start). Restart has exactly 5 call sites in the whole image: slots **2, 3, 11, 12, 13** only.
+Slot 5 (below) uses Start only, no Restart.
 
 **Timer slot 2 = "local infotainment activity."**
 
@@ -401,20 +420,20 @@ No `evInfotainmentActivity` enum exists. The real infotainment event names are
 instance (`0xfebd2184`) via a UI-notification path with no Start/Stop/Restart call. Events
 19/20 alone drive the slot-2 restart.
 
-`[C]` Re-sending `0x53B` with an unchanged payload does nothing after the first frame — the
-consumer requires an actual value transition, not repetition.
+`[C]` A repeated `0x53B` frame with an unchanged payload does nothing after the first frame.
+The consumer requires an actual value transition, not repetition.
 
-`0x4fc40`–`0x4fc94` is not slot-2's duration loader; that block belongs to `FUN_0004f564`
-(base `0xFEBD0A0C`), whose writes land at `0xFEBD0A0C`–`0xFEBD0A6B`, below the timer-duration
-array (`0xFEBD0A50` is independently used by unrelated date/alarm code). The "default 30s, range
-0–120s" figure was config param-ID 170 (writing `0xFEBD0A44`), not slot-2. Slot-2's default and
-range are unresolved (the same NvM-mirror problem as all other slots).
+`0x4fc40`–`0x4fc94` is not slot-2's duration loader. That block belongs to `FUN_0004f564`
+(base `0xFEBD0A0C`). Its writes land at `0xFEBD0A0C`–`0xFEBD0A6B`, below the timer-duration
+array. (Unrelated date/alarm code independently uses `0xFEBD0A50`.) The "default 30s, range
+0–120s" figure was config param-ID 170 (it writes `0xFEBD0A44`), not slot-2. Slot-2's default
+and range are unresolved (the same NvM-mirror problem as all other slots).
 
 ## Timer slot 5 — "OffModeActive"
 
-Started (not restarted) at `0x70600` (`mov 5,r6; jarl FUN_000514ba`), reached by function
-pointer from the statechart action table — `FUN_000705f4`, the `"StartOffModeActiveTimer"`
-action. `[C]` ground-truth disasm.
+Timer slot 5 starts (not restarts) at `0x70600` (`mov 5,r6; jarl FUN_000514ba`). A function
+pointer from the statechart action table reaches it — `FUN_000705f4`, the
+`"StartOffModeActiveTimer"` action. `[C]` ground-truth disasm.
 
 Two distinct off-mode-active calibrations govern this or a closely related slot:
 
@@ -424,34 +443,38 @@ Two distinct off-mode-active calibrations govern this or a closely related slot:
 | `cal_master_offmode_active_timeout_min` | **minutes** | `evMASTER_OFF_MODE_ACTIVE_TIMEOUT` |
 
 `[U]` Unresolved: the minutes-unit calibration (`cal_master_offmode_active_timeout_min`) is a
-structural fit for an ~11-minute idle-to-sleep timer; not proven.
+structural fit for an ~11-minute idle-to-sleep timer. This is not proven.
 
-Exact default value: this image does not statically recover it, for three reasons: (1) the
-duration array is an NvM/cal RAM mirror with no writer anywhere in the static image; (2) no
-pointer in code ever references the human-readable cal-name strings, because this firmware uses
-a tokenized/binary logging format, and the strings exist only for a host-side log decoder; (3)
-this review did not locate the tick-rate/unit-conversion handler. The default requires the
-EEPROM/NvM default block, a host-side log dictionary, or a live RAM read at `0xFEBD0A9C` (slot
-5's duration slot).
+Exact default value: this image does not statically recover it, for three reasons:
+1. The duration array is an NvM/cal RAM mirror with no writer anywhere in the static image.
+2. No pointer in code ever references the human-readable cal-name strings. This firmware uses
+   a tokenized/binary logging format, and the strings exist only for a host-side log decoder.
+3. This review did not locate the tick-rate/unit-conversion handler.
+
+The default requires the EEPROM/NvM default block, a host-side log dictionary, or a live RAM
+read at `0xFEBD0A9C` (slot 5's duration slot).
 
 Expiry chain for slot 2 (to the SoC shutdown request): timeout → event 22
 (`evINFOTAINMENT_ACTIVITY_TIMEOUT`) → `FUN_0006fc66` → `FUN_000513de(3)` (`"HMIInactive:
 Requesting Shutdown"` or `"...Requesting S2R"` if under the max-suspend-hours cal) →
 `SoCReqType` write at `0xFEBF0BC0` (`FUN_00074452`/`FUN_000741a4`/`FUN_00080ae4`). `[D]`
-Unresolved: slot 5's own expiry chain not traced.
+This review did not trace slot 5's own expiry chain.
 
 Stored firmware pointers in log/event tables are link addresses: file-offset + `0x27A7A` (this
 offset is confirmed and used throughout this doc). Two passes dispute the `0xF9916` region's
-usability as a flat event/state name table; see the SystemState HSM section. This is
+usability as a flat event/state name table. See the SystemState HSM section. This is
 unresolved.
 
 ## VIP↔SoC communication map
 
 Transport: HDLC over UART `/dev/ttyS1`, 21 logical channels (index `0`–`0x14`), each a 24 B
-entry in the RAM channel table (`*_DAT_febd0cf0`). TX `FUN_000570fe(channel,buf,len)` →
-`FUN_000837fc`; RX `FUN_0008374a`, wrapped by `FUN_00056e8c`/`FUN_00057138`. Both
-primitives are SoC-facing (IPC), not vehicle-CAN: `FUN_000570fe` writes the same per-channel
-HDLC endpoints the RX path reads, and there is no path from it to the vehicle bus.
+entry in the RAM channel table (`*_DAT_febd0cf0`).
+- TX: `FUN_000570fe(channel,buf,len)` → `FUN_000837fc`
+- RX: `FUN_0008374a`, wrapped by `FUN_00056e8c`/`FUN_00057138`
+
+Both primitives are SoC-facing (IPC), not vehicle-CAN. `FUN_000570fe` writes the same
+per-channel HDLC endpoints the RX path reads. There is no path from it to the vehicle bus.
+
 Channel-up gate `FUN_00076272(ch)` asserts `ch ≤ 0x14` and ANDs per-channel status bytes at
 `0xfebd3000`/`0xfebd3018`. Confirmed on the AAOS side: `IPCServer` (`/dev/ipc/ipc0`–`20`,
 `ipc4.cfg`, protocol v16) demultiplexes this link, and the Vehicle HAL reads `/dev/ipc/ipc3`
@@ -473,20 +496,20 @@ directly.
 
 The dispatcher lives in a Ghidra-unanalyzed region (`0x73000`–`0x77000`). Handler names come
 from the (pointer-free, catalog-only) log-string table, not from a resolved jump table, and
-this review did not recover exact numeric message IDs. Unknown IDs/SIDs are logged and dropped
-(`"RECEIVED UNSUPPORTED SID"`, `"unknown custom request... not processed"`): a fixed
-allow-list, not a generic command interpreter.
+this review did not recover exact numeric message IDs. The dispatcher logs and drops unknown IDs/SIDs (`"RECEIVED UNSUPPORTED SID"`, `"unknown custom
+request... not processed"`). This is a fixed allow-list, not a generic command interpreter.
 
 `[U]` Adjacent raw disassembly, unattributed. A standalone RH850 disassembly snippet at
 [`evidence/decompiled/vip_app_85759599_disasm_0x77e20.txt`](../../evidence/decompiled/vip_app_85759599_disasm_0x77e20.txt)
 addresses `0x77e20`–`~0x77e5e`, just past this dispatcher region's cited upper bound (`0x77000`).
-A structural read of the raw bytes shows the first 11 words are a jump table: six (`jr
-0x1fffecce`, every other entry) point at an identical shared default stub, and the other five
+A structural read of the raw bytes shows the first 11 words form a jump table. Six of them
+(`jr 0x1fffecce`, every other entry) point at an identical shared default stub. The other five
 point at four distinct handlers spaced `0x22` bytes apart (`0x4e92`/`0x4eb4`/`0x4ed6`/`0x4ef8`).
-This is consistent with fixed-size per-source interrupt entry stubs. It is not matched to a
-named function, nor confirmed inside/adjacent to the J6_CDD dispatcher. Verification needs
-`get_function_by_address`/`disassemble_function` at `0x77e20` against the `85759599_rh850`
-Ghidra project.
+
+This is consistent with entry stubs of fixed size, one per interrupt source. This review did
+not match it to a named function, and did not confirm it inside or adjacent to the J6_CDD
+dispatcher. Verification needs `get_function_by_address`/`disassemble_function` at `0x77e20`
+against the `85759599_rh850` Ghidra project.
 
 | Category | Commands | Effect |
 |---|---|---|
@@ -499,24 +522,25 @@ Ghidra project.
 | Diagnostics/health | `SendLastBootReason`, `SOH6` (SoC heartbeat — loss triggers reset reason `SoC_LOSS_OF_SOH`) | Status reply / reset-reason recording |
 | **Network state** | `ControlPartialNetwork` (`IPC_ID_ControlPartialNetowrk`) | **Activates/deactivates a CAN partial network** — the one command with real vehicle-bus effect |
 
-Separately, a UDS/DID diagnostic proxy (channel 7, fixed NvM DID list) and the ELK boot
-trigger (UDS RoutineControl only, not a direct IPC command) are confirmed elsewhere in this
-doc.
+Separately, a UDS/DID diagnostic proxy (channel 7, a fixed list of NvM DIDs) is confirmed
+elsewhere in this doc. The ELK boot trigger (UDS RoutineControl only, not a direct IPC
+command) is also confirmed elsewhere in this doc.
 
 ### Can AAOS reach anything CAN-bus/safety-adjacent through this surface?
 
-No arbitrary CAN injection; a narrow, mediated set of network-state effects.
+No arbitrary CAN injection exists. Only a narrow, mediated set of network-state effects
+exists.
 
 - The AUTOSAR CanSM/Nm stack drives the vehicle CAN controller (RS-CANFD, register base
   `0xffd00000`), and no IPC payload can address it directly.
-- `ControlPartialNetwork` can start/stop a CAN partial network (NM keep-alive traffic,
+- `ControlPartialNetwork` can start or stop a CAN partial network (NM keep-alive traffic,
   bus-sleep gating): a narrow, mediated vehicle-network effect.
 - Power-level/shutdown/S2R commands drive CanSM controller mode and NM timing
   (`"NM Active after Shutdown Sent to SoC with CANSMMode"`). AAOS can influence bus
   wake/sleep, not bus content.
 - `[J6_CDD]` does transmit onto CAN (`"Transmit CAN ID: 0x%X"`), but only through a fixed,
-  compile-time signal set via Com/PduR. No evidence shows any IPC message supplying the CAN ID
-  or payload.
+  compile-time signal set via Com/PduR. No evidence shows any IPC message that supplies the
+  CAN ID or payload.
 - A CAN-RX callback feeds the arbitrary-command dispatcher (`FUN_000e5348`, the CAN613/614
   interface), which is gated behind UDS RoutineControl/SecurityAccess. The normal AAOS IPC
   control channel cannot reach it.
@@ -531,4 +555,4 @@ Live Ghidra REST queries (`/functions`, `/function`, `/decompile_function`,
 `/disassemble_function`, `/strings`, `/xrefs_to`, `/segments`, `/read_memory`) against a
 headless-loaded `evidence/ghidra-projects/85759599_rh850` project (program `VIP_APP_85759599`).
 The Ghidra project is the source of truth for the full function listing (12,932 rows) and the
-named/largest-function dumps; re-run the same REST queries for a fresh export.
+named/largest-function dumps. Re-run the same REST queries for a fresh export.
