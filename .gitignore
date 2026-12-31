@@ -35,3 +35,6 @@ evidence/ghidra-projects/
 # Agent instruction files (not part of the reference corpus)
 /CLAUDE.md
 /AGENTS.md
+
+# Swift build output
+.build/
