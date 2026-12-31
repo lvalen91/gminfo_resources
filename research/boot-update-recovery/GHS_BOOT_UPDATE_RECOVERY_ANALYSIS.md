@@ -1063,8 +1063,10 @@ Table reconstruction identifies39 entries with I/O-control operation bit4 in
 the10-byte metadata records (runtime4495C, flags at44964). Operation descriptors
 at45200 (six-byte stride) specify the control mask/action base. Action boundaries
 at458D4 resolve callbacks in the12-byte table at45C18. All39 permit the four
-standard control types (mask0F); none of their short-term-control callback entries
-points to ELK callback57BC8. The entries are41D8–41DB,41DE,41E2,41E7–41ED,
+standard control types (mask0F).
+
+None of their short-term-control callback entries points to ELK
+callback57BC8. The entries are41D8–41DB,41DE,41E2,41E7–41ED,
 42AD,43FC,440A–440C,4411–4416,4418,4424,4426,4428,447B,447D,447F,4481,
 4483,4487,4781,4785,4839,5812 and5814. These ranges describe only the listed
 members, not every intervening numeric identifier.
@@ -1072,8 +1074,8 @@ members, not every intervening numeric identifier.
 A representative normal I/O callback6A2DC (41D8) uses4E1A8, which sets
 transaction kind5 and calls5C104. ELK callback57BC8 instead hardcodes internal
 selector8180, uses4E08A (transaction kind4), then5C0C0→757D4→75794. The
-application descriptor containing8180 at runtime2E7C0 is therefore not evidence
-of registration in the CAN DCM identifier table. `2F818003` is not a verified
+application descriptor that contains `8180` at runtime2E7C0 is therefore
+not evidence of registration in the CAN DCM identifier table. `2F818003` is not a verified
 entry point: it is a candidate rejected at lookup. A native AE label is likewise
 not a supported CAN entry, as the live7FAE11 response shows.
 
@@ -1088,11 +1090,12 @@ substitute for a controlled sender invocation.
 route is routine control, not direct I/O control. The routine-ID table at
 runtime4451C includes F000 at index12. Its record at44614 selects action16,
 access record17 and StartRoutine. The action callback at4795C is7ED6A
-(file572F0), which calls file571E8. That dispatcher searches131 sixteen-byte
-command descriptors beginning at runtime2E700. Its8180 record requires a
-three-byte command buffer and application-security value at least1, then
-indirectly calls7F642 (file57BC8). The resulting candidate is
-`31 01 F0 00 81 80 03`.
+(file572F0), which calls file571E8.
+
+That dispatcher searches131 sixteen-byte command descriptors that begin
+at runtime2E700. Its8180 record requires a three-byte command buffer and
+application-security value at least1, then indirectly calls7F642
+(file57BC8). The candidate frame is `31 01 F0 00 81 80 03`.
 
 Access record17 at runtime44958 contains session mask0004 and security
 mask0050. Profile0D was observed immediately before the request. It
@@ -1100,7 +1103,7 @@ produced DCM session4 and security mask0040, which satisfies that gate.
 The independent application-security word at FEBD0CF8 remained0. File
 5726A–57278 compares this word with the descriptor requirement and
 rejects insufficient values with NRC33. A successful SecurityAccess
-exchange does not establish that this second application gate has been
+exchange does not establish that this second application gate was
 updated.
 
 | Bounded test | Result |
@@ -1126,19 +1129,21 @@ delay, USB exposed `titan_gm_my22`, VID8087/PID09EF, and fastboot
 detected one device. Read-only `getvar version-bootloader` returned
 `kernelflinger-07.02-userdebug` successfully. Subsequent separate queries
 for `product`, `is-userspace` and `version` each exceeded a 10-second
-timeout. They supplied no values. The positive bootloader identity
-establishes ELK. Reliable repeated command access and current
-flash/unlock permissions remain unverified. No flash, erase, unlock or
-storage-selection command was sent. Partition readback is also
-unverified. The existing ELK string inventory names partition-size/type
-variables and OEM get-hashes/get-provisioning-logs, but no
-fetch/upload/readback command was identified in that inventory. Strings
-alone do not establish command registration or the absence of another
-read path. A live `getvar max-fetch-size` query exceeded an 8-second
-timeout while one fastboot device remained enumerated. This is not an
-explicit unsupported-command reply. No partition contents were read or
-saved. The separate Android fastbootd fetch refusal documented above
-must not be applied to this ELK target.
+timeout. They supplied no values.
+
+The positive bootloader identity establishes ELK. Reliable repeated
+command access and current flash/unlock permissions remain unverified.
+No flash, erase, unlock or storage-selection command was sent. Partition
+readback is also unverified. The existing ELK string inventory names
+partition-size/type variables and OEM get-hashes/get-provisioning-logs,
+but no fetch/upload/readback command was identified in that inventory.
+
+Strings alone do not establish command registration or the absence of
+another read path. A live `getvar max-fetch-size` query exceeded an
+8-second timeout while one fastboot device remained enumerated. This is
+not an explicit unsupported-command reply. No partition contents were
+read or saved. The separate Android fastbootd fetch refusal documented
+above must not be applied to this ELK target.
 
 ### Native Probe-to-VIP transport and ELK prerequisites — 2026-11-17
 
@@ -1148,9 +1153,10 @@ VIP diagnostic UART observer. The handshake alone does not select ELK.
 The subsequent direct MEI selection and restart test below established a
 Probe-to-ELK transition.
 
-- The original GHS boot table binds `VipUART` to `SerialDev1` (record at
-  section offset `0x4180`; name pointer at `0x41A8`). Native `/dev/ttyS1`
-  maps to PCI `00:18.1`. A bounded live exchange confirmed this candidate:
+- The original GHS boot table binds `VipUART` to `SerialDev1`. The record
+  is at section offset `0x4180`, and its name pointer is at `0x41A8`.
+  Native `/dev/ttyS1` maps to PCI `00:18.1`. A bounded live exchange
+  confirmed this candidate:
   a 1 Mbps HDLC U-reset received a CRC-valid U-ack, control byte `0x63`,
   with negotiated sequence modulus 5.
 - Stock Y175 `IPCServer` SHA-256 is
@@ -1165,12 +1171,12 @@ Probe-to-ELK transition.
   Over the bounded run: 9 valid frames, 0 bad-CRC frames, 1 channel-0
   information frame and 6 channel-3 information frames. Payload contents
   were not retained. No application-level ELK success response was sent.
-- While that receiver was running, CAN `31 01 F0 00 81 80 03` reached
+- While that receiver ran, CAN `31 01 F0 00 81 80 03` reached
   VIP's diagnostic ELK path, but it ended with
   `TimeoutError: CAN radio response timeout`. The temporary application
   security word was restored and readback verified. This receiver
   observed no one-byte `E0` application request. Physical HDLC channel
-  mapping and any preceding lifecycle handshake remain unresolved. You
+  mapping and any lifecycle handshake before it remain unresolved. You
   must not yet equate API selector 12 with physical channel 12.
 - Native `mei`/`mei-me` modules, built for Probe06 on the native x86 build
   machine, bound PCI `00:0F.0` (`8086:5A9A`) and exposed `/dev/mei0`.
@@ -1183,13 +1189,15 @@ Probe08 was built with built-in MEI/ME drivers and
 performs a bounded UART handshake, flow-control exchange and HDLC receive
 acknowledgments. It intentionally does not issue an ELK success response
 or reboot. It is an on-demand test tool, not a complete replacement for
-GHS lifecycle processing. Its CRC/reset-frame/corruption self-check
+GHS lifecycle processing.
+
+Its CRC/reset-frame/corruption self-check
 passed on the native build machine and inside the packaged image under
 QEMU. QEMU also passed framebuffer/console, PTY, shell, read-only block
 fixture, USB NCM configuration and SSH-server checks. The final compact
 image includes `elk-select` and `elk-reboot`, and is 26,750,976 bytes,
 SHA-256 `773ae54ca352c7236ada4f543f475084b576053020c8128a185c48cd9898fc56`.
-It passed the QEMU checks and booted on the radio, reporting
+It passed the QEMU checks and booted on the radio. It reported
 `4.19.283-elk-linux-probe-r08`, working USB shell/T1 SSH and enabled MEI.
 
 The 98,949,120-byte image (SHA-256
@@ -1198,7 +1206,9 @@ was accepted for RAM download, but `boot` returned
 `FAILFailed to stop transport`. This occurred after both direct native
 MEI/reboot entry and stock/CAN ELK entry. A retried boot and a reset of
 USB transport did not resolve it. The 25,653,248-byte Probe06 control
-image booted successfully from the same ELK state. A removal of the
+image booted successfully from the same ELK state.
+
+A removal of the
 large optional Mesa/Vulkan/VA userspace bundle from the Probe08 initramfs
 then allowed Probe08 to boot. The exact size/layout constraint is
 unresolved: the advertised 128 MiB download limit is not proof that
@@ -1209,12 +1219,14 @@ These tools issued no direct eMMC block writes or erases. The internal
 storage backend of the CSE boot-selection state is not established.
 
 **Direct native Linux → ELK entry verified, 2026-11-17:** The stock OTA
-activity handler at runtime `0x20193E` loads selector `2` before calling
+activity handler at runtime `0x20193E` loads selector `2` before it calls
 `0x20D04F`. Assembly establishes a zero-filled 133-byte HECI command with
 initial bytes `20 07 00 00 01 12 0E 08 00 D0 04 E1 02 00 00`.
 Offsets 15–18 contain little-endian `0x458DAE79`: reflected CRC32C over
 the 10 bytes at offsets 5–14, polynomial `0x82F63B78`, initial
-`0xFFFFFFFF`, **no final complement**. Remaining bytes are zero. The CRC
+`0xFFFFFFFF`, **no final complement**. Remaining bytes are zero.
+
+The CRC
 routines are `0x20C3BC`, `0x20C3E8`, `0x20C494`. `0x20CEA5` submits the
 frame and checks transport success, a four-byte reply and zero status.
 The UUID in OTA task data at runtime `0x60017C` matches the native MEI
@@ -1228,6 +1240,7 @@ maximum message length 3072), sent the command once, and received
 issue `sync; reboot -f`. USB `8087:09EF` appeared within the 25-second
 observation window. Its fastboot interface answered
 `getvar:version-bootloader` with **`OKAYkernelflinger-07.02-userdebug`**.
+
 This transition needed no AAOS boot or GHS-mediated CAN request. This
 proves a working native Linux selection-and-restart route. It does not
 establish where every ELK boot component resides, or whether ELK
@@ -1235,34 +1248,40 @@ survives an erased eMMC.
 
 The packaged `elk-reboot` helper runs `elk-select --select`, then syncs
 and restarts only if selection succeeds. `elk-select --selftest`
-validates the CRC without accessing MEI. No automatic startup reboot is
+validates the CRC without MEI access. No automatic startup reboot is
 configured. The separate CAN→VIP→native application callback remains
 unfinished: this test uses a command invoked inside Probe, not a
-completed CAN-only trigger. The radio initially remained in ELK. A
+completed CAN-only trigger.
+
+The radio initially remained in ELK. A
 subsequent native selection/reboot, followed by RAM download/boot of
 compact Probe08, succeeded. This completed a native Probe → ELK → Probe
 round trip. No image was flashed or erased.
 
 ### Cold-power recovery test and current development state — 2026-11-17
 
-**Recovery requirement:** enter ELK from cold power without relying on
-working GHS, AAOS or native Probe, including after loss of eMMC
+**Recovery requirement:** enter ELK from cold power, independent of
+working GHS, AAOS or native Probe, and even after loss of eMMC
 software. ELK can RAM-boot Probe, which exposes native eMMC block
 devices and a recovery shell. That recovery environment is demonstrated.
 An independent emergency-entry trigger and its complete storage
 dependencies are **not established**. Successful reads/dumps and a
-writable-capable Linux block interface do not constitute a verified full
-eMMC restore. No destructive restore test was run.
+Linux block interface capable of writes do not constitute a verified
+full eMMC restore. No destructive restore test was run.
 
 **Cold-start test, no ELK target deliberately selected:** technicians
-rebooted Probe08 normally, without `elk-select`, returning it to the
-stock boot path. CAN replay was stopped. The tester reported zero
+rebooted Probe08 normally, without `elk-select`. This returned it to
+the stock boot path. CAN replay was stopped. The tester reported zero
 transmitted data-frame echoes. The bench supply was turned off for more
-than 10.5 seconds. Radio CAN reception ceased, and neither Probe nor ELK
+than 10.5 seconds.
+
+Radio CAN reception ceased, and neither Probe nor ELK
 USB was present. After supply was restored, with replay still disabled,
 VIP reported SoC power levels 3/4 and `evSoC_StartupComplete` at
 approximately 5.5 seconds. No ELK or Probe USB appeared in the initial
-15-second observation. Thus this cold power-up started stock SoC
+15-second observation.
+
+Thus this cold power-up started stock SoC
 software even without the captured vehicle-message replay. The CAN
 adapter could still acknowledge received frames. This was a
 zero-tester-data-frame condition, not an electrically disconnected bus.
@@ -1272,11 +1291,13 @@ The first diagnostics-only ELK attempt failed with
 also initially failed while adapter errors accumulated. After the
 adapter was reset and the captured harness replay was restored,
 diagnostic session/security access worked. CAN `31 01 F0 00 81 80 03`
-returned `71 01 F0 00 81 80 03`. The temporary application-security word
+returned `71 01 F0 00 81 80 03`.
+
+The temporary application-security word
 was restored and verified. VIP reported HMI-ready at 21.006 seconds, the
-ELK request at 21.638 seconds, result 0 at 21.639 seconds, and
-controlled reset at 21.774 seconds of that VIP boot. USB then exposed
-`8087:09EF`, and fastboot returned
+ELK request at 21.638 seconds, and result 0 at 21.639 seconds. It
+reported controlled reset at 21.774 seconds of that VIP boot. USB then
+exposed `8087:09EF`, and fastboot returned
 `OKAYkernelflinger-07.02-userdebug`.
 
 **Interpretation:** cold power followed by CAN-mediated ELK entry works
@@ -1291,12 +1312,16 @@ conditions and VIP reset/boot-selection signals. Establish a trigger
 independent of installed SoC software. Intel's upstream
 [`kf4abl.c`](https://github.com/projectceladon/hardware-intel-kernelflinger/blob/master/kf4abl.c)
 contains a `__FORCE_FASTBOOT` path described as SPI-resident RAM boot
-that does not use eMMC for the image. It also performs storage/slot
+that does not use eMMC for the image.
+
+It also performs storage/slot
 initialization, so that comment alone does not establish blank-media
 independence. This is an upstream lead, not a verified GM cold-entry
 method. The stock SoC bootloader update blob contains a CPD partition
 named `OBBP` with an entry named `ELK`, plus `DNXP` and Kernelflinger
-markers. The adjacent names explain the string `OBBPELK`. They do not
+markers. The adjacent names explain the string `OBBPELK`.
+
+They do not
 establish a literal boot-target identifier. At file `0x30101C`, the
 one-entry CPD directory specifies entry offset `0x40` and length
 `0x114104`, which places the ELK payload at `0x30105C`. This locates a
@@ -1309,20 +1334,24 @@ readback and an independent on-radio reread have matching SHA-256
 `9eaeaf92fa6e747d6887af0e4fc00d3faf5ab9e798d4801b2df8e0d7a8c12221`.
 The ELK container at file offset `0x501040` and embedded ELF at
 `0x50126C` match the staged package byte for byte. IBBL and IBB also
-match. This establishes a live mapped ELK copy, without reading it
-through eMMC. It does not establish a complete physical SPI backup or
-blank-eMMC boot behavior. **Physical-flash boundary:** the device is an
-8 MiB SPI part whose final 1 MiB is under protected space. Thus you must
-not describe an 8 MiB CPU-mapped window as a complete physical-SPI
-acquisition, unless the protected-region contents and its mapping/access
-semantics are separately demonstrated. The readback above proves the
+match. This establishes a live mapped ELK copy, without an eMMC read.
+It does not establish a complete physical SPI backup or blank-eMMC boot
+behavior.
+
+**Physical-flash boundary:** the device is an 8 MiB SPI part
+whose final 1 MiB is under protected space. Thus you must not describe
+an 8 MiB CPU-mapped window as a complete physical-SPI acquisition. This
+holds unless the protected-region contents and its mapping/access
+semantics are separately demonstrated.
+
+The readback above proves the
 mapped address window and the reported ELK/IBB bytes. It does not prove
 coverage of protected physical flash. The final 1 MiB of this mapped
 artifact is all `0xFF`. That is consistent with protected-read masking,
 but it cannot distinguish masking from genuinely erased physical flash.
 
 **Protected-tail dependency boundary, 2026-11-18:** the recovered
-executable path has not demonstrated a direct dependency on physical
+executable path did not demonstrate a direct dependency on physical
 `0xFFF00000`--`0xFFFFFFFF`. A literal-operand scan of decoded IBB stage 1
 (loaded at `0xE0000`) found no operand in that physical interval. The
 visible policy chain instead uses IBBL SRAM/low-RAM handoff data
@@ -1337,17 +1366,20 @@ the top of the 4 GiB firmware address space (for example `0xFFFFFFF0`,
 `0xFFFFFFC0`, and `0xFFFFFFF8`). FIT records can describe the ACM,
 key manifest, boot policy manifest, microcode, and initial boot block.
 That reference layout is not proof of this unit's masked bytes. This
-unit's corresponding mapped range is all `0xFF`. For this reason, nobody
+unit's corresponding mapped range is all `0xFF`.
+
+For this reason, nobody
 can parse or attribute the reset vector or physical FIT contents without
 a physical read or an authoritative flash layout. Therefore the supported
 conclusion is: downstream IBB/IBBL/GHS/ELK selection does not currently
 call the tail directly. The pre-IBBL cold-reset root remains unknown.
 See [the readback map](../../hardware/teardown.md#live-firmware-window-readback--2026-11-17).
+
 The module was unloaded. No flash write or erase was performed. No
-hardware strap or blank-eMMC recovery path has been validated on this
+hardware strap or blank-eMMC recovery path was validated on this
 unit. Static tracing subsequently identified an automatic SPI-ELK
-fallback after the two GHS image candidates; see the automatic-selection
-trace below. That fallback has not been exercised with deliberately
+fallback after the two GHS image candidates. See the automatic-selection
+trace below. That fallback was not exercised with deliberately
 failed GHS images.
 
 **Equipment/process state during the Probe08 verification:**
@@ -1366,18 +1398,20 @@ failed GHS images.
 | Graphics userspace | Kept outside compact image; available for loading after boot; i915/panel support remains included |
 
 `<BUILD_WORKSPACE>` denotes the existing native build directory, not a host
-address. This is a point-in-time technical status; verify live endpoints
-before issuing commands. No credentials, infrastructure addresses or client
+address. This is a point-in-time technical status. Verify live endpoints
+before you issue commands. No credentials, infrastructure addresses or client
 session identifiers are required in this record.
 
 ### Cold-entry selector trace — 2026-11-17
 
-The known CAN routine is not a demonstrated hardware boot-select
-operation. At `0x75794`, VIP checks API channel 12 via `0x76272`, then
+The known CAN routine is not a demonstrated operation for hardware
+boot-select. At `0x75794`, VIP checks API channel 12 via `0x76272`, then
 submits one-byte `E0` through `0x570FE`. The availability check ANDs
-local and peer state arrays (`0xFEBD3000` and `0xFEBD3018`); for channel
+local and peer state arrays (`0xFEBD3000` and `0xFEBD3018`). For channel
 12 these are `0xFEBD300C` and `0xFEBD3024`. The sender resolves a
-transport handle from the channel table. Thus a passed diagnostic gate
+transport handle from the channel table.
+
+Thus a passed diagnostic gate
 does not replace the missing SoC recipient, and it does not perform the
 CSE selector operation. This establishes the dependency of the known
 path. It does not establish the absence of every possible alternative
@@ -1385,18 +1419,20 @@ CAN path.
 
 **Second documented call site of the same primitive — gear status, channel 4
 (2026-11-21).** The same `0x76272`/`0x570FE` availability-check/submit-byte pair is also
-used by `FUN_0005c30e` (file `0x5C30E`, 116 B) to transmit **gear status** on channel 4: it
+used by `FUN_0005c30e` (file `0x5C30E`, 116 B) to transmit **gear status** on channel 4. It
 checks channel 4 via `0x76272`, builds a 9-byte record (`type 0x0C, sub-id 0x05`, then the
 gear value read via `FUN_0008e4f2` from `DAT_0002fc7c`), and submits it via `0x570fe`. On
 failure it logs `"[J6_CDD] Channel[4] Not Available. Unable to transmit GEAR STATUS"` /
 `"[J6_CDD] Write Gear to Channel[4] failed with return value %d"`. The channel-4 transport
 handle, like channel 12's, resolves at runtime from the SRAM channel table
-(`*_DAT_febd0cf0 + ch*0x18`). It is not statically readable, so static
+(`*_DAT_febd0cf0 + ch*0x18`). It is not statically readable.
+
+Static
 analysis alone cannot resolve whether this egresses as a raw CAN frame or
 stays an internal VIP↔SoC IPC record. This confirms that the
-channel-transmit mechanism is a general-purpose primitive, reused across
-at least two distinct producers (the cold-entry/ELK selector and the
-gear-status reporter), not a one-off. Cross-ref:
+channel-transmit mechanism is a general-purpose primitive, not a
+one-off. It is reused across at least two distinct producers: the
+cold-entry/ELK selector and the gear-status reporter. Cross-ref:
 `../../platform/can_network.md#complete-tx-catalog--every-can-id-vip_app-is-configured-to-transmit`.
 
 **Boot Reason Record, fully traced.** Field layout: `0xFEBF0BC0` =

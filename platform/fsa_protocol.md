@@ -39,21 +39,21 @@ demotion) · [`research/security/AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md`](../res
 > `FSAProperty`, `FSAServiceEventHandler` etc. and the literal log line
 > *"FSA: Read Header size 20"*. This document uses the expansion **Feature
 > Service Architecture**. [`ethernet_networking.md`](ethernet_networking.md) refers
-> to the same layer as **NFSA (Network Function Service Architecture)** — they
-> are the same protocol. `com.gm.nfsa.*` is the cluster-side Java package name
+> to the same layer as **NFSA (Network Function Service Architecture)**. FSA
+> and NFSA are the same protocol. `com.gm.nfsa.*` is the cluster-side Java package name
 > (see [`projection/cluster_navigation.md`](../projection/cluster_navigation.md)).
 
 FSA is GM's proprietary service-oriented middleware. It runs over TCP between
 hypervisor partitions on the vehicle backbone (VLAN 5, 192.168.1.0/24). Each
-message has a **20-byte big-endian binary header**, followed by a **Protocol
-Buffers** payload. Service discovery uses SOME/IP-SD multicast to
+message has a **20-byte big-endian binary header**. A **Protocol
+Buffers** payload follows the header. Service discovery uses SOME/IP-SD multicast to
 `239.192.0.1`. Two evidence sources disagree about the discovery **port**:
 
 - live Y181 network scan: UDP **30490**
 - decompiled `FSACatalog.java` constant: UDP **3000**
 
-This document does not reconcile them — see
-[Open Conflicts](#open-conflicts).
+This document does not reconcile them. See
+[Open Conflicts](#open-conflicts) for detail.
 
 ---
 
@@ -74,9 +74,9 @@ Offset  Size  Field
 ```
 
 All multi-byte integers are **big-endian**. The constant `0x5AA5` at offset 10
-is a frame sync/magic value written on send (matches the cluster wire
-format documented in `cluster_navigation.md`). **The receive path never checks
-it — it is not a framing gate** (jadx RE, confirmed by the live anonymous-peer
+is a frame sync/magic value. The sender writes it on send. It matches the
+cluster wire format in `cluster_navigation.md`. **The receive path never checks
+it. It is not a framing gate** (jadx RE, confirmed by the live anonymous-peer
 test under [Security Notes](#security-notes)). The runtime log `FSA: Read Header size 20`
 confirms the 20-byte header size.
 
@@ -269,8 +269,8 @@ accepts only its vlan4 source IP (172.16.4.112).
 > `rmIdentification`/RemoteModuleHMI frame (wrong serviceId for this port) got
 > no response, as expected, since 9010/9012 use serviceId 1001/1025, not 1007.
 > `OnStarFunctions` (9005) and `RemoteReflash` (9012) are the two TCP-hosted
-> services most directly tied to cellular/OTA function. The owner should revisit this once
-> a way around the single-client lock is found.
+> services that connect most directly to cellular/OTA function. The owner should revisit this once
+> the team finds a way around the single-client lock.
 >
 > **[2026-11-13, live Bus 2 T1 tap] Radio also behaves as a client toward these same two
 > ports — [C].** The observers posed as the gateway `.102` identity on vlan5.
@@ -280,7 +280,7 @@ accepts only its vlan4 source IP (172.16.4.112).
 > accept-then-close hosted behavior above. The radio itself polls/retries toward the
 > gateway's `OnStarFunctions`/`RemoteReflash` ports. [?] This capture window does not characterize the
 > cadence beyond this (retry-backoff vs. steady poll not distinguished). The
-> team has not tested whether a new listener triggers a Subscribe/Heartbeat
+> team did not test whether a new listener triggers a Subscribe/Heartbeat
 > FSA handshake. See
 > `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §8.3 (external archive, not in repo).
 
@@ -310,10 +310,10 @@ off-board connectivity.
 raw `0a 0c 0a 08 08 00 12 04 4e 6f 6e 65 10 00`. `networkStatus` (fn2604)
 subscribe `08 AC 14` → `{functionID:2604, successful:true}`, no events in 10 s
 (varint 2604 = `0xAC 0x14`, not `0xCC 0x14`). `getControlledECUList` (fn2607,
-GET) returned empty — Android NAM controls no ECUs. The initial `networkRequest`
+GET) returned empty. Android NAM controls no ECUs. The initial `networkRequest`
 (fn2601, CELLULAR/WIFI, APID="CSM") got no Response. The test did not check
 the payload against the full required fields (see protobuf field layout below).
-Missing fields are another possible explanation. The team has not established
+Missing fields are another possible explanation. The team did not establish
 off-network state alone as the cause.
 
 **Live test (on-radio over USB ADB):** with the full
@@ -328,7 +328,7 @@ dispatch to `WifiTrackerService`/`TcpTrackerService`. All returned network
 status 0/DOWN. The test did not demonstrate an off-board link or NAT forwarding. Wi-Fi was
 enabled before and after the test. The Wi-Fi-release log line "Disabled WiFi"
 is unconditional text, not an actual state measurement. None of this proves
-host-to-radio T1 reachability — it is on-radio socket exchange over USB ADB.
+host-to-radio T1 reachability. It is on-radio socket exchange over USB ADB.
 
 **Transport note:** use bidirectional `adb shell -T` to pipe FSA request
 bytes into on-radio `nc`. `adb exec-out` did not deliver request stdin in this
@@ -416,7 +416,7 @@ the navigation-glyph / maneuver-enum rendering pipeline that rides this service.
 Visteon IPC (192.168.1.106:9020) hosts this service. It is not connected on
 bench (SYN timeout, no RST). This is likely a switch ACL, or no response to
 unknown clients. It is distinct from "connection refused". This is a documented FSA attack surface (see
-[Security Notes](#security-notes)) that the team has **not** live-fired: the
+[Security Notes](#security-notes)) that the team did **not** live-fire: the
 host is unreachable off-vehicle on this bench. When the vehicle is on, it exposes:
 
 - **READ (FSAProperty):** `getEngineOilLife`, `getTirePressure`,
@@ -556,7 +556,7 @@ not a VIP-side log pull.
   network-layer (netfilter) source-IP gate that the emulator does not model. So
   "any client that can reach a CSM FSA port can speak it" holds as a protocol
   statement. But a client that reaches 9002/9016 from the external wire needs an
-  allowlisted source IP. The team has not verified whether other FSA-hosting
+  allowlisted source IP. The team did not verify whether other FSA-hosting
   ports and instances (vlan4, other partitions) carry the same gate.
   See `research/security/GM_AAOS_Y181_SECURITY_ANALYSIS.txt` and
   `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/T1_RADIO_NETWORK_STRUCTURE.txt`
@@ -594,7 +594,7 @@ constructor (`FSAMessage.java:55-77`) are compiled into every FSA-hosting app
 bytes** (`NetCommsService.java:214`). The code reuses this same buffer every
 iteration. The listener joins multicast group `239.192.0.1`. It binds the
 port given by the `FSACatalog.java:97,115`
-constant. That constant is **3000** in the decompiled source — see
+constant. That constant is **3000** in the decompiled source. See
 [Open Conflicts](#open-conflicts) for the discrepancy against the
 live-scanned **30490**. `FSAMessage` reads
 `payloadLength` from header bytes 16-19 (attacker-controlled int32). It then
@@ -604,20 +604,20 @@ allocates `new byte[payloadLength]`. It calls
 `payloadLength` in `[237, allocatable-range]` overruns the 256-byte source
 array. The `arraycopy` is wrapped in
 `catch(NegativeArraySizeException){}catch(OutOfMemoryError){}` but **not**
-`catch(ArrayIndexOutOfBoundsException)`. The AIOOBE escapes uncaught, and
+`catch(ArrayIndexOutOfBoundsException)`. The AIOOBE escapes uncaught.
 `DiscoveryListenTask.run()` (`NetCommsService.java:221-238`) only catches
 `IOException` — no RuntimeException/Error handler. So this AIOOBE
 kills the discovery-listener thread **permanently** (process survives, SOME/IP-SD
 discovery is dead for that process from then on). Contrast: the TCP ingest path
 (`FSAServiceConnectedClient.java`) sizes its buffer correctly
-(`new byte[20+payloadLength]`), and its `run()` does catch RuntimeException. The
+(`new byte[20+payloadLength]`). Its `run()` does catch RuntimeException. The
 bug is unique to the UDP/multicast path. Unauthenticated: connectionless,
 spoofable source, no client-slot cap, no dedup (those only exist on the TCP
 accept loop). Blast radius: every FSA-hosting process on the vlan5 segment
 joins the same multicast group. One spoofed packet kills discovery in all of
 them simultaneously.
 
-**PoC shape (Phase 2).** This needs a UDP sender —
+**PoC shape (Phase 2).** This needs a UDP sender.
 `fsaprobe`/`fsalisten4` are TCP-only. Send a 20-byte datagram to
 `239.192.0.1:3000` (or `:30490`). Verify empirically which port the real
 radio binds, before you build the PoC. Set bytes 16-19 to a large

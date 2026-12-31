@@ -57,7 +57,7 @@ This establishes a protocol mode, not a developer build or root shell. [Code and
   measurement.
 - Later 2026-11-17: custom Linux kernel/initramfs execution through ELK RAM download/boot was
   confirmed by its distinct USB identity, serial shell, and NCM/SSH access. It exposes native
-  HS400 eMMC as `mmcblk1`, with user and boot regions readable without mounting. Panel
+  HS400 eMMC as `mmcblk1`, with user and boot regions readable with no mount step. Panel
   initialization and explicit display-mode work then enabled the native framebuffer and Linux
   console (see `../video/display_subsystem.md`). None of this establishes persistent
   flash-write permission or disables normal GHS AVB checks.
@@ -231,8 +231,8 @@ Procedure notes:
 - No persistent radio storage is written.
 
 Steps:
-1. Load `igb.ko` (built against the running kernel output and symbol versions; this reports
-   unsigned-module taint, not a load rejection), or use a kernel with igb built in.
+1. Load `igb.ko` (built against the running kernel output and symbol versions). This reports
+   unsigned-module taint, not a load rejection. Or use a kernel with igb built in.
 2. Raise `eth0` (PCI `8086:157c`, Intel I210 flashless SerDes, in the standard `igb` ID table).
 3. Create `vlan5` (802.1Q ID 5) on `eth0`.
 4. Assign a volatile address from the bench T1 subnet. This subnet is isolated and already
@@ -317,7 +317,7 @@ context, see [ethernet_networking.md](ethernet_networking.md).
 The probe05 read-only inspection covered PCI/platform bindings, I2C clients, USB host/gadget,
 DRM, input, ALSA, block devices, UARTs, SPI, GPIO, thermal, RTC, network, and kernel failures.
 Enumeration is distinguished from functional testing. No blind I2C scan, GPIO toggle, device
-rebinding, storage write, or camera/audio stream was performed. The running display and T1
+rebind, storage write, or camera/audio stream was performed. The running display and T1
 shell were preserved.
 
 | Subsystem | Observed result | Limit / next requirement |
@@ -361,7 +361,7 @@ rejected the stock regulatory database (fixed in stable02, §3.3). [Probe06 reco
   device. The DWC3 device/gadget connection to the host is a separate USB role/path.
 - MCP2200 `04d8:00df` is an internal radio bridge associated with the SXM serial path (AAOS
   `ttyACM1`, `sxm_device`) and native `ttyACM0`. No SXM traffic was sent or captured. For full
-  topology reasoning, see [hardware_specs.md](../hardware/specs.md) section 10 (USB), "MCP2200
+  topology analysis, see [hardware_specs.md](../hardware/specs.md) section 10 (USB), "MCP2200
   topology".
 - The native pass did not establish these as operational: Bluetooth, GNSS, AM/FM, SXM,
   external amplifiers, camera feeds, and VIP-side peripherals. Product existence does not imply
@@ -381,7 +381,7 @@ rejected the stock regulatory database (fixed in stable02, §3.3). [Probe06 reco
 This is not Intel ELK. It is reached on the **direct OTG bench line** (no GM receptacle hub):
 HSAL-2 -> breakout with a Mac-side CC->GND `Rd` strap -> Mac. X8 is 4-wire, so CC never reaches
 the radio. The role switch of the radio is software (`intel_xhci_usb_sw-role-switch` -> XDCI
-`OTGD`/`SPPS` ACPI). VBUS sourcing and role are a register decision, not a sensed pin [FW
+`OTGD`/`SPPS` ACPI). The VBUS source and role are a register decision, not a sensed pin [FW
 `dsdt_a.dsl:1290-1500`]. The Developer-Options USB-debugging toggle enters ADB (owner-confirmed
 2026-10-10):
 - With ADB off and Mac VBUS present, nothing enumerates.
@@ -452,8 +452,8 @@ receptacle MODEL".
   full table is in [boot_chain.md](boot_chain.md#usb-trigger-files). The recovery scanner reads
   them. They do not independently enter recovery.
 - **Interpretation of `--show_return_to_dealer` (2026-11-12; read vs inferred):**
-  - *Read:* in the retained recovery logs (counters 54/55), recovery logs `Not get
-    boot-see-dealer mode, start normal update process.`, then `Dump log to USB` / `Saving log
+  - *Read:* the retained recovery logs (counters 54/55) show `Not get boot-see-dealer
+    mode, start normal update process.`. They then show `Dump log to USB` / `Saving log
     completed.`. Normal Android was up afterwards (live `sys.boot_completed=1`, uptime 11 min
     at 13:59 AKST; `moduleinfo` timestamp 13:10:49 AKST).
   - *Inferred:* these entries are the dealer-screen / USB log-export path, not a bricked or
@@ -475,7 +475,7 @@ receptacle MODEL".
 ## Open conflicts
 
 - **C1: eMMC block name.** `mmcblk2` vs `mmcblk1` across 7.3.5 boots (HW L48-49). ELK RAM boot reports `mmcblk1` (BC L110). This is treated as per-boot enumeration order. Always identify by PCI `00:1c.0`.
-- **C2: Display touch/reset numbering.** GPIO467 (reset, probe05 row; HW L76, L85) vs line 33 of the 78-line `INT3452:00` bank (stable02 helper, HW L54-56): the former is an older-kernel global mapping. Native display controller "native i2c-10" (HW L83) vs AAOS touch on i2c bus 7 @ 0x4B (HW L29/L168, owned by ../hardware/specs.md). Bus numbering differs by kernel. No explicit reconciliation appears in source.
+- **C2: Display touch/reset numbering.** GPIO467 (reset, probe05 row; HW L76, L85) vs line 33 of the 78-line `INT3452:00` bank (stable02 helper, HW L54-56). The former is an older-kernel global mapping. Native display controller "native i2c-10" (HW L83) vs AAOS touch on i2c bus 7 @ 0x4B (HW L29/L168, owned by ../hardware/specs.md). Bus numbering differs by kernel. No explicit reconciliation appears in source.
 - **C3: Camera.** ACPI ADV7481A/B declarations vs TI DS90UB954 on the teardown board: not reconciled. This is tracked in [hardware/specs.md](../hardware/specs.md#unreconciled-observations) Unreconciled observations item 4.
 - **C4: RAM.** Probe05 MemTotal 5,963,784 KiB (HW L74) vs historical MemTotal ~5530 MiB / Y181B E820 5743 MiB (HW L24; owned by ../hardware/specs.md). Different builds, not reconciled. (5,963,784 KiB = ~5824 MiB.)
 - **C5: Lock-state backend by revision.** `OEMLock` UEFI NV variable, not RPMB (SOC_ABL 85738845, 2026-10-08) vs physical RPMB or emulation in `teedata` (Y175 ELK, 2026-11-17). Each is scoped to its revision. This is not a settled generalization across revisions.
@@ -485,5 +485,5 @@ receptacle MODEL".
 ## Unverified
 
 - Whether the UEFI varstore that holds `OEMLock` is SPI-NOR-backed (offline-settable) or RPMB-backed (replay-protected) — needs: a layer-below-kernelflinger probe. This is not resolvable from the kernelflinger binary (F1).
-- Boot Guard enforcement profile: whether an IBB/ELK hash mismatch is REJECTED (verified profile) or only measured — needs: the Intel TXE FPF/OTP fuse state (outside the IPK package; `fitc.cfg` shows build-time intent only) (F2).
-- Exact TXE rejection profile and individual key/policy fuse contents — needs: FPF fuse recovery (not obtained from the SPI dump; live MSR `0x13A` read returned EIO).
+- Boot Guard enforcement profile: whether an IBB/ELK hash mismatch is REJECTED (verified profile) or only measured. This needs the Intel TXE FPF/OTP fuse state. That state is outside the IPK package (`fitc.cfg` shows build-time intent only) (F2).
+- Exact TXE rejection profile and individual key/policy fuse contents. This needs FPF fuse recovery, not obtained from the SPI dump. The live MSR `0x13A` read returned EIO.

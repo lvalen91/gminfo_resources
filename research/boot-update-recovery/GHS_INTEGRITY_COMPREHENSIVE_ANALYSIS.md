@@ -3,17 +3,21 @@
 **Binary:** SOC_HOSTOS (85098662), INTEGRITY IoT 2020.18.19, Core 23739 / Modules 11500,
 GM Version MY22-026, target Intel Apollo Lake (gm-i35). Build path
 `/home/mal/gm_release/MY22-026/final/iot/rtos/`.
+
 **Format:** The ELF header claims 32-bit LSB/Intel 80386. The code is actually x86-64
 (`movabs`/REX-prefixed instructions, `crt_x64.86`/`libkernel.86_x64`; disassemble as `x86:LE:64`,
 not 32-bit, 2026-08-26). The binary is statically linked. Kernel symbols are retained. Task and
 application symbol coverage is incomplete.
+
 **Image identity:** All available Y175/Y177/Y181/Y181B copies of `85098662` are byte-identical.
 The wrapper is 14,929,956 B, SHA-256 `317ae85ccf759476755411e66593dde9f879a43732cd342b4e101e4026535ed3`.
 Removal of the 0x27c wrapper yields the analyzed `hostos.elf` byte-for-byte (SHA-256
 `d900af484f466b35f4d9153ddf8adf19482f91d728b707f10fe89d326d4870df`, 14,929,320 B). The two sizes
-reconcile exactly: `14,929,956 − 636 (0x27c) = 14,929,320`, not a conflict. The saved Ghidra project
-has 9,424 functions, language `x86:LE:64:default`, image base `0x00200000`, and higher-half base
-`0xffff800000000000` (kernel absolute references use this base). Addresses below omit it unless noted.
+reconcile exactly: `14,929,956 − 636 (0x27c) = 14,929,320`, not a conflict.
+
+The saved Ghidra project
+has 9,424 functions and language `x86:LE:64:default`. Its image base is `0x00200000`.
+Its higher-half base is `0xffff800000000000` (kernel absolute references use this base). Addresses below omit it unless noted.
 
 ## Scope
 
@@ -59,7 +63,9 @@ This doc reuses the platform legend:
 
 This doc's own `[FW 85098662; 3-Opus verified 2026-10-10]` tag (independently re-derived from
 firmware bytes by three Opus agents) is the `[FW]`/`[V]` tier. `[UNVERIFIED]` is this doc's `[U]`.
-Only §7A carries per-claim tags in the source material. §1, §3-§6, and §8-§11 hold an untagged
+Only §7A carries per-claim tags in the source material.
+
+§1, §3-§6, and §8-§11 hold an untagged
 static string/symbol inventory (radare2/Ghidra). Treat these as `[FW]`-tier, but treat the
 behaviour as unverified unless a tag says otherwise. §12 (privacy capability) is explicitly
 capability inference, not measured behaviour. See its own caveats.
@@ -441,8 +447,8 @@ Credit: Tobias Scharnowski and Ali Abbasi (Ruhr University Bochum). Source: [git
 
 **No public CVEs exist for GHS INTEGRITY IoT or any automotive INTEGRITY variant.** The search found
 no published conference paper, security advisory, or CVE assignment for a GHS INTEGRITY IoT
-hypervisor escape. The search also found none for privilege escalation or an
-automotive-platform-specific vulnerability. The GHS INTEGRITY hypervisor itself (kernel, VMM,
+hypervisor escape. The search also found none for privilege escalation.
+The search also found none for an automotive-platform-specific vulnerability. The GHS INTEGRITY hypervisor itself (kernel, VMM,
 address space isolation) has no public independent security evaluation in an adversarial context.
 Common Criteria EAL 6+ for INTEGRITY-178B is a formal correctness evaluation, not an adversarial
 pentest.
@@ -540,9 +546,11 @@ VT-d (IOMMU):
 └── Vtd_InvalidateAfterEnablingDevices
 ```
 
-**VT-d tables are built at runtime** `[FW 85098662; 3-Opus verified 2026-10-10]`: `Vtd_EnableVtdForDevice`
-(va `0x23110b`) indexes the root table by bus and the context table by `dev*8+fn`. It allocates a 4 KiB
-context table on demand from `vtdFreePages`. There is **no `.vtdpagetable` section** in the image.
+**VT-d tables are built at runtime** `[FW 85098662; 3-Opus verified 2026-10-10]`. `Vtd_EnableVtdForDevice`
+(va `0x23110b`) indexes the root table by bus. It indexes the context table by `dev*8+fn`. It allocates a 4 KiB
+context table on demand from `vtdFreePages`.
+
+There is **no `.vtdpagetable` section** in the image.
 That string is an error message only. The guest itself runs `intel_iommu=off` and sees no DMAR. See
 §7A.4.
 
@@ -732,7 +740,9 @@ obtained here.
 **What remains unlocated:** two items. The first is an explicit GHS Audio Video Bridging / AVTP transmitter initialization
 path tied to the first observed VLAN-2 frames. The second is the precise
 power/reset/configuration sequence of the onboard automotive switch. The native chime/audio code and audio-DSP/SSP/TDM resources are
-real, but do not alone establish a GHS-to-Bose Ethernet packet call chain. `GmEth` is available
+real, but do not alone establish a GHS-to-Bose Ethernet packet call chain.
+
+`GmEth` is available
 to the Android guest. An early network path in the AAOS kernel therefore also remains possible,
 before DHCP, CarPlay or HMI readiness. The kernel-side `igb_avb` observation is maintained in
 [`../../platform/ethernet_networking.md`](../../platform/ethernet_networking.md).
@@ -986,6 +996,7 @@ Details:
 ELA owns the EEPROM-bypass mechanism. GSK owns the ProtoKey transmission/IPC-chain finding (`gm_protokey`→`libpal_security.so`,
 zero crypto validation of the 16-byte key). GBUR owns the live-tested ELK-trigger (RID 0xFF01/`FUN_000641c2`)
 that people sometimes conflate with this item. See also the catalog entry in `HARDWARE_HYPERVISOR_ATTACK_VECTORS.md`.
+
 Both documents own it by design. GBUR holds the live-tested version. That doc keeps the catalog
 entry.
 
@@ -1068,8 +1079,8 @@ Sending cached IPC message on CH%02u
 HECI / CSE: `Intel HECI`, `GHS: Error: Failed to send connect message to HECI client`, `GHS: Error: Failed to send disconnect message to HECI client`, `cseseed_iodevice.c`, `CseSeed_Init`, `CseSeed (Intel CSE)`.
 Security: `Secure Boot: Enabled`, `AttestationSeedList`, `keymaster_ipc.cpp`, `trusty/app/keymaster`.
 
-**Security-purpose scope:** the security features above gate what Android can do to GHS (protect
-GHS code from inspection/modification), not what GHS can do to Android `[FW]`.
+**Security-purpose scope:** the security features above gate what Android can do to GHS.
+They protect GHS code from inspection and modification. They do not gate what GHS can do to Android `[FW]`.
 
 **Memory access:** `ReadGuestMemory`/`WriteGuestMemory` are present and privileged to read/write
 any guest memory `[FW]`. There is no evidence of such use `[inferred]`.
@@ -1149,6 +1160,7 @@ interpretation in [BOOT_TRUST_ANCHOR_AND_KEYS.md §9](BOOT_TRUST_ANCHOR_AND_KEYS
    passthrough driver. It also reports explicitly "no live driver-binding or function-execution trace."
    It also reports no located AVTP transmitter. It states that `GmEth` is granted to the Android
    guest (not exclusively held by GHS). This narrows but does not refute the capability claim.
+
    Absence of a trace is not proof of absence of the behaviour. The capability claim should also not
    be read as corroborated. Keep both framings distinct. Do not cite §7A.4 as either confirmation or
    refutation of §12's inference.
@@ -1156,7 +1168,9 @@ interpretation in [BOOT_TRUST_ANCHOR_AND_KEYS.md §9](BOOT_TRUST_ANCHOR_AND_KEYS
    this claim. This doc carries it forward as an explicitly uncorroborated inference. No document in
    this corpus independently traces any use of HECI by GHS as a data channel. This is distinct from
    the HECI/CSE boot-time handshake functions, which are separately and concretely traced — see
-   `cseseed_iodevice.c` and `CseSeed_Init` in §12.2. See `CSE_HECI_ORCHESTRATION_ANALYSIS.md` for the
+   `cseseed_iodevice.c` and `CseSeed_Init` in §12.2.
+
+   See `CSE_HECI_ORCHESTRATION_ANALYSIS.md` for the
    actual HECI/MKHI protocol RE. That document does not address a covert-channel use. This doc flags
    it so that no other doc silently restates it as a finding.
 

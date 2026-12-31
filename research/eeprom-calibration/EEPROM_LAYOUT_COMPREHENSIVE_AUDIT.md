@@ -64,7 +64,7 @@ Tags follow each claim.
   J6 handlers consume cached values or request NvM jobs. A generic remote EEPROM read
   service remains unverified, because indirect dispatch was only partly resolved.
 - The UDS `$27` SecurityAccess SendKey handler is a full function of about 906 bytes (not a stub) in Y175/Y177/Y181 alike. See `VIP_FIRMWARE_Y177_Y181_COMPARISON.md` §2 (cited, not restated). Its
-  entry sits at Ghidra/file-offset `0xb6708` (Y175), `0xb67d4` (Y177), and `0xb67d0` (Y181). This is the file-offset space of the per-build VIP_APP images, distinct from the mapped-APP ROM addresses (`0x103268`/`0x10335C`/`0x1033A2`) in the device-facts bullet above. ROM = file offset + 0x27A7A.
+  entry sits at Ghidra/file-offset `0xb6708` (Y175), `0xb67d4` (Y177), and `0xb67d0` (Y181). This is the file-offset space of the per-build VIP_APP images. It is distinct from the mapped-APP ROM addresses (`0x103268`/`0x10335C`/`0x1033A2`) in the device-facts bullet above. ROM = file offset + 0x27A7A.
   **It validates the CAN `$27` seed/key. It does not gate ADB** (see §2 and §9).
 
 ## 2. Y181 MEC storage and reporting
@@ -135,7 +135,7 @@ evidence. To resolve the remaining semantic consumers, the analysis needs datafl
 the group scratch buffers and passive I2C observations during each operating
 mode. It must not use inferred labels from EEPROM value differences to fill the gap.
 
-- VIP_APP's calibration accessor is a table-driven dispatcher, `FUN_000C8F6A` at `0xc8f6a`. It reads a 24-byte descriptor table at `0x4FB8C` (type byte at `entry+0xA`) and jumps into handler bodies at `0xF0A1A + type*4` `[C]`. **`calItemId == raw EEPROM byte offset` is proven** — unrolled loaders at
+- VIP_APP's calibration accessor is a table-driven dispatcher, `FUN_000C8F6A` at `0xc8f6a`. It reads a 24-byte descriptor table at `0x4FB8C` (type byte at `entry+0xA`). It jumps into handler bodies at `0xF0A1A + type*4` `[C]`. **`calItemId == raw EEPROM byte offset` is proven** — unrolled loaders at
   `0x91800+` walk every byte `0x40F-0x45A` through this call `[C]`.
 - VIP_APP's *entire live* CalItem set is `0xB4-0xB5`, `0xF9-0x103`, `0xDC1-0xDC9` (20/20 call
   sites, exhaustive) — handlers are width-tags, `divqu` value-scaling, list-node reassembly,
@@ -147,7 +147,7 @@ mode. It must not use inferred labels from EEPROM value differences to fill the 
   and the call site that reads this specific range (`FUN_00091AEC`) **discards every result**
   (`mov rX,r0`). This accessor does not consume the returned value. The distinct NvM path in §2
   establishes how APP loads and uses the counter.
-- The `$27` gate byte `DAT_febd3e06` has an exhaustive 47-reference, 2-writer static profile; both
+- The `$27` gate byte `DAT_febd3e06` has an exhaustive 47-reference, 2-writer static profile. Both
   writers are hardcoded `0`/`1` constants (`0xB7A10`, `0xAF1BE`) — **no EEPROM-derived writer exists
   on any reachable path** `[C]`.
 - The write/commit machinery (`0xC812E/C6CB0/C73F0`, the 15 `[CAL] EEPROM Write Failure` string
@@ -156,7 +156,7 @@ mode. It must not use inferred labels from EEPROM value differences to fill the 
   disassembly cannot fully resolve that layer `[C]`. This gap, not a missing mechanism, is why no single
   instruction linking "read `0x0441`" to "set the gate" was ever found.
 - Refuted/dead-end leads kept so nobody re-chases them:
-  - Separate 2-byte calId catalogs at `0x3D998`/`0x3F6DE`/`0x3E0CA` (plus a mirror backup page) are the group-membership-list structure complementary to the CalGroup descriptor table, not a distinct security mechanism.
+  - Separate 2-byte calId catalogs at `0x3D998`/`0x3F6DE`/`0x3E0CA` (plus a mirror backup page) are the group-membership-list structure. This structure is complementary to the CalGroup descriptor table, not a distinct security mechanism.
   - `0x400780E0` is a plain RTOS event-flag/EIWR bitmask constant reached via `FUN_EF0D0`'s interrupt-disabled masked RMW, not a device register.
   - The `0x77A00` `jr` jump-table dead end (`FUN_000778EA` has zero callers) has its real, statically-unreachable computed-jump targets at `0x9F3A2`/`0x9F466`/`0x9F540`. The 15 `[CAL] EEPROM Write Failure` string copies live at `0x60A6` through `0x630E` with zero code xrefs.
 - The MEC-consuming path is the NvM path in §2. These CalGroup traces do not establish
@@ -670,7 +670,7 @@ These addresses are not independently re-verified. §1 defers VIP `$27`-validato
 1. **MEC value semantics — ADB gate settled; increment trigger open.** The ADB-gate
    condition is code-verified: any nonzero MEC in `[1,255]` makes `adbd` skip GM's ADB
    client-cert check (bypass). MEC 0, a query failure, or MEC ≥256 fail closed (the system
-   enforces the cert check). Static evidence `../../eeprom/README.md:42-51`; code-verified 2026-08-26 in
+   enforces the cert check). Static evidence `../../eeprom/README.md:42-51`. Code-verified 2026-08-26 in
    `GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.7. It is a binary condition, not a graded one, so the
    "MEC 244 = production/locked" label is wrong per this evidence (ADB is accessible at MEC 244),
    and this is not a live contradiction. This document, `VIP_CONTROL_ANALYSIS.txt` (§7 bypass table),
@@ -696,5 +696,5 @@ These addresses are not independently re-verified. §1 defers VIP `$27`-validato
 - **Renesas R20UT2846EJ (CC-RH ABI)** — natural struct packing explaining the 12-byte descriptor size.
 - **CVE-2025-32058 / Black Hat Asia 2025** — Nissan Leaf RH850 Virgin status byte and INC-protocol port
   map, cross-platform corroboration for the MEC 0x00/0xFF convention.
-- **Willem Melching, DEF CON 30 Automotive Village (2022)** — Toyota EPS RH850 NvM header research;
-  block-ID-first hypothesis tested and refuted against this platform's descriptor table.
+- **Willem Melching, DEF CON 30 Automotive Village (2022)** — Toyota EPS RH850 NvM header research. The
+  block-ID-first hypothesis was tested and refuted against this platform's descriptor table.

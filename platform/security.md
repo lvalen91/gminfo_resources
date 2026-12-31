@@ -28,7 +28,7 @@ Scope: SELinux/FBE/Trusty/kernel hardening posture by firmware build, ADB/ProtoK
 
 Y175/Y177/Y181 ship a byte-identical `init` that forces SELinux enforcing (`ALLOW_PERMISSIVE_SELINUX=0`). Per-build columns are CONFIRMED only on the unit captured each time (live radio = Y175 on 2026-10-05; Y181.3.2 reference on 2026-11-12). Other-build cells on a given capture date are UNVERIFIABLE-FROM-LIVE. This table scopes to stock firmware. The real-kernel hybrid emulator boots SELinux permissive by design ([`emulator.md`](emulator.md)).
 
-**Runtime vs. cmdline SELinux mode.** Every captured unit carries `ro.boot.selinux=permissive` (or an early `enforcing=0`/`androidboot.selinux=permissive` cmdline token), yet it runs Enforcing at runtime. The cmdline token is not a reliable measure of effective enforcement:
+**Runtime versus cmdline SELinux mode.** Every captured unit carries `ro.boot.selinux=permissive` (or an early `enforcing=0`/`androidboot.selinux=permissive` cmdline token), yet it runs Enforcing at runtime. The cmdline token is not a reliable measure of effective enforcement:
 - `[C]` live-Y175 2026-10-05 (`W213E-Y175.5.2-SIHM22B-383.1`):
   - `getenforce`=Enforcing (`selinux_status.txt`).
   - Captured `avc` lines are all `permissive=0`.
@@ -245,7 +245,7 @@ Missing (hardening gaps):
 | `CONFIG_SLAB_FREELIST_HARDENED` | Not set — no freelist pointer obfuscation |
 | `CONFIG_SECURITY_YAMA` | Not set — no ptrace scope restrictions |
 
-SELinux kernel support: `CONFIG_SECURITY_SELINUX_DEVELOP=y`. The kernel supports permissive mode at compile time, but stock userspace never uses it (byte-identical `init`, `ALLOW_PERMISSIVE_SELINUX=0`). The OS side (ramdisk/init) sets SELinux mode, not the VIP security function or `gm_protokey`. The VIP validator is full in all builds. It gates ADB/seed auth, not SELinux. For live confirmation, see "Runtime vs. cmdline" above.
+SELinux kernel support: `CONFIG_SECURITY_SELINUX_DEVELOP=y`. The kernel supports permissive mode at compile time, but stock userspace never uses it (byte-identical `init`, `ALLOW_PERMISSIVE_SELINUX=0`). The OS side (ramdisk/init) sets SELinux mode, not the VIP security function or `gm_protokey`. The VIP validator is full in all builds. It gates ADB/seed auth, not SELinux. For live confirmation, see "Runtime versus cmdline" above.
 
 ---
 
@@ -338,7 +338,7 @@ CVE-2024-53150/-53197 are part of the USB exploitation chain from Cellebrite (ex
 
 ### IGMAuthService — `protectionLevel=normal` auth-token exposure
 
-A static RE of decompiled Y181 APKs shows that `IGMAuthService` (host `com.gm.authtoken`, uid `system`) gates `getAuthTokenByUserID`/`setAuthTokenByUserID`/`removeAccount`/`getGuestAccountToken` behind three custom permissions (`gm.permission.authentication.{ID|CLIENT|USER}`) shipped `protectionLevel=normal`. The system auto-grants these at install to any declaring app, with no signature match and no prompt. `dumpsys package permissions` confirms this live. For the full ranked findings (incl. the `com.gm.vehicle.permission.READ_*` family, a cluster/HUD display-injection surface, and two FSA UDP/multicast bugs), see [`AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md`](../research/security/AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md).
+A static RE of decompiled Y181 APKs shows that `IGMAuthService` (host `com.gm.authtoken`, uid `system`) gates `getAuthTokenByUserID`/`setAuthTokenByUserID`/`removeAccount`/`getGuestAccountToken` behind three custom permissions (`gm.permission.authentication.{ID|CLIENT|USER}`) shipped `protectionLevel=normal`. The system auto-grants these at install to any app that declares them, with no signature match and no prompt. `dumpsys package permissions` confirms this live. For the full ranked findings (incl. the `com.gm.vehicle.permission.READ_*` family, a cluster/HUD display-injection surface, and two FSA UDP/multicast bugs), see [`AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md`](../research/security/AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md).
 
 - `[C]` live-Y175 2026-10-05: all three permissions are `protectionLevel=normal`. Owner `com.gm.authtoken` runs as system (PID 2139). `gm_auth`/`gmBOAgent` binders are registered. The 59-member `com.gm.vehicle.permission.READ_*` normal-permission family (18 `READ_*` vehicle twins of `*_PROTECTED` sig|priv perms) is live-CONFIRMED.
 - `[C]` Y181.3.2-ref 2026-10-06 (live on-device product CIL, root, Enforcing): `product_sepolicy.cil:586` is verbatim `(allow untrusted_app gm_authToken_service (service_manager (find)))`. L583-588 grant the same `find` to `untrusted_app_all`/`ephemeral_app`/`mediaprovider`/`untrusted_app`/`untrusted_app_27`/`untrusted_app_25`, plus `graphic_dump`/`platform_app`/`priv_app`/`system_app`. Both `gm_auth` and `gmBOAgent` are labeled `gm_authToken_service` and registered live. The `authtokens` DB (`/data/gmauth/gmtokens.db`) is `-rw-rw---- system:system`, MAC-gated to `system_app`.
@@ -402,9 +402,14 @@ The authoritative ruleset is `/system/etc/iptables.rules` (Y181, applied at boot
 - The SoftAP (`br0`) ingress allowlist is: tcp 53/7000/5000/5001/6030/30515, udp 5020/6000/6003/6011/53, DHCP 67. `[C]` RESOLVED live-Y175 2026-10-06 (active wireless CarPlay): from a Mac on `benchd89` br0, only 53+7000 were reachable (nmap). Wireless CarPlay runs on `wlan1` over IPv6 link-local, a separate AP. The external br0 surface on Y175 is DNS(53)+7000 only.
 - VLAN INPUT (default DROP) is a per-flow allowlist keyed on source-ECU-IP → the VLAN IP of the radio + dport. On vlan5, `.100` accepts from `.102/.104/.106/.109/.112` plus SOME/IP-SD multicast. On vlan4, `.100` accepts from `.112`→53/443/49156 and from `.107`→49156.
 - FORWARD is effectively DROP. The rules file states `ACCEPT`, but `tetherctrl_FORWARD -j DROP` applies in practice. IPv6 `FORWARD` is also `DROP`. As a result, the firewall does NOT route an external SoftAP client onto the automotive VLANs.
-- ADB port-relocation (confirmed live via the Bus 2 direct-T1 tap, 2026-11-13): every `INPUT` ACCEPT rule matches only `(source IP, dest port)`, not process identity. ADB was relocated onto an allow-listed-but-unbound `(IP, port)` pair of a different GM service (port 9040, posed as source `.104`), and the firewall passed it. `adb tcpip 5555` succeeds over USB and binds `[::]:5555`, but inbound TCP/5555 stays firewalled (DROP) on both the Bus 2 tap and a second tap on spare pins (X11 1/2). An exhaustive sweep of all 253 source IPs × TCP 1-65535 on vlan4/vlan5 found exactly three reachable services: `.100:9016` (NetworkAccessManager, from `.102`/`.112`), `.100:9002` (RemoteModuleHMI, from `.106`/`.109`/`.112`), and `172.16.4.100:49156` (diagnosticsd, from `.107`/`.112`). Canonical source: `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §9.1-§9.3, §7.1-§7.2 (external archive, not in repo), via [`vehicle_network.md`](vehicle_network.md#open-items).
+- ADB port-relocation (confirmed live via the Bus 2 direct-T1 tap, 2026-11-13): every `INPUT` ACCEPT rule matches only `(source IP, dest port)`, not process identity. ADB was relocated onto an allow-listed-but-unbound `(IP, port)` pair (port 9040) of a different GM service, posed as source `.104`. The firewall passed the relocated traffic. `adb tcpip 5555` succeeds over USB and binds `[::]:5555`. Inbound TCP/5555 stays firewalled (DROP) on both the Bus 2 tap and a second tap on spare pins (X11 1/2). An exhaustive sweep of all 253 source IPs × TCP 1-65535 on vlan4/vlan5 found exactly three reachable services:
+  - `.100:9016` (NetworkAccessManager, from `.102`/`.112`)
+  - `.100:9002` (RemoteModuleHMI, from `.106`/`.109`/`.112`)
+  - `172.16.4.100:49156` (diagnosticsd, from `.107`/`.112`)
 
-Net result for "can a third-party app reach the VLANs": SELinux and service binds gate an on-device 3P app, not the SoftAP firewall. The host firewall imposes no uid restriction on egress, so in-vehicle it can originate to ECU IPs on the VLANs (the bench has no ECUs to answer). An external SoftAP client cannot (FORWARD drop). ADB can be relocated onto any allow-listed-but-idle port because the firewall is port-keyed, not process-keyed. See [`../hardware/connectors.md`] for the ADB/USB physical side.
+  Canonical source: `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §9.1-§9.3, §7.1-§7.2 (external archive, not in repo), via [`vehicle_network.md`](vehicle_network.md#open-items).
+
+Net result for "can a third-party app reach the VLANs": SELinux and service binds gate an on-device 3P app, not the SoftAP firewall. The host firewall imposes no uid restriction on egress. As a result, an on-device app can originate traffic to ECU IPs on the VLANs while in-vehicle. The bench has no ECUs to answer it. An external SoftAP client cannot (FORWARD drop). ADB can be relocated onto any allow-listed-but-idle port because the firewall is port-keyed, not process-keyed. See [`../hardware/connectors.md`] for the ADB/USB physical side.
 
 <a name="can--uds-diagnostic-services"></a>
 ### CAN / UDS diagnostic services — pointer only
@@ -418,13 +423,27 @@ Related shell-side surface: [`SHELL_ACCESS_ESCALATION_Jun2026.md`](../research/s
 
 ## SELinux Denial Analysis (Y181)
 
-Captured `avc` lines are all `permissive=0` (repo `evidence/enumeration/Y175/raw/logcat.txt`: 5 lines, shell `getattr`/`search` on `metadata_file`/`linkerconfig_file`/`mnt_vendor_file`). The present artifact set cannot reproduce the per-capture denial counts and cluster breakdowns (462 Y181 logcat window; 179 Y175 2026-10-05 with dominant tuples and the GMWlanService/`oem_unlock_prop`/`gm_carplay` security-relevant set; 2347 Y181.3.2 2026-11-12 events over 29 boots, 116 tuples). These counts are in [Unverified](#unverified). [GMWlanService](#gmwlanservice--softap-credential-exposure-selinux-only-gate) separately live-proves the GMWlanService `untrusted_app→gm_domain_service:service_manager find` denial.
+Captured `avc` lines are all `permissive=0` (repo `evidence/enumeration/Y175/raw/logcat.txt`: 5 lines, shell `getattr`/`search` on `metadata_file`/`linkerconfig_file`/`mnt_vendor_file`). The present artifact set cannot reproduce the per-capture denial counts and cluster breakdowns:
+- 462 for the Y181 logcat window.
+- 179 for Y175 2026-10-05, with dominant tuples and the GMWlanService/`oem_unlock_prop`/`gm_carplay` security-relevant set.
+- 2347 for Y181.3.2 2026-11-12, over 29 boots, 116 tuples.
+
+These counts are in [Unverified](#unverified). [GMWlanService](#gmwlanservice--softap-credential-exposure-selinux-only-gate) separately live-proves the GMWlanService `untrusted_app→gm_domain_service:service_manager find` denial.
 
 ---
 
 ## Open conflicts
 
-There are none that are both (a) a genuine two-source disagreement and (b) owned by this document's charter. The master cross-doc conflict items (gateway `0x45`=CGM identity, super-partition size/static-A-B, FSA discovery port, `.107`/`.112` identity, IPC version, cal-group count, GPU boost clock) belong to `vehicle_network.md`/`boot_chain.md`/`firmware_versions.md`/`../hardware/specs.md`/`gminfo3.7_tech_specs.md`. The "SELinux enforcing on all builds" (this doc) vs. the permissive real-kernel emulator (`emulator.md`) is a scope difference (stock firmware vs. a deliberately-permissive emulator build). It is not a disagreement about the same object.
+There are none that are both (a) a genuine two-source disagreement and (b) owned by this document's charter. The master cross-doc conflict items belong to `vehicle_network.md`/`boot_chain.md`/`firmware_versions.md`/`../hardware/specs.md`/`gminfo3.7_tech_specs.md`:
+- gateway `0x45`=CGM identity
+- super-partition size/static-A-B
+- FSA discovery port
+- `.107`/`.112` identity
+- IPC version
+- cal-group count
+- GPU boost clock
+
+The "SELinux enforcing on all builds" (this doc) versus the permissive real-kernel emulator (`emulator.md`) is a scope difference (stock firmware versus a deliberately-permissive emulator build). It is not a disagreement about the same object.
 
 ---
 
@@ -436,8 +455,17 @@ Five CVEs are publicly assigned against GHS INTEGRITY RTOS 5.0.4, all in Interpe
 
 ## Unverified
 
-- VIP validation body entry address and size in the Y175 and Y177 VIP_APP images — needs: Ghidra/RH850 disassembly of those images (only Y181 `dbdbb9da` is disassembled).
-- Y181→Y177 downgrade behavioral result (partitions write, GHS rejects older image at boot, A/B fallback reverts slot); Y181→Y181 reinstall succeeds — needs: the bench recovery/update_engine log of the failed downgrade.
-- Whether this build's GHS image contains the Interpeak networking components targeted by CVE-2019-7711..7715 — needs: component/version identification in the extracted GHS image (CVEs are external OSINT; no firmware confirmation).
-- iptables.rules byte-identity on Y175 (the Y175 ruleset file is not in the artifact set; Y175 firewall statements rest on live sockets plus behavioral tests) — needs: a Y175 root `iptables-save` to confirm byte-identity with Y181 SHA-256 `edab15097ad6e55895ca28a2774e67dd3393c2ff333a4485ed16105f13559a13`.
-- SELinux `avc: denied` per-capture counts and cluster breakdowns — Y181 logcat window (462; CBC/RVC/SXM clusters, no USB/CarPlay), Y175 2026-10-05 (179; dominant tuples `system_suspend→sysfs:dir read` 43, `system_server→shell:unix_stream_socket getopt` 13, `system_server→fs_bpf_tethering:dir search` 12, plus the GMWlanService/`oem_unlock_prop`/`gm_carplay` set), Y181.3.2 2026-11-12 (events stream 2347 over 29 boots, 116 tuples) — needs: the respective full logcat-window / `/cache` boot-log capture files (the present repo `evidence/enumeration/Y175/raw/logcat.txt` carries 5 avc lines).
+- The entry address and size of the VIP validation body in the Y175 and Y177 VIP_APP images are unverified.
+  - Needs: Ghidra/RH850 disassembly of those images (only Y181 `dbdbb9da` is disassembled).
+- Y181→Y177 downgrade behavioral result: partitions write, GHS rejects the older image at boot, or A/B fallback reverts the slot.
+  - Y181→Y181 reinstall succeeds.
+  - Needs: the bench recovery/update_engine log of the failed downgrade.
+- Whether this build's GHS image contains the Interpeak networking components targeted by CVE-2019-7711..7715 is unverified.
+  - Needs: component/version identification in the extracted GHS image. CVEs are external OSINT. No firmware confirmation exists.
+- iptables.rules byte-identity on Y175 is unverified. The Y175 ruleset file is not in the artifact set. Y175 firewall statements rest on live sockets plus behavioral tests.
+  - Needs: a Y175 root `iptables-save` to confirm byte-identity with Y181 SHA-256 `edab15097ad6e55895ca28a2774e67dd3393c2ff333a4485ed16105f13559a13`.
+- SELinux `avc: denied` per-capture counts and cluster breakdowns:
+  - Y181 logcat window: 462; CBC/RVC/SXM clusters, no USB/CarPlay.
+  - Y175 2026-10-05: 179; dominant tuples `system_suspend→sysfs:dir read` 43, `system_server→shell:unix_stream_socket getopt` 13, `system_server→fs_bpf_tethering:dir search` 12, plus the GMWlanService/`oem_unlock_prop`/`gm_carplay` set.
+  - Y181.3.2 2026-11-12: events stream 2347 over 29 boots, 116 tuples.
+  - Needs: the respective full logcat-window / `/cache` boot-log capture files (the present repo `evidence/enumeration/Y175/raw/logcat.txt` carries 5 avc lines).

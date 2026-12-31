@@ -175,8 +175,8 @@ returns int 1 (`mov eax,1; ret`). A distinct function,
 `globalb` (string at `0x10b0f`) (`lea rax,str.globalb; ret`). Both are FUNC
 symbols. The value is not a live CAN-selected architecture. The forwarding
 set contains native IDs 1, 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 21 and
-1000. These IDs are distinct from the narrower Ethernet wire-SID conversion
-map.
+1000. These IDs are distinct from the narrower map for Ethernet wire-SID
+conversion.
 
 Direct live-code inspection also resolves the permission helper in the
 Android API. `DiagnosticServiceImpl.requestDiagnosticData` calls
@@ -258,8 +258,8 @@ unchanged.
 VHAL SHA-256:
 `3dcd9acccfa30aef7f5adfff0066dd69c71a163aa82b027b5e1359137fac7a88`.
 Framework provenance: `info3.jar` SHA-256
-`186de0cb65191c0d0711de58c0ddc7a16ac1c131336385042f837d7a75274497`;
-`vendor.gm.vehicle-V1.0-java.jar` SHA-256
+`186de0cb65191c0d0711de58c0ddc7a16ac1c131336385042f837d7a75274497`.
+`vendor.gm.vehicle-V1.0-java.jar` SHA-256 is
 `17b23ca107a2b2d7607dd4b4d83e8ff380059ccbe56fb3b1318c2bf44ba2b741`.
 This analysis tested no live injection.
 
@@ -392,14 +392,27 @@ separates the live results from this inventory.
   `RID0332Handler`, and its RID factory returns requestOutOfRange for a missing
   handler. See the [post-reboot test and static scope](diagnosticsd_routines_and_recovery.md#post-reboot-direct-t1-adb-enable-trial).
 
-A complete build-specific inventory requires tracing SID conversion,
-address/session/security tables, the local DID/RID factories, registered
-HIDL/Binder/Java callbacks, and any external VIP/GHS forwarding endpoint.
-For each item, record the request format, subfunction/identifier, payload,
-caller and security prerequisites, backend, effects, and evidence level
-(static, captured CAN, or live T1). Firmware code can expose much of this
-mapping, but missing component firmware or runtime registration can leave
-gaps. No verified universal UDS request enumerates every OEM DID/RID.
+A complete build-specific inventory requires a trace of:
+
+- SID conversion
+- address/session/security tables
+- the local DID/RID factories
+- registered HIDL/Binder/Java callbacks
+- any external endpoint for VIP/GHS forwarding
+
+For each item, record:
+
+- the request format
+- subfunction/identifier
+- payload
+- caller and security prerequisites
+- backend
+- effects
+- evidence level (static, captured CAN, or live T1)
+
+Firmware code can expose much of this mapping. But missing component
+firmware or runtime registration can leave gaps. No verified universal UDS
+request enumerates every OEM DID/RID.
 
 ## Concurrent UART and USB-logcat correlation
 
@@ -488,16 +501,17 @@ bimap from `0x14cf8` (104 bytes). Its recovered entries are:
 `toEnum(DiagUDSRequestID)` at `0x382b0` searches the descriptor set and falls
 back to the unknown descriptor when no wire-ID entry is found. Neither 11 nor
 23 is present, and 24, 35, 38 and 83 are also absent from this native map.
-TesterPresent 3E is a demonstrated separately handled service, so do not
-generalize absence from the native map into proof that every absent SID
-lacks any local endpoint behavior. Conversely, a mapped SID does not prove a
-working backend, authorization or successful execution. This correlation
-test did not execute the write/control rows above.
+TesterPresent 3E is a service with separate, demonstrated handling. So, do
+not generalize its absence from the native map. That absence is not proof
+that every absent SID lacks local endpoint behavior. Conversely, a mapped
+SID does not prove a working backend, authorization or successful
+execution. This correlation test did not execute the write/control rows
+above.
 
 ### Why the unknown service is selected: startup versus vehicle state
 
-Focused static tracing on 2026-11-14 places the failure at a compiled SID
-lookup, rather than establishing a missing or stopped backend process:
+A focused static trace on 2026-11-14 places the failure at a compiled SID
+lookup. It does not establish a missing or stopped backend process:
 
 | Function / data | Recovered behavior |
 |---|---|
@@ -511,29 +525,31 @@ Direct cross-references to the descriptor-set global `0x66a80` were limited
 to initialization/helper code and the two `toEnum` lookups. References to the
 bimap global `0x67008` were in the global initializer. This focused trace
 found no runtime service registration or CAN-triggered insertion path. This
-is a finding about the inspected executable, not proof against every
-possible indirect memory mutation or a different firmware implementation.
+is a finding about the inspected executable. It is not proof against every
+possible indirect change to memory, or against a different firmware
+implementation.
 
-So starting another backend process, or supplying an ignition/CAN state, is
-not a supported remedy for the observed **11/23-to-unknown conversion**.
+A new backend process is not a supported remedy for the observed
+**11/23-to-unknown conversion**. Neither is a supplied ignition/CAN state.
 Vehicle state may still gate services after a valid conversion, and another
-CAN/MDI2 diagnostic route can have a different service catalog. The
-successful mapped DID control on the same bench also shows that the entire
+CAN/MDI2 diagnostic route can have a different service catalog. The mapped
+DID control that succeeded on the same bench also shows that the entire
 native bridge is not simply absent. The request reaches the local
 unsupported-service fallback before any demonstrated reset/memory operation
 on VIP/RH850. The reason that internal unsupported response does not
 complete the outstanding Ethernet request is untraced.
 
-This also resolves a legacy-label ambiguity: native request-data-transfer
-service 10 maps to wire **34**, not to wire RequestUpload 35. Do not use older
-service-description strings as the custom endpoint's wire-ID catalog. The
-matching extracted Y175/Y181B code supports the static comparison, and the
-live 11/23 conversion traces corroborate the relevant missing entries.
+This also resolves a legacy-label ambiguity: native service 10, for
+request-data-transfer, maps to wire **34**, not to wire RequestUpload 35.
+Do not use older service-description strings as the wire-ID catalog for
+this custom endpoint. The extracted Y175/Y181B code matches between builds.
+This match supports the static comparison. The live 11/23 conversion traces
+corroborate the relevant missing entries.
 
 Both instrumented failure phases restored default session successfully.
 Android boot identity remained unchanged, uptime increased, and diagnosticsd
-retained its PID. The test removed the temporary host diagnostic VLAN, and
-left the existing T1 ADB and the owner's external UART logger in place. The
+retained its PID. The test removed the temporary VLAN for host diagnostics.
+It left the existing T1 ADB and the owner's external UART logger in place. The
 native mapping result makes this endpoint a selective diagnostic bridge, not
 a proven transparent replacement for the MDI2/CAN path. A further
 reset/memory attempt needs an implemented route/mapping, rather than another
@@ -544,7 +560,8 @@ identical unlock and wire-SID retry.
 The following older labels mix GM/native and legacy service representations.
 They are retained as code-search leads, **not** a definitive list of wire SIDs
 accepted by the custom T1 endpoint. In particular, do not substitute a legacy
-RID label such as `70` for UDS RoutineControl `31` without tracing conversion.
+RID label such as `70` for UDS RoutineControl `31`. First trace the
+conversion.
 
 
 | SID | Service |
@@ -565,12 +582,13 @@ RID label such as `70` for UDS RoutineControl `31` without tracing conversion.
 | 0x00/0x15 | `DIAG_CUSTOM` / `MSG_VENDOR_START` |
 | various | `DIAG_DTC_*` |
 
-(Use the wire-service/variant table above for UDS meanings; these legacy/native
+(Use the wire-service/variant table above for UDS meanings. These legacy/native
 labels are not independent evidence that every listed SID is enabled over T1.)
 
 **Invalid-tester identity (negative control):** the following requests used an
-invalid logical tester identity and are negative controls, not evidence that all
-unprivileged clients are rejected. Validated T1 sequence uses tester `0x00F4`; see
+invalid tester identity (a logical one), and they are negative controls, not
+evidence that all unprivileged clients are rejected. The validated T1
+sequence uses tester `0x00F4`. See
 [T1 SecurityAccess](diagnosticsd_security_access.md#live-t1-securityaccess).
 
 | SID | Service | Response |
@@ -587,10 +605,11 @@ unprivileged clients are rejected. Validated T1 sequence uses tester `0x00F4`; s
 ## Calibration override scope
 
 The proven `0249` clear and package-programming surface do not establish a
-per-value UDS calibration setter. Stock packages are themselves override
+setter for per-value UDS calibration. Stock packages are themselves override
 modules, and their verified signatures remain relevant. A trace of a Y175
 PAL `writeCalValueRequest` export led to a fixed-status response, not a
-calibration update. The consolidated [override reachability analysis](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#3d-uds-override-reachability-and-per-value-write-stub)
+calibration update. The consolidated analysis of
+[override reachability](../research/eeprom-calibration/CALSETSDB_HAND_EDITING_CHECKSUM_SHA256.md#3d-uds-override-reachability-and-per-value-write-stub)
 owns the code addresses, local `.calovride` distinction and remaining gates.
 
 ## Source Structure, Symbols & HIDL
@@ -604,15 +623,21 @@ DiagnosticMessageFactory  MessageAccess  PALDiagnosticAdaptor
 JavaRequestToResponsePipeline  GMCalibrationManager
 ```
 
-**Protocol internals (strings):** `readHeader` (fixed 8-byte header, hardcoded),
-`readAvailableData`, `"target address(%d) invalid"`; SHA256
-(`SHA256_Init/Update/Final` — module-identity auth for calibration uploads, NOT
-the wire protocol); CRC16 (`"Calibration Request Checksum (0x%04X vs 0x%04X)
-failed"`); `"Transfer - Received too many bytes, moduleSize = %d"` →
-`CAL_RECEIVING_TOO_MANY_BYTES`. UDS strings: `"checkSecurityLevelTable"`,
-`"setSecurityLevel"`, `"new sec seed level"`, `"DID payload size greater than
-three"`, `"Calibration Request Payload Size is Invalid"`; jsoncpp config layer
-`"Exceeded stackLimit in readValue()"`, `"keylength >= 2^30"`.
+**Protocol internals (strings):**
+- `readHeader` (fixed 8-byte header, hardcoded), `readAvailableData`,
+  `"target address(%d) invalid"`
+- SHA256 (`SHA256_Init/Update/Final` — module-identity auth for calibration
+  uploads, NOT the wire protocol)
+- CRC16 (`"Calibration Request Checksum (0x%04X vs 0x%04X) failed"`)
+- `"Transfer - Received too many bytes, moduleSize = %d"` →
+  `CAL_RECEIVING_TOO_MANY_BYTES`
+
+**UDS strings:** `"checkSecurityLevelTable"`, `"setSecurityLevel"`,
+`"new sec seed level"`, `"DID payload size greater than three"`,
+`"Calibration Request Payload Size is Invalid"`.
+
+**jsoncpp config layer:** `"Exceeded stackLimit in readValue()"`,
+`"keylength >= 2^30"`.
 
 **Dynamic symbols (`nm -D`, partial):** `gm::diag::ResponseCode` (BSS enum:
 `POSITIVE_RESPONSE`, `GENERAL_REJECT`, `SERVICE_NOT_SUPPORTED`,
@@ -631,9 +656,10 @@ vendor.gm.diagnostics.internal@1.0::IDiagnosticsInternalService    (internal/pri
 vendor.gm.powermode@1.0::IPowerModeListener                        (power state)
 vendor.gm.powermode@1.0::ISystemStateListener                      (system state)
 ```
-`IDiagnosticsInternalService` is a higher-trust channel. If reachable via
-`vndbinder` with the right SELinux domain, it offers a separate application
-interface. It is not required to avoid the invalid-tester NRC `0x10`: the
+`IDiagnosticsInternalService` is a higher-trust channel. If
+`IDiagnosticsInternalService` is reachable via `vndbinder` with the right
+SELinux domain, it offers a separate application interface. It is not
+required to avoid the invalid-tester NRC `0x10`: the
 external TCP sequence with tester `0x00F4` succeeds.
 
 **Related HIDL diagnostic services (separate binaries):**
@@ -657,7 +683,7 @@ The Android Binder service `com.gm.server.obd.OBDService` (PID shared with
 `DiagnosticsService`) exposes `Do_On_Board_Diagnostics_Simple_Request(OBDRequest)`
 (Tx1). It executes from uid=2000, but the `OBDRequest` Parcelable carries an
 enum typed in `gm.obd.message.*` (28-char class, starts "OBDR…", e.g. likely
-`OBDRequestedDiagnosticParam`). Passing an int gives `EX_ILLEGAL_ARGUMENT`
+`OBDRequestedDiagnosticParam`). An int argument gives `EX_ILLEGAL_ARGUMENT`
 ("No enum constant gm.obd.message.…"). With the correct enum, it would return
 live OBD2 data over GMLAN. See
 [`platform/ota_update_stack.md`](../platform/ota_update_stack.md) for the
