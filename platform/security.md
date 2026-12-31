@@ -89,7 +89,7 @@ Kernel-side, duplicate `selinux=` tokens resolve last-valid-wins. The operative 
 - A RAM-booted image carries a cmdline value for the verified-boot state. That value reads green by construction.
 - See [ELK analysis](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#vip-elk-control-selector-and-gwm-comparison-2026-11-15) and [`boot_chain.md`](boot_chain.md).
 
-**GSI/DSU (full detail in [`boot_chain.md`](boot_chain.md#gsidsu-boot-gate)):** `dontaudit gm_update_engine gsi_metadata_file` is not a GSI blocker. `dontaudit` suppresses an audit log for an already-denied action, and it targets the GM OTA engine, not the DSU path. GSI/DSU is disabled by three independent non-SELinux gates:
+**GSI/DSU (full detail in [`boot_chain.md`](boot_chain.md#gsidsu-boot-gate)):** `dontaudit gm_update_engine gsi_metadata_file` is not a GSI blocker. `dontaudit` suppresses an audit log for an already-denied action. It targets the GM OTA engine, not the DSU path. GSI/DSU is disabled by three independent non-SELinux gates:
 - (a) `com.android.dynsystem` is removed from the image on Y175/Y177/Y181. The `gsid`/`gsi_tool` daemon keeps full stock policy.
 - (b) `ro.build.type=user`/`ro.debuggable=0` (shell uid 2000) plus the signature-or-privileged `MANAGE_DYNAMIC_SYSTEM` permission close the direct `gsi_tool` path.
 - (c) any staged GSI must pass locked verified boot. Locked verified boot trusts only the q/r/s GSI keys of Google.
@@ -317,7 +317,7 @@ GSI/DSU status: see [Secure Boot Chain](#secure-boot-chain--locked-radio-posture
 
 ## Key CVEs
 
-Y177 and Y181 both run SELinux enforcing (byte-identical init); kernel-vulnerability exposure differs by security-patch level and kernel version, not by SELinux mode.
+Y177 and Y181 both run SELinux enforcing (byte-identical init). Kernel-vulnerability exposure differs by security-patch level and kernel version, not by SELinux mode.
 
 | CVE | CVSS | Description | Kernel status (Y177 & Y181) |
 |-----|------|--------------|-------------------------------|
@@ -338,7 +338,7 @@ CVE-2024-53150/-53197 are part of the USB exploitation chain from Cellebrite (ex
 
 ### IGMAuthService — `protectionLevel=normal` auth-token exposure
 
-A static RE of decompiled Y181 APKs shows that `IGMAuthService` (host `com.gm.authtoken`, uid `system`) gates `getAuthTokenByUserID`/`setAuthTokenByUserID`/`removeAccount`/`getGuestAccountToken` behind three custom permissions (`gm.permission.authentication.{ID|CLIENT|USER}`) shipped `protectionLevel=normal`. The system auto-grants these at install to any app that declares them, with no signature match and no prompt. `dumpsys package permissions` confirms this live. For the full ranked findings (incl. the `com.gm.vehicle.permission.READ_*` family, a cluster/HUD display-injection surface, and two FSA UDP/multicast bugs), see [`AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md`](../research/security/AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md).
+A static RE of decompiled Y181 APKs shows that `IGMAuthService` (host `com.gm.authtoken`, uid `system`) gates `getAuthTokenByUserID`/`setAuthTokenByUserID`/`removeAccount`/`getGuestAccountToken`. Three custom permissions (`gm.permission.authentication.{ID|CLIENT|USER}`) shipped `protectionLevel=normal` guard these calls. The system auto-grants these permissions at install to any app that declares them. It uses no signature match and no prompt. `dumpsys package permissions` confirms this live. For the full ranked findings (incl. the `com.gm.vehicle.permission.READ_*` family, a cluster/HUD display-injection surface, and two FSA UDP/multicast bugs), see [`AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md`](../research/security/AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md).
 
 - `[C]` live-Y175 2026-10-05: all three permissions are `protectionLevel=normal`. Owner `com.gm.authtoken` runs as system (PID 2139). `gm_auth`/`gmBOAgent` binders are registered. The 59-member `com.gm.vehicle.permission.READ_*` normal-permission family (18 `READ_*` vehicle twins of `*_PROTECTED` sig|priv perms) is live-CONFIRMED.
 - `[C]` Y181.3.2-ref 2026-10-06 (live on-device product CIL, root, Enforcing): `product_sepolicy.cil:586` is verbatim `(allow untrusted_app gm_authToken_service (service_manager (find)))`. L583-588 grant the same `find` to `untrusted_app_all`/`ephemeral_app`/`mediaprovider`/`untrusted_app`/`untrusted_app_27`/`untrusted_app_25`, plus `graphic_dump`/`platform_app`/`priv_app`/`system_app`. Both `gm_auth` and `gmBOAgent` are labeled `gm_authToken_service` and registered live. The `authtokens` DB (`/data/gmauth/gmtokens.db`) is `-rw-rw---- system:system`, MAC-gated to `system_app`.
@@ -355,7 +355,7 @@ DAC and MAC block direct file-read exfil by `untrusted_app`. The exposure is the
 A package-wide grep for `enforceCall*|checkPermission|getCallingUid|getCallingPid|SecurityException|onTransact` returns nothing. (Stock `WifiManager.getSoftApConfiguration()` is signature-gated.)
 
 - The only barrier is SELinux `service_manager:find`. The service is labeled base type `gm_domain_service`. `untrusted_app` is granted `find` only on the sibling `gm_domain_service_nav`, never on the base type (`gm_domain_service` carries a neverallow on `add`). SELinux blocks a plain sideloaded app.
-- Residual: `priv_app`/`platform_app` are granted `find` on the base type, and the server checks nothing. Any privileged/preinstalled app (not necessarily GM-signed) reads the SoftAP passphrase with no permission. This is confirmed on a booted Y181.3.2 image (`/system/priv-app/DelayedWKSApp/DelayedWKSApp.apk`, zero `getCallingUid`/`enforce*`/`check*Permission`/`clearCallingIdentity` in the chain, versus ~300 uses elsewhere in the APK).
+- Residual: `priv_app`/`platform_app` are granted `find` on the base type. The server checks nothing. Any privileged/preinstalled app (not necessarily GM-signed) reads the SoftAP passphrase with no permission. This is confirmed on a booted Y181.3.2 image (`/system/priv-app/DelayedWKSApp/DelayedWKSApp.apk`, zero `getCallingUid`/`enforce*`/`check*Permission`/`clearCallingIdentity` in the chain, versus ~300 uses elsewhere in the APK).
 - `[C]` live-Y175 2026-10-05 (`W213E-Y175.5.2-SIHM22B`, SoftAP `benchd89` up): a PoC installed as a genuine `untrusted_app` produced the predicted denial: `avc: denied { find } for … name=com.gm.server.wlanservice scontext=u:r:untrusted_app:s0:… tcontext=u:object_r:gm_domain_service:s0 tclass=service_manager permissive=0`. `ServiceManager.getService` returned null. `WifiManager.getSoftApConfiguration()` returned null to the unprivileged caller despite an active AP. The `priv_app` residual path was not exercised on-device.
 - adb-grant angle: every relevant credential permission is signature-tier. None is grantable via `adb shell pm grant` (`SecurityException: … is not a changeable permission type` for `OVERRIDE_WIFI_CONFIG`, `NETWORK_SETTINGS`, `READ_WIFI_CREDENTIAL`, `LOCAL_MAC_ADDRESS`, `NETWORK_SETUP_WIZARD`). Only `ACCESS_FINE_LOCATION`/`COARSE` are adb-grantable. With location, a 3P app reads only scan-result channel/frequency/BSSID, not the passphrase.
 - The reference image for the server-body confirmation is Y181.3.2. The Y175 server body is formally uninspected (identical interface descriptor + transaction map inferred). Bench PoC `~/gm_wlan_poc` (log tag `GMWLAN_POC`).
@@ -379,7 +379,7 @@ Full trace: [`ota_update_stack.md`](ota_update_stack.md), [`ota_programming_role
 
 ### gmsystemui capability gating — locked-radio verdict
 
-A stock locked radio has AVB, enforcing SELinux, no root, and no bootloader unlock. There is no non-calibration, non-root lever to remove or hide the CardView panel. There is also no such lever to grant native Cinemo CarPlay the whitelisted/immersive capability. Both gates are hardcoded Java: a calibration-value branch, and a hardcoded class-name allow-list. Neither has a resource/RRO, system-property, or Settings-key fallback in the decompiled path. Every lever that could reach that code (RRO install, `setprop`, Settings write) requires `CHANGE_OVERLAY_PACKAGES`/system/root privilege, which AVB, the locked bootloader, and enforced SELinux all deny.
+A stock locked radio has AVB, enforcing SELinux, no root, and no bootloader unlock. No non-calibration, non-root lever to remove or hide the CardView panel. There is also no such lever to grant native Cinemo CarPlay the whitelisted/immersive capability. Both gates are hardcoded Java: a calibration-value branch and a hardcoded class-name allow-list. Neither has a resource/RRO, system-property, or Settings-key fallback in the decompiled path. Every lever that could reach that code (RRO install, `setprop`, Settings write) requires `CHANGE_OVERLAY_PACKAGES`/system/root privilege, which AVB, the locked bootloader, and enforced SELinux all deny.
 
 On the emulator (root available), the working lever is a direct `CalSets.db` write or a root-required runtime hook. Detail: [`gmsystemui_app_gating.md`](gmsystemui_app_gating.md#verdict-summary).
 
@@ -409,7 +409,7 @@ The authoritative ruleset is `/system/etc/iptables.rules` (Y181, applied at boot
 
   Canonical source: `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §9.1-§9.3, §7.1-§7.2 (external archive, not in repo), via [`vehicle_network.md`](vehicle_network.md#open-items).
 
-Net result for "can a third-party app reach the VLANs": SELinux and service binds gate an on-device 3P app, not the SoftAP firewall. The host firewall imposes no uid restriction on egress. As a result, an on-device app can originate traffic to ECU IPs on the VLANs while in-vehicle. The bench has no ECUs to answer it. An external SoftAP client cannot (FORWARD drop). ADB can be relocated onto any allow-listed-but-idle port because the firewall is port-keyed, not process-keyed. See [`../hardware/connectors.md`] for the ADB/USB physical side.
+Net result for "can a third-party app reach the VLANs": SELinux and service binds gate an on-device 3P app, not the SoftAP firewall. The host firewall imposes no uid restriction on egress. As a result, an on-device app can originate traffic to ECU IPs on the VLANs while in-vehicle. The bench has no ECUs to answer it. An external SoftAP client cannot (FORWARD drop). The firewall is port-keyed, not process-keyed. Therefore ADB can move onto any allow-listed-but-idle port. See [`../hardware/connectors.md`] for the ADB/USB physical side.
 
 <a name="can--uds-diagnostic-services"></a>
 ### CAN / UDS diagnostic services — pointer only

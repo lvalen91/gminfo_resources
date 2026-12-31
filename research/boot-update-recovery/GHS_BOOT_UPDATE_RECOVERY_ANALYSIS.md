@@ -183,7 +183,7 @@ and the [vehicle calibration baseline](../../platform/vehicle_config.md#y181b-ex
 
 **Code attribution added 2026-11-14:** the selected Android `gm_protokey`
 binary explicitly writes the `bcm_replacement` recovery command after a
-ProtoKey validation failure, then requests recovery reboot through
+ProtoKey validation failure. It then requests recovery reboot through
 PowerModing. Its first-time path establishes a validation record. Later
 mismatches, or an unusable existing-record read, can reach the replacement
 branch. This statically identifies an initiator for the historical wipe
@@ -654,8 +654,8 @@ remain restricted.
 The download handler calls the same predicate at `0x9C356`, and
 `set_active` calls it at `0x9C646`. Both likewise deny a true result. The
 fetch handler at `0x9EE70` is compiled as a refusal (`Fetch is not
-allowed on user build`), not as a runtime choice based on a changed
-build-type string. These are verified code paths, not merely denial
+allowed on user build`). This is not a runtime choice based on a
+changed build-type string. These are verified code paths, not merely denial
 strings found in the binary. No test established an accepted
 unsigned-image path, an unlocking command, or a root-shell command. The
 handlers were not exercised on hardware.
@@ -745,7 +745,7 @@ unlock checks, not just diagnostic strings:
   screen-to-writer code path, not verified live navigation from GM's normal HMI
   or a documented dealer procedure.
 - **Owner UI observation, 2026-11-12:** HomeScreen -> Settings -> Developer
-  Options exposes USB debugging but no OEM unlocking entry for either user 0
+  Options exposes USB debugging. It has no OEM unlocking entry for either user 0
   or user 10. Do not present the compiled CarDeveloperOptions preference as
   an available control in that GM menu. The image contains a separate
   repository and activity for Developer Options in GM Settings, and a
@@ -765,9 +765,9 @@ unlock checks, not just diagnostic strings:
   become possible after an authorized component enablement.
 - The original Car Settings app, in its standard form, supplies an
   app-owned route: `DeveloperOptionsEntryPreferenceController.handlePreferenceClicked()` checks
-  module-enabled state, calls
+  module-enabled state, then calls
   `DevelopmentSettingsUtil.setDevelopmentSettingsEnabled(context, true)` if
-  needed, then starts the preference intent. That utility changes the component
+  needed. It then starts the preference intent. That utility changes the component
   state through the privileged app, not through shell UID 2000. Its entry is
   available only when developer options/user restrictions permit. Standard
   Car Settings exports its HomepageActivity (`android.settings.SETTINGS`)
@@ -817,10 +817,10 @@ unlock checks, not just diagnostic strings:
 [Intel's upstream fastboot documentation](https://github.com/intel/kernelflinger/blob/master/doc/fastboot.md)
 also distinguishes provisioning state, lock state and build-limited
 development commands. You must not assume upstream command availability
-for GM's compiled 07.02 module. This static trace has not demonstrated a
-method to enter ELK/provisioning from the locked running target, a link
-from MEC to these gates, or a root shell. No EFI variables or device state
-were modified.
+for GM's compiled 07.02 module. This static trace did not demonstrate a
+method to enter ELK/provisioning from the locked running target. It also
+found no link from MEC to these gates, and no root shell. No EFI
+variables or device state were modified.
 
 ### 2.3.3 Recovery execution boundary and mode selection (verified 2026-11-12)
 
@@ -974,7 +974,7 @@ command-buffer length and `1` as the minimum application-security value.
 The wrapper hardcodes `8180` and passes the request buffer, after its
 first two bytes, to the pending-state adapter. The forwarding routine
 compares its 16-bit selector with `8180` using `xori 0x8180,...`
-(file `0x7582C`, runtime `0x9D2A6`), logs
+(file `0x7582C`, runtime `0x9D2A6`). It logs
 `[J6_CDD] Control Chan: Diag Elk Reboot Req`, then calls `0x9D20E`.
 
 The request helper checks IPC API selector **`0x0C`**, then sends a
@@ -1114,7 +1114,7 @@ updated.
 | Restore the saved four-byte application-security word immediately afterward | Original zero value verified |
 
 The RAM-assisted request produced UART `Control Chan: Diag Elk Reboot Req`
-and `Elk Reboot Response 0`, followed by `Controlled reset`,
+and `Elk Reboot Response 0`. This was followed by `Controlled reset`,
 `evResetRequestVIP` and a new VIP boot. The display turned off and ADB
 disconnected. Privileged T1 reconnect timed out. VIP remained accessible
 through CAN613/614. Post-reset inspection again found
@@ -1420,7 +1420,7 @@ CAN path.
 **Second documented call site of the same primitive — gear status, channel 4
 (2026-11-21).** The same `0x76272`/`0x570FE` availability-check/submit-byte pair is also
 used by `FUN_0005c30e` (file `0x5C30E`, 116 B) to transmit **gear status** on channel 4. It
-checks channel 4 via `0x76272`, builds a 9-byte record (`type 0x0C, sub-id 0x05`, then the
+checks channel 4 via `0x76272`. It then builds a 9-byte record (`type 0x0C, sub-id 0x05`, then the
 gear value read via `FUN_0008e4f2` from `DAT_0002fc7c`), and submits it via `0x570fe`. On
 failure it logs `"[J6_CDD] Channel[4] Not Available. Unable to transmit GEAR STATUS"` /
 `"[J6_CDD] Write Gear to Channel[4] failed with return value %d"`. The channel-4 transport
@@ -1456,25 +1456,25 @@ This is resolved at the code level, not just from string naming:
 
 - **BOLO = VIP's own bootloader**, the same bootloader documented in
   `VIP_BOOT_FILE_MAP_85056831.md`. Proof: VIP_APP's `"Bolo Version"` getter (`0x862bc`)
-  reads runtime address `0x27FE0` — a 0x20-byte version block physically inside VIP's own
+  reads runtime address `0x27FE0`. This is a 0x20-byte version block physically inside VIP's own
   flash (bootloader partition `0x0`–`0x27FFF`), tagged literally `"bolo"` in the image
   (sibling tags: `"appl"` for the application block, `"blud"` for the boot-updater block).
   The embedded bootloader copy inside the VIP_BOOT image has its *own* identical version
-  block at the same offset, and prints it at startup as `"BOLO: Bootloader Version
+  block at the same offset. It prints that block at startup as `"BOLO: Bootloader Version
   %02X.%02X.%02X.%02X"` — the exact same four bytes VIP_APP's string reports. This is not a
   coincidence of naming. It is the same data read from the same place.
 - **The `0xFEBF0000` handshake word is VIP_BOOT's own boot-target latch**, not a
   cross-core/SoC-facing register. VIP_BOOT itself checks this word
   at startup: `0xAA`/`0xAB` → jump into the app. **Anything else (including `0xBB`, `0xAC`)
   → stay in the bootloader.** So "reboot to BOLO" means **VIP resets and re-enters its own
-  bootloader instead of starting its application** — it does not select what the Atom/SoC
+  bootloader instead of starting its application.** It does not select what the Atom/SoC
   boots into.
 - `0xBB` (written by the J6_CDD handler and by `SPEC_USE_CHANNEL` sub-ID `0xFD`, both on
-  IPC **channel 13** — this is what `SPEC_USE_CHANNEL` actually is, a UDS-style
+  IPC **channel 13** — this is what `SPEC_USE_CHANNEL` actually is: a UDS-style
   programming/identification channel shared by VIP_BOOT and VIP_APP) simply keeps VIP in
   its bootloader across the reset. `0xAC` (written by `AME_DIAG`'s "Reboot to BOLO for
-  OCDID update") additionally stages a 32-byte payload at `0xFEBF0006` that the bootloader
-  feeds into a Renesas Code-Flash-Library dispatcher — consistent with **OCDID as the
+  OCDID update") additionally stages a 32-byte payload at `0xFEBF0006`. The bootloader
+  feeds that payload into a Renesas Code-Flash-Library dispatcher — consistent with **OCDID as the
   RH850 On-Chip Debug ID**, a 32-byte debugger/programmer authentication code needed to
   perform a privileged self-reflash of VIP's own flash. (`OCDID` is not textually expanded
   anywhere in the image — this is a strong code-shape inference, not a confirmed string
@@ -1483,17 +1483,17 @@ This is resolved at the code level, not just from string naming:
   `0x6c86`–`0x74b6`), distinct from standard UDS DID/RoutineControl/IOControl, not a
   known acronym.
 - **`SoCReqType` semantics:** values 3/4/5/6 are a **reset-reason record for VIP's
-  own next reset cycle** (shutdown / controlled-reset / re-enter-bootloader / over-temp),
-  written and later read back over channel 13 (sub-ID `0xF1` returns the Bolo/bootloader
-  version block to whoever asks — the SoC can read it, but does not set VIP's boot target by
-  writing this field). The SoC's role in triggering value 5 is as the **requester** of the
+  own next reset cycle** (shutdown / controlled-reset / re-enter-bootloader / over-temp).
+  VIP writes this record and later reads it back over channel 13 (sub-ID `0xF1` returns the Bolo/bootloader
+  version block to whoever asks). The SoC can read it, but does not set VIP's boot target by
+  writing this field. The SoC's role in triggering value 5 is as the **requester** of the
   AME_DIAG/J6_CDD command that leads to it, not as the recipient of a boot-mode selection.
   SoCReqType selects VIP's own next boot stage, not a SoC boot-target selector. It
   selects VIP's own next boot stage, which happens to ride along with a full-system
   reset the SoC also sees. But it is not analogous to the ELK trigger.
 - Not resolved: the exact sender/caller of the opcode that reaches `0x744a8` (logging here
-  is index/descriptor-based, which defeats string-xref tracing to a single named caller) —
-  the module-string vocabulary (`[AME_DIAG]`, `[J6_CDD]`) identifies the trigger class, not
+  is index/descriptor-based, which defeats string-xref tracing to a single named caller).
+  The module-string vocabulary (`[AME_DIAG]`, `[J6_CDD]`) identifies the trigger class, not
   a decoded call edge. Also unconfirmed: whether the SoC actively participates in the
   channel-13 handshake beyond requesting/reading it (inferred, not bench-tested).
 
@@ -1669,10 +1669,11 @@ completed immediately, but the read returned
 
 A mute-hold restart eventually returned the normal CAN diagnostic path.
 An initial USB-reset attempt encountered no ELK device and stopped at
-its presence assertion before it reset anything. After the verified CAN
-ELK entry was repeated (with the temporary application-security word
-restored), the waiting raw client obtained three version replies on one
-retained connection in 7-8 ms each. Two additional separate raw-client
+its presence assertion before it reset anything. The verified CAN
+ELK entry was repeated, with the temporary application-security word
+restored. The raw client held its connection open. It then
+obtained three version replies on one retained connection in 7-8 ms
+each. Two additional separate raw-client
 process opens also succeeded. A standard Mac Fastboot identity query
 then timed out after 8 seconds.
 
@@ -1703,7 +1704,7 @@ The working raw client then returned these live values:
 Some replies contained NUL-terminated values followed by stale text from
 the prior response. Interpret the value before the first NUL, not the
 full padded buffer. These observations establish ELK's current reported
-unlocked state, not its origin: no successful pre-attempt lock-state
+unlocked state, not its origin. No successful pre-attempt lock-state
 read exists, so nobody can credit the earlier timed-out unlock with
 that change. Userdata erase completion, state persistence and effects on
 normal Android/GHS verified boot remain unverified. This
@@ -1714,12 +1715,12 @@ transport-isolation test sent no erase, flash or unlock command.
 Analysis of the 8 MiB mapped-address readback identified an
 authentication barrier **before ELK's downloaded-image policy**. This is
 not a certification that reverse engineering covered every byte or
-security-engine module, nor evidence that the physical SPI's protected
+security-engine module. It is also not evidence that the physical SPI's protected
 final 1 MiB was acquired. The live readback's IBB container is identical
 to its staged counterpart. Its first compressed stage starts at
-container offset `0xEC`: a four-byte output-size field (`0x1D440`), raw
-LZ4 data at `0xF0` through `0x15930`, and a four-byte trailer whose
-semantics remain unverified.
+container offset `0xEC`: a four-byte output-size field (`0x1D440`), then
+raw LZ4 data at `0xF0` through `0x15930`. A four-byte trailer follows;
+its semantics remain unverified.
 
 Both a bounded LZ4 decoder and liblz4
 produced 119,872 bytes, SHA-256
@@ -2094,8 +2095,8 @@ fallback with both GHS images absent. Recovery with the entire eMMC
 erased remains untested.
 
 **Live confirmation, 2026-11-17:** technicians checked both 64 MiB GHS
-partitions against the saved eMMC backup, then zero-filled them, with
-no change to the GPT or other partitions. Full-partition readback SHA-256
+partitions against the saved eMMC backup, then zero-filled them. This
+caused no change to the GPT or other partitions. Full-partition readback SHA-256
 for each erased partition:
 `3b6a07d0d404fab4e23b6d34bc6696a6a312dd92821332385e5af7c01c421351`.
 Intel selector 0 was acknowledged with `20870000`, followed by a Probe
@@ -2118,10 +2119,10 @@ blank-eMMC or cold-power recovery. Raw USB here carries the normal
 fastboot protocol. It exposes exact replies, not a separate privileged
 debug interface.
 
-**Subsequent raw-image placement test, 2026-11-17:** after technicians
-returned to RAM-booted stable04, they wrote the verified 30,306,304-byte
-Probe Android `boot.img` directly at offset zero of `ghs_isys_a`, at the
-owner's request. The original GHS backup was hash-verified before
+**Subsequent raw-image placement test, 2026-11-17:** technicians
+returned to RAM-booted stable04. At the owner's request, they then wrote the
+verified 30,306,304-byte Probe Android `boot.img` directly at offset zero
+of `ghs_isys_a`. The original GHS backup was hash-verified before
 the write. Full 64 MiB readback matched the Probe image followed by
 zeros, SHA-256
 `30ad12e2cf1ad6dd7aa71c56b8f6f1bc1a3ccb6a509da9455cab576ab0487b84`.
@@ -2137,7 +2138,7 @@ The radio returned to ELK.
 
 This is consistent with rejection of the
 unsupported Android boot-image container in an IPK slot. No early IBB
-error was captured, so this test does not distinguish header/format
+error was captured. So this test does not distinguish header/format
 rejection from authentication failure or another loader failure, and
 it does not test a properly wrapped custom image. Storage state after
 this placement: GHS slot A contains a raw Android boot image, without
@@ -2190,7 +2191,7 @@ marker or stub. The 32 bytes at `0x12901C50` were
 `181789869d9299178b06b816f916b926cecd5dddede64e725cc84e41d9dc4c5c`.
 
 Policy at `0xC0200` remained `0xFEF92001`. This adds a cold-power
-observation consistent with fallback, but it does not prove the
+observation consistent with fallback. It does not prove the
 precise IBB rejection stage, and it does not exclude a marker-lifetime
 defect. Partition contents were not reread during this diagnostic-only
 observation.
@@ -2352,7 +2353,7 @@ assigned.
 [ME Analyzer](https://github.com/platomav/MEAnalyzer), commit
 `d27ccdba0aadbad490f47b5b631c369b682a7ef5`, successfully unpacked the
 CSE material. Its checks reported eight valid RSA partition signatures
-(SMIP, RBEP, PMCP, FTPR, IBBP, ISHC, NFTP, IUNP), two valid RSA
+(SMIP, RBEP, PMCP, FTPR, IBBP, ISHC, NFTP, IUNP). They also reported two valid RSA
 key-manifest signatures (`rot.key`, `oem.key`), and 90 valid
 module/metadata hashes. None of these checks reported INVALID. No
 firmware was uploaded to that project.
@@ -2363,33 +2364,35 @@ Analysts reran it with terminal-color initialization disabled. This
 completed the analysis.
 
 **Boot-policy binding:** IBBP's authenticated `BPM.met` (extension
-`0x13`) contains SHA-256 digests matching the complete extracted IBBL,
+`0x13`) contains SHA-256 digests that match the complete extracted IBBL,
 IBB and ELK containers. The OBB digest is
 `ed6b88e24606a4c75151c4c6f72482b113f43f3356be4bd45f17a026b58f9b9a`,
 which matches ELK. This is evidence that binds ELK into the signed boot
 policy, not merely the existence of an unrelated signature. You must
-not interpret `IBB Flags=0` as authentication disabled, without tracing
-that field's consumer.
+not interpret `IBB Flags=0` as authentication disabled, without a
+trace of that field's consumer.
 
 **eMMC signature cross-check:** both saved `ghs_isys_a` and
 `ghs_isys_b` containers have signed-image flag `0x02` set (header byte
 5 is `0x03`). An independent integer-RSA verification checked the
-entire PKCS#1 v1.5 encoded block, SHA-256 DigestInfo and image digest;
-both pass RSA-2048/SHA-256. The signature starts at partition-file
+entire PKCS#1 v1.5 encoded block, SHA-256 DigestInfo and image digest.
+Both pass RSA-2048/SHA-256. The signature starts at partition-file
 offset `0xE3CC00`. The key hash (SHA-256 of reversed stored modulus
 followed by stored little-endian exponent) is
-`e99d2f484fd63e6846e1d2a8a624d1685d4c7fc8453e2851d8c36658579beab7`,
-matching the OEM key-manifest **OS Kernel** usage. That usage is
+`e99d2f484fd63e6846e1d2a8a624d1685d4c7fc8453e2851d8c36658579beab7`.
+This matches the OEM key-manifest **OS Kernel** usage.
+
+That usage is
 decimal 39 (`0x27`), the exact purpose supplied by the IBB loader to
 the key selector. This connects the eMMC image, permitted signing key,
 verifier and policy gate. Signature validity does not by itself prove
-enforcement; the separate live `ABL.secureboot=1` observation supports
+enforcement. The separate live `ABL.secureboot=1` observation supports
 that part of the chain.
 
 ### Full-dump GHS-slot structural corroboration — 2026-11-18
 
 The complete eMMC backup GPT places `ghs_isys_a` at sectors 2048–133119 and
-`ghs_isys_b` at 133120–264191; each is 64 MiB. Read-only extraction found both
+`ghs_isys_b` at 133120–264191. Each is 64 MiB. Read-only extraction found both
 slots byte-identical:
 
 ```text
@@ -2484,16 +2487,18 @@ Analysts extracted these modules from the readable mapped IFWI.
    through `0x43A38`/`0x43A0D`. The CRC covers bytes 6 through 263, starts at
    `0xFFFF`, and uses the table at RBE `0x4890C`.
 3. **BUP receives and initializes its reader.** `0x288EF` receives named handoff
-   objects into a list; `0x28D32` looks up their names. Initializer `0x32F50`
+   objects into a list. `0x28D32` looks up their names. Initializer `0x32F50`
    looks up `ifp_uep`, copies its eight-byte header and 256-byte data into its
    local context at `0xA47FC`, and records whether the marker is `REAL`.
    This is an incoming snapshot, not a filesystem lookup of `ifp_uep`.
 4. **The policy item is named.** `0x3315D` calls
    `0x29D2E(0x23, 2, &0xA5D60)`. Reader `0x29C19` resolves item descriptors
-   through `0x2ACFA`; item `0x23` is `SbPolicies`, a 16-bit type-2 field.
-   Its 44-byte descriptor is at BUP file offset `0x32AD8`, corresponding to
-   the descriptor-table address `0x9FAD8` used by the code. The table starts
-   at file `0x324D4`; its named IDs and stride corroborate the mapping.
+   through `0x2ACFA`. Item `0x23` is `SbPolicies`, a 16-bit type-2 field.
+   Its 44-byte descriptor is at BUP file offset `0x32AD8`. This corresponds
+   to the descriptor-table address `0x9FAD8` used by the code.
+
+   The table starts
+   at file `0x324D4`. Its named IDs and stride corroborate the mapping.
    `0x2CD4A` tests two validity bits at data-bit offset `0x86` through
    `0x2DFE4`, then reads through `0x28B0E`.
 5. **Three-copy decoding.** Mapping at BUP `0x566F4` is `0x00100140`
@@ -2510,14 +2515,14 @@ Analysts extracted these modules from the readable mapped IFWI.
    values remain unverified.
 7. **BUP creates the exact FIT record.** `0x3A831` initializes the FIT header.
    At `0x320DF–0x320FE`, BUP copies the low word of `0xA5D60` into its mapped
-   host handoff buffer at offset `0x420`, then calls `0x2F525` to append an
+   host handoff buffer at offset `0x420`. It then calls `0x2F525` to append an
    entry with host address `0xFFFE0420`, size 2, type `0x10`, subtype 3.
    `0x2F525` explicitly fills those fields and increments the FIT count.
-   IBBL later relocates the FIT and eligible payloads; the consumer follows
-   the entry address rather than assuming its original address remains fixed.
+   IBBL later relocates the FIT and eligible payloads. The consumer follows
+   the entry address. It does not assume that its original address remains fixed.
 8. **Host-side consumption.** IBB payload 3 `0xFEF854F0` maps payload bits 2–3
-   to its policy bits 0–1; `0xFEF82A21` stores the result at `0xFEFFD700`.
-   IBBL copies that handoff block to `0xC0000`, putting the policy at
+   to its policy bits 0–1. `0xFEF82A21` stores the result at `0xFEFFD700`.
+   IBBL copies that handoff block to `0xC0000`. This puts the policy at
    `0xC0200`. IBB's image-loader authentication gate reads bit 0 there.
 
 **Stored-policy verification:** the actual `$UEP` record is at mapped
@@ -2535,7 +2540,7 @@ possible backing sources. It does not establish that the source
 resides in the blocked final MiB. The stored-policy branch demonstrably
 requests authentication, and the previously observed
 `ABL.secureboot=1` is consistent with that. This does not independently
-measure the live hardware snapshot, and it does not prove which RBE
+measure the live hardware snapshot. It also does not prove which RBE
 branch ran, or that no CSE override applied on a different boot. A
 complete physical SPI read can still contain additional relevant
 material. This analysis wrote no fuse, RPMB, EEPROM, eMMC, SPI, CAN
@@ -2544,12 +2549,14 @@ state, or live policy values.
 **CSE bring-up:** metadata supplies x86 code base `0x26000` for `bup`,
 `policy` and `fpf`. These are separate modules/address spaces, not one
 image loaded at the same address. BUP's `0x52E4B` reports a secure-boot
-bad-image-path error; callers include `0x2C74F` and `0x3323C`. The
+bad-image-path error. Callers include `0x2C74F` and `0x3323C`. The
 latter inspects platform register-helper results and an FTPR manifest
-extension before it invokes its next stage. The register-helper
+extension before it invokes its next stage.
+
+The register-helper
 meanings and ROM dependencies are not yet fully resolved. The
 configuration record `/home/policy/IBB_sig` is empty in the extracted
-Intel defaults; code at `0x37432` acts only on nonempty reads. That
+Intel defaults. Code at `0x37432` acts only on nonempty reads. That
 empty default is not evidence that image authentication is disabled.
 
 **Audit conclusion:** the evidence supports authenticated stock eMMC
@@ -2561,21 +2568,25 @@ ROM/fuse/CSE enforcement audit remains open.
 
 
 **`SbPolicies` status `0x1C2` producer resolved, 2026-11-17.** The
-validity check generates this status; it is not a general I/O-error
+validity check generates this status. It is not a general I/O-error
 fallback. The item-`0x23` descriptor (type 2, BUP file offset
 `0x32AD8`) selects validity bit offset `0x86`. Reader chain:
 `0x29D2E -> 0x29C19 -> 0x2CD4A -> 0x2DFE4 -> 0x28A84`. `0x28A84`
-extracts two bits from the selected in-memory UEP/fuse snapshot. After
+extracts two bits from the selected in-memory UEP/fuse snapshot.
+
+After
 a successful extraction, `0x2E012` tests the extracted byte against 3.
 `0x2E018` executes `MOV AX,0x1C2` only when both bits are zero.
 Validity pairs 01, 10, and 11 pass this check. On 00, `0x2CD4A` returns
-immediately, without reading the three policy-value copies through
+immediately, without a read of the three policy-value copies through
 `0x28B0E`.
 
 Initializer `0x3319B` compares the returned status to `0x1C2`.
 `0x331A2` executes `MOV word ptr [0xA5D60],0`. Other nonzero read
 errors take the `0x2B` error path instead. Initialization also reads
-item `0x16`; successful handling, or `0x1C2` handling, there permits a
+item `0x16`.
+
+Successful handling, or `0x1C2` handling, there permits a
 success return. The policy word is later ORed with `0x200`, so you
 must not describe the immediate zero value as its final published
 value. Source authentication bit 2 remains clear on this path unless
@@ -2609,8 +2620,9 @@ independent paths, rather than one unexplained enable flag:
 - **RBE supplies the knob object.** RBE `0x47E7C` obtains a token through
   `0x47038`, then processes it in `0x478D7`. Sources include an 8 KiB `UTOK`
   lookup path (`0x46FF4`) and record type `0x12`/selector `0xB` (`0x46F44`).
-  The parser checks lengths and extension type `0x15`; it calls `0x47404`
-  and applicability checker `0x476FC` before creating `utknknobs` at `0x47D8D`.
+  The parser checks lengths and extension type `0x15`. It calls `0x47404`
+  and applicability checker `0x476FC` before it creates `utknknobs` at `0x47D8D`.
+
   `0x47861` filters permitted knob IDs by token class. The authentication
   path includes a SHA-256 key-material comparison (`0x41C6A`) and signed
   `$MN2` manifest verification (`0x4722D`, including modular exponentiation,
@@ -2618,23 +2630,26 @@ independent paths, rather than one unexplained enable flag:
   comparison under additional internal conditions but still invokes manifest
   verification. No arbitrary unsigned token acceptance was established.
 - **Bit 24 (`0x01000000`): context-gated counter.** In `0x3C51D`, this bit is
-  set only when globals `0xA5E94 == 9`, `0xA5E98 == 3`, policy bit 9 is clear
-  (`0xA5D61 & 2 == 0`), and helper `0x47FF5` returns a nonzero nibble.
+  set only under four conditions: globals `0xA5E94 == 9` and `0xA5E98 == 3`,
+  policy bit 9 clear (`0xA5D61 & 2 == 0`), and helper `0x47FF5`
+  returns a nonzero nibble.
   Assembly confirms that nibble is bits 11:8 of register offset `0x38`,
   read via service `0x11CD` using selector `0xA471C`. Initialization at
   `0x3B8D0` sets that selector to `0x17`. These are CSE register-service
   arguments, not established host physical addresses.
 - **Counter handling.** The successful path calls `0x48017`, which selects
   operation `0x15` in `0x3CB4D`: `(counter + 15) & 0xF` decrements the nibble.
-  Other paths call `0x4802A(0xF)`, selecting operation `0x16` to write nibble
-  `0xF`. When the context gates pass but the counter is zero, bit 24 is
+  Other paths call `0x4802A(0xF)`. This selects operation `0x16` to write
+  nibble `0xF`. When the context gates pass but the counter is zero, bit 24 is
   explicitly cleared. When context gates fail, this function does not
-  explicitly clear bit 24; its prior initialization therefore also matters.
+  explicitly clear bit 24. Its prior initialization therefore also matters.
 - **Context provenance.** Writes at `0x375DA/0x375DF` copy offsets 8 and 6
   from the 24-byte context returned by `0x2AD35` into `0xA5E94/0xA5E98`.
   That reader uses cached context `0xA5860`, or `0x551BC` after initialization
   flag `0xA5710` is set. `0x55163` reads the CSE-internal object
-  `/snowball/pm_ctxt`; fallback defaults include offset 8 = 9 but offset 6 = 5,
+  `/snowball/pm_ctxt`.
+
+  Its fallback defaults include offset 8 = 9 but offset 6 = 5,
   which does not satisfy the required value 3. The sections below
   subsequently trace the producer of the qualifying context values and a
   counter initializer. Live branch selection remains unverified. This
@@ -2644,7 +2659,7 @@ independent paths, rather than one unexplained enable flag:
 BUP `0x369B1` produces the context pair directly from the nine-byte
 incoming `pm_trans` record. `0x315C6` looks it up by name and copies it
 to context base + `0x58`. Let `T` be its first little-endian dword and
-`F` its byte 8. The branch producing context offset 8 = 9 and offset 6
+`F` its byte 8. The branch that produces context offset 8 = 9 and offset 6
 = 3 requires:
 
 - `F & 1` nonzero;
@@ -2661,40 +2676,44 @@ therefore not the original producer of this early pair.
 RBE already receives `pm_trans`: `0x4033D` calls object lookup
 `0x4169C`, which walks the existing handoff-object region at
 `0x08200000`. It saves the payload pointer at `0x0604101C`. The
-examined RBE references consume this record rather than constructing
+examined RBE references consume this record. They do not construct
 it. Consequently the unresolved upstream boundary is the pre-RBE
 producer of this record and the physical event represented by bit 3.
 You must not yet call it a specific reset type or a CAN command.
 
 **Pre-RBE boundary audit, 2026-11-17.** Instruction-level confirmation in
-BUP: `0x36A65` executes `TEST DL,8`; when the earlier gates pass, `0x36A6A`
+BUP: `0x36A65` executes `TEST DL,8`. When the earlier gates pass, `0x36A6A`
 writes byte `[EBX+0x28]=9` and `0x36A6E` writes `[EBX+0x26]=3`. These are
 writers of the derived context, not writers of the incoming `pm_trans` bit.
 Neighboring cases handle bits 2 and 1 separately, so the labels of those
 transition classes must not be guessed from ordinary host reset terminology.
 
-RBE metadata declares entry `0x40825`. Its initial path calls `0x4000C`
-(copy eight bytes of initialized data), `0x4052E` (clear local BSS and
-capture registers through `0x41F18`), `0x404AD` (early initialization),
-and then `0x40556`. The latter first calls `0x4033D`, which requires
+RBE metadata declares entry `0x40825`. Its initial path calls three
+functions in order: `0x4000C` (copy eight bytes of initialized data),
+`0x4052E` (clear local BSS and capture registers through `0x41F18`),
+and `0x404AD` (early initialization). It then calls `0x40556`.
+The latter first calls `0x4033D`, which requires
 existing `pm_trans` and other handoff objects. `0x41F18` reads CSE
 addresses `0xF00B0200/204/208` into local cached state. Those loads do
 not construct `pm_trans`, and they do not establish that its bit 3
-equals any particular bit in these registers. Lookup `0x4169C` walks
+equals any particular bit in these registers.
+
+Lookup `0x4169C` walks
 the existing object list. Allocator `0x416EE` appends new objects and
-increments the list length; the located `pm_trans` name reference
+increments the list length. The located `pm_trans` name reference
 invokes lookup, not allocation. The audited path strengthens the
 pre-RBE provenance boundary, but it does not identify an upstream
 writer instruction.
 
 Filename searches of the local research, downloaded and temporary
-artifacts found no standalone CSE ROM/ROM-bypass binary, and the
-searched Apollo Lake Slim Bootloader/FSP references contained no
+artifacts found no standalone CSE ROM/ROM-bypass binary. The
+searched Apollo Lake Slim Bootloader/FSP references also contained no
 `pm_trans` definition. This is a bounded search. It is not proof that
 all archives or unread flash contain no copy. Intel's Apollo Lake TXE
 bring-up guide, Appendix A, identifies a Broxton ROM-bypass image in
 the firmware kit's `Image_Components\TXE` directory:
 [manufacturer-authored guide hosted by Portwell](https://www.portwell.eu/index.php?download=&eID=dumpFile&f=10256&t=f&token=20c391849cdade3c09a5690b3108c9bddae1ac8b).
+
 That is a candidate analysis artifact, not evidence that this
 production radio uses ROM bypass. Analysts still need to locate
 matching pre-RBE code or an authoritative record definition, to name
@@ -2702,8 +2721,8 @@ the physical event and give the originating writer PC. No reset
 experiment or CSE/PMC register write was performed during this audit.
 
 **Additional artifact search, 2026-11-17.** Raw byte searches found
-exactly two literal `pm_trans` strings in the saved 8 MiB mapped IFWI,
-at offsets `0x20E65D` (RBE) and `0x278C7C` (BUP). The independently
+exactly two literal `pm_trans` strings in the saved 8 MiB mapped IFWI.
+These are at offsets `0x20E65D` (RBE) and `0x278C7C` (BUP). The independently
 captured 7 MiB BIOS region has the corresponding two strings at
 `0x10E65D` and `0x178C7C`. Neither saved eMMC boot-area image
 (`emmc_boot0_wifi.bin` and `emmc_boot1_wifi.bin`, each 33,423,360
@@ -2716,8 +2735,10 @@ region, and they did not locate a new writer.
 in response to a request for the ROM-bypass image. The referenced
 package URL currently redirects to Intel's `404Redirector.aspx`. No
 matching package was retrieved. The pre-RBE writer PC and
-physical-event mapping remain unresolved; the repeated searches did
-not newly establish them. This specific static trace still needs
+physical-event mapping remain unresolved. The repeated searches did
+not newly establish them.
+
+This specific static trace still needs
 access to matching ROM/ROM-bypass code or a documented CSE
 transition-record definition. The existing ROM-origin attribution
 remains an inference.
@@ -2732,29 +2753,33 @@ that binds these names to context enum values. Nonetheless, BUP maps
 transition bits 3/2/1 to event value 9 and prior-state values 3/4/5,
 respectively. Combined with the string vocabulary and allowed
 context-value ranges, this supports **S3/S4/S5 exit** as a candidate
-interpretation, with bit 3 indicating S3 exit. This is inference, not
+interpretation. Bit 3 indicates S3 exit.
+
+This is inference, not
 a proven event mapping. Do not describe it as an arbitrary reset or a
 verified authentication-bypass trigger. `0x3C47C` also distinguishes
-prior-state value 3, setting a context flag to 2 versus 1 for other
+prior-state value 3. It sets a context flag to 2 versus 1 for other
 states. The downstream meaning is not resolved.
 
 The RBE address `0x08200000` is an address in the CSE execution
 environment, not an established host physical RAM address. RBE
 `0x460F9`/`0x4618C` manage page mappings for the object buffer. A read
 of host `/dev/mem` at that numeric address would not establish that the
-CSE handoff record had been read. This follow-up established no direct
+CSE handoff record was read. This follow-up established no direct
 host mapping, live `pm_trans` capture, or pre-RBE writer PC.
 
 The counter has a confirmed software initializer: BUP `0x3C51D` calls
-`0x4802A(15)` when the qualifying context/policy gates fail, and also
-when the qualifying path finds counter zero. `0x3CB4D` operation `0x16`
+`0x4802A(15)` when the qualifying context/policy gates fail. It also
+calls that when the qualifying path finds counter zero. `0x3CB4D` operation `0x16`
 writes this value into register bits 11:8 through selector `0x17`,
 offset `0x38`. A qualifying nonzero path instead uses operation `0x15`
 to decrement it modulo 16 and sets bit 24 for that invocation. A
-zero-count invocation clears bit 24 and reloads 15. This proves BUP can
+zero-count invocation clears bit 24 and reloads 15.
+
+This proves BUP can
 initialize/reload the field. Its silicon reset value and retention
 across different reset/power events remain unverified. A live CSE
-register read has not been performed.
+register read was not performed.
 
 Result: two concrete static mechanisms can suppress policy bits 2-3
 before FIT publication, but neither is a verified host-accessible
@@ -2774,18 +2799,19 @@ static survey, not a new hardware test.
   `Pbe` bit 0, `Bbi` bit 1, `Vb` bit 2, `Mb` bit 3, `KmId` bits 4–7,
   `Dcd` bit 8, and **`Sb_S3_Opt` bit 9**. Its matching
   `Library/BootGuardLib20/BootGuardLibrary.c` consumes FIT type `0x10`,
-  subtype `3` for this policy; subtypes `2`, `7`, `8` carry TXE, IBBL,
+  subtype `3` for this policy. Subtypes `2`, `7`, `8` carry TXE, IBBL,
   and IBB hashes. Coreboot independently has the same policy layout in
   `src/soc/intel/apollolake/include/soc/measured_boot.h`.
+
   This directly corroborates the traced verification/measurement bits and
-  identifies bit 9 as an S3-related option. The BUP condition requiring bit 9
-  clear now has a named reference counterpart. It strengthens, but does not
-  prove, the inferred S3-exit meaning of `pm_trans` bit 3; neither header
+  identifies bit 9 as an S3-related option. The BUP condition that requires
+  bit 9 clear now has a named reference counterpart. It strengthens, but does
+  not prove, the inferred S3-exit meaning of `pm_trans` bit 3. Neither header
   defines that transition record or the option's polarity/complete behavior.
 * **Token override semantics:** `Secure_Tokens_APL_GLK.pdf`, printed pages
   7 and 14, describes signed-token acceptance and a BIOS Secure Boot knob:
   0 production-key validation; 1 R&D keys/policies; 2 no BIOS BPM validation.
-  Despite the local filename, its body explicitly describes GLK; therefore
+  Despite the local filename, its body explicitly describes GLK. Therefore
   it is supporting family documentation, not alone proof for this APL unit.
   MEAnalyzer `MEA.py`, `CSE_Ext_15_Payload_Knob.ext_print`, maps the exact
   `0x80860030` identifier to these three values for its non-CSME-12+ branch.
@@ -2794,23 +2820,24 @@ static survey, not a new hardware test.
   not establish an accepted token or signing authority for this radio.
 * **IBBL/IBB packaging:** `Signing_and_Manifesting_Guide.pdf`, printed pages
   19–20, places IBBL, IBB and BPM metadata in the IBB subpartition and
-  describes hashes covering IBBL/IBB/OBB. `UEFI_Firmware_Enabling_Guide.pdf`,
-  pages 9–13, describes BPDT logical boot partitions and TXE loading IBBL
+  describes hashes that cover IBBL/IBB/OBB. `UEFI_Firmware_Enabling_Guide.pdf`,
+  pages 9–13, describes BPDT logical boot partitions and how TXE loads IBBL
   into shared SRAM before PMC releases the host from reset. IBB executes
-  in cache-as-RAM and OBB in DRAM. This is not a first-GPT-partition boot rule;
-  the GM-specific later eMMC/GHS selection still requires its own trace.
-* **Two meanings of FIT:** the Flash Image Tool configures/stitches IFWI;
-  the runtime Firmware Interface Table conveys the policy and hashes.
+  in cache-as-RAM and OBB in DRAM. This is not a first-GPT-partition boot rule.
+  The GM-specific later eMMC/GHS selection still requires its own trace.
+* **Two meanings of FIT:** the Flash Image Tool configures/stitches IFWI.
+  The runtime Firmware Interface Table conveys the policy and hashes.
   These must not be treated as the same object. Slim Bootloader's
   `Platform/ApollolakeBoardPkg/Script/StitchLoader.py:506` checks a UEP
-  component at relative offset `0x30`, rejecting a nonzero low nibble.
+  component at relative offset `0x30`. It rejects a nonzero low nibble.
   This is a tool eligibility check, not a live fuse measurement, and its
   offset must not be transplanted into the GM image without layout matching.
 * **ROM-bypass lead:** `559702_SPI_SMIP_Programming_Guide.pdf`, page 14,
-  describes an optional TXE ROM-bypass region beginning at flash offset 4 KiB;
-  absent ROM bypass has region size zero. The bring-up guide also describes
-  this development component. Neither establishes that the production GM
-  image contains it, or that the inaccessible SPI tail contains the writer.
+  describes an optional TXE ROM-bypass region that begins at flash offset
+  4 KiB. Absent ROM bypass has region size zero. The bring-up guide also
+  describes this development component. Neither establishes that the
+  production GM image contains it, or that the inaccessible SPI tail
+  contains the writer.
 * **ELK status caution:** upstream kernelflinger
   `libfastboot/fastboot.c:1272` publishes `secure=no` as a literal string.
   That reference behavior is not a fuse/policy measurement and requires
@@ -2839,7 +2866,9 @@ selects **Force DnX FW Load**, described as recovery for corrupted
 firmware. `GPIO_39` selects **CSE ROM bypass** to patch space.
 `GPIO_44` allows SPI as a boot source. Straps are normally sampled
 about 95 ms after `RSM_RST_N` deassertion, with RTC-dependent
-qualifications. These are Intel GPIO numbers, not connector pin
+qualifications.
+
+These are Intel GPIO numbers, not connector pin
 numbers or established Linux GPIO offsets. The manual is E3900-family
 reference material. You must verify A3960 applicability and this
 board's routing/strapping before any experiment. No evidence yet
@@ -2858,9 +2887,9 @@ Renesas `RH850 Code Flash Library` section 4.4.15 documents
 `R_FCL_CMD_GET_READ_PROTECT_FLAG` (one means set, zero clear). This is
 an on-MCU library operation, not a UART wire command. The F1K/F1KM/F1KH
 Flash Memory Hardware Interface manual section 6.3.17 explains
-configuration-area access using `BFASELR` from on-chip RAM; section
+configuration-area access using `BFASELR` from on-chip RAM. Section
 7.1 describes ID-gated FACI operations. These supply useful targets
-for the identification of existing VIP firmware handlers, but they do
+for the identification of existing VIP firmware handlers. They do
 not establish that Probe's IPC UART exposes them, and they do not
 determine this VIP's current protection state. No flash configuration,
 protection flags or ID settings were changed.
@@ -2897,8 +2926,8 @@ or reset operation.
 
 Technicians built the standard `msr.c` from the exact 4.19.283 Probe08
 tree as `msr.ko`, with the matching Android clang r416183b1 toolchain
-and existing module-symbol versions. It loaded without disabling
-`CONFIG_MODVERSIONS`. A static reader opened `/dev/cpu/0/msr` read-only
+and existing module-symbol versions. It loaded. `CONFIG_MODVERSIONS`
+remained enabled. A static reader opened `/dev/cpu/0/msr` read-only
 and used an eight-byte `pread` at `0x13A`. The first reader build
 failed with
 `cc1: fatal error: /work/msr-audit/read-msr.c: Permission denied`,
@@ -2909,24 +2938,28 @@ setup succeeded.
 **What is now definitive:** platform fuse configuration is
 committed/locked, and TXE reports that IBB verification completed
 successfully. **What is not:** the complete contents of individual
-security fuses, an exact desktop-style Boot Guard profile number, or a
-negative boot test of a modified IFWI. Committed fuses are not
+security fuses, or an exact desktop-style Boot Guard profile number.
+Also missing: a negative boot test of a modified IFWI. Committed fuses are not
 themselves proof that SPI writes are blocked. Authentication of
 modified contents and permission to program the chip are distinct
 controls. MSR `0x13A` alone does not unambiguously settle this Apollo
 Lake/TXE platform, and a SPI dump does not contain the physical FPF
 fuses.
 
-**eMMC staging placement verified from the backup GPT:** partition 1
-`ghs_isys_a` starts at `0x00100000` (64 MiB); partition 2 `ghs_isys_b` at
-`0x04100000` (64 MiB); partition 3 `ghs_storage` at `0x08100000` (16 MiB);
-partition 4 `ghs_abl_update` at `0x09100000` (8 MiB). IBBL/IBB/ELK copies in
+**eMMC staging placement verified from the backup GPT:**
+
+- Partition 1 `ghs_isys_a` starts at `0x00100000` (64 MiB).
+- Partition 2 `ghs_isys_b` starts at `0x04100000` (64 MiB).
+- Partition 3 `ghs_storage` starts at `0x08100000` (16 MiB).
+- Partition 4 `ghs_abl_update` starts at `0x09100000` (8 MiB).
+
+IBBL/IBB/ELK copies in
 partition 4 are update-staging components, not separate GPT entries or
 pre-partition boot blocks. The observed early loader copies ELK from SPI.
 
 The earlier Probe08 used `CONFIG_MODVERSIONS=y`, `CONFIG_MODULE_SIG=y`,
 and `CONFIG_MODULE_SIG_FORCE` disabled. Its working MSR module
-demonstrated that matching modules can be added without relaxing
+demonstrated that matching modules can be added with no relaxation of
 version checks. Subsequent upstream Probe builds, including the
 current 7.3.5 stable02, actually use `CONFIG_MODVERSIONS=n` and
 `CONFIG_MODULE_SIG=n`. This is a build-time choice, not a runtime
@@ -2934,10 +2967,10 @@ toggle or change to IFWI authentication. Do not reuse old kernel
 modules merely because symbol-version checking is disabled.
 
 For the standard SACM layout, measured/verified boot are bits 5/6 of
-MSR `0x13A`, not bits 2/3 (TPM type occupies bits 2:1; bit 3 is TPM
-success). [Coreboot's decoder](https://github.com/coreboot/coreboot/blob/main/src/security/intel/cbnt/logging.c)
+MSR `0x13A`, not bits 2/3. TPM type occupies bits 2:1; bit 3 is TPM
+success. [Coreboot's decoder](https://github.com/coreboot/coreboot/blob/main/src/security/intel/cbnt/logging.c)
 provides that layout. It does not produce a usable value for this
-radio's failed MSR read, and it does not establish that a desktop
+radio's failed MSR read. It also does not establish that a desktop
 profile decoder applies to Apollo Lake.
 
 ### Meaning of ELK secure=no — mapped-firmware trace, 2026-11-17
@@ -2964,9 +2997,11 @@ The following addresses are x86 ELF virtual addresses, not VIP offsets.
   handler `0x128044C0`. That handler copies the download into a buffer and
   schedules boot. In main `0x12800690`, the returned image proceeds to loader
   `0x1289FB70` only when `0x128A79C0` reports unlocked. This path also calls
-  EFI CalculateCrc32; CRC32 is not cryptographic signature authentication.
-  The loader checks Android image format and prepares execution; its complete
-  transitive call graph has not yet been audited for every security check.
+  EFI CalculateCrc32.
+
+  CRC32 is not cryptographic signature authentication.
+  The loader checks Android image format and prepares execution. Its complete
+  transitive call graph was not yet audited for every security check.
 - Separate function `0x128B4E20` writes a `SecureBoot` firmware variable from
   parsed ABL boot arguments. This is distinct from the lock-state predicate
   behind fastboot `secure`.
@@ -2975,29 +3010,33 @@ The following addresses are x86 ELF virtual addresses, not VIP offsets.
 
 Target: x86 little-endian 32-bit ELF, image base `0x12800000`, SHA-256
 `3acbf174207a2c621d24ba5a1278c3b214b11c88e580228599057b4ad3a8951c`.
-These addresses apply to Y175; the older Y181B addresses in §2.3.2 are not
+These addresses apply to Y175. The older Y181B addresses in §2.3.2 are not
 interchangeable.
 
 - Publication at `0x12805B90` and registration at `0x12805D90` use
   `0x128A79C0` (state equals 1: unlocked) and `0x128A79F0` (state equals 0:
-  secure). Both call cached getter `0x128A7550`; neither reads IBB enforcement
+  secure). Both call cached getter `0x128A7550`. Neither reads IBB enforcement
   fuses. Separately, `secureboot` uses `0x128B4C90` to read `SecureBoot`, whose
   writer `0x128B4E20` consumes ABL arguments. These names are not synonyms.
 - Getter `0x128A7550` calls `0x128B5900`, which dispatches through
   `0x12E0413C`. Initializer `0x128B5C30` selects the backend. Its
   `0x128AB670` predicate is compiled false. A true virtual-media predicate
   (`0x128AB680`) or true `0x128B4D40` selects physical-RPMB initialization.
-  The latter requires a successful lifecycle query reporting value 1 and
-  `SecureBoot == 1`. Successful initialization selects reader `0x128B6050`;
-  EFI_NOT_FOUND falls back to emulation; other initialization errors return.
+  The latter requires a successful lifecycle query that reports value 1 and
+  `SecureBoot == 1`.
+
+  Successful initialization selects reader `0x128B6050`.
+  EFI_NOT_FOUND falls back to emulation. Other initialization errors return.
   Otherwise emulation reader `0x128B6700` is selected directly.
 - Physical reader `0x128B6050` reads one RPMB block at address 2 (or `0x82`
   for virtual media), through `0x128B7260` and the selected RPMB operations.
   Emulated reader `0x128B6700` reads 256 bytes at `teedata + 0x200`
   (or `+0x8200` for virtual media), through `0x128B6EE0` and the disk-I/O
   helper `0x128B6C30`. Assembly confirms the register-passed offset and read
-  flag; a default decompiler prototype omits them. Both expect marker `0xDC`
-  followed by the state byte. Missing marker returns EFI_NOT_FOUND; success
+  flag. A default decompiler prototype omits them.
+
+  Both expect marker `0xDC`
+  followed by the state byte. Missing marker returns EFI_NOT_FOUND. Success
   supplies the byte whose bit 0 becomes the cached state.
 - On EFI_NOT_FOUND and non-virtual media, the getter initially selects locked,
   then calls lifecycle helper `0x128AF830`. **This Y175 caller tests its return
@@ -3009,24 +3048,27 @@ interchangeable.
   Provisioning accessor `0x128A7A20` short-circuits to allowed (result 0).
   The next class predicate `0x128A6640` is compiled false in this image.
   Otherwise it locates `persistent` and reads its final byte: exactly 1 allows,
-  another value or read failure denies (result 1); lookup failure allows.
+  another value or read failure denies (result 1).
+
+  Lookup failure allows.
   Result 2 is the class-refusal branch, unreachable through that constant-false
   predicate. The handler prints the eligibility text and completes with OKAY.
 - Y175 unlock handler `0x12805F10` returns immediately if already unlocked and
-  not provisioning. Otherwise it checks eligibility; a refusal prints
+  not provisioning. Otherwise it checks eligibility. A refusal prints
   `Unlocking anyway since this is not a User build` and still calls
   `0x12805C10(1,1)`. This differs from the older Y181 refusal trace.
   The transition may erase userdata when not provisioning, then calls setter
   `0x128A7640` → `0x128B58D0` → callback `0x12E04138`.
+
   Physical writer `0x128B5F50` or emulated writer `0x128B6640` writes marker
-  `0xDC` and the state byte; the cache changes after reported success.
+  `0xDC` and the state byte. The cache changes after reported success.
   This is a genuine state-write path, not evidence it was exercised successfully.
 
 Read-only backup cross-check: the saved Y175 eMMC user image has final
 `persistent` byte `00` and marker/state bytes `00 00` at both
 `teedata + 0x200` and `+0x8200`. These are not valid emulated state
 records. Together with the previous live unlocked/eligible reports,
-this is consistent with provisioning fallback, but it does not identify
+this is consistent with provisioning fallback. It does not identify
 the backend selected during that live ELK boot. A runtime
 callback/lifecycle observation, or an equivalent boot trace, is still
 needed for that attribution. No lock command, userdata erase, RPMB
@@ -3097,14 +3139,18 @@ boot paths, not proof of one global SoC unlock state. Android receives
 verified-boot state from its loader through command-line/bootconfig
 inputs. The normal GHS guest-launch analysis includes AVB verification
 and construction of those inputs. The later custom RAM boot also
-received `androidboot.verifiedbootstate=green`. Therefore that
+received `androidboot.verifiedbootstate=green`.
+
+Therefore that
 command-line string alone does not establish authentication of a
 downloaded RAM image. This does not demonstrate that normal GHS
 verification is disabled. Upstream [Kernelflinger fastboot_init](https://github.com/intel/kernelflinger/blob/master/libfastboot/fastboot.c)
 publishes secure=no as a fixed string, so you must not treat that
 variable as an Intel hardware-fuse or platform secure-boot measurement.
 This source behavior still needs matching to the GM binary before its
-exact origin is attributed. The later probe02/probe03 tests below
+exact origin is attributed.
+
+The later probe02/probe03 tests below
 confirmed custom Linux execution through ELK's boot/download path. The
 complete platform verification boundary and GHS residency during ELK
 itself remain unproven. is-userspace=no distinguishes ELK from Android
@@ -3112,7 +3158,7 @@ fastbootd. It does not prove the absence of a hypervisor.
 
 **Custom RAM-boot probe, 2026-11-17:** technicians built an unsigned
 Android boot image from the mounted Y175 stock kernel and second-stage
-payload, replacing only ramdisk prop.default and
+payload. This replaced only ramdisk prop.default and
 system/etc/init/hw/init.rc. The probe init configuration has only
 ueventd/adbd services, no vendor imports, no recovery updater and no
 block-device mount actions. Its marker is ELK_RAM_PROBE_01 (USB product
@@ -3121,7 +3167,7 @@ SELinux command-line requests confined to the downloaded image. Whether
 the stock user-build binaries honor those requests is not established.
 
 The stock module 85759602 has boot-header version 2 and dtb_size 0.
-The probe preserved that x86/ACPI layout, using a locally adjusted
+The probe preserved that x86/ACPI layout. It used a locally adjusted
 AOSP builder that allows the stock zero-DTB case. Output size
 39100416, SHA256
 `7ee5e8b18b16f9fd9e367abb535381d6c38174a77ab268058f1b44ae8b300fa7`.
@@ -3138,18 +3184,24 @@ OKAY. The subsequent `boot` command also returned OKAY.
 ELK USB then disappeared. During a 90-second observation window, no
 probe USB identity or ADB device appeared. The display remained black,
 and VIP UART supplied no custom-kernel execution evidence. CAN traffic
-continued. This proves RAM download and boot-command acceptance. **It
+continued. This proves RAM download and boot-command acceptance.
+
+**It
 does not prove successful unsigned code execution, hypervisor
 absence, or disabled platform verification.** This test does not
 distinguish a loader rejection after acknowledgment, image
 incompatibility, or a running but unobservable kernel. In particular,
 the stock kernel may depend on its normal GHS-provided boot
 environment. No flash, erase or partition-selection command was
-issued. A mute-hold restart was requested after the observation
+issued.
+
+A mute-hold restart was requested after the observation
 window. UART recorded Shutdown Timeout before the eventual new boot,
-HMIReady and SystemState Run. The owner observed the AAOS home screen;
+HMIReady and SystemState Run. The owner observed the AAOS home screen.
 CAN F181 matched the expected software identification, and F0F1/F0F2
-were 0000. Stock AAOS recovery is therefore confirmed; that first
+were 0000.
+
+Stock AAOS recovery is therefore confirmed. That first
 probe's execution remains unverified. The CAN harness and
 receive-only UART observer remained active, apart from short
 controller replacement gaps before the accepted test. Earlier
@@ -3159,7 +3211,7 @@ feasibility tests only.
 **Direct-Linux compatibility inventory, 2026-11-17:** live Y175 ADB
 reported Linux 4.19.283 on x86_64. The graphics device exposed to
 Android is PCI 8086:5a84, bound to i915. HDMI-A-1 is connected at
-2400x960; fb0 is inteldrmfb with 32-bit pixels and a 9600-byte stride.
+2400x960. fb0 is inteldrmfb with 32-bit pixels and a 9600-byte stride.
 The DWC3 device controller is at PCI 00:15.1, with xHCI at 00:15.0 and
 an Intel USB-role switch. These are guest-visible observations, not
 proof of the physical device ownership or state available after an ELK
@@ -3169,7 +3221,7 @@ The running configuration enables ACPI, i915, USB configfs/ACM and
 Intel USB-role switching, but DWC3/xHCI are modules, and framebuffer
 console is disabled. It also enables GHS paravirtual support. Firmware
 recovery init explicitly loads `ti949_serdes.ko` and starts
-`recovery_panel`; the latter references I2C bus 7. GHS independently
+`recovery_panel`. The latter references I2C bus 7. GHS independently
 has a DisplayI2C task. Thus an active Android framebuffer does not
 establish that a generic Linux kernel can initialize the serializer
 and panel without prior vendor setup.
@@ -3188,13 +3240,15 @@ did not exist.
 Technicians built a second, RAM-only Linux probe with built-in ACPI,
 i915, framebuffer console, Intel I2C/pin control, DWC3/xHCI and USB
 ACM. Its minimal static PID1 paints color bars and configures a USB
-serial gadget; it has no storage mounts or updater. The source is an
+serial gadget. It has no storage mounts or updater. The source is an
 existing Intel-derived 4.19.283 tree with prior emulator patches, not
 an exact GM kernel source release. The emulator-only GM_SIGNATURE stub
-was disabled. Source HEAD: `0649a57484345a97884f010e93a159f4c1a1aec0`
+was disabled.
+
+Source HEAD: `0649a57484345a97884f010e93a159f4c1a1aec0`
 (local Intel-derived history). The kernel has EFI/mixed-mode support,
 xloadflags 0xf, and no GHS-specific driver configuration. The native
-workstation build encountered removed OpenSSL ENGINE symbols; the
+workstation build encountered removed OpenSSL ENGINE symbols. The
 established builder completed the kernel.
 
 QEMU TCG reached the static PID1 and a 1024x768, 32-bit framebuffer. A
@@ -3219,7 +3273,9 @@ temporary VIP RAM word. The Fastboot interface appeared. Raw USB
 returned `download:00c47800` -> `DATA00C47800` -> `OKAY`, followed by
 `boot` -> `OKAY`. About 65 seconds after the USB observer started, a
 new 1d6b:0104 device appeared with product `ELK_LINUX_PROBE_02` and
-CDC ACM interfaces. Its USB serial output identified kernel
+CDC ACM interfaces.
+
+Its USB serial output identified kernel
 `4.19.283-elk-linux-probe+`, x86_64, `USB=dwc3.0.auto bound=1`, and
 increasing PID1 uptime. This proves execution of the custom
 kernel/initramfs and functioning USB device mode, beyond merely
@@ -3233,10 +3289,12 @@ display initialization, not an absence of kernel execution. The
 kernel enumerated ACPI MCFG, APIC, TPM2, NHLT, DSDT, PSDS, DMAR, FACP,
 HPET and FACS. VIP UART recorded Hypervisor Startup Timeout (ignored
 for MEC249) and later SoC Startup Timeout, while the custom Linux USB
-interface continued operating. These observations are consistent with
-bypassing the normal GHS/AAOS startup. They are not by themselves
+interface stayed active.
+
+These observations are consistent with
+a bypass of the normal GHS/AAOS startup. They are not by themselves
 proof of the absence of every hypervisor layer. The probe flashed or
-mounted no partition. Native MMC/SDHCI drivers are compiled in; this
+mounted no partition. Native MMC/SDHCI drivers are compiled in. This
 initial probe did not yet demonstrate eMMC discovery/readback. Its
 nonblocking USB log write truncated long kernel output, so missing
 display/storage lines in that output are not negative evidence.
@@ -3257,9 +3315,11 @@ Its initramfs is 1846555 bytes, SHA256
 `b1a38b6f17cf98975c92ba74f9dffb6e452de7d6cd95c3b689876cb9c7fadbbc`.
 An initial re-entry attempt acknowledged the CAN request but returned to
 AAOS without a confirmed ELK USB interface. After UART HMIReady/Run, the
-same route entered ELK. Download `00dac000` and boot returned OKAY; the
+same route entered ELK.
+
+Download `00dac000` and boot returned OKAY. The
 new Linux shell and NCM interfaces subsequently appeared. A prior Linux
-`reboot` command had also successfully returned to stock AAOS.
+`reboot` command also successfully returned to stock AAOS.
 
 The live shell reports native SDHCI at PCI 00:1c.0 (8086:5acc), HS400 MMC,
 and the following raw devices:
@@ -3281,17 +3341,20 @@ transport, not flash writes.
 
 The initial USB user-area read stopped after 14997700077 bytes
 (23.44%). A fresh Wi-Fi read subsequently completed all 63996690432
-bytes, offsets 0 through 63996690431, without skipping partitions,
+bytes, offsets 0 through 63996690431, with no skipped partitions,
 gaps or unused space. Its stream hash, local file reread hash and
 independent source-device SHA256 all matched
 `e630b3cbb0b76f8f721e83956555cb84270046998ef4859e85c21ec55216cd86`.
-The final image is `emmc_user_wifi.bin`; transfer duration was 2150.6
-seconds. Fresh boot0/boot1 Wi-Fi copies also passed verification.
+The final image is `emmc_user_wifi.bin`. Transfer duration was 2150.6
+seconds.
+
+Fresh boot0/boot1 Wi-Fi copies also passed verification.
 After this success, technicians deleted the old 14997700077-byte
 `emmc_user.bin.partial`, as requested. The imaging tool checks
-expected capacity and read-only state, rejects short/overlong
-streams, rereads the stored file for SHA256, independently hashes the
-source, and only then promotes a `.partial` image to its final name.
+expected capacity and read-only state, and rejects short/overlong
+streams. It then rereads the stored file for SHA256, independently
+hashes the source, and only then promotes a `.partial` image to its
+final name.
 Boot0 and boot1 already passed those checks and both hash to
 `f9c8b35f7002924d7b5cf21abbf0031d34404a5670717749403ec4b31bf17d16`.
 User-area verification was performed independently of the
@@ -3302,7 +3365,9 @@ The host SSH client reported `Operation timed out` and `Broken pipe`.
 The radio server reported `Error reading: Connection reset by peer`.
 Linux uptime continued, and a subsequent SSH connection succeeded. No
 USB disconnect, MMC error, or kernel failure appeared in the available
-kernel log. Both ends reported zero interface errors/drops, and the
+kernel log.
+
+Both ends reported zero interface errors/drops, and the
 host sleep log showed no sleep during the transfer. These observations
 narrow the failure to the connection, but they do not establish its
 trigger. A repeat test needs packet capture.
@@ -3313,11 +3378,13 @@ returned zero. The first data request (`rpmb read-block`, address 0,
 count 256) exceeded the 30-second client timeout. Subsequent SSH
 connection attempts, serial-shell completion, and USB GET_STATUS
 control requests also timed out. This is consistent with a
-radio/kernel stall following the request, but the precise cause is
-unproven. No RPMB data was successfully acquired, and no
+radio/kernel stall after the request, but the precise cause is
+unproven.
+
+No RPMB data was successfully acquired, and no
 key-programming or data-write operation was issued. CAN control
 remained responsive. Recovery was initiated only after the full eMMC
-images had passed hash verification. The prepared readback plan
+images passed hash verification. The prepared readback plan
 compares two independent RPMB reads and a stored-file hash. It cannot
 establish MAC authenticity without the RPMB authentication key.
 
@@ -3349,7 +3416,7 @@ binaries, and packaged the Android boot image locally. All three outputs
 passed byte-for-byte comparison against probe03, including final boot image
 SHA256 `563b9543cb1fa211c7a4c8eaf6f35f84a22661543d923e01b466a53fbfcc3925`.
 PID1, BusyBox, Dropbear and their libraries were retained as identical archive
-inputs; this does not claim a source rebuild of those user-space dependencies.
+inputs. This does not claim a source rebuild of those user-space dependencies.
 
 The host OpenSSL 4.0.3 lacked ENGINE symbols required by the old kernel host
 tools. A native Ubuntu 22.04 Podman userspace with OpenSSL 3 and the matching
@@ -3359,18 +3426,23 @@ configuration extracted from the reference image disables `GM_SIGNATURE`.
 Reproducibility also required
 matching build version 3, timestamp `Tue Nov 17 03:44:33 AKST 2026`, kernel
 release suffix `+`, build paths, and the public build certificate. No signing
-private key was copied. The final 35-byte decompressed-kernel difference was
-20 build-ID bytes plus 15 bytes of fallback-initramfs timestamp text. Regenerating
-the three-entry built-in archive with epoch `0x6AC743B8` removed that difference.
-External archive reproduction required explicit gzip level 6 and preserving
-mode 0700 for the four library symlinks that had that metadata on the original
-packaging host. The final images were compared directly with `cmp`.
+private key was copied.
+
+The final 35-byte decompressed-kernel difference was
+20 build-ID bytes plus 15 bytes of fallback-initramfs timestamp text. Analysts
+regenerated the three-entry built-in archive with epoch `0x6AC743B8`. This
+removed that difference.
+
+External archive reproduction required explicit gzip
+level 6. It also required that mode 0700 be kept for the four library symlinks
+that had that metadata on the original packaging host. The final images were
+compared directly with `cmp`.
 
 Local QEMU validation of the native output passed PID1 startup, framebuffer
-rendering, BusyBox shell entry/exit, SHA256 operation, read-only block capacity,
-USB ACM/NCM configuration, and SSH-server startup. This QEMU test does not prove
+rendering, and BusyBox shell entry/exit. It also passed SHA256 operation, read-only
+block capacity, USB ACM/NCM configuration, and SSH-server startup. This QEMU test does not prove
 physical radio display initialization. The native build workspace and launcher
-were saved on the build workstation's internal storage; the running radio and
+were saved on the build workstation's internal storage. The running radio and
 its concurrent eMMC transfer were not rebooted or replaced.
 
 **Upstream-kernel Probe build and physical RAM boot (2026-11-17):**
@@ -3405,22 +3477,24 @@ an isolated source copy rather than a shared source directory.
 QEMU passed PID1, shell, framebuffer-console text readback, PTY, SHA-256,
 read-only block capacity, USB gadget configuration, SSH-server startup, and
 VIP/ELK helper self-tests. Physical testing then selected ELK from running
-Probe08 through the existing MEI helper; CSE returned `20870000`. ELK USB
+Probe08 through the existing MEI helper. CSE returned `20870000`. ELK USB
 enumerated, accepted the complete image download, and returned `OKAY` to boot.
 Actual execution was independently established through USB shell and then T1
 SSH: both reported `4.19.283-upstream-probe01`.
 
-Physical results: i915 created `inteldrmfb` at 2400×960, HDMI-A-1 reported
-`enabled`, the DWC3 USB console worked, `/dev/mei0` and `/dev/cpu/0/msr` existed,
+Physical results: i915 created `inteldrmfb` at 2400×960, and HDMI-A-1 reported
+`enabled`. The DWC3 USB console worked, `/dev/mei0` and `/dev/cpu/0/msr` existed,
 and igb bound to the T1 interface. Framebuffer/connector state does not alone
-prove visible panel output; no new visual confirmation was obtained in this
+prove visible panel output. No new visual confirmation was obtained in this
 check. T1 VLAN 5 SSH was configured in RAM and a key-authenticated login returned
-UID 0. Account/network configuration and SSH keys were not inherited into the
-new archive; the public access key and SSH host key were installed/generated
-in RAM after boot. Use the bench's current endpoints and key path rather than
-persisting them in documentation.
+UID 0.
 
-The eMMC enumerated as **`mmcblk1`**; the device number is not fixed across
+Account/network configuration and SSH keys were not inherited into the
+new archive. The public access key and SSH host key were installed/generated
+in RAM after boot. Use the bench's current endpoints and key path. Do not
+keep them in documentation.
+
+The eMMC enumerated as **`mmcblk1`**. The device number is not fixed across
 boots. Its capacity was 124,993,536 sectors. A read-only first-1-MiB
 sample matched the saved eMMC dump SHA-256
 `a7bb8942da7132004c16be976d1eba32cca385f05f7a4dc628a41d38429b7d35`.
@@ -3433,7 +3507,7 @@ The next image uses the kernel.org Linux 7.3.5 stable release, `linux-7.3.5.tar.
 `8f293f83d54f0b7b9be56863ebc5e4ea79d73e530b4ae55c572be97ef39f0990`, matching the entry in
 `https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc` (fetched 2026-12-06; PGP
 signature on that file not verified). Built with native GCC 16.2.1 for
-`-march=x86-64 -mtune=generic`; the old Clang 12 does not meet this source's
+`-march=x86-64 -mtune=generic`. The old Clang 12 does not meet this source's
 Clang 17 minimum. Outputs are isolated under `$BUILD_ROOT/stable735/`.
 All 34 required built-in configuration checks passed, including i915/fbdev,
 GPIO character-device support, DesignWare I2C, LPSS UART, MEI, eMMC, igb/VLAN,
@@ -3455,21 +3529,24 @@ Neither issue was fixed in the packaged image before builder work stopped.
 
 A subsequently authorized physical test used the exact saved image above,
 without modifying the shared builder. Running upstream Probe selected ELK via
-MEI; CSE acknowledged `20870000`, and ELK accepted download and boot with `OKAY`.
-USB shell and T1 SSH independently reported `7.3.5-probe-stable01`; root SSH
+MEI. CSE acknowledged `20870000`, and ELK accepted download and boot with `OKAY`.
+
+USB shell and T1 SSH independently reported `7.3.5-probe-stable01`. Root SSH
 was restored with volatile VLAN/key/listener setup. This proves actual execution,
 not merely fastboot acceptance. No eMMC/SPI write was issued.
 
 The original packaged panel helper did not initialize the panel. Two runtime
-compatibility corrections were required: use `/sys/bus/i2c/devices/i2c-N`
-instead of the absent `/sys/class/i2c-adapter` class; accept the verified
-pinctrl identity of reset pin 33 when the GPIO-v2 line-name field is empty.
+compatibility corrections were required:
+
+- Use `/sys/bus/i2c/devices/i2c-N` instead of the absent `/sys/class/i2c-adapter` class.
+- Accept the verified pinctrl identity of reset pin 33 when the GPIO-v2 line-name field is empty.
+
 Bank label `INT3452:00`, 78-line count, and reset-pin identity remain guarded.
 The corrected helper was built outside the shared workspace, transferred into
 RAM, returned status `CD`, and stays resident to retain GPIO-v2 line ownership.
 The owner then confirmed **Display ON**. These corrections are NOT in the
-r01 boot image. They were subsequently integrated into stable02 below;
-automatic panel startup was subsequently verified on stable02 below.
+r01 boot image. They were subsequently integrated into stable02 below.
+Automatic panel startup was subsequently verified on stable02 below.
 See the display document for the runtime correction details.
 
 Bounded hardware checks on this boot:
@@ -3487,7 +3564,7 @@ Bounded hardware checks on this boot:
 | Audio/camera | No soundcards or video/media nodes; advertised PCI audio/IPU devices and ACPI decoder entries remain unbound. This is an integration gap, not proof of failed hardware |
 | Health | About 30–31°C, ample available RAM, no deferred devices listed. Taint 64 is explained by i915 enable_guc/enable_fbc/enable_psr options; sampled logs contained no Oops/panic trace |
 
-The eDP link-information warning refers to the disabled eDP path; the verified
+The eDP link-information warning refers to the disabled eDP path. The verified
 panel uses HDMI-A-1. This bounded inspection is not a complete stress test or
 an assurance that all peripherals operate correctly. The shared build workspace
 was left untouched during the physical test and runtime correction.
@@ -3508,7 +3585,9 @@ Image size 30,306,304 bytes; SHA-256
 `3cbaee1718c4f368008fd1e735ea367fd787aa4cb906bab0682fb6d647598f38`.
 Raw USB download completed in 0.85 seconds, and `boot` returned OKAY.
 USB shell and subsequent VLAN-5 T1 SSH both returned
-`7.3.5-probe-stable04`; SSH returned UID 0. Framebuffer was i915drmfb,
+`7.3.5-probe-stable04`. SSH returned UID 0.
+
+Framebuffer was i915drmfb,
 2400×960. T1 addressing, public-key access and Dropbear listener were
 configured in RAM. No partition flashing was performed.
 
@@ -3525,19 +3604,23 @@ full captured replay. CAN extended session and profile 0D succeeded,
 followed by `7101F000818003`, and the temporary VIP word was restored.
 ADB did not independently verify AAOS readiness in this repeat. ELK
 interface FF/42/03 enumerated, accepted the same stable04 image, and
-USB shell confirmed execution. Full replay was retained through Probe
+USB shell confirmed execution.
+
+Full replay was retained through Probe
 operation. One transmit-echo timeout caused automatic controller
-recovery; subsequent samples showed increasing radio RX and no
+recovery. Subsequent samples showed increasing radio RX and no
 additional errors.
 
 Read-only live host-memory checks, repeated over root T1 SSH, returned
-byte `0x01` at `0xC0200`; the containing dword was `0xFEF92001`.
+byte `0x01` at `0xC0200`. The containing dword was `0xFEF92001`.
 Neighboring dwords `0xC0204` and `0xC020C` were both `0x000055AA`,
 consistent with reported BPDT signatures. The tested authentication
 bit is therefore set in the surviving memory, consistent with
 `ABL.status=0x9` and `ABL.secureboot=1`. Before you treat this as
 conclusive evidence of the original gate value, you must establish
-that this location was not repurposed after IBB. These reads do not
+that this location was not repurposed after IBB.
+
+These reads do not
 identify the RBE hardware-versus-stored-UEP selection, and they do
 not prove mismatch rejection by a modified storage image. Framebuffer
 reported 2400×960 with blank state 4. Framebuffer registration alone
@@ -3553,7 +3636,7 @@ writes were performed.
 After authorization to resume builder changes, technicians preserved
 the existing edits that enable `CONFIG_DEVMEM=y` and append
 `iomem=relaxed`. They integrated the live-proven panel corrections
-into `stable735/panel.c`; its compiled helper is byte-identical to the
+into `stable735/panel.c`. Its compiled helper is byte-identical to the
 temporary helper that restored physical display output (helper
 SHA-256
 `2eb7f924ffb7f88fd92fe20660b4f94cd055c59eab36d8545e8ae6f9e8432790`).
@@ -3586,14 +3669,14 @@ The final QEMU test exited 0. It does these checks:
 - Uses that image's actual command line (including `iomem=relaxed`).
 - Checks `/dev/mem` presence and regulatory files.
 - Rejects observed regulatory verification/load failures. Display verification now compares actual
-framebuffer dimensions with the QMP screenshot, rather than requiring
+framebuffer dimensions with the QMP screenshot, rather than require
 the old 1024×768 mode. The measured 1280×800 screenshot visibly
 showed Linux logos and kernel messages, including the
 framebuffer-console test marker. Shell, PTY, SHA-256, read-only block
 capacity, USB gadget configuration, SSH-server startup, and VIP/ELK
 helper self-tests also passed. GPIO protocol review confirms that the
-chip FD and returned line-request FD are independent. Closing the
-chip FD does not release the held line request.
+chip FD and returned line-request FD are independent. A closed chip FD
+does not release the held line request.
 
 **Stable02 physical boot verified (2026-11-17):** technicians
 subsequently RAM-booted the exact final image above on the radio.
@@ -3611,19 +3694,20 @@ on this stable02 boot.
 
 `/dev/mem` and `/dev/mei0` exist. The missing/invalid
 regulatory-database messages did not recur. eMMC enumerated as
-`mmcblk1` on PCI `00:1c.0` this time, with 124,993,536 sectors; its
+`mmcblk1` on PCI `00:1c.0` this time, with 124,993,536 sectors. Its
 read-only first-1-MiB hash again matched the saved dump. No eMMC
 partition was mounted, and no eMMC/SPI write was performed.
+
 Enumeration order changed from stable01: locate storage by physical
 device, not a remembered `mmcblkN` number. T1 SSH remains active with
-volatile setup. Wi-Fi also created `wlan0`; BCM4359 firmware
+volatile setup. Wi-Fi also created `wlan0`. BCM4359 firmware
 initialization completed around 62.9 seconds. Thus a separate Wi-Fi
 firmware-startup delay remains despite the corrected regulatory
 database.
 
 Touch device/IRQ binding, auxiliary MMC errors, audio/camera integration, and
 Wi-Fi association remain open. No speculative fix for those was included.
-This build enables physical-memory diagnostics; checks establish node presence,
+This build enables physical-memory diagnostics. Checks establish node presence,
 not arbitrary hardware memory access or signature-policy changes.
 
 **CAN-only ELK re-entry after backup (2026-11-17):** after recovery to
@@ -3632,19 +3716,23 @@ application-security RAM word still zero, `31 01 F0 00 81 80 03`
 returned `7F 31 33`. A repeat with the previously traced temporary
 application-security value 1 returned `71 01 F0 00 81 80 03`.
 Technicians immediately restored and read back the original zero
-value. Intel USB `8087:09ef`, interface `FF/42/03`, then enumerated,
-confirming actual ELK entry. Security access, the temporary RAM
+value. Intel USB `8087:09ef`, interface `FF/42/03`, then enumerated.
+This confirmed actual ELK entry.
+
+Security access, the temporary RAM
 write, and the routine request all used CAN. USB provided independent
 observation. T1 and ADB were not used for this entry. No new image
 was booted as part of this check.
 
 **Display probe04 preparation and hardware result (2026-11-17):**
-native analysis of stock `recovery_panel` shows `get_globalB()`
-opening `/dev/i2c-7`; `panelB_init()` issues I2C_RDWR messages to
+native analysis of stock `recovery_panel` shows that `get_globalB()`
+opens `/dev/i2c-7`. `panelB_init()` issues I2C_RDWR messages to
 7-bit address 0x12. For the 960p path the sequence is bytes `01 01`,
 a 300 ms delay, then `20 ff ff` for brightness. The alternate 768p
 path includes firmware-version handling, and you must not conflate it
-with 960p. A static helper exposes only the traced 960p sequence,
+with 960p.
+
+A static helper exposes only the traced 960p sequence,
 requires an explicitly supplied I2C device, and does not run
 automatically. Bare-metal bus-number correspondence remains
 unverified: current native i2c-7 is DesignWare instance 4 at PCI
@@ -3660,8 +3748,8 @@ Probe04 embeds this EDID and `i915/bxt_dmc_ver1_07.bin` in the kernel
 firmware store, so early i915 probing does not depend on userspace
 firmware availability. The command line selects
 `drm.edid_firmware=HDMI-A-1:edid/harman0960p.bin` and
-`video=HDMI-A-1:e`. Technicians tested forcing a connector and
-supplying stock timing, but this is not evidence of physical link
+`video=HDMI-A-1:e`. Technicians forced a connector and supplied stock
+timing for a test, but this is not evidence of physical link
 initialization.
 
 The image retains automatic framebuffer color bars, RAM-only storage
@@ -3671,13 +3759,16 @@ iw/wpa_supplicant, and a statically built mmc-utils readback tool.
 Wireless credentials are not embedded. PID1 was compiled natively for
 this iteration. Final boot image size is 20731904 bytes, SHA256
 `61ca7eaa26846262a9306bfe1783a0d4824517421ec51c2367afbd58a04f2133`.
+
 Local QEMU checks passed for probe04. The captured 1024x768
 framebuffer contained exact red, green and blue center-band samples
 `[255,0,0]`, `[0,255,0]`, `[0,0,255]`. Shell, SHA256, read-only block
 capacity, NCM configuration and SSH-server startup also passed.
 Probe04 subsequently booted on the radio, with DMC loaded and a
 2400x960 inteldrmfb containing verified RGB samples. The physical
-display remained blank. No backlight class device exposed a
+display remained blank.
+
+No backlight class device exposed a
 brightness reading. Technicians later attempted the stock panel
 helper through the existing USB root shell on native i2c-10 (PCI
 00:17.3, matching the cleanroom display-controller path). Its first
@@ -3703,14 +3794,17 @@ Direct CAN ELK entry was acknowledged, temporary VIP state was
 restored, and ELK USB was confirmed. RAM boot reached
 `4.19.283-elk-linux-probe-r06`, USB shell and T1 root SSH. Embedded
 IPU firmware eliminated the ~62s request wait: PID1 started at
-0.437303s, and video/media nodes appeared, without proving capture.
-Panel initialization preceded stable link readiness; a live retry
-returned CD. A bounded-wait helper/image has been built, and the
-helper installed in RAM; fresh-boot validation remains pending. The
+0.437303s, and video/media nodes appeared. This did not prove capture.
+
+Panel initialization preceded stable link readiness. A live retry
+returned CD. A bounded-wait helper/image was built, and the
+helper installed in RAM. Fresh-boot validation remains pending.
+
+The
 [owning build record](../../video/display_subsystem.md#probe06-corrected-build-and-firmware-staging--2026-11-17)
 distinguishes booted and rebuilt image hashes and records the
 regulatory-database rejection. The broad hardware inventory is a
-probe05 snapshot; probe06 shows camera-node availability.
+probe05 snapshot. Probe06 shows camera-node availability.
 
 **Matched Android source:** the mounted Y175 cleanroom
 `/Volumes/Y175_cleanroom/os/system/priv-app/DelayedWKSApp/DelayedWKSApp.apk` hashes to
@@ -3723,8 +3817,10 @@ reflection to find a DID handler in common and MY22 namespaces, and
 returns `REQUEST_OUT_OF_RANGE` if absent. Live `FDF0` requests logged
 `DIDFDF0Handler: ClassNotFoundException`. The tested `2F 81 80 03`
 request was recognized as `DIAG_CPID_CONTROL`, then logged
-`IOCID8180Handler: ClassNotFoundException` in both namespaces. This
-explains the Android-route failures without treating them as a VIP
+`IOCID8180Handler: ClassNotFoundException` in both namespaces.
+
+This
+explains the Android-route failures. It does not treat them as a VIP
 firmware rejection. The native `diagnosticsd` binary itself could not
 be byte-matched: live hashing returned `Permission denied`.
 
@@ -3751,11 +3847,12 @@ the normal AAOS adbd has the same behavior.
   `ro.adb.secure=1`. Recovery adbd's root-service handler calls `getuid`
   at `0xBBFBB`, then `__android_log_is_debuggable` at `0xBBFC8`.
   A non-root daemon with a non-debuggable result reaches the production-build
-  refusal at `0xBC06E`; a debug-capable path sets `service.adb.root=1`.
+  refusal at `0xBC06E`. A debug-capable path sets `service.adb.root=1`.
+
   The original ramdisk's `system/lib64/liblog.so` exports the called function
   at `0x9500` (161 bytes): it reads `ro.debuggable` at `0x954A`,
   compares the returned value with `1\0` at `0x9582`, and caches the result.
-  This proves the property dependency, rather than inferring it from
+  This proves the property dependency, rather than an inference from
   the imported function's name. A change to a build-type label alone
   is not this check.
 - Its startup path reads `ro.secure` with default true at `0x9E34E`-
@@ -3780,7 +3877,9 @@ the normal AAOS adbd has the same behavior.
   at `0x7E13F`. The lookup checks device-tree data first. Its
   property path builds `ro.boot.<key>` and calls `GetProperty` at
   `0x72FB8`, then falls back to bootconfig/kernel-command-line
-  sources when empty. This predicate does not independently read
+  sources when empty.
+
+  This predicate does not independently read
   ABL's stored lock state. An effective reported `orange` can satisfy
   this one predicate, but no unprivileged way to supply it was
   established. Debug environment, artifacts, property initialization,
@@ -3809,11 +3908,12 @@ The USB scanner's loop at `0x2B5CB9` waits 500 ms, scans
 `/mnt/media_rw`, checks the encoded-marker flag at `0x2B5CFC`, and
 branches to the normal-reboot handler at `0x2B60DE`. Conversely the
 main no-manifest branch at `0x2B533A` reaches `0x2B54EB`, then can
-take `0x2B4681` into reboot routine `0x2B56B0`; that routine invokes
+take `0x2B4681` into reboot routine `0x2B56B0`. That routine invokes
 `swu_system_reboot` at `0x2B58D3`. Scanner entry is conditional
 (including dealer/command state). This does not prove that every
-brief invocation reaches the marker check, nor that absence of a USB
-package is the sole cause of the observed few-second reboot.
+brief invocation reaches the marker check. It also does not prove that
+absence of a USB package is the sole cause of the observed
+few-second reboot.
 
 | Question | Result with current evidence | Remaining boundary |
 |---|---|---|
@@ -3823,8 +3923,8 @@ package is the sole cause of the observed few-second reboot.
 | ELK/Kernelflinger | Separate ABL code, FRP/provisioning eligibility and state-write path, GHS request/HECI/shutdown evidence | ME/CSE/platform response, next boot, successful transition and GHS residency |
 | EEPROM/MEC changing build type | AAOS certificate gate proven separately; host MEC-reporting strings are not a traced end-to-end join (§2.3.6) | No MEC-to-debuggable/unlock/root hop established |
 
-The targeted entry, marker, privilege and lock branches above have
-been resolved as far as these traces support. This is not an
+The targeted entry, marker, privilege and lock branches above were
+resolved as far as these traces support. This is not an
 exhaustive proof over all firmware instructions, indirect calls, VIP
 firmware or runtime states. Unresolved joins remain explicitly
 unproven.
@@ -3907,21 +4007,23 @@ VIP_APP (SHA-256 `dbdbb9da…e0f87acc`) firmware facts for the stored MEC:
 - Event-gated decrement worker `FUN_0009ee42` (file `0x9EE42`): stages new value =
   mirror − min(mirror, pending) and persists via `FUN_0008c85c`; **floors at 0, no wrap**.
 - Report builder `FUN_0005fc5c` (file `0x5FC5C`) computes the effective byte and reports
-  changes to J6; a `0xFF` override branch (`param = -1`) is present.
+  changes to J6. A `0xFF` override branch (`param = -1`) is present.
 - The MEC `==0` decision that gates ADB is **guest-side** (`is_secure_mode` / `gm_adb_auth_init`,
   DID `0xF1A0`), not a `==0` compare inside VIP_APP.
 - The raw EEPROM dump `VIP_co-EEPROM.bin` holds `0xFF` at `0x0441`. The firmware decrement
-  (floor-0) and the nonzero→`0x50` remap both keep the value nonzero across normal events;
-  the write path producing the exact non-monotonic live readings 207→241→227 is not
+  (floor-0) and the nonzero→`0x50` remap both keep the value nonzero across normal events.
+  The write path that produces the exact non-monotonic live readings 207→241→227 is not
   identified (**unknown**).
 
 #### Certificate-authentication chain
 
 Guest ADB certificate enforcement is gated by a static boolean
 `is_secure_mode` set from the Manufacturer Enable Counter (MEC).
-`is_secure_mode=1` bypasses the `GMAdbPolicy`/ECDSA cloud-cert chain;
+`is_secure_mode=1` bypasses the `GMAdbPolicy`/ECDSA cloud-cert chain.
 `=0` requires the cert check. The daemon accepts `MEC ∈ [1,255]` as
-the bypass condition; `MEC==0`, `MEC≥256`, or query failure leave the
+the bypass condition.
+
+`MEC==0`, `MEC≥256`, or query failure leave the
 cert requirement in place (fail-closed). `persist.gm.adb.secure=="1"`
 forces enforcement on. Exact adbd offsets and the disassembled
 compare/branch for this gate are UNVERIFIED here (see
@@ -3943,13 +4045,17 @@ EEPROM MEC (VIP, offset 0x0441, NvM block 0x18)
 
 MEC is nonzero during manufacturing/pre-delivery and zeroed at vehicle delivery. DID `0xF1A0`
 is the inferred guest↔VIP crossover. The VIP→SoC DID is not present in the extracted firmware
-strings table (`eeprom/config_tool/firmware_re/vip_app_strings.tsv`); `platform/security.md`
+strings table (`eeprom/config_tool/firmware_re/vip_app_strings.tsv`). `platform/security.md`
 §ProtoKey/ADB Authentication records a live-vehicle `$22 F1A0` read returning `0xFF`.
 
-**Bench confirmation (now exact):** with the MEC flipped nonzero, (1)
-read DID `0xF1A0` via diagnostics — MEC should be nonzero; (2)
-`getprop` / probe `gm_adb_is_secure_mode` — false; (3) inspect the
-`gmauthmanagerservice.socket.adb` `"MEC"` reply. Also note: that MEC
+**Bench confirmation (now exact):** with the MEC flipped nonzero, do
+the following:
+
+1. Read DID `0xF1A0` via diagnostics. MEC should be nonzero.
+2. Run `getprop` / probe `gm_adb_is_secure_mode`. The result should be false.
+3. Inspect the `gmauthmanagerservice.socket.adb` `"MEC"` reply.
+
+Also note: that MEC
 socket is **unauthenticated plaintext**, so it is independently
 spoofable on a compromised guest (a separate finding).
 
@@ -3964,7 +4070,7 @@ unsigned conversion to **241 (`0xF1`)**, an auth-manager response
 `MEC241`, and Secure-ADB disabled on a user build. Subsequent reads
 in that capture repeat 241. This corroborates a nonzero value other
 than 255 and the certificate gate above. It does not establish that
-all other MDI2/DPS/SPS reads were 241, or that the value has never
+all other MDI2/DPS/SPS reads were 241, or that the value never
 changed.
 
 The §0.2 **Y181B** export adds another dated reading:
@@ -3981,7 +4087,7 @@ reading.
 The normal-AAOS daemon's `gm_adb_is_secure_mode` getter inverts the
 stored bypass boolean (getter returns false when `is_secure_mode=1` =
 enforcement bypassed). A separate root-service path calls
-`__android_log_is_debuggable` before the GM security gate; nonzero
+`__android_log_is_debuggable` before the GM security gate. Nonzero
 MEC is not itself an `adb root` entitlement. These offsets are from
 the reconstructed Y181B filesystem daemon (SHA-256
 `6bfa2ba86ab2fe2a0ca0e2eb588139bc6402f687822b72b9c6d2efecda0de713`),
@@ -3989,27 +4095,27 @@ not byte-matched to an original payload module. Exact offsets are
 UNVERIFIED here (see `## Unverified`).
 
 Original boot-payload recovery adbd/init/liblog provide separate
-verified production/developer checks; see §2.3.4 above. The shipped
+verified production/developer checks. See §2.3.4 above. The shipped
 recovery has `ro.secure=1`, `ro.debuggable=0`, a UID/GID-2000 drop
 branch, a production `adb root` refusal, and a disabled root console.
 Relevant debug-ramdisk init branches check AVB device-unlocked state.
 None of the verified USB markers changes these properties.
 
 `GMMecHandler` forwards `ManufacturerEnableCounter` through the
-inspected vehicle-data path; analysts found no registration-state
-decision in that handler. The owner's observation that the radio
+inspected vehicle-data path. Analysts found no registration-state
+decision in that handler. The owner observed that the radio
 reports unregistered after the EEPROM change, and changes state after
-MEC reset, is a correlation, not a reconstructed
+MEC reset. This is a correlation, not a reconstructed
 registration-to-ADB bypass. Additional radio/VIP reset-side effects
 remain unresolved. No mapping from MEC values to CALDIS feature sets,
 no MEC-to-build-type dataflow, and no EEPROM `0x0B41` root/developer
 switch were established.
 
 `0xFF` numerically equals 255. An eight-bit reply can represent
-0–255, and the daemon accepts 1–255 for this authentication decision;
-neither fact proves that a supported operation can set every value. A
+0–255, and the daemon accepts 1–255 for this authentication decision.
+Neither fact proves that a supported operation can set every value. A
 reset-to-zero operation likewise does not prove arbitrary writes, or
-that its only effect is changing one byte. Do not merge the
+that its only effect is a change to one byte. Do not merge the
 Manufacturer Enable Counter, the GHS failed-boot counter and the VIP
 consecutive-startup-failure condition without a demonstrated
 dataflow.
@@ -4315,7 +4421,7 @@ treats empty/normal contents as reboot commands. Entering recovery is
 a separate operation.
 
 The Y181B recovery long-option table is at executable VA `0x421AC0`
-(13 entries plus a null sentinel); the parser call is at `0x2B3E61`.
+(13 entries plus a null sentinel). The parser call is at `0x2B3E61`.
 There are eight required-value options and five without values:
 
 | Option | Argument and downstream interpretation |
@@ -4344,7 +4450,8 @@ The `--updated_modules` consumer is `USF_InitializePartList` at
 `0x389870`: comma tokenization at `0x389935`, decimal `strtoq` at
 `0x389987`, and bit `0x80` cleared before mapping. Mapped module IDs
 are 1–15, 21, 22, 23, 24, 26, 28, 29, 51–57, 71, 72 and 81. Matching
-initial-status entries become state 3 at `0x389CD8`-`0x389CDD`;
+initial-status entries become state 3 at `0x389CD8`-`0x389CDD`.
+
 `USF_ModuleAlreadyUpdated` checks state 3 at `0x38B1ED`. Existing
 status can skip initialization. These are module IDs, not SPS part
 numbers. This processing input does not itself prove bypassed package
@@ -4375,9 +4482,9 @@ Source: the research archive's
 `11110011.AA`. This is a separately supplied older dealer package,
 not the Y181B OS payload. The manifest's embedded script begins at
 file offset `0xB1`. It updates dynamic-partition configuration,
-copies the delta package, calls `gmext.redbend_update` for module 56
-with target label `vbmeta` and recovery/no-reboot arguments, deletes
-temporary files, then directly calls:
+copies the delta package, and calls `gmext.redbend_update` for module 56
+with target label `vbmeta` and recovery/no-reboot arguments. It then
+deletes temporary files. It then directly calls:
 
 ```text
 format("f2fs","EMMC","/dev/block/vda26","0","/data")
@@ -4401,8 +4508,8 @@ The original Y181B boot ramdisk's `system/bin/gm_updater` is
 `0c43c52ed294c0d9a751bc2f23430dc537bfd854016b9107e8a64d3f3c6809ea`.
 Its retained `.gnu_debugdata` identifies `FormatFn` at VA `0xAAA40`
 (3,381 bytes). The function requires five arguments, accepts the
-supplied block path, and contains ext4 and F2FS formatting branches;
-executable paths `/system/bin/mke2fs` and `/system/bin/make_f2fs`
+supplied block path, and contains ext4 and F2FS formatting branches.
+Executable paths `/system/bin/mke2fs` and `/system/bin/make_f2fs`
 are referenced at `0xAAB8B` and `0xAAE53`. Analysts found no
 `/data`-only restriction within that function. The interface agrees
 with the
@@ -4528,20 +4635,20 @@ OTA update. Not every dealer-screen event is an update failure.
 Recovery loads the 16-byte source label at `0x2B7A92`, then calls
 `0x4043B0` at `0x2B7ABB`. This helper implements standard Base64
 encoding, including the alphabet and padding. The filename-search
-routine at `0x2B7B9E` receives the encoded output; detection logging
+routine at `0x2B7B9E` receives the encoded output. Detection logging
 is selected at `0x2B7BB7`, and its flag is set at `0x2B7BC7`.
 Addresses are executable virtual addresses.
 
-The parallel log-capture path loads its 14-byte label at `0x2B7AD0`, encodes it
-at `0x2B7AF9`, selects its detection log at `0x2B7BEF`, and sets its flag at
-`0x2B7C29`.
+The parallel log-capture path loads its 14-byte label at `0x2B7AD0`, and
+encodes it at `0x2B7AF9`. It then selects its detection log at `0x2B7BEF`,
+and sets its flag at `0x2B7C29`.
 
 ```text
 Base64("gm_reboot_normal") = "Z21fcmVib290X25vcm1hbA=="
 Base64("gm_capture_log")   = "Z21fY2FwdHVyZV9sb2c="
 ```
 
-This path searches using the encoded token; plain and encoded
+This path searches using the encoded token. Plain and encoded
 filenames do not both work. Follow the bulletin's exact name. The
 string-search path does not establish that it accepts only an exact
 whole-filename match.
@@ -4550,7 +4657,7 @@ whole-filename match.
 
 Recovery's normal-boot exit logs `The special file exist, boot to
 normal` at `0x2B60DE`. It recognizes `boot-see-dealer` and logs
-dealer mode at `0x2B4849`; `/update_cache/recovery/command` is
+dealer mode at `0x2B4849`. `/update_cache/recovery/command` is
 another input. The marker selects normal boot. It does not repair
 corrupt storage or failing hardware. These filename checks
 established no trigger that changes `ro.debuggable`, starts a root
@@ -4580,7 +4687,7 @@ Arbitrary marker contents are not interpreted by these checks.
 Analysts found no volume-label or partition-name comparison that
 selects recovery/debug in this scanner. Recovery fstab identifiers
 `usbdisk` and `sdcard1` are vold configuration names, not required
-filesystem labels. The scan must first be reached; a USB marker
+filesystem labels. The scan must first be reached. A USB marker
 itself does not enter recovery.
 
 The `gm_capture_log` flag is consumed at `0x2B5CDA`-`0x2B5CF7`,
@@ -4590,9 +4697,10 @@ original recovery executable's embedded `.gnu_debugdata`. The
 USB-copy path checks NTFS magic at `0x2B310F` and rejects it,
 constructs `update_cache/recovery` at `0x2B3132`, checks space, and
 copies available data. Recovery creates the destination
-`update_cache/` directory; the user does not need to precreate it.
-Recovery may clear existing contents in that USB directory before
-copying: `remove_file_ftw` is at `0x2B7280`; recursive `copy_dir` is
+`update_cache/` directory. The user does not need to precreate it.
+
+Recovery may clear existing contents in that USB directory before it
+copies new data: `remove_file_ftw` is at `0x2B7280`. Recursive `copy_dir` is
 at `0x2B7290`. The update-file exclusion table is at VA `0x421C80`,
 and `save_prop_log` is at `0x2B24E0`.
 
@@ -4614,7 +4722,9 @@ establishes no direct GHS memory-dump request and no complete GHS
 runtime-log export. Any GHS information must already be in the
 copied logs or Android logging. The §0.2 USB export corroborates the
 available recovery/update/bootup-log copy behavior, including
-retained GHS/VIP logs and `CalSets.db`. It does not establish a new
+retained GHS/VIP logs and `CalSets.db`.
+
+It does not establish a new
 GHS collection request. `recovery/last_logcat` is absent in this
 export. The recovery log reports `exec(logcat) failed: No such file
 or directory` and `logcat: Failed with status 255`. The saved
@@ -4643,7 +4753,7 @@ this final logcat command succeeded.
 The verified dealer recovery and encoded USB-marker handler run in
 `/system/bin/recovery`, inside the Linux/Android guest. Recovery
 recognizes `boot-see-dealer` and selects the dealer UI branch at
-`0x2B481C`-`0x2B48AC`; its USB scanner and normal-reboot exit are
+`0x2B481C`-`0x2B48AC`. Its USB scanner and normal-reboot exit are
 traced in §4.5. The recovery USB scanner is this
 `/system/bin/recovery` handler, not the AAOS `gm_update_engine`
 service. Android's ability to detect USB is not proof that GHS
@@ -4673,7 +4783,7 @@ at VA `0x20B40`. This is a producer of dealer-recovery input, rather
 than only a consumer of the BCB dealer string:
 
 1. Opens `/update_cache/recovery/command` with `O_RDWR | O_CREAT`
-   (`0x42`) at `0x20B7F`; changes permissions to `0770` and ownership to
+   (`0x42`) at `0x20B7F`. Changes permissions to `0770` and ownership to
    the `system` account. It does not open with `O_TRUNC`.
 2. Writes 24 bytes at `0x20BEF`: the 23-character
    `--show_return_to_dealer` argument followed by NUL, then closes and syncs.
@@ -4688,15 +4798,15 @@ Its identified direct caller is `PowerModing::bootFailed()` at
 increments its own failure count and compares it with 3 at
 `0x20A73`. At least three reaches `rebootSeeDealer()` at `0x20AAC`.
 `BootFailureTimer::trigger()` calls `bootFailed()` at `0x241FE`. This
-counter is separate from the GHS lifecycle counter in section 2.2.1;
-technicians performed no induced failure or power cycle.
+counter is separate from the GHS lifecycle counter in section 2.2.1.
+Technicians performed no induced failure or power cycle.
 
 Recovery's `show_return_to_dealer` option has getopt value `0x73`,
 whose jump-table entry selects `0x2B3F26` and sets the local dealer
 flag. The test at `0x2B487C` allows either this flag or BCB
 `boot-see-dealer` to enter `wait_for_new_update()` at `0x2B48AC`,
 the USB-marker scan path. Thus a dealer UI request through the
-internal command file can reach that path without requiring the
+internal command file can reach that path without the
 literal BCB command `boot-see-dealer`.
 
 The shipped system `init` has `HandlePowerctlMessage()` at
@@ -4705,8 +4815,8 @@ handle the standard recovery/bootloader/sideload/fastboot cases,
 with no dealer-specific mapping. Analysts established no direct
 `adb reboot see-dealer` or `adb reboot boot-see-dealer` alias. Scans
 of extracted APK/JAR DEX contents and raw system/product/vendor
-images found the dealer argument in `plmanager`, but no public shell
-entry point to its private function. This does not establish that
+images found the dealer argument in `plmanager`. They found no public
+shell entry point to its private function. This does not establish that
 UID 2000 can write the protected internal command file or invoke the
 PAL/HAL route.
 
@@ -4719,7 +4829,9 @@ supplementary group cannot traverse the recovery directory or create
 its command file. `rebootSeeDealer()` gives its command file
 `system:system` ownership and mode `0770`, also excluding that
 ordinary shell. The file-context rule labels `/update_cache(/.*)?`
-as `update_cache_file`. `plmanager` has explicit file write/create
+as `update_cache_file`.
+
+`plmanager` has explicit file write/create
 permissions, while analysts found no direct shell-to-`update_cache_file`
 allow in the inspected CIL. Analysts did not perform a complete
 attribute-expanded policy decision. You must check live ownership,
@@ -4940,7 +5052,7 @@ Two items that touch this document are owned and tracked elsewhere:
 2. **VMM1/.vmm1 task-code bitness** (32-bit ELF class vs. disassembled-64-bit
    task code) — surfaced during the §0.4 tool-setup history absorbed from the
    retired `GHS_VMM1_OTA_UPDATE_RE_STATUS_AUG2026.md`. Tracked in
-   VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md's Open Conflicts; the §0.4 pivot to
+   VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md's Open Conflicts. The §0.4 pivot to
    `elk_inner.elf` as the binary holding the real AVB guards answers a different
    question and does not resolve this one.
 
@@ -4948,6 +5060,15 @@ Two items that touch this document are owned and tracked elsewhere:
 
 ## Unverified
 
-- adbd MEC/ADB-cert gate exact offsets: `is_secure_mode` @ `.bss 0x219200`, `gm_adb_auth_init` @ `0xa6650`, `gm_adb_check_authentication` @ `0xa5620`, `gm_adb_auth_verify` @ `0xa60f0`, `gm_adb_is_secure_mode` @ `0xA68C0`, root-service path @ `0xC2270`, compare/branch `cmp eax,0x100; jae 0xa6841` — needs: disassemble the reconstructed-fs adbd (SHA-256 `6bfa2ba86ab2fe2a0ca0e2eb588139bc6402f687822b72b9c6d2efecda0de713`) at `0xa6650`/`0x219200` to confirm the fail-closed MEC gate, or byte-match that daemon to an original boot-payload module.
+- **adbd MEC/ADB-cert gate exact offsets:**
+  - `is_secure_mode` @ `.bss 0x219200`
+  - `gm_adb_auth_init` @ `0xa6650`
+  - `gm_adb_check_authentication` @ `0xa5620`
+  - `gm_adb_auth_verify` @ `0xa60f0`
+  - `gm_adb_is_secure_mode` @ `0xA68C0`
+  - root-service path @ `0xC2270`
+  - compare/branch `cmp eax,0x100; jae 0xa6841`
+
+  Needs: disassemble the reconstructed-fs adbd (SHA-256 `6bfa2ba86ab2fe2a0ca0e2eb588139bc6402f687822b72b9c6d2efecda0de713`) at `0xa6650`/`0x219200` to confirm the fail-closed MEC gate, or byte-match that daemon to an original boot-payload module.
 - Exact ELK ELF carve 1,122,304 B / SHA-256 `3acbf174207a2c621d24ba5a1278c3b214b11c88e580228599057b4ad3a8951c` — needs: the specific carve file (on-disk carve is 1,130,200 B / `3def2af1…`; carve-boundary difference).
 **Method:** static binary analysis (strings, radare2, Capstone, Ghidra/PyGhidra headless), init-script analysis, Unicorn/QEMU emulation, native x86 build reproduction, live-hardware verification (CAN/UART/HECI/MEI/USB, T1 SSH, read-only CPU-firmware-window and eMMC/RPMB readback).
