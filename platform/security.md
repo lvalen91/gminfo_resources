@@ -5,7 +5,14 @@ Scope: SELinux/FBE/Trusty/kernel hardening posture by firmware build, ADB/ProtoK
 
 **Evidence legend:** `[C]` = live-captured on a specific unit (device + date). UNVERIFIABLE-FROM-LIVE = build-time/off-SoC, not observable from the captured shell.
 
-**Related:** [`boot_chain.md`](boot_chain.md) (AVB flow, A/B+BCB structs, rollback counter, signing hierarchy, GSI/DSU mechanism, OEMLock/TXE/Boot Guard detail), [`elk_recovery.md`](elk_recovery.md) (ELK/fastbootd/kernelflinger recovery), [EEPROM layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md) (EEPROM map, I2C bus, local-hardware surface), [`vip_ipc_ghs.md`](vip_ipc_ghs.md) (GHS `/dev/ghs/*`, VIP IPC), [`can_network.md`](can_network.md) (CAN address/signal; UDS service-ID table in [`vehicle_config.md`](vehicle_config.md#uds-diagnostic-services-used-by-dps)), [`ota_update_stack.md`](ota_update_stack.md) / [`ota_programming_roles.md`](ota_programming_roles.md) (OTA signing, install/reflash reachability), [`gmsystemui_app_gating.md`](gmsystemui_app_gating.md) (capability gating).
+**Related:**
+- [`boot_chain.md`](boot_chain.md) — AVB flow, A/B+BCB structs, rollback counter, signing hierarchy, GSI/DSU mechanism, OEMLock/TXE/Boot Guard detail.
+- [`elk_recovery.md`](elk_recovery.md) — ELK/fastbootd/kernelflinger recovery.
+- [EEPROM layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md) — EEPROM map, I2C bus, local-hardware surface.
+- [`vip_ipc_ghs.md`](vip_ipc_ghs.md) — GHS `/dev/ghs/*`, VIP IPC.
+- [`can_network.md`](can_network.md) — CAN address/signal; UDS service-ID table in [`vehicle_config.md`](vehicle_config.md#uds-diagnostic-services-used-by-dps).
+- [`ota_update_stack.md`](ota_update_stack.md) / [`ota_programming_roles.md`](ota_programming_roles.md) — OTA signing, install/reflash reachability.
+- [`gmsystemui_app_gating.md`](gmsystemui_app_gating.md) — capability gating.
 
 ---
 
@@ -22,9 +29,23 @@ Scope: SELinux/FBE/Trusty/kernel hardening posture by firmware build, ADB/ProtoK
 Y175/Y177/Y181 ship a byte-identical `init` that forces SELinux enforcing (`ALLOW_PERMISSIVE_SELINUX=0`). Per-build columns are CONFIRMED only on the unit captured each time (live radio = Y175 on 2026-10-05; Y181.3.2 reference on 2026-11-12). Other-build cells on a given capture date are UNVERIFIABLE-FROM-LIVE. This table scopes to stock firmware. The real-kernel hybrid emulator boots SELinux permissive by design ([`emulator.md`](emulator.md)).
 
 **Runtime vs. cmdline SELinux mode.** Every captured unit carries `ro.boot.selinux=permissive` (or an early `enforcing=0`/`androidboot.selinux=permissive` cmdline token), yet it runs Enforcing at runtime. The cmdline token is not a reliable measure of effective enforcement:
-- `[C]` live-Y175 2026-10-05 (`W213E-Y175.5.2-SIHM22B-383.1`): `getenforce`=Enforcing (`selinux_status.txt`); captured `avc` lines all `permissive=0`; `ro.boot.selinux=permissive` (`all_properties.txt`). Denial count in [Unverified](#unverified).
-- `[C]` live-Y181.3.2 2026-11-12: `getenforce`=Enforcing, `/sys/fs/selinux/enforce`=1; captured `/cache` boot-log `avc` records all `permissive=0`, none `granted` (record counts in [Unverified](#unverified)). All 30 retained cmdlines carry both an early `enforcing=0`/permissive pair and a later `enforcing=1`/enforcing pair. Boot logs also carry an `ABL.secureboot=1` cmdline token (count not reproducible across re-reads: 386 raw hits vs ~188 per a second pass); `getprop ro.boot.ABL.secureboot` is empty at runtime — cmdline-only, not a live property. Full AVB chain: [`boot_chain.md`](boot_chain.md#avb-verification).
-- `[C]` live-Y181B recovery export 2026-11-12: `recovery/props.log` shows `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`, `ro.secure=1`, `ro.debuggable=0`; `recovery/last_kmsg` L679-680 record failed attempts to change the read-only `ro.boot.selinux`, later denials carry `permissive=0`. Same capture records `GM Secure ADB disabled on user build, MEC=227` — a certificate-gate result, separate from SELinux/UID-0/AVB-unlock state; see [MEC readings](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#target-readings-root-gate-and-registration-limits-2026-11-12).
+- `[C]` live-Y175 2026-10-05 (`W213E-Y175.5.2-SIHM22B-383.1`):
+  - `getenforce`=Enforcing (`selinux_status.txt`).
+  - Captured `avc` lines are all `permissive=0`.
+  - `ro.boot.selinux=permissive` (`all_properties.txt`).
+  - Denial count is in [Unverified](#unverified).
+- `[C]` live-Y181.3.2 2026-11-12:
+  - `getenforce`=Enforcing and `/sys/fs/selinux/enforce`=1.
+  - Captured `/cache` boot-log `avc` records are all `permissive=0`; none show `granted` (record counts in [Unverified](#unverified)).
+  - All 30 retained cmdlines carry an early `enforcing=0`/permissive pair and a later `enforcing=1`/enforcing pair.
+  - Boot logs also carry an `ABL.secureboot=1` cmdline token. This count does not reproduce across re-reads: 386 raw hits versus ~188 in a second pass.
+  - `getprop ro.boot.ABL.secureboot` is empty at runtime. This is a cmdline-only value, not a live property.
+  - Full AVB chain: [`boot_chain.md`](boot_chain.md#avb-verification).
+- `[C]` live-Y181B recovery export 2026-11-12:
+  - `recovery/props.log` shows `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`, `ro.secure=1`, `ro.debuggable=0`.
+  - `recovery/last_kmsg` L679-680 records failed attempts to change the read-only `ro.boot.selinux`. Later denials carry `permissive=0`.
+  - The same capture records `GM Secure ADB disabled on user build, MEC=227`. This is a certificate-gate result, separate from SELinux/UID-0/AVB-unlock state.
+  - See [MEC readings](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#target-readings-root-gate-and-registration-limits-2026-11-12).
 
 Kernel-side, duplicate `selinux=` tokens resolve last-valid-wins. The operative runtime mechanism is the Android init override (`ALLOW_PERMISSIVE_SELINUX=0` → `SelinuxSetEnforcement()` forces enforcing). This mechanism is independent of cmdline parsing (external: AOSP `system/core/init/selinux.cpp`).
 
@@ -33,10 +54,27 @@ Kernel-side, duplicate `selinux=` tokens resolve last-valid-wins. The operative 
 <a name="secure-boot-chain--locked-radio-posture"></a>
 ## Secure Boot Chain — locked-radio posture
 
-[`boot_chain.md`](boot_chain.md#avb-verification) owns the 5-layer trust hierarchy (Intel CSE → SOC_ABL/kernelflinger "ELK" → GHS INTEGRITY hypervisor → AVB → dm-verity), the AVB verification flow, A/B metadata + BCB structs, the GHS rollback counter, and the signing hierarchy. [`elk_recovery.md`](elk_recovery.md) and [`GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) own the OEMLock/TXE/Boot Guard detail and the ELK/kernelflinger recovery narrative. The security verdict only is here.
+[`boot_chain.md`](boot_chain.md#avb-verification) owns the 5-layer trust hierarchy: Intel CSE → SOC_ABL/kernelflinger "ELK" → GHS INTEGRITY hypervisor → AVB → dm-verity. It also owns:
+- the AVB verification flow
+- A/B metadata + BCB structs
+- the GHS rollback counter
+- the signing hierarchy
 
-- `[C]` live-Y175 2026-10-05: `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`, `ro.boot.vbmeta.device_state=locked`, `sys.oem_unlock_allowed=0`, `ro.oem_unlock_supported=` (empty), `ro.debuggable=0`, `ro.secure=1`, `ro.adb.secure=1`, `ro.build.type=user`, tags `release-keys`. AVB: `ro.boot.avb_version=1.2` / `ro.boot.vbmeta.avb_version=1.1`, `hash_alg=sha256`, digest `76b736ea…bb585`. Layers 1–3 (Intel CSE OTP, SOC_ABL, GHS hypervisor internals) are UNVERIFIABLE-FROM-LIVE. The GHS image is fully mapped from extracted firmware `85098662` (no compressed/encrypted code; only a 768 B key/signature tail is unreadable) — `GHS_FILE_MAP_85098662.md`. dm-verity is CONFIRMED-INDIRECT only (dm-6/7/8 mounts, `verifiedbootstate=green`). No dm-verity status text is captured.
-- `[C]` live-Y181B 2026-11-12: `verifiedbootstate=green`, `vbmeta.device_state=locked`, `flash.locked=1`, `ro.boot.slot_suffix=_a`, `ro.boot.product.hardware.sku=gv221`, `ro.bootloader=2344`, kernel `4.19.305-240125T145315Z`. AVB pair `ro.boot.avb_version=1.2` / `ro.boot.vbmeta.avb_version=1.1` (read from gmlogger props; not in update/ tree). The vbmeta header is libavb version 1.1 / avbtool 1.2.0 (byte-confirmed, [`BOOT_TRUST_ANCHOR_AND_KEYS.md`](../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md) §4): `ro.boot.vbmeta.avb_version` = bootloader (ELK) libavb 1.1; `ro.boot.avb_version` = Android init/fs_mgr libavb 1.2. Component-version difference, not an error; VINTF major versions match.
+[`elk_recovery.md`](elk_recovery.md) and [`GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md) own the OEMLock/TXE/Boot Guard detail and the ELK/kernelflinger recovery narrative. The security verdict only is here.
+
+- `[C]` live-Y175 2026-10-05:
+  - Properties: `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`, `ro.boot.vbmeta.device_state=locked`, `sys.oem_unlock_allowed=0`, `ro.oem_unlock_supported=` (empty), `ro.debuggable=0`, `ro.secure=1`, `ro.adb.secure=1`, `ro.build.type=user`, tags `release-keys`.
+  - AVB: `ro.boot.avb_version=1.2` / `ro.boot.vbmeta.avb_version=1.1`, `hash_alg=sha256`, digest `76b736ea…bb585`.
+  - Layers 1–3 (Intel CSE OTP, SOC_ABL, GHS hypervisor internals) are UNVERIFIABLE-FROM-LIVE.
+  - The GHS image is fully mapped from extracted firmware `85098662`. It has no compressed or encrypted code; only a 768 B key/signature tail is unreadable. See `GHS_FILE_MAP_85098662.md`.
+  - dm-verity is CONFIRMED-INDIRECT only (dm-6/7/8 mounts, `verifiedbootstate=green`).
+  - No dm-verity status text is captured.
+- `[C]` live-Y181B 2026-11-12:
+  - Properties: `verifiedbootstate=green`, `vbmeta.device_state=locked`, `flash.locked=1`, `ro.boot.slot_suffix=_a`, `ro.boot.product.hardware.sku=gv221`, `ro.bootloader=2344`, kernel `4.19.305-240125T145315Z`.
+  - AVB pair `ro.boot.avb_version=1.2` / `ro.boot.vbmeta.avb_version=1.1` (read from gmlogger props, not the update/ tree).
+  - The vbmeta header is libavb version 1.1 / avbtool 1.2.0. This is byte-confirmed ([`BOOT_TRUST_ANCHOR_AND_KEYS.md`](../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md) §4).
+  - `ro.boot.vbmeta.avb_version` is the bootloader (ELK) libavb 1.1. `ro.boot.avb_version` is the Android init/fs_mgr libavb 1.2.
+  - This is a component-version difference, not an error. The VINTF major versions match.
 
 **Rollback protection (security framing; mechanism in `boot_chain.md`):** GHS maintains its own rollback counter in `misc`, independent of the AVB rollback index of Android (both Y177 and Y181 `vbmeta` carry `rollback_index=0`). `"version check disabled"` in an OTA manifest affects only the write phase. GHS boot-time enforcement is independent of it. No network surface documented here can influence it (see RemoteReflash below). The behavioral downgrade-test result is in Unverified.
 

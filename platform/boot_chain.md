@@ -37,7 +37,7 @@ Related: [elk_recovery.md](elk_recovery.md), [partitions_storage.md](partitions_
 5. Android AVB — verified boot into AAOS
 ```
 
-Phase 2 detail ([X] Intel 336256-004US as quoted in [hardware_specs.md](../hardware/specs.md) §4 "Boot Guard / IFWI"): Boot Guard + TXE/CSE (HECI) is the pre-GHS trust stage on the Intel compute-module side. It lives in the module's ISSI SPI-NOR IFWI, separate from the carrier eMMC that holds GHS + Android. The eMMC boot device is PCI `00:1c.0` (matches `androidboot.diskbus=1c.0`, see [Boot Configuration](#boot-configuration)). [hardware_specs.md](../hardware/specs.md) owns the HSUART assignment (UART1 GNSS repurposed by GM for VIP IPC, UART2 = Host OS Debug).
+Phase 2 detail ([X] Intel 336256-004US as quoted in [hardware_specs.md](../hardware/specs.md) §4 "Boot Guard / IFWI"). Boot Guard + TXE/CSE (HECI) is the pre-GHS trust stage on the Intel compute-module side. It lives in the module's ISSI SPI-NOR IFWI, separate from the carrier eMMC that holds GHS + Android. The eMMC boot device is PCI `00:1c.0` (matches `androidboot.diskbus=1c.0`, see [Boot Configuration](#boot-configuration)). [hardware_specs.md](../hardware/specs.md) owns the HSUART assignment (UART1 GNSS repurposed by GM for VIP IPC, UART2 = Host OS Debug).
 
 ### GHS Kernel Init Sequence (Phase 4 detail)
 
@@ -59,7 +59,7 @@ BSP_InitializeOnBootCpu
 **Core**
 - `VMM1_InitialTask` — Android virtual machine manager (guest VM); performs AVB (see [AVB Verification](#avb-verification))
 - `Lifecycle_InitialTask` — Android health monitoring, shutdown coordination (see [Lifecycle Management](#lifecycle-management))
-- `VIP_InitialTask` — VIP MCU communication (HDLC over `/dev/ttyS1`). **[C] 2026-09, Y181B kernel `.config` extraction: no `N_HDLC` line discipline is compiled into the Android guest kernel.** HDLC framing terminates below the Android guest (GHS-side task). On the Android side, the link is a userspace protocol: `IPCServer` fans the channel into per-channel Unix sockets (`/vendor/etc/ipc4.cfg`) that `libipc.so` clients connect to (see [emulator.md](emulator.md)). This is not a kernel-driver dependency. Channel/protocol detail: [vip_ipc_ghs.md](vip_ipc_ghs.md). (Which side owns `ttyS1`: see [Open conflicts](#open-conflicts) #3.)
+- `VIP_InitialTask` — VIP MCU communication (HDLC over `/dev/ttyS1`). **[C] 2026-09, Y181B kernel `.config` extraction: no `N_HDLC` line discipline is compiled into the Android guest kernel.** HDLC framing terminates below the Android guest (GHS-side task). On the Android side, the link is a userspace protocol. `IPCServer` fans the channel into per-channel Unix sockets (`/vendor/etc/ipc4.cfg`). `libipc.so` clients connect to these sockets (see [emulator.md](emulator.md)). This is not a kernel-driver dependency. Channel/protocol detail: [vip_ipc_ghs.md](vip_ipc_ghs.md). (Which side owns `ttyS1`: see [Open conflicts](#open-conflicts) #3.)
 - `OTA_InitialTask` — over-the-air update coordination
 
 **Hardware**
@@ -75,28 +75,31 @@ BSP_InitializeOnBootCpu
 - `TEE_HW_Crypto` — hardware cryptographic operations
 - `TEE_Storage` — secure storage via RPMB (Replay Protected Memory Block)
 - `TEE_Gatekeeper` — gatekeeper server (`.tee_gatekeeper` section, GHS_FILE_MAP_85098662.md §7A.1 boottable-derived)
-- `TEE_Router` — fans tipc connections to TEE_* servers; `TEEAtt` is a VMM1-side connection to this server, not a separate AS (GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md §7A.4)
+- `TEE_Router` — fans tipc connections to TEE_* servers. `TEEAtt` is a VMM1-side connection to this server, not a separate AS (GHS_INTEGRITY_COMPREHENSIVE_ANALYSIS.md §7A.4)
 
 **Other**
 - `Calibrations_InitialTask` — vehicle calibration data
 - `Lines_InitialTask` — guideline/overlay rendering
 - `Audit` — security audit log (`.audit` section; GHS_FILE_MAP_85098662.md, §7A.1)
-- `EMMC` — eMMC mux server (`.emmc_mux` section; GHS keeps eMMC/SDHC, mediates to guest via this server)
+- `EMMC` — eMMC mux server (`.emmc_mux` section). GHS keeps eMMC/SDHC and mediates to the guest via this server
 
 ### Guest-kernel coupling to GHS (boot-relevant facts)
 
-Source: Y181B (gminfo37 CSM) boot image extracted from the firmware package, cross-checked byte-identical against the live device `.config` ([C] 2026-09-27; `emulator.md` L29-87). Full per-dependency table: `../research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md` Appendix G. Full kernel-config evidence: [Appendix F, kernel configuration / GHS coupling (2026-09)](../research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md#appendix-e-kernel-configuration--ghs-coupling); QEMU portability: [Appendix G](../research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md#appendix-f-qemu-portability--dependency-classification).
+Source: Y181B (gminfo37 CSM) boot image, extracted from the firmware package. The image is cross-checked byte-identical against the live device `.config` ([C] 2026-09-27; `emulator.md` L29-87). Full per-dependency table: `../research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md` Appendix G. Full kernel-config evidence: [Appendix F, kernel configuration / GHS coupling (2026-09)](../research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md#appendix-e-kernel-configuration--ghs-coupling). QEMU portability: [Appendix G](../research/boot-update-recovery/GM_INFO37_BOOT_CHAIN_ANALYSIS.md#appendix-f-qemu-portability--dependency-classification).
 
 - `CONFIG_PARAVIRT` is **not set**. `CONFIG_HYPERVISOR_GUEST=y` enables only optional detection (no `KVM_GUEST`/`XEN`/`HYPERV`/`PVH`/`JAILHOUSE_GUEST`). Core MMU/timekeeping/IRQ/scheduling is bare-metal x86_64 although the kernel runs as a GHS INTEGRITY guest.
 - GHS coupling is at the device-driver layer:
-  - `ghs_comms` — PCI driver bound to a GHS-presented virtual PCI function, vendor `0x1B95` device `0xA000`, BAR-mapped rings, MSI-X, host/guest version handshake.
+  - `ghs_comms` — PCI driver bound to a GHS-presented virtual PCI function (vendor `0x1B95`, device `0xA000`). It uses BAR-mapped rings, MSI-X, and a host/guest version handshake.
   - `ghs_vmm_bc` — A/B slot / boot-control; delivers guest TSC frequency from the VMM.
   - `gm_ghs_mmc`, `snd_ghs_pcm`, `ghs_camera_memory_map` — paravirtual MMC/audio/camera drivers.
   - All are ordinary probe()-based PCI/platform drivers. They stay unbound (no panic) when the backing GHS device is absent (e.g. `Unable to open file: /dev/ghs/emmc-health`).
-- virtio is present but narrow: `VIRTIO_PCI=y` (legacy), `VIRTIO_BLK`, `VIRTIO_CONSOLE` back Trusty TEE only. No `VIRTIO_MMIO`, `VIRTIO_NET`, `VIRTIO_INPUT`, `VIRTIO_BALLOON`; kernel is incompatible with goldfish/ranchu by construction. `CONFIG_E1000`/`E1000E=y` and `DRM_BOCHS=y` (alongside `DRM_I915=y`) are compiled in.
+- virtio is present but narrow. `VIRTIO_PCI=y` (legacy), `VIRTIO_BLK`, and `VIRTIO_CONSOLE` back Trusty TEE only. The kernel has no `VIRTIO_MMIO`, `VIRTIO_NET`, `VIRTIO_INPUT`, or `VIRTIO_BALLOON`. Thus the kernel is incompatible with goldfish/ranchu by construction. `CONFIG_E1000`/`E1000E=y` and `DRM_BOCHS=y` (alongside `DRM_I915=y`) are compiled in.
 - Timebase: no TSC override needed (`tsc: Refined TSC clocksource calibration: 2693.33 MHz` → `Switched to clocksource tsc`, observed on the emulated boot).
-- First-stage fstab: the ramdisk `first_stage_ramdisk/fstab.full_gminfo37_gb` marks partitions `logical,first_stage_mount`. On the emulator boot the working fstab patch drops `logical`/`avb` and points each `first_stage_mount` entry (system/vendor/product) at `/dev/block/pci/pci0000:00/0000:00:1c.0/by-name/<partition>` with `slotselect` (flat `/dev/block/by-name/...` is never created by first-stage init on this kernel). Dynamic-partition vs static-A/B conclusion: [partitions_storage.md](partitions_storage.md).
-- Serial labels (vendor `file_contexts`): `ttyS0` = `bluetooth_serial_device`, `ttyS1` = `ipc_serial_device` (VIP/libipc channel; reserved for IPCServer, `/vendor/etc/ipc4.cfg`), consoles are `ttyS2`+ (`serial_device`).
+- First-stage fstab: the ramdisk `first_stage_ramdisk/fstab.full_gminfo37_gb` marks partitions `logical,first_stage_mount`. On the emulator boot, the working fstab patch drops `logical`/`avb`. The patch points each `first_stage_mount` entry (system/vendor/product) at `/dev/block/pci/pci0000:00/0000:00:1c.0/by-name/<partition>` with `slotselect`. First-stage init on this kernel never creates the flat `/dev/block/by-name/...`. Dynamic-partition vs static-A/B conclusion: [partitions_storage.md](partitions_storage.md).
+- Serial labels (vendor `file_contexts`):
+  - `ttyS0` = `bluetooth_serial_device`
+  - `ttyS1` = `ipc_serial_device` (VIP/libipc channel; reserved for IPCServer, `/vendor/etc/ipc4.cfg`)
+  - consoles are `ttyS2`+ (`serial_device`)
 - Boot-control resolves partitions with `androidboot.slot_suffix=_a` + `slotselect` with no GHS VMM bootctrl present. AVB verity-off path works on the emulator. Hardware keymaster/attestation/RPMB (Trusty + GHS) remain hard blockers there. GHS is a service-layer blocker (vendor daemons/HALs stay dead), not a boot-layer one.
 
 ---
@@ -113,7 +116,7 @@ GHS selects the mode from BCB (Boot Control Block) or external triggers:
 | 4. ELK | GHS lifecycle recovery target | Fallback boot target for diagnostics/recovery |
 | 5. Diagnostic | Service tool | Factory/dealer diagnostic mode |
 
-Execution boundary ([V] 2026-11-12): VMM maps both `boot-recovery` and `boot-see-dealer` into the Linux/Android guest recovery flag. As a result, ordinary recovery, the dealer UI and recovery-fastbootd are not three bare-metal environments. Recovery fastbootd is separate from ELK (Y181B recovery recognizes `boot-fastboot`/`--fastboot` and sets `sys.usb.config=fastboot`). Observed: recovery log of a see-dealer entry shows `boot-recovery` + `--show_return_to_dealer`, not literal BCB `boot-see-dealer` (see [elk_recovery.md](elk_recovery.md)).
+Execution boundary ([V] 2026-11-12): VMM maps both `boot-recovery` and `boot-see-dealer` into the Linux/Android guest recovery flag. As a result, ordinary recovery, the dealer UI and recovery-fastbootd are not three bare-metal environments. Recovery fastbootd is separate from ELK. Y181B recovery recognizes `boot-fastboot`/`--fastboot` and sets `sys.usb.config=fastboot`. Observed: the recovery log of a see-dealer entry shows `boot-recovery` + `--show_return_to_dealer`. It does not show literal BCB `boot-see-dealer` (see [elk_recovery.md](elk_recovery.md)).
 
 **[elk_recovery.md](elk_recovery.md) owns these topics (pointer only):**
 - recovery fastbootd path
@@ -162,9 +165,19 @@ androidboot.product.hardware.sku=gv221
 
 Added during AVB verification: `slot_suffix`, `verifiedbootstate`, `vbmeta.avb_version=1.1`, `hash_alg=sha256`.
 
-Further tokens in Y181B boot-log / recovery `last_kmsg*` cmdlines ([C] 2026-11-12): `ABL.secureboot=1` (~188 occurrences per archive, 376 if the duplicate export is double-counted; present only in retained kernel-log cmdlines; live `getprop ro.boot.ABL.secureboot` is empty, so the flag is cmdline-only), `androidboot.selinux=permissive` / `enforcing=0` (early tokens) followed by a later `enforcing=1` / `androidboot.selinux=enforcing` pair, `androidboot.trustyimpl=-ghs`, `androidboot.force_normal_boot=1`, `androidboot.bootreason=cold|reboot`. Runtime is Enforcing; "later pair wins" is inferred [U]. On Y175, `ro.boot.selinux=permissive` appears in the cmdline while all 179 captured avc lines show `permissive=0` (runtime Enforcing). SELinux posture: [security.md](security.md). The stock Y175 cmdline carries no `androidboot.android_dt_dir` (kf4abl appends none), so `fs_mgr` never reads the SSDT fstab ([partitions_storage.md](partitions_storage.md)).
+Further tokens appear in Y181B boot-log / recovery `last_kmsg*` cmdlines ([C] 2026-11-12):
 
-**Static GHS-slot corroboration [C] 2026-11-18:** extraction from a complete eMMC backup found `ghs_isys_a` at sectors 2048–133119 and `ghs_isys_b` at 133120–264191, both 64 MiB. They are byte-identical (`SHA-256 13e168dd9ff073f2c40ef1fb42ed44627474554dbf9d4a2f23879a8c77f525a0`) IPK-style containers. Each carries board/part metadata followed at offset `0x5c` by a 14,924,936-byte stripped, statically linked 32-bit x86 ELF (entry `0x200000`). Its `.bootargs`, `.boottable`, `.vmm1`, `Guest1_VM_Memory_RAM*`, and Android-key sections, plus `BootargsDev`, `OtaUpdateBootArgsIod`, `KeymasterBootArgsIod`, `kernel_boot_params`, and `parse_cmdline` symbols/string evidence corroborate that GHS constructs guest boot inputs and runs a VMM guest. This static result does not by itself recover every cmdline field or establish its runtime dataflow; the concrete AAOS cmdline and `ASP_VMX_SetGuestKernelAddr` behavior above are the controlling evidence. Console logging and Ethernet/ARP code are present; no interactive GHS shell daemon (`ssh`, `dropbear`, `telnet`, or `inetd`) is demonstrated.
+- `ABL.secureboot=1`: ~188 occurrences per archive, 376 if the duplicate export is counted twice. It is present only in retained kernel-log cmdlines. Live `getprop ro.boot.ABL.secureboot` is empty, so the flag is cmdline-only.
+- `androidboot.selinux=permissive` / `enforcing=0` (early tokens), followed by a later `enforcing=1` / `androidboot.selinux=enforcing` pair.
+- `androidboot.trustyimpl=-ghs`
+- `androidboot.force_normal_boot=1`
+- `androidboot.bootreason=cold|reboot`
+
+Runtime is Enforcing. "Later pair wins" is inferred [U]. On Y175, `ro.boot.selinux=permissive` appears in the cmdline, but all 179 captured avc lines show `permissive=0` (runtime Enforcing). SELinux posture: [security.md](security.md). The stock Y175 cmdline carries no `androidboot.android_dt_dir` (kf4abl appends none), so `fs_mgr` never reads the SSDT fstab ([partitions_storage.md](partitions_storage.md)).
+
+**Static GHS-slot corroboration [C] 2026-11-18:** extraction from a complete eMMC backup found `ghs_isys_a` at sectors 2048–133119 and `ghs_isys_b` at 133120–264191, both 64 MiB. They are byte-identical (`SHA-256 13e168dd9ff073f2c40ef1fb42ed44627474554dbf9d4a2f23879a8c77f525a0`) IPK-style containers. Each carries board/part metadata. A 14,924,936-byte stripped, statically linked 32-bit x86 ELF (entry `0x200000`) follows it at offset `0x5c`. Its `.bootargs`, `.boottable`, `.vmm1`, `Guest1_VM_Memory_RAM*`, and Android-key sections are present. The `BootargsDev`, `OtaUpdateBootArgsIod`, `KeymasterBootArgsIod`, `kernel_boot_params`, and `parse_cmdline` symbols/string evidence are also present. Together they corroborate that GHS builds the guest boot inputs and runs a VMM guest.
+
+This static result does not by itself recover every cmdline field or establish its runtime dataflow. The concrete AAOS cmdline and `ASP_VMX_SetGuestKernelAddr` behavior above are the controlling evidence. Code for console logs and Ethernet/ARP is present. No interactive GHS shell daemon (`ssh`, `dropbear`, `telnet`, or `inetd`) is demonstrated.
 
 ---
 
@@ -195,13 +208,26 @@ GHS `VMM1_InitialTask` performs AVB, not Android:
 
 ### Live runtime posture (end-state of the chain)
 
-**[C] Y175, 2026-10-05** — `W213E-Y175.5.2-SIHM22B-383.1`, capture `/tmp/radio_audit/20261005_232227/raw/`: `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`, `ro.boot.vbmeta.device_state=locked`, `sys.oem_unlock_allowed=0`, `ro.oem_unlock_supported=` (empty), `ro.debuggable=0`, `ro.secure=1`, `ro.adb.secure=1`, `ro.build.type=user`, tags `release-keys`. vbmeta: `ro.boot.avb_version=1.2` / `ro.boot.vbmeta.avb_version=1.1`, `hash_alg=sha256`, `size=3328`, `digest=76b736eaf87d186de5f03f08176b67ae2cdcf91130b4350b328b0876c00bb585`. SELinux Enforcing at runtime (all 179 avc lines `permissive=0`). **Unverifiable from a shell uid 2000:** steps 1-6 internals (the GHS-embedded `current_android_key` RSA-2048 key, AVB0/vbmeta parse, CRC32 slot metadata, GHS rollback counter in `misc`). `verity.txt` captured only `green`/`1` and an empty `===VERITY` section, so runtime dm-verity state is not independently evidenced by that capture.
+**[C] Y175, 2026-10-05** — `W213E-Y175.5.2-SIHM22B-383.1`, capture `/tmp/radio_audit/20261005_232227/raw/`:
 
-**[C] Y181B, 2026-11-12** (adb getprop, directly read) — `W231E-Y181.3.2-SIHM22B-499.3`, Android 12/SDK 32, patch `2025-06-05`, `ro.bootloader=2344`, `ro.boot.verifiedbootstate=green`, `ro.boot.vbmeta.device_state=locked`, `ro.boot.flash.locked=1`, `ro.boot.slot_suffix=_a`, `ro.boot.product.hardware.sku=gv221`, `ro.boot.vbmeta.avb_version=1.1`, `ro.boot.avb_version=1.2` (the "AVB 1.1" shorthand applies only to the vbmeta-side token), kernel `4.19.305-240125T145315Z-gf1edde901aa7`.
+- `ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`, `ro.boot.vbmeta.device_state=locked`, `sys.oem_unlock_allowed=0`, `ro.oem_unlock_supported=` (empty).
+- `ro.debuggable=0`, `ro.secure=1`, `ro.adb.secure=1`, `ro.build.type=user`, tags `release-keys`.
+- vbmeta: `ro.boot.avb_version=1.2` / `ro.boot.vbmeta.avb_version=1.1`, `hash_alg=sha256`, `size=3328`, `digest=76b736eaf87d186de5f03f08176b67ae2cdcf91130b4350b328b0876c00bb585`.
+- SELinux Enforcing at runtime (all 179 avc lines `permissive=0`).
+- **Unverifiable from a shell uid 2000:** steps 1-6 internals (the GHS-embedded `current_android_key` RSA-2048 key, AVB0/vbmeta parse, CRC32 slot metadata, GHS rollback counter in `misc`).
+- `verity.txt` captured only `green`/`1` and an empty `===VERITY` section. Thus that capture does not independently evidence the runtime dm-verity state.
+
+**[C] Y181B, 2026-11-12** (adb getprop, directly read) — `W231E-Y181.3.2-SIHM22B-499.3`:
+
+- Android 12/SDK 32, patch `2025-06-05`, `ro.bootloader=2344`.
+- `ro.boot.verifiedbootstate=green`, `ro.boot.vbmeta.device_state=locked`, `ro.boot.flash.locked=1`.
+- `ro.boot.slot_suffix=_a`, `ro.boot.product.hardware.sku=gv221`.
+- `ro.boot.vbmeta.avb_version=1.1`, `ro.boot.avb_version=1.2` (the "AVB 1.1" shorthand applies only to the vbmeta-side token).
+- Kernel `4.19.305-240125T145315Z-gf1edde901aa7`.
 
 **Slot history** (Y181B radio, 2026-11-12):
-- Retained recovery kernel logs (31 boots, `last_kmsg`..`.30`), oldest → newest: A x2, B x5, A x7, B x5, A x12. The radio alternated slots (two B episodes in the window); the 2026-09-28 recovery install flipped active slot 1 → 0; currently A with `slot_switched=N`.
-- Update-engine logs (`rg -n 'Loaded metadata from source slot' ~/Desktop/gminfo37_update_cache_FORENSIC_LLM.txt`): A (from 02-03) → B 02-10 10:45:17 → A 04-30 20:46:48 → B 08-25 07:09:17 → A 09-28 17:33:45 → still A at 11-12 13:10. Four changes, matching the four USB installs. The retained recovery logs alone cover only 31 boots.
+- Retained recovery kernel logs (31 boots, `last_kmsg`..`.30`), oldest → newest: A x2, B x5, A x7, B x5, A x12. The radio alternated slots (two B episodes in the window). The 2026-09-28 recovery install changed the active slot from 1 to 0. The current slot is A, with `slot_switched=N`.
+- Update-engine logs (`rg -n 'Loaded metadata from source slot' ~/Desktop/gminfo37_update_cache_FORENSIC_LLM.txt`): A (from 02-03) → B 02-10 10:45:17 → A 04-30 20:46:48 → B 08-25 07:09:17 → A 09-28 17:33:45 → still A at 11-12 13:10. The four changes match the four USB installs. The retained recovery logs alone cover only 31 boots.
 
 ### A/B Metadata Structure
 
@@ -241,7 +267,7 @@ GHS contains a typo in its error string, `"metatdata"` (sic), when referring to 
 
 ### Rollback Protection
 
-- GHS keeps an independent rollback counter in `misc`, enforced at the hypervisor level, independent of Android AVB's rollback index.
+- GHS keeps an independent rollback counter in `misc`. GHS enforces it at the hypervisor level, independent of Android AVB's rollback index.
 - Both Y177 and Y181 `vbmeta` images have `rollback_index=0`; the GHS counter is separate.
 - `"version check disabled"` in the OTA manifest only affects the write phase. GHS enforcement at boot stays independent of this setting.
 - OTA-side view of the same counter: [ota_update_stack.md](ota_update_stack.md).
@@ -280,19 +306,24 @@ The earlier boot stages (Intel CSE measured boot, GHS AVB) cover package-tier-un
 | 4 | AVB | RSA-2048 / SHA-256 | `vbmeta` signature verified by GHS VMM1 before Android kernel loads |
 | 5 | dm-verity | Runtime block integrity | Protects system, vendor, product; hash tree verified on read |
 
-**[C] live-Y175 2026-10-05:** layers 1-3 unverifiable from a locked user shell. The GHS image itself is fully mapped from extracted firmware `85098662` (no compressed/encrypted code; opaque payload 0 B — the 768 B tail is the 256 B `current_android_key` modulus @ `0xE3CCB0` + 512 B signature/modulus block @ `0xE3CE20`, exponents 65537 @ `0xE3CDB0`/`0xE3D020`) — [FW 85098662; 2026-10-10], `GHS_FILE_MAP_85098662.md`. Layer 4 supported by the props listed under [Live runtime posture](#live-runtime-posture-end-state-of-the-chain). Layer 5 supported by dm-6/7/8 device-mapper mounts of `/`, `/vendor`, `/product` (all `ro,seclabel`); no dm-verity *status* text captured.
+**[C] live-Y175 2026-10-05:** layers 1-3 are unverifiable from a locked user shell. The GHS image is fully mapped from extracted firmware `85098662` ([FW 85098662; 2026-10-10], `GHS_FILE_MAP_85098662.md`). It has no compressed/encrypted code, and the opaque payload is 0 B. The 768 B tail is the 256 B `current_android_key` modulus @ `0xE3CCB0` plus a 512 B signature/modulus block @ `0xE3CE20`. The exponents 65537 are @ `0xE3CDB0`/`0xE3D020`.
+
+The props listed under [Live runtime posture](#live-runtime-posture-end-state-of-the-chain) support layer 4. The dm-6/7/8 device-mapper mounts of `/`, `/vendor`, `/product` (all `ro,seclabel`) support layer 5. No dm-verity *status* text was captured.
 
 ### Boot-lock state and Boot Guard (SOC_ABL / kernelflinger analysis)
 
-**Revision boundary:** the SOC_ABL 85738845 findings below do not generalize to the mapped Y175 ELK executable. Y175's lock-state callbacks select physical RPMB or emulation in `teedata`, despite retaining an `OEMLock` error string. Its missing-record provisioning branch tests lifecycle-query status, not the returned lifecycle boolean, and its non-User unlock handler continues after an eligibility refusal. No persistent unlock or change to IBB/GHS policy was demonstrated. Trace: [`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#y175-elk-lock-state-and-eligibility--callback-trace-2026-11-17).
+**Revision boundary:** the SOC_ABL 85738845 findings below do not generalize to the mapped Y175 ELK executable. Y175's lock-state callbacks select physical RPMB or emulation in `teedata`. The executable still retains an `OEMLock` error string. Its missing-record provisioning branch tests lifecycle-query status, not the returned lifecycle boolean. Its non-User unlock handler continues after an eligibility refusal. No persistent unlock or change to IBB/GHS policy was demonstrated. Trace: [`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#y175-elk-lock-state-and-eligibility--callback-trace-2026-11-17).
 
 **[C] 2026-10-08, avbtool/binary on SOC_ABL 85738845 and SOC_VBMETA 86331644:**
-- **F1 — ABL lock-state backend (confirmed from binary).** SOC_ABL is kernelflinger ("ELK"; 32-bit x86 ELF at container offset `0x301288`, dedicated `.oemkeys` AVB keystore). Lock state is read from the UEFI NV variable **`OEMLock`** (GUID `1ac80a82-4f0c-456b-9a99-debeb431fcc1`) via `read_device_state_efi()`. `USE_TPM` was NOT compiled (zero TPM2 NV-index constants/calls in the 1 MB module), so the lock bit is NOT fTPM/TPM2-backed and NOT RPMB (`ABL.rpmb=` is only an androidboot cmdline token). An ordinary successful `OEMLock` read uses bit 0 (`0x01`), but this is not the complete state predicate: gated missing-state/provisioning fallbacks exist (`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.2). A secondary provisioning-UNLOCKED path (`OEMLock` NOT_FOUND + non-virtual boot + life-cycle != ENDUSER) is gated by a manufacturing/SKU life-cycle fuse and stays LOCKED on a production ENDUSER unit. Live EFI contents are not established by the static trace. **Unknown from files:** whether the varstore physically holding `OEMLock` is SPI-NOR-backed (offline-settable) or RPMB-backed.
-- **F2 — Boot Guard (verified-capable; enforcement FPF-dependent, unknown from files).** The IPK (85738845) is a full Apollo Lake IFWI containing a production-signed OEM Key Manifest (`oem.key`, `$MN2`, vendor `0x8086`, RSA-2048), a production-signed IBB manifest (`IBBP.man`, `$MN2`), and a Boot Policy (`BPM.met`) with three SHA-256 digests that exactly match the real boot-block bytes (IBBL, IBB, ELK/OBB). This is a verified-boot construction; reject-vs-measure depends on the Intel TXE FPF/OTP fuse state, outside this package (`fitc.cfg` shows build-time intent only). Boot Guard digests cover CODE (IBBL/IBB/OBB) only, NOT the UEFI NVRAM varstore, so flipping `OEMLock` would not break any Boot Guard hash.
-  - Apollo Lake TXE is not decoded as desktop ME. Live MSR `0x13A` read returned `Input/output error` (not a zero value). In the standard SACM layout measured/verified flags are bits 5/6; bits 2:1 describe TPM type, bit 3 TPM success; no such bits were obtained from the failed read. Platform FWSTS6 bit 30 is set; hardware-source `/fpf/intel/SocCfgLock` returned 1 (platform fuse configuration committed/locked). FWSTS3 reports IBB verification done/pass. The exact rejection profile and individual key/policy fuse contents are not established; physical FPF fuses are not recovered by dumping SPI. Evidence: [live status](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#live-apollo-lake-fusestatus-check--2026-11-17).
-- **Probe update:** kernel.org 4.19.283 and 7.3.5 images have executed through ELK RAM boot. Stable02 uses `CONFIG_MODVERSIONS=n`, `CONFIG_MODULE_SIG=n`, `CONFIG_DEVMEM=y`, `iomem=relaxed`; `/dev/mem` presence verified. These runtime choices neither rewrite fuses nor establish disabled IBB/GHS authentication or unsigned normal-storage boot. Evidence: [stable02](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#linux-735-stable02--verified-2026-11-17). Selection-order trace: [elk_recovery.md](elk_recovery.md).
-- Upstream Kernelflinger's `secure=no` variable is fixed, not a hardware secure-boot measurement. ELK reports unlocked=yes across an AAOS round trip while AAOS reports locked/green; this establishes neither disabled GHS verification nor a globally unlocked SoC ([elk_recovery.md](elk_recovery.md)).
-- Kept distinct from the MEC/ADB certificate and BCM ProtoKey material ([security.md](security.md)): those are not the `OEMLock` boot-lock state.
+- **F1 — ABL lock-state backend (confirmed from binary).** SOC_ABL is kernelflinger ("ELK"; 32-bit x86 ELF at container offset `0x301288`, dedicated `.oemkeys` AVB keystore). It reads lock state from the UEFI NV variable **`OEMLock`** (GUID `1ac80a82-4f0c-456b-9a99-debeb431fcc1`) via `read_device_state_efi()`. `USE_TPM` was NOT compiled (zero TPM2 NV-index constants/calls in the 1 MB module). So the lock bit is NOT fTPM/TPM2-backed and NOT RPMB (`ABL.rpmb=` is only an androidboot cmdline token). An ordinary successful `OEMLock` read uses bit 0 (`0x01`). This is not the complete state predicate. Gated missing-state/provisioning fallbacks exist (`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md` §2.3.2). A manufacturing/SKU life-cycle fuse gates a secondary provisioning-UNLOCKED path (`OEMLock` NOT_FOUND + non-virtual boot + life-cycle != ENDUSER). A production ENDUSER unit stays LOCKED. The static trace does not establish the live EFI contents. **Unknown from files:** whether the varstore physically holding `OEMLock` is SPI-NOR-backed (offline-settable) or RPMB-backed.
+- **F2 — Boot Guard (verified-capable; enforcement FPF-dependent, unknown from files).** The IPK (85738845) is a full Apollo Lake IFWI. It contains a production-signed OEM Key Manifest (`oem.key`, `$MN2`, vendor `0x8086`, RSA-2048). It also contains a production-signed IBB manifest (`IBBP.man`, `$MN2`). It also contains a Boot Policy (`BPM.met`). It has three SHA-256 digests that exactly match the real boot-block bytes (IBBL, IBB, ELK/OBB). This is a verified-boot construction. Reject-vs-measure depends on the Intel TXE FPF/OTP fuse state, outside this package (`fitc.cfg` shows build-time intent only). Boot Guard digests cover CODE (IBBL/IBB/OBB) only, NOT the UEFI NVRAM varstore. Thus flipping `OEMLock` would not break any Boot Guard hash.
+  - Apollo Lake TXE is not decoded as desktop ME. The live MSR `0x13A` read returned `Input/output error` (not a zero value).
+  - In the standard SACM layout, the measured/verified flags are bits 5/6. Bits 2:1 describe TPM type. Bit 3 is TPM success. The failed read gave none of these bits.
+  - Platform FWSTS6 bit 30 is set. Hardware-source `/fpf/intel/SocCfgLock` returned 1 (platform fuse configuration committed/locked). FWSTS3 reports IBB verification done/pass.
+  - The exact rejection profile and individual key/policy fuse contents are not established. Dumping SPI does not recover physical FPF fuses. Evidence: [live status](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#live-apollo-lake-fusestatus-check--2026-11-17).
+- **Probe update:** kernel.org 4.19.283 and 7.3.5 images have executed through ELK RAM boot. Stable02 uses `CONFIG_MODVERSIONS=n`, `CONFIG_MODULE_SIG=n`, `CONFIG_DEVMEM=y`, and `iomem=relaxed`. The `/dev/mem` presence is verified. These runtime choices neither rewrite fuses nor establish disabled IBB/GHS authentication or unsigned normal-storage boot. Evidence: [stable02](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#linux-735-stable02--verified-2026-11-17). Selection-order trace: [elk_recovery.md](elk_recovery.md).
+- Upstream Kernelflinger's `secure=no` variable is fixed, not a hardware secure-boot measurement. ELK reports unlocked=yes across an AAOS round trip. AAOS reports locked/green. This establishes neither disabled GHS verification nor a globally unlocked SoC ([elk_recovery.md](elk_recovery.md)).
+- The MEC/ADB certificate and BCM ProtoKey material ([security.md](security.md)) are not the `OEMLock` boot-lock state.
 
 ---
 
@@ -309,7 +340,7 @@ GHS `Lifecycle_InitialTask` manages Android guest health and shutdown.
 | Panic recovery failure | `"Guest failed to reboot after panic"` |
 | Slot mismatch | `"Android and INTEGRITY slot mismatch. INTEGRITY: %s Android: %s"` |
 
-**Y181B threshold ([V] 2026-11-12):** the failed-Android-boot handler increments its count and compares it with **3** at task address `0x200E2D` (`.lifecycle.text+0xE2D`); >=3 takes the see-dealer branch. Separate from VIP's three-failure timer suppression and recovery's boot-cycle file. [Code and SPS provenance](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#221-y181b-failed-boot-threshold-verified-2026-11-12).
+**Y181B threshold ([V] 2026-11-12):** the failed-Android-boot handler increments its count and compares it with **3** at task address `0x200E2D` (`.lifecycle.text+0xE2D`). A count >=3 takes the see-dealer branch. This threshold is separate from VIP's three-failure timer suppression and from recovery's boot-cycle file. [Code and SPS provenance](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#221-y181b-failed-boot-threshold-verified-2026-11-12).
 
 ### Shutdown sequence
 
@@ -332,11 +363,15 @@ Property-based:
 
 Critical service failures that trigger automatic reboot: `boringssl-self-check-failed`, `bpfloader-failed`, `vold-failed`, `apexd-failed`.
 
-GHS-initiated: SoH heartbeat failure; A/B slot mismatch between GHS and Android; VIP MCU reset request.
+GHS-initiated:
+
+- SoH heartbeat failure
+- A/B slot mismatch between GHS and Android
+- VIP MCU reset request
 
 ### USB Trigger Files
 
-[GM PIT6209](https://static.nhtsa.gov/odi/tsbs/2024/MC-11007670-0001.pdf) prescribes the encoded reboot filename below, without `.txt`. Y181B recovery Base64-encodes the source label before matching; plain-name equivalence is not established. Other listed update controls are not additional bulletin-backed Base64 procedures. [Handler and evidence](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#45-known-usb-trigger-files).
+[GM PIT6209](https://static.nhtsa.gov/odi/tsbs/2024/MC-11007670-0001.pdf) prescribes the encoded reboot filename below, without `.txt`. Y181B recovery Base64-encodes the source label before matching. Plain-name equivalence is not established. Other listed update controls are not additional bulletin-backed Base64 procedures. [Handler and evidence](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#45-known-usb-trigger-files).
 
 When recovery reaches its USB scanner, the encoded markers below select recovery actions. They do not independently enter recovery. The normal-AAOS flags have separate consumers.
 
@@ -347,11 +382,11 @@ When recovery reaches its USB scanner, the encoded markers below select recovery
 | `gm_usb_ignore_battery` | Normal-AAOS updater flag; discovery/copy confirmed, full battery-bypass path not traced (Y175 bench result: [ota_update_stack.md](ota_update_stack.md)) |
 | `gm_usb_auto_install` | Normal-AAOS updater flag; discovery/copy confirmed, full automatic-install path not traced (Y175 bench result: [ota_update_stack.md](ota_update_stack.md)) |
 
-The `--show_return_to_dealer` read/inferred interpretation and the homescreen-removal bench test (removing `com.gm.homescreen` for users 0 and 10 leads to automatic dealer/recovery entry after three failed attempts; counters 54/55) are in [elk_recovery.md](elk_recovery.md). Provenance: [`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#45-known-usb-trigger-files).
+[elk_recovery.md](elk_recovery.md) holds the `--show_return_to_dealer` read/inferred interpretation. It also holds the homescreen-removal bench test. In that test, the removal of `com.gm.homescreen` for users 0 and 10 leads to automatic dealer/recovery entry after three failed attempts (counters 54/55). Provenance: [`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#45-known-usb-trigger-files).
 
 ### Error-screen rendering
 
-**GHS**, not Android, renders the "return to dealer" / recovery screens. GHS has direct display access. GHS also draws the backup-camera overlay independently of the guest (the camera works during an Android reboot). `gm_update_engine` stages OTA packages and writes the BCB (`boot-recovery` / `--show_return_to_dealer`) to `misc`; the on-screen rendering is GHS. See `hardware/teardown.md` §GHS as Recovery Architecture.
+**GHS**, not Android, renders the "return to dealer" / recovery screens. GHS has direct display access. GHS also draws the backup-camera overlay independently of the guest (the camera works during an Android reboot). `gm_update_engine` stages OTA packages and writes the BCB (`boot-recovery` / `--show_return_to_dealer`) to `misc`. GHS renders the screen. See `hardware/teardown.md` §GHS as Recovery Architecture.
 
 ---
 
@@ -424,23 +459,29 @@ Red Bend UA (`/vendor/bin/rb_ua`) handles OTA delivery from GM Cloud. Broader up
 
 ## GSI/DSU Boot Gate
 
-App removal disables GSI (Generic System Image) and DSU (Dynamic System Updates), not a SELinux rule (`dontaudit gm_update_engine gsi_metadata_file` does not block GSI installs).
+App removal disables GSI (Generic System Image) and DSU (Dynamic System Updates). A SELinux rule is not the cause (`dontaudit gm_update_engine gsi_metadata_file` does not block GSI installs).
 
-**Consistent across Y175, Y177, Y181.** All three USB full packages ship the stock `gsid`/`gsi_tool` daemon and keep the `com.android.dynsystem` entry in `privapp-permissions-platform.xml`, but none include the `com.android.dynsystem` APK in any app dir. The removal predates the oldest sampled build (Y175). Y177 also lacks the app (it runs enforcing), so a Y177 downgrade does not restore DSU.
+**Consistent across Y175, Y177, Y181.** All three USB full packages ship the stock `gsid`/`gsi_tool` daemon. They keep the `com.android.dynsystem` entry in `privapp-permissions-platform.xml`. None include the `com.android.dynsystem` APK in any app dir. The removal predates the oldest sampled build (Y175). Y177 also lacks the app (it runs enforcing), so a Y177 downgrade does not restore DSU.
 
-- **DSU daemon retained.** `gsid.rc` in init; `gsid`/`gsi_tool` on the image. `gsid` has its full stock SELinux policy (~50 allow rules in `plat_sepolicy.cil`): can create/write `gsi_metadata_file`, `gsi_data_file`, `ota_image_data_file`, drive `dm_device`/loop devices, touch `userdata_block_device`, hold `sys_admin`, set `gsid_prop`, add/find `gsi_service`. The `dynamic_system` service is registered.
+- **DSU daemon retained.** `gsid.rc` is in init. `gsid`/`gsi_tool` are on the image. The `dynamic_system` service is registered. `gsid` has its full stock SELinux policy (~50 allow rules in `plat_sepolicy.cil`). It can:
+  - create/write `gsi_metadata_file`, `gsi_data_file`, `ota_image_data_file`
+  - drive `dm_device`/loop devices
+  - touch `userdata_block_device`
+  - hold `sys_admin`
+  - set `gsid_prop`
+  - add/find `gsi_service`
 - **Front-end app removed.** `com.android.dynsystem` is absent from the live package set (89 packages on a Y181 Apr-2026 dump). `am start-activity -n com.android.dynsystem/…VerificationActivity -a android.os.image.action.START_INSTALL` fails with *activity-does-not-exist*, not a policy denial.
 - **`dontaudit` scope.** `dontaudit` only suppresses the audit log of a denial that already exists from the absence of an allow rule. It targets `gm_update_engine` (GM's OTA A/B engine), not the DSU path, and has no effect on `gsid`. The rule exists in `vendor_sepolicy.cil`; it is not a GSI blocker.
-- **Direct `gsi_tool` path is closed by other walls:** `ro.build.type=user`, `ro.debuggable=0` (shell is uid 2000), and `gsid` requires `MANAGE_DYNAMIC_SYSTEM` (signature-or-privileged), which shell lacks.
+- **Direct `gsi_tool` path is closed by other walls.** `ro.build.type=user` and `ro.debuggable=0` apply (shell is uid 2000). `gsid` requires `MANAGE_DYNAMIC_SYSTEM` (signature-or-privileged). The shell lacks this permission.
 - **Locked verified boot gates GSI boot:** `ro.boot.flash.locked=1`, `ro.boot.vbmeta.device_state=locked`, `ro.boot.verifiedbootstate=green`, `sys.oem_unlock_allowed=0`. fstab trusts only Google GSI keys (`avb_keys=/avb/q-gsi.avbpubkey:/avb/r-gsi.avbpubkey:/avb/s-gsi.avbpubkey`). Only a Google-signed GSI could pass AVB, and no one can disable verification on a locked unit.
 - No dedicated recovery partition (recovery embedded in the boot image); all updates are A/B only.
-- CSM-ownership / AOSP-replacement chain: the unit is locked (green, `ro.boot.flash.locked=1`, `sys.oem_unlock_allowed=0`, dm-verity RO) — a gate description, not a solved path. ELK eligibility/provisioning checks and transition limits: [`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#232-elk-unlock-eligibility-is-a-separate-gate-verified-2026-11-12). No demonstrated unlock procedure. Boot Guard/signature trust/varstore questions: see [Boot-lock state and Boot Guard](#boot-lock-state-and-boot-guard-soc_abl--kernelflinger-analysis) and [security.md](security.md).
+- CSM-ownership / AOSP-replacement chain: the unit is locked (green, `ro.boot.flash.locked=1`, `sys.oem_unlock_allowed=0`, dm-verity RO). This is a gate description, not a solved path. ELK eligibility/provisioning checks and transition limits: [`../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#232-elk-unlock-eligibility-is-a-separate-gate-verified-2026-11-12). No unlock procedure is demonstrated. Boot Guard/signature trust/varstore questions: see [Boot-lock state and Boot Guard](#boot-lock-state-and-boot-guard-soc_abl--kernelflinger-analysis) and [security.md](security.md).
 
 **Confirmed at firmware-image level ([C] Sep 2026).** Unpacked Y181 USB full package (SOC_SYSTEM 86331654, SOC_VENDOR 86331650, SOC_PRODUCT 86331636):
-- `com.android.dynsystem` is absent from every app dir across all three images (`system/app`, `system/priv-app`, `system/system_ext/priv-app`, `product/app`, `product/priv-app`); no GM-renamed variant exists.
+- `com.android.dynsystem` is absent from every app dir across all three images (`system/app`, `system/priv-app`, `system/system_ext/priv-app`, `product/app`, `product/priv-app`). No GM-renamed variant exists.
 - Stock DSU daemon set present and unmodified: `system/bin/gsid`, `gsi_tool`, `snapshotctl`, `lpdump`/`lpdumpd`, `libgsi.so`, byte-stock `gsid.rc` (creates `/metadata/gsi/dsu`, `/data/gsi/dsu`, etc.). The block is the missing app.
 - The Developer Options DSU Loader (`CarDeveloperOptions.apk`, `DSUTermsOfServiceActivity.installDSU()`) calls `setClassName("com.android.dynsystem","…VerificationActivity")` + `startActivity`, so the button throws ActivityNotFound. Not a GM reimplementation.
-- The only other "replace /system" path is `gm_update_engine` (GM fork of A/B update_engine, `/vendor/bin/hw/`): zero GSI/dynamic-system/dev-signed/unsigned strings, mandatory RSA+SHA+FCID verify (`SignatureVerifier.cpp`, OpenSSL `EVP_DigestVerify`); accepts only GM-signed packages. `GMSWUpdater.apk` is a UI shell with no DSU/GSI code.
+- The only other "replace /system" path is `gm_update_engine` (GM fork of A/B update_engine, `/vendor/bin/hw/`). It has zero GSI/dynamic-system/dev-signed/unsigned strings. It has mandatory RSA+SHA+FCID verify (`SignatureVerifier.cpp`, OpenSSL `EVP_DigestVerify`). It accepts only GM-signed packages. `GMSWUpdater.apk` is a UI shell with no DSU/GSI code.
 - Cross-checked against the 2024 Silverado ICE OS dump (live `packages.txt`, `all_properties.txt`, `plat_sepolicy.cil`/`vendor_sepolicy.cil`, plus unpacked Y181 images decompiled with 7z + jadx).
 
 ---
@@ -460,15 +501,15 @@ App removal disables GSI (Generic System Image) and DSU (Dynamic System Updates)
 
 ## Open conflicts
 
-1. **SOC_ABL signed vs unsigned.** The "Module signing status (package level)" table lists SOC_ABL as package-tier not-TSS-signed while the trust table calls it a "~6MB signed image" in Intel IPK format and the 85738845 IPK contains production-signed `oem.key` and `IBBP.man` manifests (this doc, "Boot-lock state and Boot Guard (SOC_ABL / kernelflinger analysis)" → F2; [`BOOT_TRUST_ANCHOR_AND_KEYS.md`](../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md) §3). The two refer to different layers (package-level TSS vs image-level Intel IFWI signing).
+1. **SOC_ABL signed vs unsigned.** The "Module signing status (package level)" table lists SOC_ABL as package-tier not-TSS-signed. The trust table calls it a "~6MB signed image" in Intel IPK format. The 85738845 IPK contains production-signed `oem.key` and `IBBP.man` manifests (this doc, "Boot-lock state and Boot Guard (SOC_ABL / kernelflinger analysis)" → F2; [`BOOT_TRUST_ANCHOR_AND_KEYS.md`](../research/boot-update-recovery/BOOT_TRUST_ANCHOR_AND_KEYS.md) §3). The two refer to different layers (package-level TSS vs image-level Intel IFWI signing).
 2. **Super size / static-A/B** — an `8.6GB` figure vs Y175 measured 18000 MiB. Single conclusion owned by [partitions_storage.md](partitions_storage.md); Y181B hardware resolution via the SSDT is unconfirmed.
-3. **Owner of `ttyS1` / VIP HDLC.** Here HDLC is terminated in the GHS-side `VIP_InitialTask` with the guest using a userspace `IPCServer` protocol via `ipc4.cfg`; [`emulator.md`](emulator.md) describes the guest's `/dev/ttyS1` (`ipc_serial_device`) as the HDLC link used by `IPCServer`. Unreconciled; owner [vip_ipc_ghs.md](vip_ipc_ghs.md).
-4. **SELinux mode on cmdline vs runtime.** Retained Y181B cmdlines carry both `permissive` and later `enforcing` tokens; "later pair wins" is inferred [U]. `emulator.md` real-kernel build boots permissive by its own cmdline (`emulator.md` L48-87), while the goldfish hybrid enforces. Not a hardware contradiction; see [security.md](security.md) / [emulator.md](emulator.md).
-5. **BCB `boot-see-dealer` (modes table) vs observed `boot-recovery` + `--show_return_to_dealer`** in retained recovery records of a see-dealer entry (see [elk_recovery.md](elk_recovery.md) §5, recovery counters 54/55). Both kept; the table is from static RE, the latter from bench observation.
+3. **Owner of `ttyS1` / VIP HDLC.** Here the GHS-side `VIP_InitialTask` terminates HDLC. The guest uses a userspace `IPCServer` protocol via `ipc4.cfg`. [`emulator.md`](emulator.md) describes the guest's `/dev/ttyS1` (`ipc_serial_device`) as the HDLC link used by `IPCServer`. This is unreconciled. Owner: [vip_ipc_ghs.md](vip_ipc_ghs.md).
+4. **SELinux mode on cmdline vs runtime.** Retained Y181B cmdlines carry both `permissive` and later `enforcing` tokens. "Later pair wins" is inferred [U]. `emulator.md` real-kernel build boots permissive by its own cmdline (`emulator.md` L48-87), while the goldfish hybrid enforces. This is not a hardware contradiction. See [security.md](security.md) / [emulator.md](emulator.md).
+5. **BCB `boot-see-dealer` (modes table) vs observed `boot-recovery` + `--show_return_to_dealer`** in retained recovery records of a see-dealer entry (see [elk_recovery.md](elk_recovery.md) §5, recovery counters 54/55). This doc keeps both. The table is from static RE. The latter is from bench observation.
 6. **`ABL.secureboot=1` hit count**: ~188 (archive) vs 376 (duplicate-export double count).
 
 ## Unverified
 
-- Y181 → Y177 downgrade FAILS (GHS misc counter rejects at boot, A/B fallback reverts to the previous slot); Y181 → Y181 reinstall SUCCEEDS — needs: the 2026-08-17 bench recovery/update-engine log of the failed downgrade and the A/B fallback (not on disk). The GHS rollback counter in `misc` and `rollback_index=0` in both vbmeta images are evidenced; the downgrade/reinstall boot outcomes are not backed by a retained log.
-- Layer-3 GHS 1-byte sig-corrupt boot test rejected to fastboot (stock→AAOS) — needs: preserved runA/runB USB-enum captures or a cold-boot UART of a flipped-byte GHS flash (absent across all roots). GHS appended-signature cryptographic validity is separately evidenced (`BOOT_TRUST_ANCHOR_AND_KEYS.md` §8).
-- SELinux cmdline precedence ("later `enforcing=1`/`androidboot.selinux=enforcing` pair wins" over the earlier `permissive`/`enforcing=0` tokens) is inferred [U] — needs: the init/ABL cmdline-parse order or a runtime trace tying the enforced mode to token precedence. Runtime Enforcing is independently evidenced (avc `permissive=0`).
+- Y181 → Y177 downgrade FAILS (GHS misc counter rejects at boot, A/B fallback reverts to the previous slot). Y181 → Y181 reinstall SUCCEEDS. Needs: the 2026-08-17 bench recovery/update-engine log of the failed downgrade and the A/B fallback (not on disk). The GHS rollback counter in `misc` and `rollback_index=0` in both vbmeta images are evidenced. A retained log does not back the downgrade/reinstall boot outcomes.
+- Layer-3 GHS 1-byte sig-corrupt boot test rejected to fastboot (stock→AAOS). Needs: preserved runA/runB USB-enum captures or a cold-boot UART of a flipped-byte GHS flash (absent across all roots). GHS appended-signature cryptographic validity is separately evidenced (`BOOT_TRUST_ANCHOR_AND_KEYS.md` §8).
+- SELinux cmdline precedence ("later `enforcing=1`/`androidboot.selinux=enforcing` pair wins" over the earlier `permissive`/`enforcing=0` tokens) is inferred [U]. Needs: the init/ABL cmdline-parse order or a runtime trace tying the enforced mode to token precedence. Runtime Enforcing is independently evidenced (avc `permissive=0`).

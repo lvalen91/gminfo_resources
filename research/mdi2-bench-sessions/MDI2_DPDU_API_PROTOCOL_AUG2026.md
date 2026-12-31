@@ -29,7 +29,7 @@ candidate subset). §11-§12 are live-hardware bench results layered on top of b
 ## 0. Both transports are real — this doc covers only the D-PDU path
 
 **Finding:** both transports are real. A cross-reference of a pre-existing
-corpus (`gm_dps/docs/DPS_MASTER_REFERENCE.md` §15.5, `LIVE_DPS_CAPTURE_ECU80_AUG2026.md`) shows that a
+corpus (`gm_dps/docs/DPS_MASTER_REFERENCE.md` §15.5, `LIVE_DPS_CAPTURE_ECU80_AUG2026.md`) shows this. A
 live DPS session (Vehicle Architecture `GM VIP/SDV1 (GB)`, Subtype `DoIP (Optimal)`) ran genuine
 ISO-13400 DoIP through `GM_DOIP_32.dll` (source address `0x0EF5`). The session captured real `$27 01` →
 `$67 01` SecurityAccess directly on the DoIP wire, across 27 ECUs. **Both the D-PDU/PDU-API
@@ -41,9 +41,9 @@ degenerate all-`0xFF` SecurityAccess seed. All 26 other swept ECUs return varied
 This confirms that the all-`0xFF` behavior is specific to the `$27` implementation of this one ECU.
 It is not a systemic transport or tooling artifact.
 
-`GM_DOIP_32.dll` selects the tester source address from the DoIP version byte the entity announces: version `2` gives `0x0EF5`, version `3` gives `0x0E80`, and any other version aborts routing activation. `[FW]` (disassembly of `fcn.1000e540`, `0x1000ea08`-`0x1000ea4c`; source: external `GM_DOIP_32.dll` disassembly notes, §8). The live MDI2 bench uses `0x0EF5`.
+`GM_DOIP_32.dll` selects the tester source address from the DoIP version byte the entity announces. Version `2` gives `0x0EF5`. Version `3` gives `0x0E80`. Any other version aborts routing activation. `[FW]` (disassembly of `fcn.1000e540`, `0x1000ea08`-`0x1000ea4c`; source: external `GM_DOIP_32.dll` disassembly notes, §8). The live MDI2 bench uses `0x0EF5`.
 
-**Hazard (live capture session, 2026-08-24).** An independent DoIP client connected over the RJ45 port of the MDI2 with the same default tester source address (`0x0EF5`). The MDI2 evicted the concurrent USB-side session. It did not refuse the client with the ISO 13400 "source address already registered on a different socket" response. The USB-side session then logged `Ethernet network is down` and timed out. This aborted a read-only module scan. The MDI2 therefore behaves as if it keys DoIP routing-activation sessions by tester source address and not per physical interface `[I]` (distinct from the session-table exhaustion in §11.4). `[C]` for the incident (source: external bench-session notes, §15.6). Do not run an independent DoIP client against an MDI2 that a DPS/SPS session can use. This applies even on the other interface. Use a non-colliding source address for such a client.
+**Hazard (live capture session, 2026-08-24).** An independent DoIP client connected over the RJ45 port of the MDI2 with the same default tester source address (`0x0EF5`). The MDI2 evicted the concurrent USB-side session. It did not refuse the client with the ISO 13400 "source address already registered on a different socket" response. The USB-side session then logged `Ethernet network is down` and timed out. This aborted a read-only module scan. The MDI2 therefore behaves as if it keys DoIP routing-activation sessions by tester source address, not per physical interface `[I]`. This differs from the session-table exhaustion in §11.4. `[C]` for the incident (source: external bench-session notes, §15.6). Do not run an independent DoIP client against an MDI2 that a DPS/SPS session can use. This applies even on the other interface. Use a non-colliding source address for such a client.
 
 **`J2534Wrapper.dll` is not a thin pass-through.** It independently performs DoIP discovery
 (`DoIPSendDiscoveryRequest[Ex]`, a `CDHCPListener` class that listens for DHCP offers to learn
@@ -449,7 +449,7 @@ leaves it in should replay this reversed pair on shutdown.
 
 Named configuration items behind these IOCTLs (the IOCTL-to-item pairing is inferred `[I]`): `EthernetActPinNumber` (struct `+0`) and `EthernetSenseState` (`+4`) for the pin option in the PDU layer; `VTX_RT_CFG_ETHERNET_ENABLE` (with `_IP`, `_MASK`, `_GATEWAY_*`, `_DHCP_STATIC`, `_HW_ADDR`) and `VTX_RT_CFG_DOIP_NAT_MODE` in `BVTX-VCI-RT.dll`; and `VCI:has_ethernet`, `VCI:doip_nat_mode`, `MGR:has_doip_mac_addr_support`, `MGR:has_doip_ip_addr_support`, `MGR:has_doip_ip_netmask_support` in the ident service. Source: external DoIP/VCI driver evidence notes, §6.
 
-A static pass over `BVTX4J32.dll` found no anti-clone or device-authenticity check on this IOCTL path, only argument sanity checks `[I]`; any genuine-device validation would therefore sit lower: in the VTX runtime, the MDI2 firmware, or the ident service's encrypted module whitelist (`valid-module_*.bin`, source: external ident-service evidence notes, §7). Source: external IOCTL-activation evidence notes.
+A static pass over `BVTX4J32.dll` found no anti-clone or device-authenticity check on this IOCTL path, only argument sanity checks `[I]`. Any genuine-device validation would therefore sit lower: in the VTX runtime, the MDI2 firmware, or the ident service's encrypted module whitelist (`valid-module_*.bin`, source: external ident-service evidence notes, §7). Source: external IOCTL-activation evidence notes.
 
 ### 10.5 CAVEAT: the numeric IOCTL/ComParam IDs are MDF-assigned at runtime, not constants
 
@@ -690,7 +690,7 @@ contain merged USB-level frames (Wireshark multi-adapter capture). These reveal 
 service: **TCP port 8125 on `127.0.0.1`** (loopback, tablet-local, not device traffic). This is a local
 IPC/RPC service that the Windows MDI2 Manager background process exposes. DPS/SPS talk to it
 *while* the device-side low-port dance (§11.1) is still in progress. Per §10.8 this port is
-`8097 + ProductGroupId`; for this bench (`ProductGroupId=28`) that's 8125. Decoded frames (format
+`8097 + ProductGroupId`; for this bench (`ProductGroupId=28`) that is 8125. Decoded frames (format
 `[u32 total_len][u32 opcode][...payload]`, opcodes pair as request N / response N+1 or N+3):
 
 - `0x7f2`→`0x7f5`: client sends hostname + a sequence id; server responds "Identification

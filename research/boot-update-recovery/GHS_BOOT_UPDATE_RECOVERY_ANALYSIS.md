@@ -32,8 +32,8 @@ Kernelflinger. See the VIP ELK control selector mega-section under §2.3.3.
 HARDWARE_HYPERVISOR_ATTACK_VECTORS.md, GORDON_PEAK_CELADON_INTELLIGENCE.md,
 VIP_CONTROL_ANALYSIS.txt and INVENTORY.md also state this fact. Those
 documents keep pointers here instead of independent copies. Update the
-owning section here; other documents must link here instead of carrying
-independent copies.
+owning section here. Other documents must link here instead. They must
+not keep independent copies of this fact.
 
 | Topic | Owning section |
 |---|---|
@@ -70,13 +70,15 @@ Original Y181B module `85098662` is 14,929,956 bytes, SHA-256
 `317ae85ccf759476755411e66593dde9f879a43732cd342b4e101e4026535ed3`.
 The ELF begins at package offset `0x27C`. The offset-to-EOF analysis slice
 is 14,929,320 bytes, SHA-256 `d900af484f466b35f4d9153ddf8adf19482f91d728b707f10fe89d326d4870df`.
-A moria-delimited carve reported 14,924,936 bytes: a different extraction
-boundary, 4,384 bytes shorter. This document does not characterize the
-additional bytes here. Do not presume they are padding, and do not ignore
-them in hash comparisons. The custom 24-byte symbol table contains 18,035
-records, including the null entry. Analysts parsed 18,034 named entries.
-The declared ELF32/i386 identity must not override the decoded x86-64
-kernel instruction set.
+A moria-delimited carve reported 14,924,936 bytes. This is a different
+extraction boundary, 4,384 bytes shorter. This document does not
+characterize the additional bytes here.
+
+Do not presume they are padding. Do not ignore them in hash comparisons.
+The custom 24-byte symbol table contains 18,035 records. The records
+include the null entry. Analysts parsed 18,034 named entries. The
+declared ELF32/i386 identity must not override the decoded x86-64 kernel
+instruction set.
 
 **Evidence limits:** guest-memory helper names such as `ReadGuestMemory`,
 `WriteGuestMemory`, `ReadGuestVirtualAddress` and
@@ -92,10 +94,11 @@ is not complete proof that every VMCALL branch enforces that check.
 are undefined weak symbols (value zero, undefined section). Their names do
 not prove a reachable MULTI/INDRT debug server. The compiled
 `Safeplex_IsSecureBoot` at `0xFFFF80000023DB44` returns zero. Its identified
-direct call at `0xFFFF80000023DB98` is in `Usb_GrabEHCI`. This is not proof
-that AVB or the platform boot chain is disabled. Verification/key/rollback
-strings describe compiled paths only. The unit's active state needs
-independent runtime evidence.
+direct call at `0xFFFF80000023DB98` is in `Usb_GrabEHCI`.
+
+This is not proof that AVB or the platform boot chain is disabled.
+Verification/key/rollback strings describe compiled paths only. The
+unit's active state needs independent runtime evidence.
 
 | Historical candidate | Required evidence before claiming applicability |
 |---|---|
@@ -124,8 +127,8 @@ privilege checks, reciprocal ELK IPC and the ACPI shutdown callback, see
 ### 0.2 Y181B recovery USB capture (verified 2026-11-12)
 
 The bench operator identifies the radio as **Y181B**. The experiment removed
-`com.gm.homescreen` for Android users 0 and 10 via ADB, deliberately causing
-incomplete startup. The operator observed three failed attempts followed by
+`com.gm.homescreen` for Android users 0 and 10 via ADB. This deliberately
+caused incomplete startup. The operator observed three failed attempts followed by
 dealer/recovery entry on the next reboot, then used the encoded
 `gm_capture_log` marker to export diagnostics. This is an induced-failure
 experiment, not evidence of a spontaneous hardware or stock-software fault.
@@ -134,10 +137,12 @@ The retained evidence is `GM_UPDATE_CAPTURE` (`update_cache.zip`), SHA-256
 `af151140d9c96a1966d79e6d0c478bf35a1b25379cd03ba40f9c4ae344842d56`.
 Its 445 non-directory members total 144,173,387 uncompressed bytes:
 72 recovery files, 43 update files and 330 bootup-log files. The archive is
-external evidence. Do not copy its raw logs, identifying filenames,
-properties or databases into this repository. The version fields report
-`W231E-Y181.3.2-SIHM22B-499.3`. They do not independently distinguish the
-operator-supplied B designation. The update history includes `86405527.mnf`.
+external evidence. Do not copy its raw logs, identification filenames,
+properties or databases into this repository.
+
+The version fields report `W231E-Y181.3.2-SIHM22B-499.3`. They do not
+independently distinguish the operator-supplied B designation. The update
+history includes `86405527.mnf`.
 
 | ZIP member beneath `update_cache/` | SHA-256 |
 |---|---|
@@ -149,9 +154,13 @@ operator-supplied B designation. The update history includes `86405527.mnf`.
 The export includes historical recovery rotations and update records. The
 homescreen-removal experiment did not produce all of these. Recovery starts
 with a 2011 clock, then sets a 2010 time. Filesystem timestamps also show
-2010. Order records by rotation, boot-relative time and explicit state
+2010.
+
+Order records by rotation, boot-relative time and explicit state
 transitions. Do not trust wall-clock dates alone. File counts are not boot
-counts. `bootup_log/vendor/ghs_new/ghs.log` (external research archive, not
+counts.
+
+`bootup_log/vendor/ghs_new/ghs.log` (external research archive, not
 present in this repo) has the entire `ghs.log` as a byte-for-byte prefix,
 plus 57,336 bytes. Deduplicate the log before you count events in it. The
 GHS logs are retained text logs, not a complete host-memory dump.
@@ -175,10 +184,10 @@ and the [vehicle calibration baseline](../../platform/vehicle_config.md#y181b-ex
 **Code attribution added 2026-11-14:** the selected Android `gm_protokey`
 binary explicitly writes the `bcm_replacement` recovery command after a
 ProtoKey validation failure, then requests recovery reboot through
-PowerModing. Its first-time path establishes a validation record; later
-mismatches or an unusable existing-record read can reach the replacement
+PowerModing. Its first-time path establishes a validation record. Later
+mismatches, or an unusable existing-record read, can reach the replacement
 branch. This statically identifies an initiator for the historical wipe
-reason without proving which caller initiated each newer bench/vehicle
+reason. It does not prove which caller initiated each newer bench/vehicle
 reset. See the [owning function-level trace](../../platform/security.md#bcm-replacement-factory-wipe-code-trace-2026-11-14).
 
 Only counter 49 has a plausible RTC. All others read 2010/2011, so the
@@ -187,19 +196,23 @@ dates above come from the reason strings. Recovery logs
 saves logs to the USB volume (`DEBUG: Dump log to USB`). **Inferred (not
 proven):** `--show_return_to_dealer` here is the dealer-screen argument that
 accompanies the log-export path. It is not evidence of a bricked radio.
-Android was running afterwards: live adb on 2026-11-12 reported
-`sys.boot_completed=1` and 11 min uptime at 13:59 AKST. `update/moduleinfo`
-carries a 13:10:49 AKST stamp, which recovery's 2010/2011 clock cannot have
-produced. The operator-described induced homescreen failure (below and in
-§2.2.1) remains the stated cause for the entry into recovery. The log ledger
-neither confirms nor contradicts the "three failed attempts" count (51-53
-carry no argument).
 
-**A/B slot in the retained recovery kernel logs** (`last_kmsg` newest =
-index 0 ... `.30`, `androidboot.slot_suffix` in each recovery kernel
-cmdline; directly read): oldest->newest A x2, B x5, A x7, B x5, A x12. This
-is two B episodes inside the 31-boot window. Recovery's mount table in the
-47-55 logs shows `system_a`/`vendor_a`/`product_a`, matching live
+Android ran afterward: live adb on 2026-11-12 reported
+`sys.boot_completed=1` and 11 min uptime at 13:59 AKST. `update/moduleinfo`
+carries a 13:10:49 AKST stamp. Recovery's 2010/2011 clock does not explain
+this stamp. The induced homescreen failure that the operator described
+(below and in §2.2.1) remains the stated cause for entry into recovery.
+The log ledger neither confirms nor contradicts the "three failed
+attempts" count (51-53 carry no argument).
+
+**A/B slot in the retained recovery kernel logs:** `last_kmsg` newest =
+index 0 ... `.30`. Each recovery kernel cmdline has
+`androidboot.slot_suffix` (directly read). Oldest to newest, the sequence
+is A x2, B x5, A x7, B x5, A x12. This is two B episodes inside the
+31-boot window.
+
+Recovery's mount table in the 47-55 logs shows
+`system_a`/`vendor_a`/`product_a`. This matches live
 `ro.boot.slot_suffix=_a`. The update-service log records that the
 2026-09-28 recovery install flipped active slot 1 to 0. `slot_switched` is `N` in
 both exports (no pending switch). These retained windows do not let you
@@ -212,10 +225,10 @@ The second external archive, `update_cache 2.zip`, has SHA-256
 It has the same 445 member paths and 144,129,520 uncompressed bytes.
 A full member-byte comparison against §0.2 finds **58 changed, 387 identical,
 zero added and zero removed**. All changes are beneath `recovery/`.
-Every `bootup_log/` and `update/` file is byte-identical, including compressed
-Android logs, GHS/VIP logs, `CalSets.db`, `UpdateDB`, manifests, module inventory
-and status. This is additional recovery evidence, not a new Android runtime
-capture, calibration revision or firmware update.
+Every `bootup_log/` and `update/` file is byte-identical. This covers
+compressed Android logs, GHS/VIP logs, `CalSets.db`, `UpdateDB`, manifests,
+module inventory and status. This is additional recovery evidence, not a
+new Android runtime capture, calibration revision or firmware update.
 
 | Evidence | First export | Second export |
 |---|---|---|
@@ -264,10 +277,10 @@ matched `avb_descriptor_validate_and_byteswap`, `avb_safe_add_to` and
 
 | Blocker | Resolution |
 |---|---|
-| The raw `85098662` container is a proprietary Green Hills INTEGRITY download image, not a format any standard tool (`file`, `r2`, `objdump`) auto-parses. A manually reverse-engineered end-of-file directory/symbol table (~48 KiB region near `0xe35000`) is a 64-bit canonical-VA + 32-bit size + name-string debug symbol table, cross-validated against known sections in `evidence/decompiled/ghs_analysis.txt`; it has no file-offset field, so it does not by itself enable section-byte extraction. | An existing Ghidra project (`ghidra_projects/ghs32.rep`, program `ghs_integrity.elf`, language `x86:LE:32:default`) exists in the external research archive; the documented `firmware_carved/ghs_integrity.elf` (standard-ELF conversion) no longer exists on disk — the same provenance-drift pattern seen elsewhere in this corpus (documented, not persisted). Ghidra 12.1.3 + PyGhidra (`brew install ghidra`, `pip3 install` the bundled PyGhidra wheel) opened the existing `ghs32` project headlessly (`GHIDRA_INSTALL_DIR=/opt/homebrew/Cellar/ghidra/<ver>/libexec`, `nested_project_location=False`) and extracted real section bytes for `.vmm1.text` (244,706 B), `.vmm1.rodata` (170,832 B), `.ota_update.text` (71,451 B) and `.ota_update.rodata` (6,588 B) — sizes match `ghs_analysis.txt` exactly. |
+| The raw `85098662` container is a proprietary Green Hills INTEGRITY download image, not a format any standard tool (`file`, `r2`, `objdump`) auto-parses. A manually reverse-engineered end-of-file directory/symbol table (~48 KiB region near `0xe35000`) is a 64-bit canonical-VA + 32-bit size + name-string debug symbol table, cross-validated against known sections in `evidence/decompiled/ghs_analysis.txt`. It has no file-offset field, so it does not by itself enable section-byte extraction. | An existing Ghidra project (`ghidra_projects/ghs32.rep`, program `ghs_integrity.elf`, language `x86:LE:32:default`) exists in the external research archive. The documented `firmware_carved/ghs_integrity.elf` (standard-ELF conversion) no longer exists on disk — the same provenance-drift pattern seen elsewhere in this corpus (documented, not persisted). Ghidra 12.1.3 + PyGhidra (`brew install ghidra`, `pip3 install` the bundled PyGhidra wheel) opened the existing `ghs32` project headlessly (`GHIDRA_INSTALL_DIR=/opt/homebrew/Cellar/ghidra/<ver>/libexec`, `nested_project_location=False`) and extracted real section bytes for `.vmm1.text` (244,706 B), `.vmm1.rodata` (170,832 B), `.ota_update.text` (71,451 B) and `.ota_update.rodata` (6,588 B) — sizes match `ghs_analysis.txt` exactly. |
 | The corpus's pre-written `tools/analysis-scripts/avb_audit.py`, run against the real loaded program via PyGhidra, produced zero results. `.vmm1.text`'s 140 identified function boundaries were mostly undefined/never disassembled, and reference counts to known AVB string addresses were zero. | Diagnosed, not initially resolved — confirms `INVENTORY.md`'s own prior note that the decompiled `vmm1_all.c` is "UNUSABLE due to Green Hills toolchain — no string refs." |
-| Bitness dispute surfaced while diagnosing the above: `radare2` disassembly of `.vmm1.text` at Ghidra-identified function entries decoded cleanly and idiomatically **only under a 64-bit interpretation** (`push rbp; mov rbp,rsp`, `fs:`-segment TLS access), even though the binary's ELF header is byte-verified EM_386/ELFCLASS32. | Not resolved here or in VPF. This is the corpus-wide **VMM1/.vmm1 task-code bitness** open conflict (32-bit ELF class vs. disassembled-64-bit task code); it is carried in [VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md](../security/VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md)'s own Open Conflicts — see this document's own [Open conflicts](#open-conflicts) section below for the pointer. |
-| An exhaustive string/table/xref search found no AVB guard-string references anywhere in `.vmm1`/`.ota_update`. | The full guard-string set and the literal source path `hardware/intel/kernelflinger/avb/libavb/avb_vbmeta_image.c` trace into a *separate* binary, `elk_inner.elf` (the ELK/kernelflinger component, also covered live in §2.3.3 and the VIP-ELK mega-section below), reconstructed from its `objdump` listing, re-imported into Ghidra and decompiled there — producing VPF's confirmed guard matches (history only; see VPF for the finding itself). This identifies *which binary* carries the real AVB guards; it does not settle the bitness dispute above, which concerns a different binary/question and remains open. |
+| Bitness dispute surfaced during diagnosis of the above issue: `radare2` disassembly of `.vmm1.text` at Ghidra-identified function entries decoded cleanly and idiomatically **only under a 64-bit interpretation** (`push rbp; mov rbp,rsp`, `fs:`-segment TLS access), even though the binary's ELF header is byte-verified EM_386/ELFCLASS32. | Not resolved here or in VPF. This is the corpus-wide **VMM1/.vmm1 task-code bitness** open conflict (32-bit ELF class vs. disassembled-64-bit task code). It is carried in [VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md](../security/VMM1_PARSER_FUZZ_TARGETS_ANALYSIS.md)'s own Open Conflicts — see this document's own [Open conflicts](#open-conflicts) section below for the pointer. |
+| An exhaustive string/table/xref search found no AVB guard-string references anywhere in `.vmm1`/`.ota_update`. | The full guard-string set and the literal source path `hardware/intel/kernelflinger/avb/libavb/avb_vbmeta_image.c` trace into a *separate* binary, `elk_inner.elf` (the ELK/kernelflinger component, also covered live in §2.3.3 and the VIP-ELK mega-section below). Analysts reconstructed it from its `objdump` listing, re-imported it into Ghidra and decompiled it there. This produced VPF's confirmed guard matches (history only — see VPF for the finding itself). It identifies *which binary* carries the real AVB guards. It does not settle the bitness dispute above, which concerns a different binary/question and remains open. |
 
 ## 1. GHS Boot Process
 
@@ -564,9 +577,9 @@ Provenance: the 14,929,320-byte HostOS ELF is byte-identical to bytes
 starting at offset `0x27C` in approved Y181B `USB_Files/85098662`. ELF
 SHA-256: `d900af484f466b35f4d9153ddf8adf19482f91d728b707f10fe89d326d4870df`.
 
-This GHS counter is separate from the VIP's three-failure
-startup/SoC-only-reset **timer suppression**, and from recovery's
-incremented file `/update_cache/recovery/boot_cycle_counter`. This record
+This GHS counter is separate from the VIP's **timer suppression** for
+three-failure startup/SoC-only-reset, and from recovery's incremented
+file `/update_cache/recovery/boot_cycle_counter`. This record
 does not trace successful-boot reset semantics, nor whether a particular
 manually induced reboot counts as a failure. Recovery explicitly
 recognizes BCB command `boot-see-dealer`. An ordinary `adb reboot recovery`
@@ -578,11 +591,12 @@ homescreen-removal experiment exercises the three-failure route. In
 lines 26257–26259 report `com.gm.homescreen not installed!` for users 10 and 0.
 `46-main.log_2026_11_12_13_5_24.gz`, decompressed line 203365, reports
 `No home screen found`. The same main log has `reportHMIReady` at line
-200740 and delivery of Android `BOOT_COMPLETED` at line 203354. Neither
-message alone shows a successful usable-radio startup. This record does
-not trace the exact failed readiness/health condition or its link to the
-GHS counter. The exported GHS text logs do not contain the failed-boot
-count sequence.
+200740 and delivery of Android `BOOT_COMPLETED` at line 203354.
+
+Neither message alone shows a successful usable-radio startup. This
+record does not trace the exact failed readiness/health condition or its
+link to the GHS counter. The exported GHS text logs do not contain the
+failed-boot count sequence.
 
 The final `recovery/last_log` records these items:
 - BCB command `boot-recovery` (line 24).
@@ -592,7 +606,7 @@ The final `recovery/last_log` records these items:
 
 All 74 boot-command records in cumulative `recovery/log` say
 `boot-recovery`. None records the literal `boot-see-dealer`. This limits
-what the export proves about the command used at capture time; it does
+what the export proves about the command used at capture time. It does
 not limit the operator's observed automatic dealer entry. The dealer UI
 argument, BCB mode, recovery boot-cycle counter, update retries and GHS
 three-failure counter are distinct values.
@@ -604,7 +618,7 @@ three-failure counter are distinct values.
 | **Normal A/B** | Default | `A/B Boot Slot: boot%s` | Standard boot to active slot |
 | **Recovery** | BCB command | `boot-recovery` | Android recovery mode |
 | **See-Dealer** | Service flag | `boot-see-dealer`, `GHS: [LIFECYCLE] Booting 'see-dealer' mode` | Dealer diagnostic mode |
-| **ELK** | Emergency | `GHS: [LIFECYCLE] Got request to boot to ELK`, `BootELKWaitForRespSent` | **(2026-09-10)** Intel Kernelflinger **fastboot** (kernelflinger-07.02, titan_gm_my22) — flash/erase/getvar + `oem set-storage`; NOT a general Linux shell. "USB storage is unsupported" (no external USB rootfs path); libavb-linked, AVB ACTIVE in ELK; unlock is device-state-gated. GHS orchestrates an ELK request; the final execution boundary remains unresolved (§2.3.3). |
+| **ELK** | Emergency | `GHS: [LIFECYCLE] Got request to boot to ELK`, `BootELKWaitForRespSent` | **(2026-09-10)** Intel Kernelflinger **fastboot** (kernelflinger-07.02, titan_gm_my22) — flash/erase/getvar plus `oem set-storage`. NOT a general Linux shell. "USB storage is unsupported" (no external USB rootfs path). It is libavb-linked, and AVB is ACTIVE in ELK. Unlock is device-state-gated. GHS orchestrates an ELK request. The final execution boundary remains unresolved (§2.3.3). |
 | **Diagnostic** | Service tool | `Diagnostic channel active` | Low-level diagnostics |
 
 ### 2.3.1 Recovery fastbootd path (verified 2026-11-12)
@@ -619,7 +633,7 @@ Do not confuse it with the ELK/Kernelflinger target above.
   `Enter fastboot mode` at `0x2B439B`, then sets `sys.usb.config=fastboot`
   at `0x2B447C`-`0x2B448A`. Hardware/PLC initialization occurs before this
   block and can fail. The block alone does not establish live reachability.
-- After successful property setting it logs `Wait fastboot reboot command`
+- Once the block sets the property, it logs `Wait fastboot reboot command`
   at `0x2B4497` and loops through a five-second wait at
   `0x2B44B0`-`0x2B44BA`. This is a code-observed persistent fastboot wait.
   It is distinct from ordinary recovery that returns to normal boot with
@@ -635,28 +649,30 @@ ramdisk binary's erase handler calls lock predicate `0xA9730` at `0x9B9F8`.
 The flash handler calls it at `0x9E32B`. Both branch to denial when it
 returns true. The predicate reads `ro.boot.verifiedbootstate` and returns
 false only for the exact string `orange`. Missing or different values
-remain restricted. The download handler calls the same predicate at
-`0x9C356`, and `set_active` calls it at `0x9C646`. Both likewise deny a
-true result. The fetch handler at `0x9EE70` is compiled as a refusal
-(`Fetch is not allowed on user build`), not as a runtime choice based on a
-changed build-type string. These are verified code paths, not merely
-denial strings found in the binary. No test established an accepted
-unsigned-image path, an unlocking command, or a root-shell command, and
-the handlers were not exercised on hardware.
+remain restricted.
+
+The download handler calls the same predicate at `0x9C356`, and
+`set_active` calls it at `0x9C646`. Both likewise deny a true result. The
+fetch handler at `0x9EE70` is compiled as a refusal (`Fetch is not
+allowed on user build`), not as a runtime choice based on a changed
+build-type string. These are verified code paths, not merely denial
+strings found in the binary. No test established an accepted
+unsigned-image path, an unlocking command, or a root-shell command. The
+handlers were not exercised on hardware.
 
 The ELK request log is separately referenced at lifecycle task address
 `0x200B1F` (`Got request to boot to ELK`). The ELK/Kernelflinger path is
-separate from this recovery-fastbootd path. No GHS string naming
-`ro.debuggable`, `ro.secure`, `force_debuggable`, or `userdebug` was found;
-absence of those literals is not proof that indirect boot inputs cannot
-influence developer state.
+separate from this recovery-fastbootd path. No GHS string that names
+`ro.debuggable`, `ro.secure`, `force_debuggable`, or `userdebug` was
+found. Absence of those literals is not proof that indirect boot inputs
+cannot influence developer state.
 
 The recovery root console remains explicitly disabled and gated by
-`ro.debuggable=1`; the shipped ramdisk has `ro.debuggable=0`. No USB filename
-that changes that property or enables a root shell was established. The
-fastboot entry path and the root-console path must therefore be treated as
-separate mechanisms. This section records static code findings, not a tested
-recovery/fastboot entry procedure.
+`ro.debuggable=1`. The shipped ramdisk has `ro.debuggable=0`. No USB
+filename that changes that property or enables a root shell was
+established. Therefore, treat the fastboot entry path and the
+root-console path as separate mechanisms. This section records static
+code findings, not a tested recovery/fastboot entry procedure.
 
 ### 2.3.2 ELK unlock eligibility is a separate gate (verified 2026-11-12)
 
@@ -674,8 +690,8 @@ unlock checks, not just diagnostic strings:
 - Eligibility routine `0x12805910` first calls the provisioning-state accessor
   at `0x128A64D0`. True returns eligibility result 0 before the ordinary checks.
 - `0x128A5500`'s false return does **not** force eligibility result 2.
-  At `0x12805953`, zero branches to `0x12805971`, the FRP permission check;
-  only a true return takes the class-refusal result 2. This matches Intel's
+  At `0x12805953`, zero branches to `0x12805971`, the FRP permission check.
+  Only a true return takes the class-refusal result 2. This matches Intel's
   reference `get_unlock_ability()` control flow.
 - The ordinary path looks up the GPT partition named `persistent` at
   `0x12805982`, then reads its final byte at `0x128059CC`. A successful read
@@ -683,15 +699,15 @@ unlock checks, not just diagnostic strings:
   lookup error returns eligibility 0 at `0x128059E5`. A read error returns 1
   at `0x12805A09`. These are static branches, not measured target conditions.
 - **Permission-byte writer identified 2026-11-12:** original Y181B
-  `USB_Files/86331654` contains `/system/framework/services.jar`, whose
+  `USB_Files/86331654` contains `/system/framework/services.jar`. Its
   `com.android.server.PersistentDataBlockService.doSetOemUnlockEnabledLocked`
-  opens its configured block file for read/write, seeks to block size minus 1,
-  writes one byte (`enabled ? 1 : 0`), and forces the channel to storage.
-  The original vendor image `USB_Files/86331650` sets
+  opens the configured block file for read/write. It seeks to block size
+  minus 1, writes one byte (`enabled ? 1 : 0`), and forces the channel to
+  storage. The original vendor image `USB_Files/86331650` sets
   `ro.frp.pst=/dev/block/by-name/persistent` and `ro.oem_unlock_supported=1`.
   Thus the shipped Android-framework service supplies an exact writer for
   ABL's final-byte permission input. This is distinct from the actual ABL
-  lock-state write callback below.
+  callback for lock-state writes, described below.
 - The shipped `SystemServer.startOtherServices` bytecode starts
   `PersistentDataBlockService` when `ro.frp.pst` is nonempty and also selects
   `OemLockService`. The framework caller chain includes
@@ -702,16 +718,18 @@ unlock checks, not just diagnostic strings:
   allowed bit through `PersistentDataBlockManagerInternal.forceOemUnlockEnabled`,
   which reaches the same writer. These paths check privileged permissions and
   administrator/carrier restrictions. Public setters recompute the partition
-  digest and update `sys.oem_unlock_allowed`. No observation found a live
-  write or GM-specific UI action that invoked them. This is original-image
-  code/configuration evidence only. Normal Java decompilation of the large
-  SystemServer startup method failed. Analysts verified its service-start
-  conditions with fallback bytecode instead.
+  digest and update `sys.oem_unlock_allowed`.
+
+  No observation found a live write or GM-specific UI action that invoked
+  them. This is original-image code/configuration evidence only. Normal
+  Java decompilation of the large SystemServer startup method failed.
+  Analysts verified its service-start conditions with fallback bytecode
+  instead.
 - **Shipped UI caller identified 2026-11-12:** the original system image also
   contains `/system/system_ext/priv-app/CarDeveloperOptions/CarDeveloperOptions.apk`
   (runtime `/system_ext/priv-app/...`), package
-  `com.android.car.developeroptions`. Its automotive Developer options dashboard
-  retains the `oem_unlock_enable` switch, titled **OEM unlocking**, with summary
+  `com.android.car.developeroptions`. Its dashboard for automotive Developer
+  options retains the `oem_unlock_enable` switch, titled **OEM unlocking**, with summary
   **Allow the bootloader to be unlocked**. The parent dashboard constructs
   `OemUnlockPreferenceController` and forwards the confirmation callback to
   `onOemUnlockConfirmed()`, which calls `setOemUnlockAllowedByUser(true)`.
@@ -729,12 +747,12 @@ unlock checks, not just diagnostic strings:
 - **Owner UI observation, 2026-11-12:** HomeScreen -> Settings -> Developer
   Options exposes USB debugging but no OEM unlocking entry for either user 0
   or user 10. Do not present the compiled CarDeveloperOptions preference as
-  an available control in that GM menu. The image contains a separate GM
-  Settings developer-options activity/repository and the manifest-disabled
-  automotive developer-options module. No test has established a confirmed
-  navigation or enablement path from the observed GM screen to the latter.
-  A change of users did not expose the OEM-unlock control in the reported
-  observation.
+  an available control in that GM menu. The image contains a separate
+  repository and activity for Developer Options in GM Settings, and a
+  manifest-disabled module for automotive developer options. No test
+  established a confirmed navigation or enablement path from the observed
+  GM screen to the latter. A change of users did not expose the OEM-unlock
+  control in the reported observation.
 - **Shell/component reachability traced 2026-11-12:** original
   `PackageManagerService.setEnabledSetting` rejects a caller with UID 2000
   that tries to change individual component state in a non-test package.
@@ -745,50 +763,56 @@ unlock checks, not just diagnostic strings:
   The package enablement alone does not override its activity's manifest
   default. The same manifest exports its dashboard, so a shell launch can
   become possible after an authorized component enablement.
-- The original standard Car Settings app supplies an app-owned route:
-  `DeveloperOptionsEntryPreferenceController.handlePreferenceClicked()` checks
+- The original Car Settings app, in its standard form, supplies an
+  app-owned route: `DeveloperOptionsEntryPreferenceController.handlePreferenceClicked()` checks
   module-enabled state, calls
   `DevelopmentSettingsUtil.setDevelopmentSettingsEnabled(context, true)` if
   needed, then starts the preference intent. That utility changes the component
   state through the privileged app, not through shell UID 2000. Its entry is
   available only when developer options/user restrictions permit. Standard
   Car Settings exports its HomepageActivity (`android.settings.SETTINGS`)
-  and SystemSettingsActivity. Opening that app and selecting its own
-  Developer options entry is a static candidate to enable or display the
-  separate dashboard. Live launch, any GM redirection/overlay and current
-  per-user state remain untested. This does not assert that GM's visible
-  Developer Options menu calls this controller.
+  and SystemSettingsActivity.
+
+  A user can open that app and select its own Developer options entry as a
+  static candidate to enable or display the separate dashboard. Live
+  launch, any GM redirection/overlay and current per-user state remain
+  untested. This does not assert that GM's visible Developer Options menu
+  calls this controller.
 - A scan of 185 APK/JAR artifacts in the original system, system_ext and
   product images found the direct app setter reference in
   CarDeveloperOptions. The GM Settings APK instead has
   `ReturnToFactoryRepository.eraseSettingsAndPersonalData()`. When the
   persistent-data service exists, OEM unlock is not allowed, and the device
   is provisioned, it calls `PersistentDataBlockManager.wipe()` before
-  factory reset. This is a separate erase path, not an enabling call. A
-  scan for direct references does not exclude reflective, native or
-  externally supplied callers.
+  factory reset. This is a separate erase path, not a call that enables
+  unlock. A scan for direct references does not exclude reflective, native
+  or externally supplied callers.
 - The unlock command at `0x128057F0` calls eligibility at `0x12805819` and
   rejects nonzero at `0x12805822`. On success it calls `0x12805530` with
   state 1 at `0x1280584E`. That routine reaches the state setter at
-  `0x128A6360`, which accepts state 0/1, calls the state-write wrapper
-  `0x128B4110` at `0x128A6395`, then updates cached state on success at
-  `0x128A639E`. The wrapper dispatches through a platform callback. Its
-  final storage backend and persistence are unresolved. This is a
-  state-change path, not merely an orange-state predicate. Availability
-  through a live ELK transport, and propagation to the ordinary
-  GHS-managed Android boot, remain unproven.
+  `0x128A6360`, which accepts state 0/1. The setter calls the state-write
+  wrapper `0x128B4110` at `0x128A6395`, then updates cached state on
+  success at `0x128A639E`.
+
+  The wrapper dispatches through a platform callback. Its final storage
+  backend and persistence are unresolved. This is a state-change path, not
+  merely an orange-state predicate. Availability through a live ELK
+  transport, and propagation to the ordinary GHS-managed Android boot,
+  remain unproven.
 - Cached device-state routine `0x128A6260` uses bit 0 of a successful
   stored-state read at `0x128A62D8`-`0x128A62E0`. But its
   missing-state/error handling also consults separate platform conditions
   and a life-cycle query at `0x128AE270`. One gated fallback at
   `0x128A633F` sets both the provisioning flag and state 1. Consequently,
   shortened claims that unlocked state requires an existing, readable
-  `OEMLock` with bit 0 set are incomplete. Detailed 2026-10-08 analysis in
-  `platform/security.md` and `AOSP_REPLACEMENT_RESEARCH.txt` already
-  describes the provisioning fallback (missing OEMLock, non-virtual boot,
-  non-ENDUSER life-cycle). The branch structure and its addresses are
-  recorded. Not every platform-condition helper is resolved, and those
-  conditions are not measured on the target.
+  `OEMLock` with bit 0 set are incomplete.
+
+  Detailed 2026-10-08 analysis in `platform/security.md` and
+  `AOSP_REPLACEMENT_RESEARCH.txt` already describes the provisioning
+  fallback (missing OEMLock, non-virtual boot, non-ENDUSER life-cycle).
+  The branch structure and its addresses are recorded. Not every
+  platform-condition helper is resolved. Those conditions are not
+  measured on the target.
 
 [Intel's upstream fastboot documentation](https://github.com/intel/kernelflinger/blob/master/doc/fastboot.md)
 also distinguishes provisioning state, lock state and build-limited
@@ -804,8 +828,9 @@ The original Y181B HostOS VMM task compares BCB fields with `boot-recovery`
 at task address `0x204B1A` and `boot-see-dealer` at `0x204B32`. It then
 repeats those comparisons for the secondary field at `0x204B4A` and
 `0x204B69`.
-Matching either mode reaches `0x204B83`, which sets the same recovery flag
-at `[r12+3]`. The following Android-loader calls use that state. Their
+If either mode matches, it reaches `0x204B83`, which sets the same
+recovery flag at `[r12+3]`. The Android-loader calls after this point use
+that state. Their
 failure log explicitly reports the recovery parameter (`0x204BC6`). VMM
 command-line construction at `0x2038B8` also tests the recovery flag
 before it adds `skip_initramfs` / `androidboot.force_normal_boot=1` for
@@ -829,10 +854,10 @@ possible entry/error path before an early exit. BCB, recovery command
 files and update manifests are separate inputs, not demonstrated
 debug/root switches.
 
-**ELK request traced further; final execution boundary remains unresolved:**
+**ELK request traced further — final execution boundary remains unresolved:**
 the lifecycle state-name table identifies state 14 as
 `BootELKWaitForRespSent` and state 15 as `BootELKSendAblUserCommand`.
-State 15 sends a 32-byte buffer beginning `0x80` through `0x202C2C`.
+State 15 sends a 32-byte buffer that begins with `0x80`, through `0x202C2C`.
 Its second argument `0x1B` is a connection identifier, **not a message
 type or byte count**. The original kernel's symbol-bearing
 `KernelCallTable` at `0xFFFF80000084A7E0` maps selector `0x0F000000` to
@@ -846,15 +871,16 @@ through `0x20CEA5`. `0x20CEA5` uses the HECI transaction routine `0x20CC5A`
 and checks transport success, a four-byte reply, and a zero reply-status
 byte.
 Its failure paths explicitly report an ABL update-command failure. The
-event branch returns a buffer beginning `0x80` plus the call result. The
-original boot table proves the join: its pointer base is
+event branch returns a buffer that begins with `0x80`, plus the call
+result. The original boot table proves the join: its pointer base is
 `0xFFFF80000F6A3000`. Address-space 2's 64-byte object table starts at
 section offset `0x4500`, and address-space 12's starts at `0x148C0`.
+
 Lifecycle resource `0x1B` at `0x4B80` names `ConnToOTA_BootELK` and
 targets AS 12/resource `0x11`. The reciprocal record at `0x14CC0` names
 `ConnToLifecycle_BootELK` and targets AS 2/resource `0x1B`. OTA
 initializes receive activity 4 on connection `0x11` at
-`0x201737`-`0x201786`, matching the activity-4 handler above. Offsets
+`0x201737`-`0x201786`. This matches the activity-4 handler above. Offsets
 here are relative to the original HostOS ELF's `.boottable` section.
 
 Lifecycle activity `0x12` at `0x2018BF` clears the pending flag and
