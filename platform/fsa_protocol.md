@@ -7,11 +7,17 @@ follow-ups through 2026-11-17
 **Data source:** live ADB shell (uid=2000), `evidence/enumeration/Y181/jun2026/` capture,
 `DelayedWKSApp.apk` decompilation, Y175 bench port scans and Bus-2 T1 tap captures
 
-**Scope:** FSA/NFSA wire format, service catalog (port/serviceId/partition mapping), per-service
-function tables, recovered protobuf definitions, live query results, and FSA-protocol-layer
-security findings (parser bugs, auth model, injection surfaces). Vehicle-telemetry content that
-rides this transport (`DisplaysCoordination`) is in scope here because the transport framing,
-not the signal list, is this doc's subject.
+**Scope:**
+- FSA/NFSA wire format
+- service catalog (port/serviceId/partition mapping)
+- per-service function tables
+- recovered protobuf definitions
+- live query results
+- FSA-protocol-layer security findings (parser bugs, auth model, injection surfaces)
+
+Vehicle-telemetry content that rides this transport (`DisplaysCoordination`) is in
+scope here. This is because the transport framing, not the signal list, is this
+doc's subject.
 
 **Evidence legend:**
 - `[C]` — confirmed live (ADB/bench/tap)

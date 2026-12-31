@@ -907,26 +907,28 @@ Its IPI/callback path disables interrupts (`cli`), flushes caches
 (`wbinvd`), counts four CPUs, and on CPU 0 calls
 `AplAcpiSleep_Finish` at `0xFFFF80000022BAF9`. Finish writes
 `(SleepType << 10) | 0x2000` to I/O port `0x404`. The callback then
-executes `hlt` at `0xFFFF80000022BB57`. These are concrete platform
-power-state operations, not just a shutdown state-name or a VM selection.
+executes `hlt` at `0xFFFF80000022BB57`. These are concrete operations for
+platform power state, not just a shutdown state-name or a VM selection.
 
 Thus GHS IPC and an OTA-side HECI command connect the ELK request to a
-lifecycle path that can quiesce the CPUs and request an ACPI power-state
-transition. This narrows the architecture: the requested transition does
-not merely launch another Android guest while normal GHS scheduling
-continues. No observation has confirmed actual hardware acceptance, the
-ME/CSE-side command handling, or the next boot into Kernelflinger.
-Consequently a successful ELK transition, its exact post-transition
-execution environment, and any GHS memory residency remain unproven. Do
-not confuse retained memory with proof that GHS still executes.
+lifecycle path. That path can quiesce the CPUs and request an ACPI
+power-state transition. This narrows the architecture: the requested
+transition does not merely launch another Android guest while normal GHS
+scheduling continues. No observation confirmed actual hardware
+acceptance, the ME/CSE-side command handling, or the next boot into
+Kernelflinger. Consequently a successful ELK transition, its exact
+post-transition execution environment, and any GHS memory residency
+remain unproven. Do not confuse retained memory with proof that GHS
+still executes.
 
 ### VIP ELK control selector and GWM comparison (2026-11-15)
 
 **Result:** Y175 VIP_APP has a compiled ELK branch for control selector
 **`0x8180`**. The contributor's GWM `FDF0` write and the candidate GM I/O-control
 request were rejected on the tested Android Ethernet route. A later direct-CAN
-test also rejected both bounded control candidates (see below). No live ELK
-transition, bootloader unlock or CAN-side acceptance was demonstrated.
+test also rejected both bounded control candidates (see below). No test
+demonstrated a live ELK transition, bootloader unlock or CAN-side
+acceptance.
 
 External lead: [repository issue #1](https://github.com/lvalen91/gminfo_resources/issues/1)
 and [GWM-CAN-Tools `setBootTarget`](https://github.com/DymOK93/GWM-CAN-Tools/blob/master/uds.py#L351).
@@ -943,18 +945,19 @@ SHA-256 is `d729fa4b59095b03b05ee26e09e3eb31dda36678055f77be11f24416dd1ad239`.
 Its header contains load address `0x28000` at file offset `0x242`, length
 `0x1D7E00` at `0x246`, and the payload SHA-256 at `0x24A`:
 `c6b214a75b2139e344e796da46fb6a6ca23f2ca91a8a6b2ee9cf33fda389be55`.
-That digest exactly matches the bytes from **file offset `0x586` to EOF**;
+That digest exactly matches the bytes from **file offset `0x586` to EOF**.
 `0x586 + 0x1D7E00` equals the complete module length.
 
-The saved RH850 project had loaded the entire signed container at zero.
+The saved RH850 project loaded the entire signed container at zero.
 Its addresses are therefore **file offsets**, not payload runtime
 addresses. A separate RH850:LE:32 analysis loaded the payload at
 `0x28000`: `runtime = file_offset - 0x586 + 0x28000`. This mapping
 recovers the three ELK string pointers and avoids a misreading of a
-scalar as a spurious string label. A prior logger no-return annotation
-also hid the following ELK call. The fresh analysis did not inherit that
-annotation. This targeted correction does not globally revalidate
-existing unrelated VIP address claims.
+scalar as a spurious string label.
+
+A prior logger no-return annotation also hid the next ELK call. The
+fresh analysis did not inherit that annotation. This targeted correction
+does not revalidate other, previously made VIP address claims.
 
 | Function role (provisional name) | Container file offset | Payload runtime address |
 |---|---:|---:|
@@ -978,11 +981,12 @@ The request helper checks IPC API selector **`0x0C`**, then sends a
 one-byte buffer **`E0`** through that API. If unavailable, or if the send
 fails, it calls the ELK-result updater with value `3`. This record does
 not independently map the API selector to a numbered physical HDLC
-channel. A receive-side branch recognizes opcode `E8`, logs the following
-result byte, and forwards values below `2` to the result updater. These
-are compiled request/response paths. They are not an observed live
-GHS/ABL transition, and they are not proof that an `E0` frame can be
-injected successfully from an unprivileged Android process.
+channel. A receive-side branch recognizes opcode `E8`, logs the next
+result byte, and forwards values below `2` to the result updater.
+
+These are compiled request/response paths. They are not an observed live
+GHS/ABL transition. They are also not proof that an unprivileged Android
+process can successfully inject an `E0` frame.
 
 **Direct-CAN follow-up, 2026-11-17:** With the restored stock LTZ
 calibration set and captured harness replay, extended session 1003 and
@@ -990,27 +994,29 @@ level 1 SecurityAccess succeeded. `2F 81 80 03` returned `7F 2F 31`. A
 separate authenticated attempt using the legacy/native control-label
 candidate `AE 81 80 03` returned `7F AE 11`. The latter confirms that
 this tested CAN route did not support AE. The native AE/2F mapping is
-not proof of wire acceptance. No positive control response or ELK boot
-was established. ADB was unavailable before these tests, so it supplied
-no boot-identity comparison. No new UART observation was claimed. No
-direct IPC injection, RAM write, firmware patch, calibration write or
-wipe was performed in these ELK attempts. The default session was
-restored afterward.
+not proof of wire acceptance.
+
+No positive control response or ELK boot was established. ADB was
+unavailable before these tests, so it supplied no boot-identity
+comparison. No new UART observation was claimed. No direct IPC
+injection, RAM write, firmware patch, calibration write or wipe was
+performed in these ELK attempts. The default session was restored
+afterward.
 
 The supplied forwarding trace and fresh callback inspection corroborate
-57BC8→4E08A→5C0C0→757D4, with the selector 8180 branch reaching 75794
-after logging. Offsets here remain signed-container file offsets. The
-trace supports an internal sender, not arbitrary execution of that
-function from CAN. The remaining gap is the externally reachable
-dispatch/permission path to that callback, and then proof that the
-receiver accepts E0 and boots ELK.
+the chain 57BC8→4E08A→5C0C0→757D4. The selector 8180 branch reaches
+75794 after it logs the event. Offsets here remain signed-container
+file offsets. The trace supports an internal sender, not arbitrary
+execution of that function from CAN. The gap left is the externally
+reachable dispatch/permission path to that callback, and then proof
+that the receiver accepts E0 and boots ELK.
 
 **RAM-trigger feasibility trace, 2026-11-17:** The owner authorized
 investigation of a VIP RAM-write route. Read-only CAN 613/614 inspection
 found both availability bytes used by 76272 for API 12 (FEBD300C and
 FEBD3024) equal to 1. Transaction-state FEBD090C was 0 (idle). Thus an
-unavailable-channel flag was not the observed blocker, and forcing either
-availability byte was not needed.
+unavailable-channel flag was not the observed blocker, and it was not
+necessary to force either availability byte.
 
 7575C assembles an ELK **result** notification. It is not the E0 request
 sender. 75794 creates E0 in a stack-local byte and calls 570FE. That
@@ -1045,9 +1051,11 @@ the requested identifier, then calls fileCC95E with operation mask4. CC95E
 searches the count-prefixed identifier table at runtime44758 (file1CCDE),
 whose221 entries begin at4475A. **8180 is absent.** D1498 converts the failed
 lookup to NRC31 before it parses the requested control type or executes a
-callback. This explains the observed `2F818003 → 7F2F31` without an ELK
-invocation or an inferred missing SecurityAccess grant. CC95E also
-contains operation/session filtering, but an absent identifier fails
+callback.
+
+This explains the observed `2F818003 → 7F2F31` without an ELK invocation.
+It also removes the need to infer a missing SecurityAccess grant. CC95E
+also contains operation/session filtering, but an absent identifier fails
 earlier. A change to power/security state cannot add an identifier to
 this immutable table.
 

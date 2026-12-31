@@ -106,7 +106,7 @@ The full 33B/14B PDU length is not the seed/key field length. The seed field is 
 The key field is 12 bytes. The 32-byte seed figure is a counting error (see the Resolved section below).
 
 Decode scope: 14 paths, 12 unique. The six principal August captures were TCP
-sequence/direction reassembled; retransmission overlaps were validated and duplicates
+sequence/direction reassembled. Retransmission overlaps were validated and duplicates
 were removed. The checks included D-PDU LE declared length, command 0x463/event
 0x863, repeated CAN-ID/receive-length checks, and DoIP BE header/type 0x8001. No gaps,
 no conflicting overlaps, and no unframed remainder exist. TCP segments are not assumed
@@ -202,9 +202,9 @@ one of several **externally-loaded, per-OEM key-server DLLs**. Code upstream of 
 file chooses the DLL (by vehicle architecture / ECU config), not a single visible
 switch statement.
 
-**Layer 1 — GM-internal algorithm-class selector**, `FUN_10086bb0` (top-level
-dispatcher), keyed on a method byte (`param_4 & 0xff`) combined with a 16-bit algorithm
-ID (`uVar6`, built from a config byte + the request param):
+**Layer 1 — GM-internal algorithm-class selector** is `FUN_10086bb0` (top-level
+dispatcher). It keys on a method byte (`param_4 & 0xff`) combined with a 16-bit
+algorithm ID (`uVar6`, built from a config byte and the request param):
 - `2`/`3` → hand-rolled inline algorithm bank (via `FUN_10087420` → `FUN_10002c50`)
 - `4`/`5` → `FUN_10001670` (outside the scoped candidate set, not yet analyzed)
 - `6`/`7` → `GetTickCount()`-seeded random challenge, mixed via byteswap / `+0x6187` /
@@ -388,7 +388,7 @@ This does not by itself prove that the EEPROM/MEC bypass forces `status = 1` fro
 VIP (that mechanism is VIP-side, in the still-unresolved `FUN_ram_000b67d0` seed/key
 state machine — see
 `../../eeprom/VIP_EEPROM_SBI_READ_PATH_AND_DEFAULT_RESTORE.md`). But it does prove one
-thing: **if** the VIP can be made to report success for a degenerate/non-genuine key
+thing. **If** the VIP can be made to report success for a degenerate/non-genuine key
 (exactly what the MEC-driven CAN `$27` seed evidence in §3/§4 above already suggests),
 **then no independent SoC-side check would catch or reject it.** The Android side is a
 pure length/status gate with no cryptographic verification of its own.
@@ -526,7 +526,7 @@ VIP CAN header-verification path below.
   rejecting method.
 - **C/S/B, Nov 16:** direct CAN5/CANable stock LTZ and HC writes completed and passed
   restart/readback checks. The HC welcome video was visually confirmed. A stock slot 0C
-  container had only one header-signature bit changed; its XML, digest, length, and
+  container had only one header-signature bit changed. Its XML, digest, length, and
   signed fields stayed intact. Block 01 rejected it with NRC 72. Genuine data passed in
   the same session. A repeat of the original SXM-disable edit, with F0F1 read before
   recovery, yielded **PEC0015**. The matching `VIP_APP` 85759599 reference's header parser at file

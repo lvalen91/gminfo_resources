@@ -78,15 +78,27 @@ Kernel-side, duplicate `selinux=` tokens resolve last-valid-wins. The operative 
 
 **Rollback protection (security framing; mechanism in `boot_chain.md`):** GHS maintains its own rollback counter in `misc`, independent of the AVB rollback index of Android (both Y177 and Y181 `vbmeta` carry `rollback_index=0`). `"version check disabled"` in an OTA manifest affects only the write phase. GHS boot-time enforcement is independent of it. No network surface documented here can influence it (see RemoteReflash below). The behavioral downgrade-test result is in Unverified.
 
-**ELK/fastbootd — verdict only (`elk_recovery.md`):** stock Android fastbootd on a locked unit is read-only (`getvar` only; `unlocked:no`, `secure:yes`; no OEM fastboot HAL; `fastboot boot`/`flash`/`fetch` refused before AVB applies). It is an information-disclosure and staging surface, not a flashing path. A VIP-mediated CAN-triggered excursion into Intel ELK (kernelflinger) reported transient `unlocked:yes`/`secure:no` and positive unlock eligibility after a USB-device reset and a raw libusb client. A subsequent ELK→AAOS→ELK round trip retained ELK's `unlocked=yes` report while AAOS still reported `verifiedbootstate=green`/`flash.locked=1`/`vbmeta.device_state=locked`/`oem_unlock_allowed=0`. Cold-power persistence of that ELK-side state, and whether it predated the attempt, are unverified. No partition write was validated. RAM-only custom-kernel Linux boots (USB serial/NCM, public-key SSH, native eMMC reads matched by independent SHA-256) are readback-only. A RAM-booted image carries a green verified-boot cmdline value by construction. See [ELK analysis](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#vip-elk-control-selector-and-gwm-comparison-2026-11-15) and [`boot_chain.md`](boot_chain.md).
+**ELK/fastbootd — verdict only (`elk_recovery.md`):**
+- Stock Android fastbootd on a locked unit is read-only. It returns only `getvar`: `unlocked:no`, `secure:yes`. No OEM fastboot HAL exists. AVB refuses `fastboot boot`/`flash`/`fetch` before it applies.
+- It is an information-disclosure and staging surface, not a flashing path.
+- A VIP-mediated CAN-triggered excursion into Intel ELK (kernelflinger) reported transient `unlocked:yes`/`secure:no` and positive unlock eligibility. This followed a USB-device reset and a raw libusb client.
+- A subsequent ELK→AAOS→ELK round trip retained ELK's `unlocked=yes` report. AAOS still reported `verifiedbootstate=green`/`flash.locked=1`/`vbmeta.device_state=locked`/`oem_unlock_allowed=0`.
+- Cold-power persistence of that ELK-side state is unverified. Whether it predated the attempt is also unverified.
+- No partition write was validated.
+- RAM-only Linux boots with a custom kernel (USB serial/NCM, public-key SSH, native eMMC reads matched by independent SHA-256) are readback-only.
+- A RAM-booted image carries a cmdline value for the verified-boot state. That value reads green by construction.
+- See [ELK analysis](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#vip-elk-control-selector-and-gwm-comparison-2026-11-15) and [`boot_chain.md`](boot_chain.md).
 
-**GSI/DSU (full detail in [`boot_chain.md`](boot_chain.md#gsidsu-boot-gate)):** `dontaudit gm_update_engine gsi_metadata_file` is not a GSI blocker. `dontaudit` suppresses an audit log for an already-denied action, and it targets the GM OTA engine, not the DSU path. GSI/DSU is disabled by three independent non-SELinux gates: (a) `com.android.dynsystem` is removed from the image on Y175/Y177/Y181 (the `gsid`/`gsi_tool` daemon keeps full stock policy); (b) `ro.build.type=user`/`ro.debuggable=0` (shell uid 2000) plus the signature-or-privileged `MANAGE_DYNAMIC_SYSTEM` permission close the direct `gsi_tool` path; (c) any staged GSI must pass locked verified boot, which trusts only the q/r/s GSI keys of Google.
+**GSI/DSU (full detail in [`boot_chain.md`](boot_chain.md#gsidsu-boot-gate)):** `dontaudit gm_update_engine gsi_metadata_file` is not a GSI blocker. `dontaudit` suppresses an audit log for an already-denied action, and it targets the GM OTA engine, not the DSU path. GSI/DSU is disabled by three independent non-SELinux gates:
+- (a) `com.android.dynsystem` is removed from the image on Y175/Y177/Y181. The `gsid`/`gsi_tool` daemon keeps full stock policy.
+- (b) `ro.build.type=user`/`ro.debuggable=0` (shell uid 2000) plus the signature-or-privileged `MANAGE_DYNAMIC_SYSTEM` permission close the direct `gsi_tool` path.
+- (c) any staged GSI must pass locked verified boot. Locked verified boot trusts only the q/r/s GSI keys of Google.
 
 ---
 
 ## VIP MCU Security
 
-- `[C]` live-Y175 2026-10-05: the VIP firmware version, the `0xb67d0`-class validator, its subroutines, and byte-diffs are off-SoC/teardown artifacts. They are UNVERIFIABLE-FROM-LIVE from a locked user shell. Corroboration: `gm_protokey` live (PID 889, root, domain `gm_protokey`). The VIP boot log (`evidence/enumeration/Y175/Y175_VIP.log`) shows `J6_prv_ProtoKey:Protokey transmitted to SoC` (repeating), `SbaTicketValidation validation failed: 0x0`, `Receives invalid seed [1/2] from BCM`.
+- `[C]` live-Y175 2026-10-05: the VIP firmware version, the `0xb67d0`-class validator, its subroutines, and byte-diffs are off-SoC/teardown artifacts. They are UNVERIFIABLE-FROM-LIVE from a locked user shell. Corroboration: `gm_protokey` live (PID 889, root, domain `gm_protokey`). The VIP boot log (`evidence/enumeration/Y175/Y175_VIP.log`) shows `J6_prv_ProtoKey:Protokey transmitted to SoC` (recurs), `SbaTicketValidation validation failed: 0x0`, `Receives invalid seed [1/2] from BCM`.
 
 VIP security function address: `0x000b67d0` (not a firmware version; build identities in [`firmware_versions.md`](firmware_versions.md)).
 
@@ -96,27 +108,47 @@ VIP security function address: `0x000b67d0` (not a firmware version; build ident
 | Y181 | 86331656 | validation body `FUN_000b6bcc` @`0x000b6bcc` (744 B) + undefined second copy near `0x000b67d0`; calls subroutines `0x000b6652`/`0x000aee28` |
 
 - Called subroutines: `0x000b6652`, `0x000aee28`. (`0x000ecd84` is a generic RTOS mutex primitive with 411 call sites — Ghidra get_function_xrefs on VIP_APP sha256 `dbdbb9da` — not part of a validation chain.)
-- RAM flag `0xfebd3e05`: OR'd with `0x80` on successful validation; not a processed EEPROM MEC value.
+- RAM flag `0xfebd3e05` is ORed with `0x80` on successful validation. It is not a processed EEPROM MEC value.
 - The two validation copies invoke a 4-byte `return 0;` stub `0x000b67cc` at call sites `0x000b6b02` and `0x000b6e7e`.
 - MEC/ADB certificate gate (not SELinux): this validator belongs to the ADB/certificate path. The EEPROM-stored MEC drives `gm_adb_auth_init`/`is_secure_mode` → VIP MEC response on DID `F1A0`. It does not set SELinux mode. See [ProtoKey / ADB Authentication](#protokey--adb-authentication).
-- Y181 VIP_APP (Ghidra on sha256 `dbdbb9da`): the validation body resolves as `FUN_000b6bcc` (entry `0x000b6bcc`, 744 bytes), with a near-identical Ghidra-undefined second copy near `0x000b67d0`. Between Y177 and Y181, 549,518 bytes (28.4%) differ in VIP firmware. These are unrelated VIP changes, not a security re-enablement. Build-specific validator addresses/sizes for Y175 and Y177 are unverified (see [`vip_ipc_ghs.md`](vip_ipc_ghs.md) Unverified).
+- Y181 VIP_APP (Ghidra on sha256 `dbdbb9da`): the validation body resolves as `FUN_000b6bcc` (entry `0x000b6bcc`, 744 bytes). A second copy sits near `0x000b67d0`. This copy is near-identical and Ghidra-undefined. Between Y177 and Y181, 549,518 bytes (28.4%) differ in VIP firmware. These are unrelated VIP changes, not a security re-enablement. Build-specific validator addresses/sizes for Y175 and Y177 are unverified (see [`vip_ipc_ghs.md`](vip_ipc_ghs.md) Unverified).
 
 ---
 
 <a name="protokey--adb-authentication"></a>
 ## ProtoKey / ADB Authentication
 
-- `[C]` bench-unit 2026-11-12: live VIP logs carry `[PROTOKEY] Receives invalid seed [n] from BCM` — 7113 by raw grep (2244 + 4869), 7114 by a header-stripped re-derivation. Both `[1]` and `[2]` indices run ~3556–3558 each, off by one (cause undetermined). This is consistent with a bench unit with no real BCM answering the seed request.
-- The BCM-to-radio ProtoKey material (CAN `457`/`458` supply the two 8-byte seed caches of the RH850, correlated with the personal-information gate clearing) is distinct from the MEC/ADB certificate gate and from the Ethernet UDS `$27` SecurityAccess gate below. None of these changes SELinux enforcement. See [CAN signal dictionary](can_network.md#verified-a11-signal-translations).
+- `[C]` bench-unit 2026-11-12: live VIP logs carry `[PROTOKEY] Receives invalid seed [n] from BCM`. A raw grep counts 7113 (2244 + 4869). A header-stripped re-derivation counts 7114. Both `[1]` and `[2]` indices run ~3556–3558 each, off by one (cause undetermined). This is consistent with a bench unit. No real BCM answers the seed request here.
+- The BCM-to-radio ProtoKey material is distinct from the MEC/ADB certificate gate and from the Ethernet UDS `$27` SecurityAccess gate below. CAN `457`/`458` supply the two 8-byte seed caches of the RH850. This correlates with the clearing of the personal-information gate. None of these changes SELinux enforcement. See [CAN signal dictionary](can_network.md#verified-a11-signal-translations).
 
 Certificate range checks, secured/bypass behavior, Boolean inversion and historical diagnostic readings: [consolidated MEC/ADB source](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#237-mec-adb-certificate-authentication-root-and-registration). EEPROM programming: [EEPROM guide](../eeprom/README.md), [EEPROM layout audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md).
 
-**CAN-side ADB-enable attempt (full log in [`can_bench_experiments.md`](can_bench_experiments.md#direct-can5-adb-enable-diagnostics--2026-11-15)):** a direct CAN5 UDS `31 01 03 32 DD …` enable-only sweep across all 256 domains, with and without a level-1 SecurityAccess grant (`67 02`), returned `7F 31 31` (NRC 31) for every domain in default and extended session. NRC 31 does not distinguish "unsupported routine" from "wrong domain/parameter". This result rejects the tested layout. It does not establish that no CAN-side ADB-enable routine exists.
+**CAN-side ADB-enable attempt (full log in [`can_bench_experiments.md`](can_bench_experiments.md#direct-can5-adb-enable-diagnostics--2026-11-15)):** a direct sweep on CAN5 used UDS `31 01 03 32 DD …` in enable-only mode across all 256 domains. It ran with and without a level-1 SecurityAccess grant (`67 02`). The sweep returned `7F 31 31` (NRC 31) for every domain, in both default and extended session. NRC 31 does not distinguish "unsupported routine" from "wrong domain/parameter". This result rejects the tested layout. It does not establish that no CAN-side ADB-enable routine exists.
 
 <a name="ethernet-uds-27-securityaccess--vip-side-forwarding-off-soc-2026-09"></a>
 ### Ethernet UDS `$27` SecurityAccess — VIP-side forwarding, off-SoC
 
-[`diagnostics/ethernet_uds_diagnosticsd.md`](../diagnostics/ethernet_uds_diagnosticsd.md) owns this topic. Live finding: a firewall-allowed direct T1 client using the valid tester ID `0x00F4` entered extended session, submitted an all-zero key against a 31-byte all-FF seed, and was granted multiple SecurityAccess levels (`67 01/02/0A/0C`), which made protected DID `F0A7` readable. A 65536-DID sweep at level 09 found 135 positive reads. This does not establish a recovered key algorithm, the gateway routing chain, arbitrary writes, calibration/signature bypass, partition writes, Android root, or a GHS shell. A `7F 27 10` result that looked like "MEC inactive" used an invalid tester ID (`0x0FA0`); a valid tester in default session returns `7F 27 7F`. Not reproducible on the emulator — `IDiagnosticsObd` is unregistered, `diagnosticsd` is absent, and stock `adbd` replaces GM Secure-ADB (see [`emulator.md`](emulator.md)).
+[`diagnostics/ethernet_uds_diagnosticsd.md`](../diagnostics/ethernet_uds_diagnosticsd.md) owns this topic.
+
+**Live finding:**
+- A firewall-allowed direct T1 client used the valid tester ID `0x00F4`.
+- It entered extended session, then submitted an all-zero key against a 31-byte all-FF seed.
+- The client then received multiple SecurityAccess levels (`67 01/02/0A/0C`). This made protected DID `F0A7` readable.
+- A 65536-DID sweep at level 09 found 135 positive reads.
+
+This finding does not establish:
+- a recovered key algorithm
+- the gateway routing chain
+- arbitrary writes
+- calibration/signature bypass
+- partition writes
+- Android root
+- a GHS shell
+
+Other notes:
+- A `7F 27 10` result looked like "MEC inactive". It actually used an invalid tester ID (`0x0FA0`).
+- A valid tester in default session returns `7F 27 7F`.
+- This is not reproducible on the emulator. `IDiagnosticsObd` is unregistered, `diagnosticsd` is absent, and stock `adbd` replaces GM Secure-ADB (see [`emulator.md`](emulator.md)).
 
 - `[C]` live-Y175 2026-10-05: the EEPROM-MEC→VIP MEC=0xFF→`is_secure_mode`→DID `0xF1A0` chain is UNVERIFIABLE-FROM-LIVE (EEPROM/VIP/DoIP, not reachable from a locked user shell). This unit is in secured operation: `ro.secure=1`, `ro.adb.secure=1`, `ro.debuggable=0`, and adb shell is normal uid 2000 (`u:r:shell:s0`). `diagnosticsd` is live as native `gm_diagnosticsd` (PID 590).
 
@@ -125,20 +157,31 @@ Certificate range checks, secured/bypass behavior, Boolean inversion and histori
 
 - Binary: `/vendor/bin/gm_protokey` (+ `gm_protokey_recovery`); init class `main`, user root, oneshot. SELinux domain `gm_protokey`. `[C]` live-Y175 2026-10-05: live PID 889, user root, domain `gm_protokey`.
 - Function: this service validates received ProtoKey material against a persisted validation record and updates `vendor.gm.security.state`. On a derived-value mismatch (or an unusable existing record) it can request a BCM-replacement user-data wipe. It does not select SELinux enforcement.
-- Static wipe path (x86-64 ELF, SHA-256 `627b8e22a1e318d5e4a3bc00c602f67e9a8ec857d007d66c1ee78c8c32dee88b`; matching `libpal_security.so` SHA-256 `a30e4064715e26c81871f46df05c057ddc074f381ca789d52352a4804eaa91f7`): on a validator mismatch it logs `Protokey failed. (BCM_REPLACED)`, sets `vendor.gm.security.state=bcm_replaced`, and writes `/update_cache/recovery/command` with:
+- Static wipe path (x86-64 ELF): SHA-256 `627b8e22a1e318d5e4a3bc00c602f67e9a8ec857d007d66c1ee78c8c32dee88b`. The corresponding `libpal_security.so` has SHA-256 `a30e4064715e26c81871f46df05c057ddc074f381ca789d52352a4804eaa91f7`. On a validator mismatch, it logs `Protokey failed. (BCM_REPLACED)`. It sets `vendor.gm.security.state=bcm_replaced`. It writes `/update_cache/recovery/command` with:
   ```text
   --wipe_data
    --reason=bcm_replacement
   ```
-  It waits 5 s, then requests a `recovery` reboot via `vendor::gm::powermode::V1_0::IPowerModing` with reason `BR`. The Android daemon holds the decision. No direct RH850 or GHS wipe handler is located in the VIP or GHS images.
-- UART evidence: the two 8-byte seed halves are stable within an environment and differ across environments. A bench boot showed the recovery request following accepted status by 6.03 s (consistent with the 5 s wait plus processing). Attribution of a specific observed wipe to this routine needs the corresponding Android log/recovery record. Full trace: [`diagnostics/diagnosticsd_routines_and_recovery.md`](../diagnostics/diagnosticsd_routines_and_recovery.md#uart-correlation-with-the-bcm-replacement-code-path), [`GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md).
+  It waits 5 s, then requests a `recovery` reboot via `vendor::gm::powermode::V1_0::IPowerModing` with reason `BR`. The Android daemon holds the decision. No direct RH850 or GHS wipe handler exists in the VIP or GHS images.
+- UART evidence: the two 8-byte seed halves are stable within an environment and differ across environments. In a bench boot, the recovery request came 6.03 s after accepted status. This is consistent with the 5 s wait plus processing. Attribution of a specific observed wipe to this routine needs the corresponding Android log/recovery record. Full trace: [`diagnostics/diagnosticsd_routines_and_recovery.md`](../diagnostics/diagnosticsd_routines_and_recovery.md#uart-correlation-with-the-bcm-replacement-code-path), [`GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md`](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md).
 
 <a name="mec-manufacturer-enable-counter"></a>
 ### MEC (Manufacturer Enable Counter)
 
-The VIP stores the counter in EEPROM (offset `0x0441`; offset `0x0A81` is a separate diagnostic-state record) and derives an outgoing MEC status report from its working value. `GMAuthManagerService` supplies MEC to `adbd`, which applies the certificate policy. For the authentication chain, range checks, signed-byte conversion, historical readings, Boolean inversion, root/registration limits, and the distinction from failed-boot counters, see [consolidated MEC source](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#237-mec-adb-certificate-authentication-root-and-registration). For the EEPROM layout, see [EEPROM audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md).
+The VIP stores the counter in EEPROM at offset `0x0441`. Offset `0x0A81` holds a separate diagnostic-state record. The VIP derives an outgoing MEC status report from its working value. `GMAuthManagerService` supplies MEC to `adbd`, which applies the certificate policy.
 
-`F1A0=FF` caveat: a returned MEC `F1A0=FF` lies in the 1–255 range that bypasses the GM ADB client-certificate requirement of the SoC. It is not enforced-secure mode. The SPS host-authorization error does not prove the cause of an all-FF ECU seed. EEPROM/ADB, UDS, ProtoKey and signing gates remain separate. Evidence: [`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`](../research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md).
+See [consolidated MEC source](../research/boot-update-recovery/GHS_BOOT_UPDATE_RECOVERY_ANALYSIS.md#237-mec-adb-certificate-authentication-root-and-registration) for:
+- the authentication chain
+- range checks
+- signed-byte conversion
+- historical readings
+- Boolean inversion
+- root/registration limits
+- the distinction from failed-boot counters
+
+For the EEPROM layout, see [EEPROM audit](../research/eeprom-calibration/EEPROM_LAYOUT_COMPREHENSIVE_AUDIT.md).
+
+`F1A0=FF` caveat: a returned MEC `F1A0=FF` lies in the 1–255 range that bypasses the client-certificate requirement for GM ADB on the SoC. It is not enforced-secure mode. The SPS host-authorization error does not prove the cause of an all-FF ECU seed. EEPROM/ADB, UDS, ProtoKey and signing gates remain separate. Evidence: [`GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md`](../research/eeprom-calibration/GM_SEED_KEY_AND_CALIBRATION_SIGNATURES.md).
 
 ---
 
@@ -202,7 +245,7 @@ Missing (hardening gaps):
 | `CONFIG_SLAB_FREELIST_HARDENED` | Not set — no freelist pointer obfuscation |
 | `CONFIG_SECURITY_YAMA` | Not set — no ptrace scope restrictions |
 
-SELinux kernel support: `CONFIG_SECURITY_SELINUX_DEVELOP=y`. The kernel supports permissive mode at compile time, but stock userspace never uses it (byte-identical `init`, `ALLOW_PERMISSIVE_SELINUX=0`). The OS side (ramdisk/init) sets SELinux mode, not the VIP security function or `gm_protokey` (the VIP validator is full in all builds and gates ADB/seed auth, not SELinux). For live confirmation, see "Runtime vs. cmdline" above.
+SELinux kernel support: `CONFIG_SECURITY_SELINUX_DEVELOP=y`. The kernel supports permissive mode at compile time, but stock userspace never uses it (byte-identical `init`, `ALLOW_PERMISSIVE_SELINUX=0`). The OS side (ramdisk/init) sets SELinux mode, not the VIP security function or `gm_protokey`. The VIP validator is full in all builds. It gates ADB/seed auth, not SELinux. For live confirmation, see "Runtime vs. cmdline" above.
 
 ---
 
@@ -216,8 +259,20 @@ SELinux kernel support: `CONFIG_SECURITY_SELINUX_DEVELOP=y`. The kernel supports
 | Metadata Encryption | `dm-default-key` |
 | Keystore Backend | Trusty TEE via GHS (`ro.hardware.keystore=trusty`) |
 
-- `[C]` live-Y175 2026-10-05: `ro.hardware.keystore=trusty`, `ro.hardware.gatekeeper=trusty`, `ro.boot.trustyimpl=-ghs` CONFIRMED; `init.svc.keystore2=running`, `init.svc.gatekeeperd=running`; `/dev/trusty-ipc-dev0` present (`tee_device`). The metadata method `dm-default-key` and `persist.sys.gm.encryption=true` are CONFIRMED. The exact cipher string is UNVERIFIABLE-FROM-LIVE. `/dev/trusty-ipc-dev0` is `crw-rw-rw-` (DAC-open). The SELinux `tee_device` label gates access.
-- `[C]` Y181.3.2-ref 2026-10-06: PARTIAL — the contents-cipher and active-FBE are not confirmable on this reference (the emulator build has Trusty/FBE disabled). `ro.crypto.state=unencrypted`; the `/data` line of `/vendor/etc/fstab` is `f2fs` with no `fileencryption=`/`metadata_encryption=`; `ro.hardware.keystore` is unset; there is no `/dev/trusty*`/`tee` node. Only `ro.crypto.volume.filenames_mode=aes-256-cts` and `…metadata.method=dm-default-key` survive as build-default props.
+- `[C]` live-Y175 2026-10-05:
+  - `ro.hardware.keystore=trusty`, `ro.hardware.gatekeeper=trusty`, `ro.boot.trustyimpl=-ghs` — CONFIRMED.
+  - `init.svc.keystore2=running`, `init.svc.gatekeeperd=running`.
+  - `/dev/trusty-ipc-dev0` is present (`tee_device`).
+  - The metadata method `dm-default-key` and `persist.sys.gm.encryption=true` are CONFIRMED.
+  - The exact cipher string is UNVERIFIABLE-FROM-LIVE.
+  - `/dev/trusty-ipc-dev0` is `crw-rw-rw-` (DAC-open).
+  - The SELinux `tee_device` label gates access.
+- `[C]` Y181.3.2-ref 2026-10-06: PARTIAL. The contents-cipher and active-FBE are not confirmable on this reference (the emulator build has Trusty/FBE disabled).
+  - `ro.crypto.state=unencrypted`.
+  - The `/data` line of `/vendor/etc/fstab` is `f2fs` with no `fileencryption=`/`metadata_encryption=`.
+  - `ro.hardware.keystore` is unset.
+  - There is no `/dev/trusty*`/`tee` node.
+  - Only `ro.crypto.volume.filenames_mode=aes-256-cts` and `…metadata.method=dm-default-key` survive as build-default props.
 
 ---
 
@@ -245,7 +300,13 @@ ELF sections `.tee_keymaster.text`/`.data`/`.rodata`. FW 85098662: the high-entr
 | `gm_vehicle_hal` | Vehicle HAL | Bridge between Android and VIP/CAN |
 | `gm_protokey` | Security-state validation, BCM-replacement recovery | See gm_protokey above |
 
-- `[C]` live-Y175 2026-10-05 (ps.txt): `gm_vnd_IPCServer` (PID 386, root); `gm_diagnosticsd` (590, root); `gm_update_engine` (574, root); `gm_vehicle_hal` (`…vehicle@2.0-service-gm`, PID 792, user vehicle_network — not root); `gm_protokey` (889, root). `/dev/ttyS1` `crw------- root:root u:object_r:ipc_serial_device:s0` (0600, root-only).
+- `[C]` live-Y175 2026-10-05 (ps.txt):
+  - `gm_vnd_IPCServer` (PID 386, root)
+  - `gm_diagnosticsd` (590, root)
+  - `gm_update_engine` (574, root)
+  - `gm_vehicle_hal` (`…vehicle@2.0-service-gm`, PID 792, user vehicle_network — not root)
+  - `gm_protokey` (889, root)
+  - `/dev/ttyS1` is `crw------- root:root u:object_r:ipc_serial_device:s0` (0600, root-only).
 - `[C]` Y181.3.2-ref 2026-10-06 (live on-device CIL, root): `IVehicle` is `u:object_r:hal_vehicle_hwservice:s0` (`plat_hwservice_contexts:16`). `find` is granted to exactly one attribute, `hal_vehicle_client` (`plat_sepolicy.cil:11213`, guarded by a neverallow at `:11223`). All five domains are members in `vendor_sepolicy.cil`/`product_sepolicy.cil` (`carservice_app` is one extra member). A single attribute-based `find` grant plus a neverallow is confirmed for Y181.3.2. It is inferred for other builds (no bootable Y175/Y177 policy).
 
 Vehicle HAL clients: `system_server`, `gmConnectionService`, `camerad`, `plmanager`, `vehicleaudiocontrol`.
@@ -269,7 +330,7 @@ Y177 and Y181 both run SELinux enforcing (byte-identical init); kernel-vulnerabi
 
 - `[C]` live-Y175 2026-10-05: the table scopes to Y177 & Y181 (kernel 4.19.305). Live Y175 runs kernel `4.19.283` / patch `2024-05-05`, so per-build patch cells do not transfer to Y175. `CONFIG_NF_TABLES`/`CONFIG_BPF_JIT_ALWAYS_ON` are UNVERIFIABLE-FROM-LIVE. SELinux-enforcing containment is CONFIRMED for Y175 (runtime Enforcing).
 
-CVE-2024-53150/-53197 are part of the Cellebrite USB exploitation chain (external: CISA KEV, April 2025). On all builds, SELinux enforcing restricts USB driver access to authorized domains. CVE-2023-2163 additionally needs `CAP_BPF`. CVE-2024-1086 is not applicable (`CONFIG_NF_TABLES` is not compiled in).
+CVE-2024-53150/-53197 are part of the USB exploitation chain from Cellebrite (external: CISA KEV, April 2025). On all builds, SELinux enforcing restricts USB driver access to authorized domains. CVE-2023-2163 additionally needs `CAP_BPF`. CVE-2024-1086 is not applicable (`CONFIG_NF_TABLES` is not compiled in).
 
 ---
 
@@ -280,25 +341,47 @@ CVE-2024-53150/-53197 are part of the Cellebrite USB exploitation chain (externa
 A static RE of decompiled Y181 APKs shows that `IGMAuthService` (host `com.gm.authtoken`, uid `system`) gates `getAuthTokenByUserID`/`setAuthTokenByUserID`/`removeAccount`/`getGuestAccountToken` behind three custom permissions (`gm.permission.authentication.{ID|CLIENT|USER}`) shipped `protectionLevel=normal`. The system auto-grants these at install to any declaring app, with no signature match and no prompt. `dumpsys package permissions` confirms this live. For the full ranked findings (incl. the `com.gm.vehicle.permission.READ_*` family, a cluster/HUD display-injection surface, and two FSA UDP/multicast bugs), see [`AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md`](../research/security/AAOS_OFFENSIVE_AUDIT_PHASE1_SEP2026.md).
 
 - `[C]` live-Y175 2026-10-05: all three permissions are `protectionLevel=normal`. Owner `com.gm.authtoken` runs as system (PID 2139). `gm_auth`/`gmBOAgent` binders are registered. The 59-member `com.gm.vehicle.permission.READ_*` normal-permission family (18 `READ_*` vehicle twins of `*_PROTECTED` sig|priv perms) is live-CONFIRMED.
-- `[C]` Y181.3.2-ref 2026-10-06 (live on-device product CIL, root, Enforcing): `product_sepolicy.cil:586` is verbatim `(allow untrusted_app gm_authToken_service (service_manager (find)))`. L583-588 grant the same `find` to `untrusted_app_all`/`ephemeral_app`/`mediaprovider`/`untrusted_app`/`untrusted_app_27`/`untrusted_app_25`, plus `graphic_dump`/`platform_app`/`priv_app`/`system_app`. Both `gm_auth` and `gmBOAgent` are labeled `gm_authToken_service` and registered live. The `authtokens` DB (`/data/gmauth/gmtokens.db`) is `-rw-rw---- system:system`, MAC-gated to `system_app`. DAC and MAC block direct file-read exfil by `untrusted_app`. The exposure is the Binder path: `untrusted_app` can `find` the service, and the three `gm.permission.authentication.*` gates are `prot=normal`, so `getAuthTokenByUserID` is reachable without a DB read. Y175 remains inferred only (no bootable Y175 policy).
+- `[C]` Y181.3.2-ref 2026-10-06 (live on-device product CIL, root, Enforcing): `product_sepolicy.cil:586` is verbatim `(allow untrusted_app gm_authToken_service (service_manager (find)))`. L583-588 grant the same `find` to `untrusted_app_all`/`ephemeral_app`/`mediaprovider`/`untrusted_app`/`untrusted_app_27`/`untrusted_app_25`, plus `graphic_dump`/`platform_app`/`priv_app`/`system_app`. Both `gm_auth` and `gmBOAgent` are labeled `gm_authToken_service` and registered live. The `authtokens` DB (`/data/gmauth/gmtokens.db`) is `-rw-rw---- system:system`, MAC-gated to `system_app`.
+
+DAC and MAC block direct file-read exfil by `untrusted_app`. The exposure is the Binder path. `untrusted_app` can `find` the service. The three `gm.permission.authentication.*` gates are `prot=normal`. As a result, `getAuthTokenByUserID` is reachable without a DB read. Y175 remains inferred only (no bootable Y175 policy).
 
 ### GMWlanService — SoftAP credential exposure, SELinux-only gate
 
-`com.gm.server.wlanservice` (`gm.wifi.IGMWlanService`, registered on Y175/Y177/Y181) exposes `getWifiApConfiguration()` (head-unit SoftAP SSID + passphrase) with no application-level permission or uid/pid check: `DomainService.publishBinderService`→`ServiceManager.addService(name, service, false)` (no permission string); `GMWlanServiceBinder` does not override `onTransact`; `GMWlanServiceImpl.getWifiApConfiguration()` returns the config with zero guard. A package-wide grep for `enforceCall*|checkPermission|getCallingUid|getCallingPid|SecurityException|onTransact` returns nothing. (Stock `WifiManager.getSoftApConfiguration()` is signature-gated.)
+`com.gm.server.wlanservice` (`gm.wifi.IGMWlanService`, registered on Y175/Y177/Y181) exposes `getWifiApConfiguration()` (head-unit SoftAP SSID + passphrase) with no application-level permission or uid/pid check:
+- `DomainService.publishBinderService`→`ServiceManager.addService(name, service, false)` uses no permission string.
+- `GMWlanServiceBinder` does not override `onTransact`.
+- `GMWlanServiceImpl.getWifiApConfiguration()` returns the config with zero guard.
+
+A package-wide grep for `enforceCall*|checkPermission|getCallingUid|getCallingPid|SecurityException|onTransact` returns nothing. (Stock `WifiManager.getSoftApConfiguration()` is signature-gated.)
 
 - The only barrier is SELinux `service_manager:find`. The service is labeled base type `gm_domain_service`. `untrusted_app` is granted `find` only on the sibling `gm_domain_service_nav`, never on the base type (`gm_domain_service` carries a neverallow on `add`). SELinux blocks a plain sideloaded app.
-- Residual: `priv_app`/`platform_app` are granted `find` on the base type, and the server checks nothing. Any privileged/preinstalled app (not necessarily GM-signed) reads the SoftAP passphrase with no permission. This is confirmed on a booted Y181.3.2 image (`/system/priv-app/DelayedWKSApp/DelayedWKSApp.apk`, zero `getCallingUid`/`enforce*`/`check*Permission`/`clearCallingIdentity` in the chain vs ~300 uses elsewhere in the APK).
+- Residual: `priv_app`/`platform_app` are granted `find` on the base type, and the server checks nothing. Any privileged/preinstalled app (not necessarily GM-signed) reads the SoftAP passphrase with no permission. This is confirmed on a booted Y181.3.2 image (`/system/priv-app/DelayedWKSApp/DelayedWKSApp.apk`, zero `getCallingUid`/`enforce*`/`check*Permission`/`clearCallingIdentity` in the chain, versus ~300 uses elsewhere in the APK).
 - `[C]` live-Y175 2026-10-05 (`W213E-Y175.5.2-SIHM22B`, SoftAP `benchd89` up): a PoC installed as a genuine `untrusted_app` produced the predicted denial: `avc: denied { find } for … name=com.gm.server.wlanservice scontext=u:r:untrusted_app:s0:… tcontext=u:object_r:gm_domain_service:s0 tclass=service_manager permissive=0`. `ServiceManager.getService` returned null. `WifiManager.getSoftApConfiguration()` returned null to the unprivileged caller despite an active AP. The `priv_app` residual path was not exercised on-device.
 - adb-grant angle: every relevant credential permission is signature-tier. None is grantable via `adb shell pm grant` (`SecurityException: … is not a changeable permission type` for `OVERRIDE_WIFI_CONFIG`, `NETWORK_SETTINGS`, `READ_WIFI_CREDENTIAL`, `LOCAL_MAC_ADDRESS`, `NETWORK_SETUP_WIZARD`). Only `ACCESS_FINE_LOCATION`/`COARSE` are adb-grantable. With location, a 3P app reads only scan-result channel/frequency/BSSID, not the passphrase.
 - The reference image for the server-body confirmation is Y181.3.2. The Y175 server body is formally uninspected (identical interface descriptor + transaction map inferred). Bench PoC `~/gm_wlan_poc` (log tag `GMWLAN_POC`).
 
 ### RemoteReflash / UpdateService install path
 
-For `RemoteReflash` (FSA `9012`), Android is the client that dials telematics `.102`; it is not a server. Inbound events dispatch to `IRemoteReflashServiceEvents`, unsubscribed system-wide (6 apps incl. `CriticalWKSApp`/`GMTCPS`). The missing permission check in `UpdateServiceImplGB.install()` is reachable only from `priv_app`/`platform_app`/`carservice_app` (SELinux `gm_domain_service` `find`), not from `untrusted_app`/shell. The caller's IPC `PackageDetails` is never consumed (the pipeline accepts only an internal `Package` via `retrievePackageFromMessage()`). `InstallRunner.install(pkg)` uses the vehicle's own staged package. Effect: this forces or prematurely triggers an already-staged update (consent-bypass/DoS); it does not substitute attacker content. `.102` is IP-pinned with no TLS pinning. L2/L3 spoofing is a bench-open item. Rollback stays hardware-enforced (GHS misc-partition counter). `DevCaloverrideInstaller` (containerType 2) skips signature verification, but its only trigger (`USBUpdateSource$1.onUSBMounted`) requires physical USB media and selects type 2 only on non-`user` builds. The tested Y175 is `user`. Y181's notifier and other entry points remain to be verified. Full trace: [`ota_update_stack.md`](ota_update_stack.md), [`ota_programming_roles.md`](ota_programming_roles.md#caldef-evidence-for-the-orchestration-role), [`AE_RESEARCH_HANDOFF.md`](../research/mdi2-bench-sessions/AE_RESEARCH_HANDOFF.md#where-the-facts-live-now-pointers-only).
+For `RemoteReflash` (FSA `9012`), Android is the client that dials telematics `.102`. It is not a server.
+
+- Inbound events dispatch to `IRemoteReflashServiceEvents`, unsubscribed system-wide (6 apps incl. `CriticalWKSApp`/`GMTCPS`).
+- The missing permission check in `UpdateServiceImplGB.install()` is reachable only from `priv_app`/`platform_app`/`carservice_app` (SELinux `gm_domain_service` `find`). It is not reachable from `untrusted_app`/shell.
+- The caller's IPC `PackageDetails` is never consumed. The pipeline accepts only an internal `Package` via `retrievePackageFromMessage()`.
+- `InstallRunner.install(pkg)` uses the vehicle's own staged package.
+- Effect: this forces or prematurely triggers an already-staged update (consent-bypass/DoS). It does not substitute attacker content.
+- `.102` is IP-pinned with no TLS pinning.
+- L2/L3 spoofing is a bench-open item.
+- Rollback stays hardware-enforced (GHS misc-partition counter).
+- `DevCaloverrideInstaller` (containerType 2) skips signature verification. Its only trigger (`USBUpdateSource$1.onUSBMounted`) requires physical USB media. It selects type 2 only on non-`user` builds.
+- The tested Y175 is `user`. Y181's notifier and other entry points remain to be verified.
+
+Full trace: [`ota_update_stack.md`](ota_update_stack.md), [`ota_programming_roles.md`](ota_programming_roles.md#caldef-evidence-for-the-orchestration-role), [`AE_RESEARCH_HANDOFF.md`](../research/mdi2-bench-sessions/AE_RESEARCH_HANDOFF.md#where-the-facts-live-now-pointers-only).
 
 ### gmsystemui capability gating — locked-radio verdict
 
-On a stock locked radio (AVB + enforcing SELinux + no root + no bootloader unlock), there is no non-calibration, non-root lever to remove or hide the CardView panel, or to grant native Cinemo CarPlay the whitelisted/immersive capability. Both gates are hardcoded Java (a calibration-value branch; a hardcoded class-name allow-list), with no resource/RRO, system-property, or Settings-key fallback in the decompiled path. Every lever that could reach that code (RRO install, `setprop`, Settings write) requires `CHANGE_OVERLAY_PACKAGES`/system/root privilege, which AVB, the locked bootloader, and enforced SELinux all deny. On the emulator (root available), the working lever is a direct `CalSets.db` write or a root-required runtime hook. Detail: [`gmsystemui_app_gating.md`](gmsystemui_app_gating.md#verdict-summary).
+A stock locked radio has AVB, enforcing SELinux, no root, and no bootloader unlock. There is no non-calibration, non-root lever to remove or hide the CardView panel. There is also no such lever to grant native Cinemo CarPlay the whitelisted/immersive capability. Both gates are hardcoded Java: a calibration-value branch, and a hardcoded class-name allow-list. Neither has a resource/RRO, system-property, or Settings-key fallback in the decompiled path. Every lever that could reach that code (RRO install, `setprop`, Settings write) requires `CHANGE_OVERLAY_PACKAGES`/system/root privilege, which AVB, the locked bootloader, and enforced SELinux all deny.
+
+On the emulator (root available), the working lever is a direct `CalSets.db` write or a root-required runtime hook. Detail: [`gmsystemui_app_gating.md`](gmsystemui_app_gating.md#verdict-summary).
 
 ### Network services
 
@@ -308,17 +391,17 @@ On a stock locked radio (AVB + enforcing SELinux + no root + no bootloader unloc
 | `0.0.0.0` | 7000 | AirPlay/AirTunes-class CarPlay audio bridge |
 | `0.0.0.0` | 49156 | `diagnosticsd` root UDS-over-TCP bridge — full caps, no seccomp, app-layer UDS trust only (no OS peer check), `$27` SecurityAccess gate above |
 
-- `[C]` live-Y175 2026-10-05 (`evidence/enumeration/Y175/raw/open_ports.txt`): all three listeners are CONFIRMED wildcard `0.0.0.0` LISTEN (7000 also `[::]`). The uid attribution (6363 `audioserver`/`pulseaudio`, 49156 root `gm_diagnosticsd` PID 590, 7000 `u10_system`) comes from process correlation (`processes.txt`), not the socket table's own uid column. The "br0-scoped"/"AirPlay 320.17.8" identity is UNVERIFIABLE-FROM-LIVE; the bind is wildcard.
+- `[C]` live-Y175 2026-10-05 (`evidence/enumeration/Y175/raw/open_ports.txt`): all three listeners are CONFIRMED wildcard `0.0.0.0` LISTEN (7000 also `[::]`). The uid attribution (6363 `audioserver`/`pulseaudio`, 49156 root `gm_diagnosticsd` PID 590, 7000 `u10_system`) comes from process correlation (`processes.txt`), not the socket table's own uid column. The "br0-scoped"/"AirPlay 320.17.8" identity is UNVERIFIABLE-FROM-LIVE. The bind is wildcard.
 
 ### Host firewall & network segmentation
 
 The authoritative ruleset is `/system/etc/iptables.rules` (Y181, applied at boot via `iptables-restore` under `netd`). It is present in Y181 capture `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/adb/Y181/gm_enum_20260909_225158/raw/iptables_rules_file.txt`, SHA-256 `edab15097ad6e55895ca28a2774e67dd3393c2ff333a4485ed16105f13559a13` (matches the live Y181.3.2 `iptables-save`). Y175's ruleset file is not in the artifact set. Y175 statements rest on live sockets plus behavioral tests (byte-identity in [Unverified](#unverified)).
 
-- A local on-device app is NOT confined by the SoftAP client firewall. The `INPUT` default policy is `DROP`, but `-A INPUT -i lo -j ACCEPT` (`:6`) accepts all local-origin traffic. The `-i br0` allowlist (`:37-48`) governs only external-SoftAP-client ingress. Live-proven on Y175: 6363 and root `diagnosticsd` 49156 (both wildcard-bound, neither in the br0 allowlist) are reachable locally yet filtered from an external client.
-- There is no `uid-owner`/`gid-owner` egress gate. The only `-m owner` rule is a uid-1029 bandwidth-accounting exemption, not access control. The `OUTPUT` policy is `ACCEPT`; `fw_OUTPUT`/`oem_out` are empty. As a result, any uid incl. `untrusted_app` (group `inet`) can originate TCP/UDP onto vlan4/vlan5 toward ECU IPs (e.g. `192.168.1.112`, `172.16.4.107`); replies return via `RELATED,ESTABLISHED`.
+- The SoftAP client firewall does NOT confine a local on-device app. The `INPUT` default policy is `DROP`, but `-A INPUT -i lo -j ACCEPT` (`:6`) accepts all local-origin traffic. The `-i br0` allowlist (`:37-48`) governs only external-SoftAP-client ingress. Live-proven on Y175: 6363 and root `diagnosticsd` 49156 (both wildcard-bound, neither in the br0 allowlist) are reachable locally yet filtered from an external client.
+- There is no `uid-owner`/`gid-owner` egress gate. The only `-m owner` rule is a uid-1029 bandwidth-accounting exemption, not access control. The `OUTPUT` policy is `ACCEPT`. `fw_OUTPUT`/`oem_out` are empty. As a result, any uid incl. `untrusted_app` (group `inet`) can originate TCP/UDP onto vlan4/vlan5 toward ECU IPs (e.g. `192.168.1.112`, `172.16.4.107`). Replies return via `RELATED,ESTABLISHED`.
 - The SoftAP (`br0`) ingress allowlist is: tcp 53/7000/5000/5001/6030/30515, udp 5020/6000/6003/6011/53, DHCP 67. `[C]` RESOLVED live-Y175 2026-10-06 (active wireless CarPlay): from a Mac on `benchd89` br0, only 53+7000 were reachable (nmap). Wireless CarPlay runs on `wlan1` over IPv6 link-local, a separate AP. The external br0 surface on Y175 is DNS(53)+7000 only.
-- VLAN INPUT (default DROP) is a per-flow allowlist keyed on source-ECU-IP → the VLAN IP of the radio + dport (vlan5 `.100` from `.102/.104/.106/.109/.112` + SOME/IP-SD multicast; vlan4 `.100` from `.112`→53/443/49156 and `.107`→49156).
-- FORWARD is effectively DROP (the file says `ACCEPT`, but `tetherctrl_FORWARD -j DROP` applies; IPv6 `FORWARD DROP`). As a result, an external SoftAP client is NOT routed onto the automotive VLANs.
+- VLAN INPUT (default DROP) is a per-flow allowlist keyed on source-ECU-IP → the VLAN IP of the radio + dport. On vlan5, `.100` accepts from `.102/.104/.106/.109/.112` plus SOME/IP-SD multicast. On vlan4, `.100` accepts from `.112`→53/443/49156 and from `.107`→49156.
+- FORWARD is effectively DROP. The rules file states `ACCEPT`, but `tetherctrl_FORWARD -j DROP` applies in practice. IPv6 `FORWARD` is also `DROP`. As a result, the firewall does NOT route an external SoftAP client onto the automotive VLANs.
 - ADB port-relocation (confirmed live via the Bus 2 direct-T1 tap, 2026-11-13): every `INPUT` ACCEPT rule matches only `(source IP, dest port)`, not process identity. ADB was relocated onto an allow-listed-but-unbound `(IP, port)` pair of a different GM service (port 9040, posed as source `.104`), and the firewall passed it. `adb tcpip 5555` succeeds over USB and binds `[::]:5555`, but inbound TCP/5555 stays firewalled (DROP) on both the Bus 2 tap and a second tap on spare pins (X11 1/2). An exhaustive sweep of all 253 source IPs × TCP 1-65535 on vlan4/vlan5 found exactly three reachable services: `.100:9016` (NetworkAccessManager, from `.102`/`.112`), `.100:9002` (RemoteModuleHMI, from `.106`/`.109`/`.112`), and `172.16.4.100:49156` (diagnosticsd, from `.107`/`.112`). Canonical source: `GM_research/aaos/gm_aaos/2024_Silverado_ICE/analysis/Y175_2026-11-02/source_notes/BUS2_DIRECT_T1_TAP_BREAKTHROUGH_2026-11-02.md` §9.1-§9.3, §7.1-§7.2 (external archive, not in repo), via [`vehicle_network.md`](vehicle_network.md#open-items).
 
 Net result for "can a third-party app reach the VLANs": SELinux and service binds gate an on-device 3P app, not the SoftAP firewall. The host firewall imposes no uid restriction on egress, so in-vehicle it can originate to ECU IPs on the VLANs (the bench has no ECUs to answer). An external SoftAP client cannot (FORWARD drop). ADB can be relocated onto any allow-listed-but-idle port because the firewall is port-keyed, not process-keyed. See [`../hardware/connectors.md`] for the ADB/USB physical side.

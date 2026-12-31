@@ -69,8 +69,8 @@ This establishes a protocol mode, not a developer build or root shell. [Code and
 
 ### 2.1 Identity and entry
 
-- SOC_ABL is kernelflinger ("ELK"): a 32-bit x86 ELF at container offset `0x301288`, with a
-  dedicated `.oemkeys` AVB keystore [C 2026-10-08, binary SOC_ABL 85738845, SOC_VBMETA
+- SOC_ABL is kernelflinger ("ELK"). It is a 32-bit x86 ELF at container offset `0x301288`, with
+  a dedicated `.oemkeys` AVB keystore [C 2026-10-08, binary SOC_ABL 85738845, SOC_VBMETA
   86331644]. ELK is not "Emergency Linux Kernel" (see [security.md](security.md) for the
   trust-layer table).
 - **Entry via VIP-mediated CAN request (2026-11-17):** a distinct CAN F000/8180 request, with a
@@ -138,9 +138,9 @@ This establishes a protocol mode, not a developer build or root shell. [Code and
   §2.3.2). The static trace does not establish live EFI contents. A secondary
   provisioning-UNLOCKED path exists (`OEMLock` NOT_FOUND + non-virtual boot + life-cycle !=
   ENDUSER). A manufacturing/SKU life-cycle fuse gates this path. It stays LOCKED on a production
-  ENDUSER unit. [U] Whether the UEFI varstore that holds `OEMLock` is SPI-NOR-backed
-  (offline-settable) or RPMB-backed (replay-protected) is a layer below kernelflinger and is not
-  resolvable from this binary.
+  ENDUSER unit. [U] The UEFI varstore that holds `OEMLock` may be SPI-NOR-backed
+  (offline-settable) or RPMB-backed (replay-protected). This layer sits below kernelflinger.
+  This binary does not resolve it.
 - **F2: Boot Guard (verified-capable; enforcement FPF-dependent, [U]).** The IPK (85738845) is
   a full Apollo Lake IFWI. It contains a production-signed OEM Key Manifest (`oem.key`, `$MN2`,
   vendor `0x8086`, RSA-2048). It also contains a production-signed IBB manifest (`IBBP.man`,
@@ -474,16 +474,16 @@ receptacle MODEL".
 
 ## Open conflicts
 
-- **C1: eMMC block name.** `mmcblk2` vs `mmcblk1` across 7.3.5 boots (HW L48-49); ELK RAM boot reports `mmcblk1` (BC L110). Treated as per-boot enumeration order; always identify by PCI `00:1c.0`.
-- **C2: Display touch/reset numbering.** GPIO467 (reset, probe05 row; HW L76, L85) vs line 33 of the 78-line `INT3452:00` bank (stable02 helper, HW L54-56): the former is an older-kernel global mapping. Native display controller "native i2c-10" (HW L83) vs AAOS touch on i2c bus 7 @ 0x4B (HW L29/L168, owned by ../hardware/specs.md): bus numbering differs by kernel; no explicit reconciliation in source.
-- **C3: Camera.** ACPI ADV7481A/B declarations vs TI DS90UB954 on the teardown board: not reconciled; tracked in [hardware/specs.md](../hardware/specs.md#unreconciled-observations) Unreconciled observations item 4.
+- **C1: eMMC block name.** `mmcblk2` vs `mmcblk1` across 7.3.5 boots (HW L48-49). ELK RAM boot reports `mmcblk1` (BC L110). This is treated as per-boot enumeration order. Always identify by PCI `00:1c.0`.
+- **C2: Display touch/reset numbering.** GPIO467 (reset, probe05 row; HW L76, L85) vs line 33 of the 78-line `INT3452:00` bank (stable02 helper, HW L54-56): the former is an older-kernel global mapping. Native display controller "native i2c-10" (HW L83) vs AAOS touch on i2c bus 7 @ 0x4B (HW L29/L168, owned by ../hardware/specs.md). Bus numbering differs by kernel. No explicit reconciliation appears in source.
+- **C3: Camera.** ACPI ADV7481A/B declarations vs TI DS90UB954 on the teardown board: not reconciled. This is tracked in [hardware/specs.md](../hardware/specs.md#unreconciled-observations) Unreconciled observations item 4.
 - **C4: RAM.** Probe05 MemTotal 5,963,784 KiB (HW L74) vs historical MemTotal ~5530 MiB / Y181B E820 5743 MiB (HW L24; owned by ../hardware/specs.md). Different builds, not reconciled. (5,963,784 KiB = ~5824 MiB.)
-- **C5: Lock-state backend by revision.** `OEMLock` UEFI NV variable, not RPMB (SOC_ABL 85738845, 2026-10-08) vs physical RPMB or emulation in `teedata` (Y175 ELK, 2026-11-17). Each is scoped to its revision; not a settled generalization across revisions.
-- **C6: ELK vs AAOS lock report.** ELK `unlocked:yes` while AAOS `locked/green` across a round trip ([security.md](security.md#secure-boot-chain--locked-radio-posture)); not reconciled, flagged by source as not establishing disabled verification. Android fastbootd separately reports `unlocked:no` (this doc §4).
+- **C5: Lock-state backend by revision.** `OEMLock` UEFI NV variable, not RPMB (SOC_ABL 85738845, 2026-10-08) vs physical RPMB or emulation in `teedata` (Y175 ELK, 2026-11-17). Each is scoped to its revision. This is not a settled generalization across revisions.
+- **C6: ELK vs AAOS lock report.** ELK reports `unlocked:yes` while AAOS reports `locked/green` across a round trip ([security.md](security.md#secure-boot-chain--locked-radio-posture)). This is not reconciled. The source does not claim this shows disabled verification. Android fastbootd separately reports `unlocked:no` (this doc §4).
 - **C7: Super size** from fastbootd `getvar` (0x465000000 = 18000 MiB) vs 8.6 GB in the pre-consolidation boot_chain partition table: owned by [partitions_storage.md](partitions_storage.md).
 
 ## Unverified
 
-- Whether the UEFI varstore holding `OEMLock` is SPI-NOR-backed (offline-settable) or RPMB-backed (replay-protected) — needs: a layer-below-kernelflinger probe; not resolvable from the kernelflinger binary (F1).
+- Whether the UEFI varstore that holds `OEMLock` is SPI-NOR-backed (offline-settable) or RPMB-backed (replay-protected) — needs: a layer-below-kernelflinger probe. This is not resolvable from the kernelflinger binary (F1).
 - Boot Guard enforcement profile: whether an IBB/ELK hash mismatch is REJECTED (verified profile) or only measured — needs: the Intel TXE FPF/OTP fuse state (outside the IPK package; `fitc.cfg` shows build-time intent only) (F2).
 - Exact TXE rejection profile and individual key/policy fuse contents — needs: FPF fuse recovery (not obtained from the SPI dump; live MSR `0x13A` read returned EIO).

@@ -659,10 +659,20 @@ that every peripheral is directly assigned.
 UART0, UART3, SPI0, SPI1, SPI2, Gen9 (GVT-g mediated), DVFS_RESOURCE, PerfMon_Resource. VMM1 holds the same
 IODevices. VMM1 brokers interrupts for GmEth/GmWifi.
 
-**Kept by GHS, mediated through VMM1:** eMMC/SDHC (EMMC server multiplexes), HDA audio (Audio server),
-IPU camera (Camera server), I2C3 (Dirana), I2C6 (Camera), I2C7 (DisplayI2C), RTC, P2SB, SerialDev0,
-and the VMM1-mediated GPIO passthrough set (GPIO_0..30, 106, 203). DMA-visible memory for the
-passthrough set is confined to the guest GPA map.
+**Kept by GHS, mediated through VMM1:**
+
+- eMMC/SDHC (EMMC server multiplexes)
+- HDA audio (Audio server)
+- IPU camera (Camera server)
+- I2C3 (Dirana)
+- I2C6 (Camera)
+- I2C7 (DisplayI2C)
+- RTC
+- P2SB
+- SerialDev0
+- The VMM1-mediated GPIO passthrough set (GPIO_0..30, 106, 203)
+
+DMA-visible memory for the passthrough set is confined to the guest GPA map.
 
 **History (2026-11-17):** the GPIO list above is the *VMM1-mediated passthrough set*, not literally
 every GPIO pin GHS exposes. In the `display_i2c` server disassembly (`video/display_subsystem.md`), the server holds
@@ -747,10 +757,13 @@ and no live driver-binding evidence. See Open Conflicts §2.
 
 - Emulated **i440FX** host bridge (8086:1237), **legacy CF8/CFC** PCI config access.
 - **No MCFG, no HPET, no DMAR, no SPCR** table templates exist. Tables supplied: RSDP/RSDT/FACP/FACS, generated MADT, IGS_DSDT, NHLT.
-- **IOAPIC with GSI 16-119** (`_PRT`: GSI = 16 + (dev*4+pin) mod 104); 8259 PIC and PIT emulated.
+- **IOAPIC with GSI 16-119** (`_PRT`: GSI = 16 + (dev*4+pin) mod 104).
+- 8259 PIC and PIT emulated.
 - **NHLT** audio topology: 6 SSP endpoints (SSP0 8/16 kHz mono voice, SSP2 8-slot 48 kHz TDM, SSP3 8-ch capture).
-- **Two IGS_DSDT SKUs**, identical except the `_PR` P-state package: A = 17 states, top **2400 MHz**; B = 11 states,
-  top **1800 MHz**. Both benches report `androidboot.product.hardware.sku=gv221`.
+- **Two IGS_DSDT SKUs**, identical except the `_PR` P-state package.
+  - A: 17 states, top **2400 MHz**.
+  - B: 11 states, top **1800 MHz**.
+- Both benches report `androidboot.product.hardware.sku=gv221`.
 - Guest cmdline adds `no_timer_check` (boot.img) and `clocksource=tsc tsc=reliable acpi_pm_good` (VMM appendix).
 
 ---

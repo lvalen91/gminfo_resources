@@ -44,22 +44,23 @@ number of UDS bytes (including the service ID):
 [SRC_ADDR : 2 BE] [TGT_ADDR : 2 BE] [PAYLOAD_LEN : 4 BE] [UDS payload]
 ```
 
-- Tester address: `0x00F4`; `0x00F5` also passes live basic-read/TesterPresent checks.
+- Tester address: `0x00F4`. `0x00F5` also passes live basic-read/TesterPresent checks.
 - ECU diagnostic address: `0x0084`. The binary validates tester and target address fields.
 - `SockAdaptor::readHeader` byte-swaps the address words and separates the
   SID from the remaining payload. Do not add ISO-TP PCI or DoIP headers.
 - Read an entire reply frame. Then wait through `7F <SID> 78` for the final
   response that matches the request SID. A pending reply is not the final
-  result. Advancing early can misattribute the next response to the wrong
+  result. An early advance can misattribute the next response to the wrong
   request.
 
 ## Service IDs, variants and routine inventory
 
-`10`, `27`, `22` and `31` are hexadecimal UDS **service identifiers** (SIDs),
-not shell commands, TCP ports, interface-class numbers or routines themselves.
-The bytes after a SID depend on that service. A DID identifies a data item;
-a RID identifies a manufacturer-defined routine. Subfunctions, DIDs and RIDs
-are different fields and must not be interchanged.
+`10`, `27`, `22` and `31` are UDS **service identifiers** (SIDs) in
+hexadecimal, not shell commands, TCP ports, interface-class numbers or
+routines themselves. The bytes after a SID depend on that service. A DID
+identifies a data item. A RID identifies a manufacturer-defined routine.
+Subfunctions, DIDs and RIDs are different fields and must not be
+interchanged.
 
 | Service | Meaning | Standard selector / request shape | Evidence on this T1 endpoint |
 |---|---|---|---|
@@ -74,17 +75,25 @@ For example, `31 01 <RID high> <RID low> [parameters]` means start that
 routine. `22 F1 81` means read DID F181, not subfunction F1 of service 22.
 A positive response normally uses SID + 0x40. `7F 22 31` is a negative reply
 to service 22 with NRC 31 (requestOutOfRange). Its trailing `31` does not
-mean RoutineControl. The transport remains the custom GM eight-byte header.
+mean RoutineControl. The transport remains the custom eight-byte header used
+by GM.
 
-The broader UDS standard also defines clear/read DTCs (`14`, `19`), communication
-control (`28`), DID writes (`2E`), I/O control (`2F`), download/upload and transfer
-(`34`, `35`, `36`, `37`), and DTC-setting control (`85`). Memory read (`23`) and
-file/directory transfer (`38`) exist in the standard, but this review did not establish
-a working T1 memory or file-export implementation here. These are protocol
-families to map. This is not a claim that every service/subfunction works on
-this radio. In particular, a string naming a service, or a parser that accepts
-its SID, does not prove a registered backend, a permission grant, or a
-successful completion.
+The broader UDS standard also defines:
+
+- clear/read DTCs (`14`, `19`)
+- communication control (`28`)
+- DID writes (`2E`)
+- I/O control (`2F`)
+- download/upload and transfer (`34`, `35`, `36`, `37`)
+- DTC-setting control (`85`)
+
+Memory read (`23`) and file/directory transfer (`38`) exist in the standard.
+However, this review did not establish a working T1 memory or file-export
+implementation here. These are protocol families to map. This is not a claim
+that every service/subfunction works on this radio. A string that names a
+service does not prove a registered backend. It does not prove a permission
+grant or a successful completion either. The same applies to a parser that
+accepts its SID.
 
 Protocol references: [udsoncan services](https://udsoncan.readthedocs.io/en/latest/udsoncan/services.html),
 [UDS introduction](https://udsoncan.readthedocs.io/en/latest/udsoncan/intro.html),
@@ -117,14 +126,14 @@ locally.
 | `0249` | `RID0249Handler::handleResultsRoutine` at `0x2ad00` calls `CalibrationAccessor::clearAllOverrides()`. Start at `0x2acc0` forwards via virtual slot `0x38` to that same results handler. Stop at `0x2ace0` constructs a positive response. | The local start/results path attempts to clear calibration overrides; failure maps to conditionsNotCorrect. **Request-results is not inherently read-only for this implementation.** A later direct-T1 start completed the clear; see the final-clear section. This does not prove that every captured CAN/VIP invocation uses this Android handler. |
 | `0475` | `RID0475Handler::handleRoutine` at `0x2ade0`. Start/stop/results wrappers delegate through `CorePluginManager::getRegisteredInternalServiceManager()`. The registered manager is `DiagnosticsInternalService`: its secondary vtable at `0x635d8` starts with thunk `0x34fc0`, which adjusts the object pointer and jumps to `handleAuthorizedBackgroundFileTransferRequest` at `0x34eb0`. | The native path is an authorized background-file-transfer callback. The constructor sets the HIDL callback pointer to null; `setBackgroundTransferHandler` (`0x34c40`) installs it. The transfer method calls the installed handler at virtual slot `0x68`, or returns internal code 7 when none is installed. A later step identified the callback client in gm_update_engine. Its reference implementation handles start/stop, not results. A level-05 results query returned NRC 22; the test sent no transfer start or stop. |
 
-The RID0249 constructor at `0x2ac70` points to a vtable at `0x62910`; slot
-`0x38` resolves to `0x2ad00`, corroborating the start-to-results forwarding.
-No call to either routine was sent during this static analysis.
+The RID0249 constructor at `0x2ac70` points to a vtable at `0x62910`. Slot
+`0x38` resolves to `0x2ad00`. This corroborates the start-to-results
+forwarding. No call to either routine was sent during this static analysis.
 
 `generateDIDHandler(int)` at `0x2f5a0` contains dedicated cases for `5735`,
 `573D`, `F081`, `F084`, `F180`, `F181`, `F182` and `F1B0`. This is a local
 handler inventory, not a complete accessible-DID list. Unknown IDs can take
-other dispatch paths. Finding a handler does not establish live access.
+other dispatch paths. A found handler does not establish live access.
 
 ### Java handler inventory verified against the live APK
 
@@ -133,8 +142,8 @@ RID and I/O pipelines. Its live `classes.dex` and `classes2.dex` differ from
 the Y181B reference, but `classes3.dex` matches. So this review checked Java
 findings directly against the live APK. It read the APK into memory and
 saved no new APK or raw capture. Both live and reference `classes2.dex` define
-handlers for 154 distinct named DID IDs and the 11 RID IDs below. These are
-class-definition inventories, not proof of active registration, accepted
+handlers for 154 DID IDs with distinct names, and the 11 RID IDs below. These
+are class-definition inventories, not proof of active registration, accepted
 payloads or live execution. Other routing/loading paths can supply additional
 handlers.
 
@@ -166,25 +175,29 @@ returns int 1 (`mov eax,1; ret`). A distinct function,
 `globalb` (string at `0x10b0f`) (`lea rax,str.globalb; ret`). Both are FUNC
 symbols. The value is not a live CAN-selected architecture. The forwarding
 set contains native IDs 1, 2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 21 and
-1000, distinct from the narrower Ethernet wire-SID conversion map.
+1000. These IDs are distinct from the narrower Ethernet wire-SID conversion
+map.
 
-Direct live-code inspection also resolves the Android API permission helper.
-`DiagnosticServiceImpl.requestDiagnosticData` calls `permissionCheck`, which
+Direct live-code inspection also resolves the permission helper in the
+Android API. `DiagnosticServiceImpl.requestDiagnosticData` calls
+`permissionCheck`, which
 uses `Permission.checkVINPermission` or `checkVehInternalPermission`. Those
 helpers check `android.car.permission.CAR_VENDOR_EXTENSION` and
 `com.gm.diagnostic.permission.READ_VEHICLE_INTERNAL_INFORMATION_PROTECTED`
 respectively, through `Context.checkCallingOrSelfPermission`. The exact
-selector branching and a callable UID-2000 request path remain unverified.
-The attempted package-shell permission query returned
-`Unknown command: check-permission`. It did not establish a grant or denial.
+selector branching remains unverified. So does a callable request path for
+UID-2000. The permission query, attempted through the package shell,
+returned `Unknown command: check-permission`. It did not establish a grant
+or denial.
 
 ### Implemented IOCID inventory and candidate controls
 
 **Static inventory, not a live control sweep.** The current Y175 cleanroom
 DelayedWKSApp is byte-matched to the live radio APK: SHA-256
 `5916ad9f7d40d2683e4dac49b7cc5086104dd27042c7fc32716fc3094288e241`.
-Its `classes2.dex` defines **25 distinct named IOCID handlers** in the common
-IOCID namespace. The nested 41D8 SimulatedKeyEvent class is not a 26th ID.
+Its `classes2.dex` defines **25 IOCID handlers with distinct names**, in the
+common IOCID namespace. The nested 41D8 SimulatedKeyEvent class is not a
+26th ID.
 The failed `2F 81 80 03` request does not test these other implementations.
 
 | Handler family | IOCID IDs | Evidence limit |
@@ -209,7 +222,7 @@ payload byte and maps it to a KeyUpdownEvent. Selected mappings are:
 | 12 / 13 | 24 / 25 | Volume up / down |
 
 The support check is `key != 0`, and all 19 mapped selectors satisfy it. Their
-sources are FACEPLATE or ANY; none uses SOURCE_SWC or mute key164. The
+sources are FACEPLATE or ANY. None uses SOURCE_SWC or mute key164. The
 implementation sends down/up events 300 ms apart through the diagnostic
 input resource and the mapped hardware source. It does not provide arbitrary
 text, coordinates or a direct settings setter. It returns an empty response
@@ -250,25 +263,27 @@ Framework provenance: `info3.jar` SHA-256
 `17b23ca107a2b2d7607dd4b4d83e8ff380059ccbe56fb3b1318c2bf44ba2b741`.
 This analysis tested no live injection.
 
-**43FC injects the GM tune-encoder key.** Its subclass supplies keycode 245,
-resolved by `gm.view.GMKeyEvent` as `KEYCODE_GM_TUNE_ENCODER`. The base reads
-a one-byte step count, applies its signed conversion for values above 128,
-sets input status and sends down/up 20 ms apart with SOURCE_FACEPLATE.
-The named key identifies the encoder input. Live tuner behavior
-and native delivery are still unmeasured. Return-control actively injects the
-inverse stored step count and clears input status; it is not a no-op.
+**43FC injects the GM tune-encoder key.** Its subclass supplies keycode 245.
+`gm.view.GMKeyEvent` resolves this as `KEYCODE_GM_TUNE_ENCODER`. The base
+reads a one-byte step count. It applies signed conversion for values above
+128. It sets input status. It sends down/up events 20 ms apart with
+SOURCE_FACEPLATE. The named key identifies the encoder input. Live tuner
+behavior and native delivery are still unmeasured. Return-control actively
+injects the inverse of the stored step count. It also clears input status.
+It is not a no-op.
 
 **Other traced controls have different consequences.** 41DA selects display
-test patterns (normal, SMPTE, Philips or Tux). 41E7 saves the original volume
-and restores it when releasing control. 41DE issues OnStar broadcasts and
-contains an emergency-call branch. Exclude it from benign UI experiments.
-None of these static paths establishes current wire reachability.
+test patterns (normal, SMPTE, Philips or Tux). 41E7 saves the original
+volume and restores it when it releases control. 41DE issues OnStar
+broadcasts and contains an emergency-call branch. Exclude it from benign UI
+experiments. None of these static paths establishes current wire
+reachability.
 
 **41E2 controls a diagnostic tone.** Its superclass acquires speaker-channel
 access and enables a tone. The subclass selects LF and calculates frequency
 as `50 * payloadInteger + 25`. Return-control releases speaker access and
 disables the tone. The accepted payload width/range and audio-service
-prerequisites remain unverified; this is not ready for an unattended tone
+prerequisites remain unverified. This is not ready for an unattended tone
 sweep.
 
 Handler-level candidate shapes are `2F 41 D8 03 <selector>` and
@@ -284,10 +299,11 @@ harmlessness.
 
 ### Live bench controls
 
-The later authorized bench pass used USB ADB transport to forward the
-radio's TCP 49156 endpoint, tester `0x00F4`, target `0x0084`, extended session
-and the documented level1 exchange. Each connection returned to default
-session, and the test removed the temporary forwards. The test issued no
+The authorized bench pass that followed used USB ADB transport to forward
+the radio's TCP 49156 endpoint. The test used tester `0x00F4`, target
+`0x0084`, an extended session, and the documented level1 exchange. Each
+connection returned to default session, and the test removed the temporary
+forwards. The test issued no
 calibration clear, programming request or reboot. The "Not live tested"
 statements above describe the static audit. The following live results apply
 to these specific payloads, not every selector/state/security profile.
@@ -312,7 +328,7 @@ to these specific payloads, not every selector/state/security profile.
 | 41DE | Not sent. | OnStar/emergency-call branches excluded. |
 
 Thus 24 of 25 named IDs received a bounded operation. The first pass tested
-frequency releases only; the later pass verified actual FM/AM tuning above.
+frequency releases only. The later pass verified actual FM/AM tuning above.
 This is **not** an exhaustive functional sweep.
 All changed volume/EQ/balance/fader/tone states read back at baseline. The
 test also restored normal display and the default diagnostic session.
@@ -320,11 +336,11 @@ test also restored normal display and the default diagnostic session.
 **Tone path:** DiagAudioResourceAccessUtil calls
 `GMAudioManager.enableSineGenerator((short)0,475)` and channelMute for the
 selected speaker. The current info3.jar GMAudioManager forwards to
-GMAudioService when available, but it also writes frequency/channel state to
-Settings.Global, and its corresponding getters read those settings.
+GMAudioService when available. It also writes frequency/channel state to
+Settings.Global. Its corresponding getters read those settings.
 GMAudioService was present and forwards generator calls toward
 IGMAudioControl, but no successful hardware generation follows merely from
-DID41E2=09. The service boundary names Volume0 as `volume_dB`; do not assume
+DID41E2=09. The service boundary names Volume0 as `volume_dB`. Do not assume
 it means zero-percent amplitude. The current vehicleaudiocontrol contains
 generator and AmpProxy / IAmpControl / IDiagnostics paths, but this review
 did not recover the final transport/generator location. The
@@ -343,12 +359,12 @@ ISessionManager avoided that initialization dependency. The tuner accepts
 `playFromUri(broadcastradio://program/AMFM_FREQUENCY/87700)`. This restored
 87.7MHz with native tuner-log confirmation, then direct stop restored
 STOPPED1. A user10 local-player play request left it STOPPED1. Global key
-injection was not sufficient cleanup. The test restored the final default
-diagnostic session and Home; it ran no calibration clear, installation or
-reboot.
+injection was not sufficient cleanup. At the end, the test restored the
+default diagnostic session and Home. It ran no calibration clear,
+installation or reboot.
 
 Reproducibility anchors in current `classes2.dex`: 41D8 class_def `0x14CF68`,
-43FC `0x14D228`, 41E2 `0x14D188`; the 41D8 nested class is `0x12B228`.
+43FC `0x14D228`, 41E2 `0x14D188`. The 41D8 nested class is `0x12B228`.
 These are DEX offsets, not executable addresses. The
 [test-coverage audit](diagnosticsd_routines_and_recovery.md#diagnostic-control-coverage-audit)
 separates the live results from this inventory.
@@ -387,10 +403,10 @@ gaps. No verified universal UDS request enumerates every OEM DID/RID.
 
 ## Concurrent UART and USB-logcat correlation
 
-A later instrumented test observed both sources at the same time: USB ADB
-streamed all-buffer AAOS logcat into memory, and the test read the owner's
-existing UART capture by append offset. No serial adapter was opened or
-changed. The test created no extra capture/log file, and it excluded raw
+A later instrumented test observed both sources at the same time. USB ADB
+streamed all-buffer AAOS logcat into memory. The test read the owner's
+existing UART capture by append offset. The test did not open or change any
+serial adapter. The test created no extra capture/log file, and it excluded raw
 payload/identifier/key material from retained findings. The USB clock check
 matched the Mac. Each phase included an allowance of about 11 seconds for the
 UART flush. The test observed Android boot identity and uptime through USB,
@@ -405,7 +421,7 @@ independently of T1.
 | `23` one-byte read, extended session and level 09 grant | EthernetConverter converts wire SID 23 to native **`0/DIAG_UNKNOWN_SERVICE`**; a local negative response is constructed with request ID 0 and response code 17 decimal (NRC 11) | No selected UART diagnostic event; six pending replies, then `7F 23 25` at 29.991 s |
 | `11 01`, extended session and level 01 grant | EthernetConverter converts wire SID 11 to the same native **`0/DIAG_UNKNOWN_SERVICE`**; the same request-ID-0 / NRC-11 response construction occurs | No selected UART diagnostic/reset event; six pending replies, then `7F 11 25` at 29.991 s |
 
-The relevant live messages are from diagnosticsd/native_diagnostics, including
+The relevant live messages come from diagnosticsd/native_diagnostics:
 EthernetConverter, PALDiagnosticAdaptor, IPCWrapper, UDSMessagesCreator and
 ResourceManager. Messages from unrelated Android components can match broad
 words such as callback/reset. Their presence in an all-buffer window is not
@@ -420,32 +436,33 @@ does not create a missing native service mapping. The successful F1A0
 control confirms that at least one PAL/IPC path and the UART observation
 worked during the same test.
 
-For both failures, conversion to the unknown native service and local
-request-ID-0 unsupported-response construction occurred within about 25–30 ms
-of phase start, before the later pending/timer sequence. The logs establish
-that mismatch. **Inference, not a fully traced queue/drop branch:** loss of
-the original SID in the native/UDS round trip may prevent that local response
-from satisfying the outstanding wire request, which leaves the timer to
-produce NRC 25. Do not promote this into a proven response-correlation defect
-without tracing the relevant ResourceManager path.
+For both failures, the conversion to the unknown native service happened
+within about 25–30 ms of phase start. The construction of the local,
+unsupported response with request ID 0 happened in the same window. Both
+occurred before the later pending/timer sequence. The logs establish that
+mismatch. **Inference, not a fully traced queue/drop branch:** the
+native/UDS round trip may lose the original SID. This loss may stop the
+local response. It may then not match the outstanding wire request. That
+leaves the timer to produce NRC 25. Do not promote this into a proven
+response-correlation defect. Trace the relevant ResourceManager path first.
 
-A follow-up memory probe recorded **every received T1 frame**, including
-nonmatching replies, instead of silently filtering them in the client. It
-received exactly six `7F 23 78` frames (about 0.110, 5.091, 10.071, 15.051,
-20.031 and 25.011 seconds), then `7F 23 25` at 29.991 seconds. No unmatched
-request-ID-0 negative response appeared on the wire. The unsupported ID-0
-response remained visible internally in logcat; its absence on the wire was
-not an artifact of the client match filter. UART had no matching SID/item
-event in
-this follow-up, and default-session restoration again succeeded. The exact
-internal response queue/correlation branch is still untraced.
+A follow-up memory probe recorded **every received T1 frame**. This
+includes nonmatching replies. The test did not let the client filter them
+silently. It received exactly six `7F 23 78` frames (about 0.110, 5.091,
+10.071, 15.051, 20.031 and 25.011 seconds), then `7F 23 25` at 29.991
+seconds. No unmatched, negative response for request ID 0 appeared on the
+wire. The unsupported ID-0 response remained visible internally in logcat.
+Its absence on the wire was not an artifact of the client match filter.
+UART had no matching SID/item event in this follow-up, and default-session
+restoration again succeeded. The exact internal response queue/correlation
+branch is still untraced.
 
 PAL send-error `-16` messages also occurred during authorization/state handling,
 before the memory/reset request conversion. The key responses still succeeded.
 Their exact return-code meaning and causal role are not established. Do not
 label `-16` as a memory-read, reset, or missing-controller root cause merely
-because it occurred in the same phase. Likewise, a null PAL-monitor poll
-warning occurred in the successful control window.
+because it occurred in the same phase. Likewise, a null poll warning from
+PAL-monitor occurred in the successful control window.
 
 ### Exact native converter map recovered statically
 
